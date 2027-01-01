@@ -273,7 +273,7 @@ it("takes the words of the field as the answer to the question that is shown, no
   expect(computer.sent).toMatchObject([
     { method: "AnswerAgentRequest", answers: [{ options: [], text: "Green" }] },
   ]);
-  expect(conversation.sendMessage).not.toHaveBeenCalled();
+  expect(conversation.outgoing.say).not.toHaveBeenCalled();
 });
 
 it("shows what a Guardrail stopped and approves it for this one time", async () => {
@@ -316,7 +316,7 @@ it("asks for changes with the next words, unless the person goes back", async ()
     { method: "RequestDeliveryChanges", feedback: "Add a test." },
   ]);
   expect(shows(chat.root, "bot-chat-changes-to")).toBe(false);
-  expect(conversation.sendMessage).not.toHaveBeenCalled();
+  expect(conversation.outgoing.say).not.toHaveBeenCalled();
 });
 
 it("gives words back that did not arrive, for the same result", async () => {

@@ -6,14 +6,15 @@ pub(super) use room::{CONTEXT_FULL, full_context_words};
 use sigo_types::sync::MutexExt;
 
 use super::http_tools::{name_calls, reason_not_to_run};
+use super::store::CliSessionBasis;
 use super::{
-    Arc, AsyncMutex, BrainMessage, CliCursorRecord, CliCursorResolution, FinishedCliSession,
-    JUDGE_TURN_KIND, MAX_TOOL_STEPS_PER_TURN, McpToolExecutor, ModelToolCall, ProviderFailure,
-    ProviderInvokeRequest, ProviderStepOutcome, ProviderStreamEvent, ResolvedBrainTarget,
-    ToolCallFlow, ToolRunError, TurnContextError, TurnEngine, TurnMcpToolExecutor, TurnRecord,
-    TurnReply, UnixMs, WAKE_TURN_KIND, compaction_trigger_tokens, compute_cli_cursor_prefix_hash,
-    estimate_tokens, invoke_brain_provider, io, is_session_resume_failure, mpsc, request_images,
-    tool_effect_for_name, wait_at_barrier,
+    Arc, AsyncMutex, BrainMessage, BrainToolSpec, CliCursorRecord, CliCursorResolution,
+    FinishedCliSession, JUDGE_TURN_KIND, MAX_TOOL_STEPS_PER_TURN, McpToolExecutor, ModelToolCall,
+    ProviderFailure, ProviderInvokeRequest, ProviderStepOutcome, ProviderStreamEvent,
+    ResolvedBrainTarget, ToolCallFlow, ToolRunError, TurnContextError, TurnEngine,
+    TurnMcpToolExecutor, TurnRecord, TurnReply, UnixMs, WAKE_TURN_KIND, compaction_trigger_tokens,
+    compute_cli_cursor_prefix_hash, estimate_tokens, invoke_brain_provider, io,
+    is_session_resume_failure, mpsc, request_images, tool_effect_for_name, wait_at_barrier,
 };
 use crate::turn_machine::{
     ToolCallStatus, ToolExecutionResultState, TurnEffect, TurnEvent, TurnSnapshot,
@@ -188,19 +189,41 @@ impl TurnEngine {
         let Some(session) = session else {
             return;
         };
-        let (adapter, model_id) = (session.adapter, session.model_id);
+        let prefix_hash = compute_cli_cursor_prefix_hash(session.basis(system_prompt), messages);
         let cursor = CliCursorRecord {
             bot_id: turn.bot_id.clone(),
             conversation_id: turn.conversation_id.clone(),
-            adapter: adapter.to_owned(),
+            adapter: session.adapter.to_owned(),
             compaction_epoch: session.compaction_epoch,
             cli_session_id: session.cli_session_id,
             synced_message_count: u32::try_from(messages.len()).unwrap_or(u32::MAX),
-            prefix_hash: compute_cli_cursor_prefix_hash(adapter, model_id, system_prompt, messages),
+            prefix_hash,
             updated_at: self.core.now_ms(),
         };
         let store = &self.core.turn_store;
         let _ = store.upsert_cli_cursor(cursor, session.pictures).await;
+    }
+
+    /// Ends the turn `seen`, as the stopped step read it. The session goes on when it holds all that
+    /// the next turn will read, and it has no message that joined the turn after this step began.
+    async fn finish_stopped(
+        &self,
+        seen: &TurnRecord,
+        kind: crate::ConversationKind,
+        partial_text: String,
+        session: Option<FinishedCliSession<'_>>,
+    ) {
+        let _admission = self.admission(&seen.conversation_id).lock_owned().await;
+        let holds_all =
+            is_in_conversation(seen, kind) && self.answers_what_it_saw(seen).await == Some(true);
+        self.finish_aborted(
+            &seen.bot_id,
+            &seen.id,
+            seen.started_at,
+            partial_text,
+            session.filter(|_| holds_all),
+        )
+        .await;
     }
 
     /// Runs a turn until it ends or waits for a person, then lets a wake-up that waited for it in.
@@ -360,7 +383,8 @@ impl TurnEngine {
                 }
             };
 
-            let session = |id| finished_session(&target, id, epoch, &pictures);
+            let tools = self.step_tools(kind, &turn, &target).await;
+            let session = |id| finished_session(&target, id, epoch, &pictures, &tools);
             let run_parked = Arc::new(AsyncMutex::new(false));
             let mcp_executor: Option<Arc<dyn McpToolExecutor>> =
                 if matches!(target, ResolvedBrainTarget::SubscriptionCli { .. }) {
@@ -381,13 +405,17 @@ impl TurnEngine {
                         target: target.clone(),
                         system_prompt: system_prompt.clone(),
                         messages: messages.clone(),
-                        tools: self.step_tools(kind, &turn, &target).await,
+                        tools: tools.clone(),
                         cli_session_id: None,
                         mode_delta: false,
                         mcp_executor,
                         attachments: Arc::clone(&self.core.attachments),
                         state_dir: self.core.state_dir.clone(),
-                        sessions: Some(self.core.sessions_of_turn(conversation, &pictures)),
+                        sessions: Some(self.core.sessions_of_turn(
+                            conversation,
+                            &pictures,
+                            is_in_conversation(&turn, kind),
+                        )),
                     },
                     epoch,
                     (&turn, kind),
@@ -440,17 +468,12 @@ impl TurnEngine {
             }
 
             match step_outcome {
-                ProviderStepOutcome::Aborted { partial_text } => {
-                    if let ResolvedBrainTarget::SubscriptionCli { ref adapter, .. } = target
-                        && is_in_conversation(&turn, kind)
-                    {
-                        let _ = self
-                            .core
-                            .turn_store
-                            .delete_cli_cursor(conversation, adapter)
-                            .await;
-                    }
-                    self.finish_aborted(&bot_id, &turn_id, started_at, partial_text)
+                ProviderStepOutcome::Aborted {
+                    partial_text,
+                    cli_session_id,
+                } => {
+                    let session = session(cli_session_id);
+                    self.finish_stopped(&turn, kind, partial_text, session)
                         .await;
                     return;
                 }
@@ -521,7 +544,7 @@ impl TurnEngine {
                     match ran {
                         Ok(StepCalls::Answered) => {}
                         Ok(StepCalls::Stopped) => {
-                            self.finish_aborted(&bot_id, &turn_id, started_at, final_reply)
+                            self.finish_aborted(&bot_id, &turn_id, started_at, final_reply, None)
                                 .await;
                             return;
                         }
@@ -724,8 +747,8 @@ impl TurnEngine {
         let mut cancelled = cancel_rx.clone();
         let _slot = tokio::select! {
             guard = reserve => guard,
-            () = turn_token.cancelled() => return ProviderStepOutcome::Aborted { partial_text: String::new() },
-            _ = cancelled.wait_for(|stop| *stop) => return ProviderStepOutcome::Aborted { partial_text: String::new() },
+            () = turn_token.cancelled() => return ProviderStepOutcome::Aborted { partial_text: String::new(), cli_session_id: None },
+            _ = cancelled.wait_for(|stop| *stop) => return ProviderStepOutcome::Aborted { partial_text: String::new(), cli_session_id: None },
         };
         if turn.kind == "user"
             && kind.owner_talks()
@@ -754,10 +777,13 @@ impl TurnEngine {
                 .turn_store
                 .resolve_cli_cursor(
                     conversation,
-                    adapter,
-                    model_id,
                     epoch,
-                    system_prompt,
+                    CliSessionBasis {
+                        adapter,
+                        model_id,
+                        system_prompt,
+                        tools: &request.tools,
+                    },
                     &messages,
                 )
                 .await
@@ -960,6 +986,7 @@ fn finished_session<'a>(
     session: Option<CliSessionId>,
     compaction_epoch: u32,
     pictures: &PicturesSeen,
+    tools: &'a [BrainToolSpec],
 ) -> Option<FinishedCliSession<'a>> {
     let ResolvedBrainTarget::SubscriptionCli {
         adapter, model_id, ..
@@ -975,6 +1002,7 @@ fn finished_session<'a>(
         cli_session_id,
         compaction_epoch,
         pictures: pictures.clone(),
+        tools,
     })
 }
 

@@ -192,6 +192,7 @@ export { sayNotSent } from "./patterns/chat-thread/sayNotSent.ts";
 export { RequestCard, type RequestCardProps } from "./patterns/request-card/RequestCard.tsx";
 export { useChatAnswer } from "./patterns/request-card/useChatAnswer.ts";
 export { OperationApprovalCard } from "./patterns/request-card/OperationApprovalCard.tsx";
+export { BotMessage } from "./patterns/bot-message/BotMessage.tsx";
 export {
   BotDecisionCard,
   type BotDecisionCardProps,

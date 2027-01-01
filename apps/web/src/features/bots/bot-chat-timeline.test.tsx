@@ -1,5 +1,6 @@
 import { createBotConversationStore } from "@sigo/bots/client";
 import type { BotActivityEntry, BotDocument } from "@sigo/bots/contract";
+import { noOutgoing } from "@sigo/bots/testing";
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -30,6 +31,9 @@ function timeline(
   };
   render(
     <BotChatTimeline
+      outgoing={noOutgoing}
+      onEditMessage={vi.fn()}
+      onRetryCard={vi.fn()}
       onOpenTask={() => undefined}
       timelineRef={{ current: null }}
       items={[
@@ -176,14 +180,14 @@ test("messages without room are outlined, and only the newest says what it waits
     },
   );
   const bubbles = [...document.querySelectorAll("[data-slot=bot-user-message]")];
-  expect(bubbles.map((bubble) => bubble.classList.contains("bg-fill-regular"))).toEqual([
-    true,
-    false,
-    false,
+  expect(bubbles.map((bubble) => bubble.getAttribute("data-with-bot"))).toEqual([
+    "true",
+    "false",
+    "false",
   ]);
   const lines = screen.getAllByText("Waits until there is room");
   expect(lines).toHaveLength(1);
-  expect(lines[0]?.parentElement).toHaveTextContent("Words of newer");
+  expect(bubbles[2]?.nextElementSibling).toContainElement(lines[0]!);
   // The card at the bottom says the rest.
   expect(screen.queryByText(SUMMARY_FAILED)).toBeNull();
 });

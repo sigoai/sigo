@@ -19,6 +19,7 @@ handoff = ["fd"]
 host = ["dep:libc", "dep:sigo-types"]
 keychain = ["dep:libc", "dep:secret-service", "dep:sigo-types", "dep:tokio"]
 local-time = ["dep:libc", "dep:sigo-types"]
+memory = ["dep:libc"]
 net = ["dep:libc"]
 peer-auth = ["process"]
 process = ["dep:libc"]
@@ -49,6 +50,7 @@ sigo-platform = { workspace = true, features = [
   "host",
   "keychain",
   "local-time",
+  "memory",
   "net",
   "peer-auth",
   "private-file",

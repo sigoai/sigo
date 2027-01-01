@@ -3,6 +3,9 @@
 //! They hold every picture and every file that a turn has read. Sigo remembers which sessions its
 //! turns began, and deletes the files of exactly those when the owner removes what may be in them or
 //! deletes the conversation. A session of the owner's own is never in this list.
+//!
+//! A process that waits for the next turn of its conversation still writes to the file of its session,
+//! so it ends before that file is deleted.
 
 use std::collections::HashSet;
 use std::io;
@@ -18,6 +21,8 @@ use tokio::fs;
 
 use crate::attachments::PicturesSeen;
 use crate::turns::adapters::agent_display_name;
+use crate::turns::adapters::kept::KeptSessions;
+use crate::turns::adapters::session::{CliSession, Launch};
 
 const CLAUDE_CODE: &str = "claude-agent-sdk";
 const CODEX: &str = "codex-app-server";
@@ -102,7 +107,8 @@ pub(crate) struct CliSessions {
     folders: CliSessionFolders,
     clock: Arc<dyn Clock>,
     /// A CLI still writes to their files.
-    in_use: Mutex<HashSet<CliSessionId>>,
+    in_use: Arc<Mutex<HashSet<CliSessionId>>>,
+    kept: Arc<KeptSessions>,
     sweeping: tokio::sync::Mutex<()>,
 }
 
@@ -133,12 +139,14 @@ impl CliSessions {
         sqlite: SqliteStore,
         folders: CliSessionFolders,
         clock: Arc<dyn Clock>,
+        kept: Arc<KeptSessions>,
     ) -> Self {
         Self {
             sqlite,
             folders,
             clock,
-            in_use: Mutex::default(),
+            in_use: Arc::default(),
+            kept,
             sweeping: tokio::sync::Mutex::default(),
         }
     }
@@ -216,6 +224,7 @@ impl Sweeper<'_> {
             .await?;
         let mut left = Vec::new();
         for (adapter, session, conversation) in unneeded {
+            self.sessions.kept.close(&session).await;
             if self.sessions.in_use.lock_unpoisoned().contains(&session) {
                 continue;
             }
@@ -252,6 +261,8 @@ pub(crate) struct SessionsOfTurn {
     conversation: ConversationId,
     /// Taken before the messages of the turn were read.
     pictures: PicturesSeen,
+    /// Whether the next turn of the conversation goes on in the same session.
+    goes_on: bool,
 }
 
 impl SessionsOfTurn {
@@ -259,68 +270,118 @@ impl SessionsOfTurn {
         sessions: &Arc<CliSessions>,
         conversation: &ConversationId,
         pictures: &PicturesSeen,
+        goes_on: bool,
     ) -> Self {
         Self {
             sessions: Arc::clone(sessions),
             conversation: conversation.clone(),
             pictures: pictures.clone(),
+            goes_on,
         }
     }
 }
 
-/// The sessions that one run of a CLI writes to.
-pub(crate) struct UsedSessions<'a> {
-    turn: Option<&'a SessionsOfTurn>,
-    adapter: &'a str,
-    used: Vec<CliSessionId>,
+/// Holds off the deletion of the files of sessions that a CLI writes to.
+pub(crate) struct InUse {
+    all: Arc<Mutex<HashSet<CliSessionId>>>,
+    mine: Vec<CliSessionId>,
 }
 
-impl<'a> UsedSessions<'a> {
-    /// Without `turn` for a run whose CLI keeps no session.
-    pub(crate) fn new(turn: Option<&'a SessionsOfTurn>, adapter: &'a str) -> Self {
-        Self {
-            turn: turn.filter(|_| matches!(adapter, CLAUDE_CODE | CODEX)),
-            adapter,
-            used: Vec::new(),
+impl InUse {
+    pub(crate) fn has(&self, session: &CliSessionId) -> bool {
+        self.mine.contains(session)
+    }
+
+    fn add(&mut self, session: &CliSessionId) {
+        if !self.has(session) {
+            self.all.lock_unpoisoned().insert(session.clone());
+            self.mine.push(session.clone());
         }
+    }
+}
+
+impl Drop for InUse {
+    fn drop(&mut self) {
+        let mut all = self.all.lock_unpoisoned();
+        for session in &self.mine {
+            all.remove(session);
+        }
+    }
+}
+
+/// The sessions that one turn of a CLI writes to.
+pub(crate) struct UsedSessions {
+    /// Without it the CLI keeps no session.
+    turn: Option<(SessionsOfTurn, InUse)>,
+    adapter: String,
+    noted: Vec<CliSessionId>,
+}
+
+impl UsedSessions {
+    /// Also gives the session that the conversation kept, when its process can go on with `resume`.
+    /// Another one that it kept is closed, because two processes must not write to one session.
+    pub(crate) async fn begin(
+        turn: Option<&SessionsOfTurn>,
+        launch: &Launch,
+        resume: Option<&CliSessionId>,
+    ) -> (Self, Option<CliSession>) {
+        let mut used = Self {
+            turn: None,
+            adapter: launch.adapter.clone(),
+            noted: Vec::new(),
+        };
+        let mut kept = None;
+        if let Some(turn) = turn {
+            let mut in_use = InUse {
+                all: Arc::clone(&turn.sessions.in_use),
+                mine: Vec::new(),
+            };
+            if turn.goes_on
+                && let Some((mut session, its_use)) = turn.sessions.kept.take(&turn.conversation)
+            {
+                if session.goes_on(launch, resume) {
+                    (kept, in_use) = (Some(session), its_use);
+                } else {
+                    session.close().await;
+                }
+            }
+            used.turn = Some((turn.clone(), in_use));
+        }
+        used.note(resume).await;
+        (used, kept)
     }
 
     pub(crate) async fn note(&mut self, session: Option<&CliSessionId>) {
-        let (Some(turn), Some(session)) = (self.turn, session) else {
+        let (Some((turn, in_use)), Some(session)) = (&mut self.turn, session) else {
             return;
         };
-        if self.used.contains(session) {
+        if !matches!(self.adapter.as_str(), CLAUDE_CODE | CODEX) || self.noted.contains(session) {
             return;
         }
-        turn.sessions
-            .in_use
-            .lock_unpoisoned()
-            .insert(session.clone());
-        self.used.push(session.clone());
-        let noted = turn.sessions.remember(self.adapter, session, turn).await;
+        in_use.add(session);
+        self.noted.push(session.clone());
+        // In each turn, because what was removed is looked for by the time of the last one.
+        let noted = turn.sessions.remember(&self.adapter, session, turn).await;
         if let Err(error) = noted {
             tracing::warn!(%error, "A session of a CLI is not remembered");
         }
     }
 
-    /// The CLI has ended. What was removed meanwhile goes now.
-    pub(crate) async fn end(self) {
-        let turn = self.turn;
-        drop(self);
-        if let Some(turn) = turn {
-            turn.sessions.sweep().await;
+    /// The turn is over. Keeps the process for the next one when it can go on, and ends it otherwise.
+    /// What was removed meanwhile goes now, also with a process that was just kept.
+    pub(crate) async fn end(self, mut session: CliSession) {
+        let Some((turn, in_use)) = self.turn else {
+            session.close().await;
+            return;
+        };
+        if turn.goes_on && session.is_ready() {
+            let conversation = turn.conversation.clone();
+            turn.sessions.kept.keep(conversation, session, in_use);
+        } else {
+            session.close().await;
+            drop(in_use);
         }
-    }
-}
-
-impl Drop for UsedSessions<'_> {
-    fn drop(&mut self) {
-        if let Some(turn) = self.turn {
-            let mut in_use = turn.sessions.in_use.lock_unpoisoned();
-            for session in &self.used {
-                in_use.remove(session);
-            }
-        }
+        turn.sessions.sweep().await;
     }
 }
 
@@ -330,6 +391,15 @@ mod tests {
     use std::os::unix::fs::{PermissionsExt, symlink};
 
     use super::*;
+    use crate::KeepCliProcesses;
+
+    struct NoLease;
+
+    impl crate::config::ActivityPort for NoLease {
+        fn acquire_lease(&self) -> crate::config::ActivityLease {
+            Box::new(())
+        }
+    }
 
     const MINE: &str = "0199f3a0-1111-7000-8000-000000000001";
     const OWNERS: &str = "0199f3a0-1111-7000-8000-000000000002";
@@ -460,20 +530,32 @@ mod tests {
         let store = crate::BotsStore::open_in_state_dir(&state).await.unwrap();
         let sqlite = store.sqlite().clone();
         let clock = Arc::new(sigo_types::time::SystemClock);
+        let kept = KeptSessions::new(KeepCliProcesses::default(), Arc::new(NoLease));
         let sessions = Arc::new(CliSessions::new(
             sqlite.clone(),
             home.folders.clone(),
             clock,
+            Arc::new(kept),
         ));
         let file = home.write(&format!("projects/-tmp-one/{MINE}.jsonl"));
         // Its conversation is gone already, as when the Bot is deleted during a turn.
         let gone = ConversationId::from_static("gone");
-        let turn = SessionsOfTurn::new(&sessions, &gone, &PicturesSeen::default());
-        let mut used = UsedSessions::new(Some(&turn), CLAUDE_CODE);
-        used.note(Some(&MINE.parse().unwrap())).await;
+        let turn = SessionsOfTurn::new(&sessions, &gone, &PicturesSeen::default(), true);
+        let launch = Launch {
+            adapter: CLAUDE_CODE.to_owned(),
+            executable_path: "claude".to_owned(),
+            model_id: "default".parse().unwrap(),
+            effort: None,
+            tools: Vec::new(),
+            persists: true,
+            state_dir: state.clone(),
+        };
+        let resume = MINE.parse().unwrap();
+        let (used, kept) = UsedSessions::begin(Some(&turn), &launch, Some(&resume)).await;
+        assert!(kept.is_none());
         assert!(sessions.sweeper().await.sweep().await.unwrap().is_empty());
         assert!(file.exists());
-        used.end().await;
+        used.end(CliSession::new(launch)).await;
         assert!(!file.exists());
         let rows = sqlite.read_async(|conn| {
             let count = "SELECT count(*) FROM bot_cli_sessions";

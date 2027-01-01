@@ -156,6 +156,11 @@ function message(
   };
   return (
     <BotOwnerMessage
+      delivery={{ state: "delivered" }}
+      onAction={noop}
+      botId="iris"
+      computerName="MacBook Pro"
+      online
       item={item}
       botName="Iris"
       sight={

@@ -301,7 +301,7 @@ pub struct CliCursorRecord {
 
 /// Resolution returned when checking whether a persisted Coding plan session cursor can resume.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CliCursorResolution {
+pub(crate) enum CliCursorResolution {
     /// Start a fresh Coding plan session sending `<system>` and the full epoch history.
     Seed,
     /// Resume an existing provider session sending only messages starting at `delta_start_index`.

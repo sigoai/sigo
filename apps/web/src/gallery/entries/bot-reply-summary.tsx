@@ -1,4 +1,4 @@
-import { summaryFailedLine, WAITS_FOR_ROOM_LINE } from "@sigo/bots/contract";
+import { summaryFailedLine } from "@sigo/bots/contract";
 
 import { BotUserMessage } from "../../features/bots/bot-user-message.tsx";
 import { BotDecisionCard, BotReplyNote } from "../../ui/index.ts";
@@ -41,7 +41,9 @@ function BotReplySummaryGallery() {
           <BotUserMessage
             botName="Iris"
             reach={GALLERY_REACH}
-            waits={WAITS_FOR_ROOM_LINE}
+            delivery={{ state: "waiting", for: { kind: "room", newest: true } }}
+            onAction={noopGalleryAction}
+            botId="bot-iris"
             item={{
               ...GALLERY_MESSAGE,
               kind: "user_message",

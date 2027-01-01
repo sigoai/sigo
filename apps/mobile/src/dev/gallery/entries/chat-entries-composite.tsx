@@ -12,6 +12,7 @@ import {
 } from "../../../ui/index.ts";
 import { FIXED_NOW, MESSAGES, noop, RICH_TEXT } from "../fixtures.ts";
 import type { GalleryEntry } from "../gallery-types.ts";
+import { botMessageGalleryEntry } from "./chat-bot-message.tsx";
 import {
   GALLERY_BOT_DELIVERY,
   GALLERY_BOT_GUARDRAIL,
@@ -87,6 +88,7 @@ const PROPOSAL_FILES: readonly BotAttachment[] = [
 ];
 
 export const chatCompositeEntries: readonly GalleryEntry[] = [
+  botMessageGalleryEntry,
   {
     component: "BotDecisionCard",
     states: [

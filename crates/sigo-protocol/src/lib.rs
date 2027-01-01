@@ -297,9 +297,11 @@ pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[12];
 ///   Task, and a Decision card says when it is in the conversation of a Task (ADR-0116).
 /// - 13: A `memory_receipt` says what the note said before and after, a document names the changes that
 ///   can be undone and that were, and `UndoBotMemoryChange` takes one back (ADR-0133).
+/// - 14: A message of the owner's device names the `operationId` that sent it, so that the device
+///   shows one message for both its own copy and the one that arrived (ADR-0133).
 ///   `BotConversationSummary.summary_failed` tells that the older messages could not be summed up, and
 ///   an error card may have the cause `context_full` (decision 0272).
-pub const BOT_CONVERSATION_PROTOCOL_VERSION: u32 = 13;
+pub const BOT_CONVERSATION_PROTOCOL_VERSION: u32 = 14;
 
 /// Negotiates `Hello` protocol version and feature intersection between client and daemon.
 pub fn negotiate_hello(

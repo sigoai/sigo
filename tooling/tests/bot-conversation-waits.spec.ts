@@ -212,9 +212,10 @@ test.describe("A Bot conversation that waits for its turn", () => {
       "And one for partial refunds.",
     ]);
     await expect(line(page)).toHaveCount(1);
-    expect(await line(page).evaluate((node) => node.previousElementSibling?.textContent)).toContain(
-      "And one for partial refunds.",
-    );
+    // The message shows before the computer has it, and the line follows once it has.
+    await expect
+      .poll(() => line(page).evaluate((node) => node.previousElementSibling?.textContent))
+      .toContain("And one for partial refunds.");
 
     // The line is still there after a reload.
     await page.reload({ waitUntil: "domcontentloaded" });

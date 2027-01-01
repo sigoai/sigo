@@ -5,14 +5,17 @@ import {
   formatBotRelativeTime,
   formatWorkedDuration,
   lastPictureMessage,
+  messageDelivery,
   messagesWithoutRoom,
+  outgoingDelivery,
   summaryFailedLine,
   toldActivity,
   waitingMessageId,
-  type BotConversationItem,
   type BotDecisionCardView,
   type MemoryReceipt,
+  type UnansweredCard,
 } from "@sigo/bots/contract";
+import { messageAct } from "@sigo/bots/headless";
 import { type ReactElement, type ReactNode, type RefObject } from "react";
 import { FlatList, Pressable, Text, View } from "react-native";
 
@@ -29,26 +32,15 @@ import { BotLiveActivity, ActivitySummaryBlock } from "./bot-chat-activity.tsx";
 import { botChatStyles as styles } from "./bot-chat-styles.ts";
 import { BotLiveReply } from "./bot-live-reply.tsx";
 import { BotMemoryLines } from "./bot-memory-lines.tsx";
-import { BotOwnerMessage, WaitsForRoom } from "./bot-owner-message.tsx";
+import { BotOwnerMessage } from "./bot-owner-message.tsx";
 import { BotProposalLine } from "./bot-proposal-card.tsx";
 import { BotReplyBubble } from "./bot-reply-bubble.tsx";
 import type { RoutineSelection } from "./bot-routine-conversation.tsx";
 import { routineTime } from "./bot-routine-list.tsx";
-import { BotSeen } from "./bot-seen.tsx";
 import { BotSight } from "./bot-sight.tsx";
+import { timelineKey, type BotTimelineItem } from "./bot-timeline-items.ts";
 import type { BotConversationActions } from "./use-bot-conversation.ts";
 import type { useBotTimelineScroll } from "./use-bot-timeline-scroll.ts";
-
-export type BotTimelineItem =
-  | {
-      readonly kind: "report";
-      readonly id: string;
-      readonly selection: RoutineSelection;
-      readonly createdAt: number;
-      readonly preview: string;
-    }
-  | BotConversationItem
-  | { readonly kind: "live_reply"; readonly id: string; readonly turnId: string };
 
 /** A settled card has nothing left to answer. */
 const NO_ANSWER = () => undefined;
@@ -74,6 +66,8 @@ export function BotChatTimeline({
   onOpenMemory,
   onUndoMemory,
   onChangeModel,
+  onEditMessage,
+  onRetryCard,
 }: {
   readonly scroll: {
     readonly list: RefObject<FlatList<BotTimelineItem> | null>;
@@ -99,6 +93,10 @@ export function BotChatTimeline({
   /** Undefined while its computer is away. */
   readonly onUndoMemory: ((receipt: MemoryReceipt) => void) | undefined;
   readonly onChangeModel: () => void;
+  /** Puts the words of a message that did not go in the message field. */
+  readonly onEditMessage: (text: string) => void;
+  /** Asks the model once more about a message that got no answer. */
+  readonly onRetryCard: (card: UnansweredCard) => void;
 }) {
   const colors = useThemeColors();
   const side = 20 + Math.max(0, (useColumnWidth() - 680) / 2);
@@ -107,10 +105,14 @@ export function BotChatTimeline({
   const withPicture = lastPictureMessage(state.items);
   const live = conversation.readOnlySource !== "snapshot";
   const { waits, failedSummary } = conversation;
-  const noRoom = messagesWithoutRoom(state.items, cardsById.values());
-  // The turns of later messages, and what the Bot said, are items after it.
-  const newest = state.items.at(-1);
   const waitsUnder = waitingMessageId(state.items, state.activeTurn, waits);
+
+  const act = messageAct({
+    outgoing: conversation.outgoing,
+    onEdit: onEditMessage,
+    onRetryCard,
+    onChangeModel,
+  });
 
   function renderTimelineItem(item: BotTimelineItem): ReactElement | null {
     if (item.kind === "report")
@@ -138,13 +140,31 @@ export function BotChatTimeline({
         </View>
       );
     }
-    if (item.kind === "user_message")
+    if (item.kind === "outgoing")
+      return (
+        <BotOwnerMessage
+          item={item.message}
+          delivery={outgoingDelivery(item.message)}
+          onAction={(action) => act.outgoing(item.message, action)}
+          botId={conversation.state.bot?.id ?? ""}
+          botName={botName}
+          computerName={computerName}
+          online={live}
+        />
+      );
+    if (item.kind === "user_message") {
+      const delivery = messageDelivery(item, state.items, cardsById.values());
       return (
         <View className="gap-[6px]">
           <BotOwnerMessage
             item={item}
+            delivery={delivery}
+            onAction={(action) => act.delivered(delivery, action)}
+            answering={state.activeTurn !== null}
+            botId={item.botId}
             botName={botName}
-            withBot={!noRoom.includes(item.id)}
+            computerName={computerName}
+            online={live}
             sight={
               item.id === withPicture && (
                 <BotSight
@@ -158,10 +178,6 @@ export function BotChatTimeline({
               )
             }
           />
-          {item === newest && (
-            <BotSeen conversation={conversation.liveConversation} turnId={item.turnId} />
-          )}
-          {item.id === noRoom.at(-1) && <WaitsForRoom />}
           {waits && item.id === waitsUnder && (
             // Nothing can be done about it and it ends by itself, so it is plain text (decision 0238).
             <Text
@@ -174,6 +190,7 @@ export function BotChatTimeline({
           )}
         </View>
       );
+    }
     if (item.kind === "assistant_message")
       return (
         <View testID={`bot-msg-assistant-${item.seq}`} className="gap-1.5">
@@ -266,7 +283,8 @@ export function BotChatTimeline({
   }
 
   // A turn that runs has tried it again, and the card of a full conversation says it itself.
-  const summary = failedSummary && !state.activeTurn && noRoom.length === 0 && (
+  const noRoom = messagesWithoutRoom(state.items, cardsById.values()).length > 0;
+  const summary = failedSummary && !state.activeTurn && !noRoom && (
     <View className="pt-[20px]">
       <BotReplyNote
         testID="bot-summary-failed"
@@ -297,7 +315,7 @@ export function BotChatTimeline({
           // without measuring unrendered items above the viewport.
           data={items.toReversed()}
           inverted
-          keyExtractor={(item) => item.id}
+          keyExtractor={timelineKey}
           maintainVisibleContentPosition={timeline.maintainVisibleContentPosition}
           contentInsetAdjustmentBehavior="never"
           scrollEventThrottle={16}
@@ -356,43 +374,4 @@ export function BotChatTimeline({
       </InvertedListFrame>
     </BotAttachmentsProvider>
   );
-}
-
-/** The rows of the conversation, with the answer that is being written after the last. */
-export function botTimelineItems(
-  items: readonly BotConversationItem[],
-  cardsById: ReadonlyMap<string, BotDecisionCardView>,
-  liveTurnId: string | undefined,
-  reports: readonly RoutineSelection[] = [],
-): readonly BotTimelineItem[] {
-  const visible = items.filter((item) => {
-    if (item.kind === "activity_summary") {
-      const { steps, remembered } = toldActivity(item.entries);
-      return steps.length + remembered.length > 0;
-    }
-    if (item.kind !== "decision_card") return true;
-    const card = cardsById.get(item.cardId);
-    // What waits stands in the card at the bottom; in the text it only leaves its line.
-    return card !== undefined && (card.status !== "pending" || card.kind === "delivery");
-  });
-  const shown = [
-    ...visible,
-    ...reports.flatMap((selection) =>
-      selection.hit.state.kind === "reported"
-        ? [
-            {
-              kind: "report" as const,
-              id: "report:" + selection.hit.id,
-              selection,
-              preview: selection.hit.state.report.trim().split(/\r?\n/, 1)[0] ?? "",
-              createdAt: selection.hit.createdAt,
-            },
-          ]
-        : [],
-    ),
-  ].sort((a, b) => a.createdAt - b.createdAt);
-  return liveTurnId &&
-    !shown.some((item) => item.kind === "assistant_message" && item.turnId === liveTurnId)
-    ? [...shown, { kind: "live_reply", id: `live:${liveTurnId}`, turnId: liveTurnId }]
-    : shown;
 }

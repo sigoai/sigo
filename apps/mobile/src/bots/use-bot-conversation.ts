@@ -7,7 +7,6 @@ import {
   type BotDecisionAnswer,
   type BotDecisionCardView,
   type BotDocumentKind,
-  type BotMessageInput,
   type BotSummary,
   type BotTurnWait,
   type OpenBotConversation,
@@ -26,6 +25,7 @@ import {
   type BotConversationFailure,
   type BotConversationViewState,
   type FreshStart,
+  type OutgoingConversation,
 } from "@sigo/bots/headless";
 import { routinesQueryOptions, useRoutineConversations } from "@sigo/routines/headless";
 import { useQuery } from "@tanstack/react-query";
@@ -71,7 +71,8 @@ export interface BotConversationActions {
   readonly loading: boolean;
   readonly failure: BotConversationFailure | null;
   readonly retry: () => void;
-  readonly sending: boolean;
+  /** What this phone wrote in the conversation of this page and the computer has not confirmed. */
+  readonly outgoing: OutgoingConversation;
   readonly stopping: boolean;
   readonly answeringCardId: string | null;
   readonly localTasks: BotLocalTasks;
@@ -82,7 +83,6 @@ export interface BotConversationActions {
   readonly hasEarlierMessages?: boolean | undefined;
   readonly loadingEarlier?: boolean | undefined;
   readonly loadEarlierMessages?: (() => Promise<void>) | undefined;
-  readonly sendMessage: (message: BotMessageInput) => Promise<void>;
   readonly stopTurn: (turnId: string) => Promise<void>;
   readonly answerCard: (
     cardId: string,
@@ -235,7 +235,7 @@ export function useBotConversation({
       conversation.failure ??
       (aside && owner.failed && !owner.content ? CONVERSATION_NOT_READ : null),
     retry: owner.failed && !conversation.failure ? owner.retry : conversation.retry,
-    sending: owner.send.isPending,
+    outgoing: owner.outgoing,
     stopping: owner.stop.isPending,
     answeringCardId: mutations.answerDecision.isPending
       ? mutations.answerDecision.variables.cardId
@@ -248,9 +248,6 @@ export function useBotConversation({
     hasEarlierMessages: !aside && conversation.hasEarlierMessages,
     loadingEarlier: conversation.loadingEarlier,
     loadEarlierMessages: conversation.loadEarlierMessages,
-    async sendMessage(message) {
-      await owner.send.mutateAsync(message);
-    },
     async stopTurn(turnId) {
       await owner.stop.mutateAsync(turnId);
     },

@@ -20,7 +20,6 @@ import {
   type LivePreviewTarget,
   type LocalTaskCard,
   type LocalTaskCards,
-  type OwnerConversation,
   type ReviewChangesRef,
 } from "@sigo/bots/headless";
 import { randomUUID } from "expo-crypto";
@@ -39,12 +38,12 @@ import {
   useConfirmDestructive,
 } from "../ui/index.ts";
 import { TaskFields } from "../ui/patterns/bot-lend-card/TaskFields.tsx";
-import { ChatField } from "../ui/patterns/chat-thread/ChatField.tsx";
 import { useChatLook } from "../ui/patterns/chat-thread/useChatLook.ts";
 import { DelegatedAnswers } from "../ui/patterns/review-card/DelegatedAnswers.tsx";
 import { LocalTaskFiles } from "./bot-file-row.tsx";
 import { HomeProblem, HomeSection, HomeText } from "./bot-home-parts.tsx";
 import { BotReplyBubble } from "./bot-reply-bubble.tsx";
+import { TellAboutTask } from "./tell-about-task.tsx";
 
 /** The conversation of the Bot, as its Tasks need it. Each of these leaves the sheet first. */
 export interface LocalTaskPlace {
@@ -165,7 +164,12 @@ export function LocalTaskView({
       {(page.moments.length > 0 || task.conversationId !== undefined) && (
         <HomeSection label="What happened">
           {task.conversationId !== undefined && (
-            <TellAboutTask botName={bot.name} offline={offline} said={said} />
+            <TellAboutTask
+              botName={bot.name}
+              computerName={computer}
+              offline={offline}
+              said={said}
+            />
           )}
           <View className="px-1">
             {page.moments.map((moment, index) => (
@@ -215,46 +219,6 @@ export function LocalTaskView({
         <HomeProblem>
           {`${computer} did not confirm it. Check the connection and cancel again.`}
         </HomeProblem>
-      )}
-    </View>
-  );
-}
-
-/** The message field of the Task: only the owner and the Bot read what is written here. */
-function TellAboutTask({
-  botName,
-  offline,
-  said: { content, send, stop },
-}: {
-  readonly botName: string;
-  readonly offline: boolean;
-  readonly said: OwnerConversation;
-}) {
-  const [draft, setDraft] = useState("");
-  const turn = content?.activeTurn;
-  const words = draft.trim();
-  return (
-    <View className="mb-4 gap-2">
-      <View className="rounded-panel bg-fill-faint py-1">
-        <ChatField
-          value={draft}
-          onChangeText={setDraft}
-          placeholder={`Message ${botName} about this Task`}
-          canSend={words !== "" && !offline && !send.isPending}
-          onSend={() =>
-            send.mutate(
-              { text: words },
-              { onSuccess: () => setDraft((now) => (now.trim() === words ? "" : now)) },
-            )
-          }
-          onStop={turn && !offline && words === "" ? () => stop.mutate(turn.turnId) : undefined}
-        />
-      </View>
-      {send.isError && <HomeProblem>{`${botName} did not get it. Send it again.`}</HomeProblem>}
-      {turn && (
-        <Text accessibilityLiveRegion="polite" className="px-1 text-label text-fg-muted">
-          {`${botName} is looking at it\u2026`}
-        </Text>
       )}
     </View>
   );

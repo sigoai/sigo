@@ -631,51 +631,8 @@ impl TurnEngine {
             else {
                 return;
             };
-            if let Some(FinishedCliSession {
-                target,
-                adapter,
-                model_id,
-                cli_session_id,
-                compaction_epoch,
-                pictures,
-            }) = cli_session
-                && let Ok(Some(kind)) = self
-                    .core
-                    .turn_store
-                    .conversation_kind(bot_id, &conversation_id)
-                    .await
-                && let Some(last) = items.last()
-                && let Ok((post_system_prompt, mut post_history, post_epoch)) = self
-                    .build_completed_history_prompt(bot_id, &last.conversation_id, kind, last.seq)
-                    .await
-                && post_epoch == compaction_epoch
-                && !post_history.is_empty()
-            {
-                request_images::choose(&self.core.attachments, bot_id, target, &mut post_history)
-                    .await;
-                let prefix_hash = compute_cli_cursor_prefix_hash(
-                    adapter,
-                    model_id,
-                    &post_system_prompt,
-                    &post_history,
-                );
-                let _ = self
-                    .core
-                    .turn_store
-                    .upsert_cli_cursor(
-                        CliCursorRecord {
-                            conversation_id: conversation_id.clone(),
-                            bot_id: bot_id.to_owned(),
-                            adapter: adapter.to_owned(),
-                            compaction_epoch: post_epoch,
-                            cli_session_id,
-                            synced_message_count: u32::try_from(post_history.len())
-                                .unwrap_or(u32::MAX),
-                            prefix_hash,
-                            updated_at: finished_at,
-                        },
-                        pictures,
-                    )
+            if let Some(last) = items.last() {
+                self.remember_session(bot_id, cli_session, last, finished_at)
                     .await;
             }
 
@@ -756,12 +713,51 @@ impl TurnEngine {
         }
     }
 
+    /// Saves the session of a turn that is settled, as the one that holds the conversation through the
+    /// item `last`. Not when a checkpoint was committed since the step started: it replaced the context
+    /// that this session holds.
+    async fn remember_session(
+        &self,
+        bot_id: &BotId,
+        session: Option<FinishedCliSession<'_>>,
+        last: &crate::BotConversationItem,
+        now_ms: i64,
+    ) {
+        let conversation = &last.conversation_id;
+        let store = &self.core.turn_store;
+        if let Some(session) = session
+            && let Ok(Some(kind)) = store.conversation_kind(bot_id, conversation).await
+            && let Ok((system_prompt, mut history, epoch)) = self
+                .build_completed_history_prompt(bot_id, conversation, kind, last.seq)
+                .await
+            && epoch == session.compaction_epoch
+            && !history.is_empty()
+        {
+            let images = &self.core.attachments;
+            request_images::choose(images, bot_id, session.target, &mut history).await;
+            let prefix_hash =
+                compute_cli_cursor_prefix_hash(session.basis(&system_prompt), &history);
+            let cursor = CliCursorRecord {
+                conversation_id: conversation.clone(),
+                bot_id: bot_id.to_owned(),
+                adapter: session.adapter.to_owned(),
+                compaction_epoch: epoch,
+                cli_session_id: session.cli_session_id,
+                synced_message_count: u32::try_from(history.len()).unwrap_or(u32::MAX),
+                prefix_hash,
+                updated_at: now_ms,
+            };
+            let _ = store.upsert_cli_cursor(cursor, session.pictures).await;
+        }
+    }
+
     pub(super) async fn finish_aborted(
         &self,
         bot_id: &BotId,
         turn_id: &TurnId,
         started_at: i64,
         partial_text: String,
+        cli_session: Option<FinishedCliSession<'_>>,
     ) {
         let finished_at = self.core.now_ms();
         let duration_ms = (finished_at - started_at).max(0);
@@ -798,6 +794,10 @@ impl TurnEngine {
             else {
                 return;
             };
+            if let Some(last) = items.last() {
+                self.remember_session(bot_id, cli_session, last, finished_at)
+                    .await;
+            }
             if !partial_text.is_empty() {
                 let rev = self.next_revision();
                 self.emit_event(

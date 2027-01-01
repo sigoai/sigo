@@ -1,5 +1,7 @@
 import { createStore, type StoreApi } from "@sigo/state";
 
+import type { BotAttachment } from "../contract.ts";
+
 // What waits in a message field to go with the next message, on every client and for a chat with an agent or with a Bot.
 // Each item uploads as soon as it is added. A tray is no part of a page, so an upload and a message that waits for it go
 // on when the person leaves, for as long as the tray has a destination.
@@ -24,6 +26,8 @@ export interface SavedAs {
   readonly savedAs: string;
   /** What its bytes are, from a destination that takes other files too and has read them. */
   readonly isImage?: boolean | undefined;
+  /** The whole Attachment, from the computer of a Bot. */
+  readonly attachment?: BotAttachment | undefined;
 }
 
 export type UploadResult = SavedAs | UploadProblem;

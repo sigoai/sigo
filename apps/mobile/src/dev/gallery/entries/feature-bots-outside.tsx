@@ -145,6 +145,11 @@ export const outsideGalleryEntries: readonly GalleryEntry[] = [
         label: "state=viaTelegram",
         render: () => (
           <BotOwnerMessage
+            delivery={{ state: "delivered" }}
+            onAction={noop}
+            botId="iris"
+            computerName="MacBook Pro"
+            online
             botName="Iris"
             item={{
               id: "owner",

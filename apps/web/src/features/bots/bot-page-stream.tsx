@@ -30,6 +30,9 @@ export function BotPageStream({
   timelineRef,
   linked,
   items,
+  outgoing,
+  onEditMessage,
+  onRetryCard,
   activeTurn,
   waits,
   failedSummary,
@@ -77,9 +80,11 @@ export function BotPageStream({
   readonly onPick: (idea: string) => void;
   readonly reach: AttachmentReach;
   readonly onChangeModel: () => void;
-} & Pick<WorkCards, "onOpenTask" | "onRequestChanges" | "onOpenPreview" | "onOpenOutside">) {
-  if (shows === "new") return <BotNewConversationPage bot={bot} />;
-  const main = shows !== "side";
+} & Pick<ComponentProps<typeof BotChatTimeline>, "outgoing" | "onEditMessage" | "onRetryCard"> &
+  Pick<WorkCards, "onOpenTask" | "onRequestChanges" | "onOpenPreview" | "onOpenOutside">) {
+  const wrote = outgoing.messages.length > 0;
+  if (shows === "new" && !wrote) return <BotNewConversationPage bot={bot} />;
+  const main = shows === "main" || shows === "first";
   const { has, loading, load } = main ? earlier : NO_EARLIER;
   return (
     <>
@@ -88,13 +93,16 @@ export function BotPageStream({
           {notice}
         </p>
       )}
-      {shows === "first" ? (
+      {shows === "first" && !wrote ? (
         <BotFirstPage bot={bot} onPick={onPick} />
       ) : (
         <BotChatTimeline
           timelineRef={timelineRef}
           linked={linked}
           items={items}
+          outgoing={outgoing}
+          onEditMessage={onEditMessage}
+          onRetryCard={onRetryCard}
           {...(main && { routines })}
           // A Local Task is told in the conversation in which the owner asked for it.
           taskCards={

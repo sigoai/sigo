@@ -1,23 +1,24 @@
 //! Coding-plan CLI subprocess adapters (`claude-agent-sdk`, `codex-app-server`,
-//! `antigravity-acp`), turn supervision deadlines, error classification, and ephemeral loopback
-//! MCP bridge (ADR-0032, ADR-0057, ADR-0072, SIGO-869).
+//! `antigravity-acp`), turn supervision deadlines, error classification, and loopback MCP bridge
+//! (ADR-0032, ADR-0057, ADR-0072, SIGO-869).
 use sigo_types::id::{CliSessionId, ModelId, ToolCallId};
 
 pub(crate) mod antigravity;
 pub(crate) mod claude;
 pub(crate) mod codex;
+pub(crate) mod kept;
 pub(crate) mod launch;
 pub(crate) mod mcp_bridge;
 mod prompt;
+pub(crate) mod session;
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::path::Path;
-use std::time::Duration;
+use std::process::ExitStatus;
 
 use serde_json::Value;
 #[cfg(unix)]
 use sigo_platform::process::{Signal, signal_process_group};
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{mpsc, watch};
 
 use self::antigravity::build_antigravity_args;
@@ -26,9 +27,9 @@ use self::claude::{
     extract_claude_assistant_text,
 };
 use self::codex::build_codex_args;
-use self::launch::{TurnDirectory, provider_command};
 use self::mcp_bridge::{CliMcpBridge, MCP_SERVER_NAME};
 use self::prompt::Prompt;
+use self::session::{CliSession, Launch, SessionEvent};
 use crate::cli_sessions::UsedSessions;
 use crate::turns::provider::{
     ModelToolCall, ProviderFailure, ProviderInvokeRequest, ProviderStepOutcome, ProviderStreamEvent,
@@ -67,6 +68,9 @@ pub fn cli_sees_images(adapter: &str, version: Option<[u32; 3]>) -> bool {
 }
 
 pub(crate) const UNEXPECTED_TOOL: &str = "unexpected_tool";
+/// The process that a session had from an earlier turn is gone, and nothing of this turn was done. The
+/// caller gives the turn to a new session, so no person reads this.
+pub(crate) const SESSION_LOST: &str = "session_lost";
 pub(crate) const STDERR_TAIL_LINES: usize = 20;
 pub(crate) const DISABLED_NATIVE_TOOLS: &str =
     "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,KillShell,Task";
@@ -74,9 +78,6 @@ pub(crate) const DISABLED_NATIVE_TOOLS: &str =
 /// Default deadlines for a coding-plan CLI turn.
 pub(crate) const DEFAULT_FIRST_EVENT_TIMEOUT_MS: u64 = 120_000;
 pub(crate) const DEFAULT_IDLE_TIMEOUT_MS: u64 = 600_000;
-
-/// How long a CLI may still write after the event that ends its turn.
-const LAST_WORDS_MS: u64 = 2_000;
 
 /// Environment overrides used by black-box supervision tests to exercise timeouts deterministically.
 pub(crate) const ENV_CLI_FIRST_EVENT_TIMEOUT_MS: &str = "SIGO_CLI_FIRST_EVENT_TIMEOUT_MS";
@@ -144,31 +145,29 @@ pub(crate) fn is_default_model_placeholder(adapter: &str, model_id: &ModelId) ->
 }
 
 fn build_cli_args(
-    adapter: &str,
-    model_id: &ModelId,
-    effort: Option<&str>,
-    mode_delta: bool,
-    cli_session_id: Option<&CliSessionId>,
+    launch: &Launch,
+    resume: Option<&CliSessionId>,
     mcp_bridge: Option<&CliMcpBridge>,
     prompt: &Prompt,
 ) -> Vec<String> {
-    match adapter {
+    let (model_id, effort) = (&launch.model_id, launch.effort.as_deref());
+    match launch.adapter.as_str() {
         "claude-agent-sdk" => build_claude_args(
             model_id,
             effort,
-            mode_delta,
-            cli_session_id,
+            resume.is_some(),
+            resume,
             mcp_bridge.map(|bridge| bridge.config_path.as_path()),
         ),
         "codex-app-server" => build_codex_args(
             model_id,
             effort,
-            mode_delta,
-            cli_session_id,
+            resume.is_some(),
+            resume,
             mcp_bridge.map(|bridge| bridge.url.as_str()),
             prompt,
         ),
-        _ => build_antigravity_args(model_id, effort, mode_delta, cli_session_id, &prompt.text()),
+        _ => build_antigravity_args(model_id, effort, resume.is_some(), resume, &prompt.text()),
     }
 }
 
@@ -302,26 +301,33 @@ struct CliOutput {
     saw_claude_partial: bool,
     terminal_error: Option<(&'static str, String, bool, Option<i64>)>,
     terminal_done: bool,
+    /// What nobody has read yet.
+    events: VecDeque<ProviderStreamEvent>,
     claude: ClaudeStreamDecoder,
 }
 
 impl CliOutput {
-    /// How long the CLI may take for its next line.
-    fn next_line_within_ms(&self, deadlines: CliTurnDeadlines) -> u64 {
-        if self.terminal_done {
-            LAST_WORDS_MS
-        } else if self.saw_first_content_event {
-            deadlines.idle_ms
-        } else {
-            deadlines.first_event_ms
+    fn say(&mut self, text: &str) {
+        self.accumulated_text.push_str(text);
+        let event = ProviderStreamEvent::TextDelta(text.to_owned());
+        self.events.push_back(event);
+    }
+
+    fn happened(&mut self, event: ProviderStreamEvent) {
+        self.saw_first_content_event = true;
+        match event {
+            ProviderStreamEvent::TextDelta(text) => self.say(&text),
+            event => self.events.push_back(event),
         }
     }
 
-    async fn accept_antigravity(
-        &mut self,
-        obj: &Value,
-        event_tx: &mpsc::Sender<ProviderStreamEvent>,
-    ) -> bool {
+    /// Whether the session holds all of the turn and can take the next one.
+    fn can_go_on(&self, stopped: bool) -> bool {
+        self.captured_session_id.is_some()
+            && (stopped || (self.terminal_done && self.terminal_error.is_none()))
+    }
+
+    fn accept_antigravity(&mut self, obj: &Value) -> bool {
         // Antigravity (`agy --output-format stream-json`) envelope format: `{ event: ... }`.
         if let Some(agy_event) = obj.get("event").and_then(Value::as_str) {
             if agy_event == "step_update" {
@@ -332,10 +338,9 @@ impl CliOutput {
                         && !delta.is_empty()
                     {
                         self.saw_first_content_event = true;
-                        self.accumulated_text.push_str(delta);
+                        self.say(delta);
                     } else if step_type == "thinking" {
-                        self.saw_first_content_event = true;
-                        let _ = event_tx.send(ProviderStreamEvent::Thinking).await;
+                        self.happened(ProviderStreamEvent::Thinking);
                     }
                 }
                 return true;
@@ -356,7 +361,7 @@ impl CliOutput {
                             && let Some(resp_text) = res.get("response").and_then(Value::as_str)
                             && !resp_text.is_empty()
                         {
-                            self.accumulated_text.push_str(resp_text);
+                            self.say(resp_text);
                         }
                         self.usage.observe(res);
                         if let Some(usage) = parse_usage_object(res.get("usage")) {
@@ -394,12 +399,11 @@ impl CliOutput {
         false
     }
 
-    async fn accept_event(
+    fn accept_event(
         &mut self,
         obj: &Value,
         is_claude: bool,
         allowed_tool_names: &HashSet<&str>,
-        event_tx: &mpsc::Sender<ProviderStreamEvent>,
     ) -> bool {
         self.usage.observe(obj);
         let ev_type = obj.get("type").and_then(Value::as_str).unwrap_or("");
@@ -423,19 +427,13 @@ impl CliOutput {
         if is_claude && ev_type == "stream_event" {
             self.saw_claude_partial = true;
             if let Some(ev) = self.claude.take_partial(obj) {
-                self.saw_first_content_event = true;
-                if let ProviderStreamEvent::TextDelta(d) = ev {
-                    self.accumulated_text.push_str(&d);
-                } else {
-                    let _ = event_tx.send(ev).await;
-                }
+                self.happened(ev);
             }
             return true;
         }
         if is_claude && ev_type == "user" {
             for ev in self.claude.take_user(obj) {
-                self.saw_first_content_event = true;
-                let _ = event_tx.send(ev).await;
+                self.happened(ev);
             }
             return true;
         }
@@ -446,7 +444,7 @@ impl CliOutput {
                     && !delta.is_empty()
                 {
                     self.saw_first_content_event = true;
-                    self.accumulated_text.push_str(delta);
+                    self.say(delta);
                 }
             }
             "assistant" => {
@@ -466,26 +464,20 @@ impl CliOutput {
                 }
                 if is_claude {
                     for ev in self.claude.take_assistant(obj) {
-                        self.saw_first_content_event = true;
-                        if let ProviderStreamEvent::TextDelta(d) = ev {
-                            self.accumulated_text.push_str(&d);
-                        } else {
-                            let _ = event_tx.send(ev).await;
-                        }
+                        self.happened(ev);
                     }
                 } else if let Some(text) = extract_claude_assistant_text(obj)
                     && !text.is_empty()
                 {
                     self.saw_first_content_event = true;
-                    self.accumulated_text.push_str(&text);
+                    self.say(&text);
                 }
             }
             "item.started" => {
                 if let Some(item) = obj.get("item")
                     && item.get("type").and_then(Value::as_str) == Some("reasoning")
                 {
-                    self.saw_first_content_event = true;
-                    let _ = event_tx.send(ProviderStreamEvent::Thinking).await;
+                    self.happened(ProviderStreamEvent::Thinking);
                 }
             }
             "item.completed" => {
@@ -495,10 +487,9 @@ impl CliOutput {
                         && let Some(text) = item.get("text").and_then(Value::as_str)
                     {
                         self.saw_first_content_event = true;
-                        self.accumulated_text.push_str(text);
+                        self.say(text);
                     } else if item_type == "reasoning" {
-                        self.saw_first_content_event = true;
-                        let _ = event_tx.send(ProviderStreamEvent::Thinking).await;
+                        self.happened(ProviderStreamEvent::Thinking);
                     }
                 }
             }
@@ -564,7 +555,7 @@ impl CliOutput {
                         && let Some(res_text) = obj.get("result").and_then(Value::as_str)
                         && !res_text.is_empty()
                     {
-                        self.accumulated_text.push_str(res_text);
+                        self.say(res_text);
                     }
                     if let Some(usage) = parse_usage_object(obj.get("usage")) {
                         self.captured_usage = Some(usage);
@@ -620,8 +611,8 @@ fn keep_no_session(adapter: &str, args: &mut Vec<String>) -> std::io::Result<()>
     Ok(())
 }
 
-/// Runs one supervised Coding plan CLI turn (`claude`, `codex`, `agy`), exposing declared tools
-/// through `CliMcpBridge`, enforcing first-event/idle deadlines, and streaming incremental events.
+/// Runs one supervised turn of a Coding plan CLI (`claude`, `codex`, `agy`) and streams its events. It
+/// goes on in the process that the conversation kept from its last turn when that one holds the session.
 pub(crate) async fn invoke_coding_plan_cli(
     req: &ProviderInvokeRequest,
     adapter: &str,
@@ -633,293 +624,99 @@ pub(crate) async fn invoke_coding_plan_cli(
 ) -> ProviderStepOutcome {
     let prompt = tokio::select! {
         _ = cancel_rx.wait_for(|&v| v) => {
-            return ProviderStepOutcome::Aborted { partial_text: String::new() };
+            return ProviderStepOutcome::Aborted { partial_text: String::new(), cli_session_id: None };
         }
         prompt = Prompt::of(req) => prompt,
     };
-    let deadlines = CliTurnDeadlines::from_env();
-    let agent_name = agent_display_name(adapter).to_owned();
-    let agent_label = Path::new(executable_path)
-        .file_name()
-        .and_then(|n| n.to_str())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| agent_default_executable(adapter))
-        .to_owned();
-
-    let start_failed = |err: std::io::Error| {
-        ProviderStepOutcome::Failed(ProviderFailure {
+    let launch = Launch {
+        adapter: adapter.to_owned(),
+        executable_path: executable_path.to_owned(),
+        model_id: model_id.clone(),
+        effort: effort.map(ToOwned::to_owned),
+        tools: req.tools.clone(),
+        persists: req.sessions.is_some(),
+        state_dir: req.state_dir.clone(),
+    };
+    let resume = req
+        .cli_session_id
+        .as_ref()
+        .filter(|id| req.mode_delta && !id.as_str().is_empty());
+    let (mut sessions, kept) = UsedSessions::begin(req.sessions.as_ref(), &launch, resume).await;
+    let mut session = kept.unwrap_or_else(|| CliSession::new(launch));
+    let started = session.start_turn(resume, &prompt, req.mcp_executor.clone());
+    if let Err(err) = started.await {
+        sessions.end(session).await;
+        let (agent_name, agent_label) = agent_names(adapter, executable_path);
+        return ProviderStepOutcome::Failed(ProviderFailure {
             failure_code: "model_error".to_owned(),
             summary: format!("Failed to start {agent_name}: {err}"),
-            agent_name: Some(agent_name.clone()),
-            agent_label: Some(agent_label.clone()),
+            agent_name: Some(agent_name),
+            agent_label: Some(agent_label),
             output_tail: Vec::new(),
             is_quota_exhausted: false,
             resets_at: None,
-        })
-    };
-    let directory = match TurnDirectory::create(&req.state_dir) {
-        Ok(directory) => directory,
-        Err(err) => return start_failed(err),
-    };
-    let mcp_bridge = if req.tools.is_empty() {
-        None
-    } else {
-        match CliMcpBridge::start(req.tools.clone(), req.mcp_executor.clone()).await {
-            Ok(bridge) => Some(bridge),
-            Err(err) => return start_failed(err),
-        }
-    };
-
-    // A later tool event can invalidate the whole answer. Keep text private until finish_done
-    // publishes the verified reply. Progress events can still reach the owner immediately.
-    let allowed_tool_names: HashSet<&str> = req.tools.iter().map(|t| t.name.as_str()).collect();
-    if adapter == "claude-agent-sdk" && !allowed_tool_names.is_empty() {
-        match claude::owner_denials(&allowed_tool_names).await {
-            Ok(denied) if denied.is_empty() => {}
-            Ok(denied) => return start_failed(std::io::Error::other(denied_message(&denied))),
-            Err(err) => return start_failed(err),
-        }
-    }
-    let mut args = build_cli_args(
-        adapter,
-        model_id,
-        effort,
-        req.mode_delta,
-        req.cli_session_id.as_ref(),
-        mcp_bridge.as_ref(),
-        &prompt,
-    );
-
-    if adapter == "codex-app-server"
-        && let Err(err) = codex::write_pictures(&prompt, &directory.0).await
-    {
-        return start_failed(err);
-    }
-
-    if req.sessions.is_none()
-        && let Err(err) = keep_no_session(adapter, &mut args)
-    {
-        return start_failed(err);
-    }
-    let mut cmd = provider_command(executable_path, &args, mcp_bridge.as_ref());
-    if adapter == "claude-agent-sdk" {
-        claude::set_environment(&mut cmd, &directory.0);
-    }
-    let mut child = match cmd.current_dir(&directory.0).spawn() {
-        Ok(c) => c,
-        Err(err) => return start_failed(err),
-    };
-
-    let child_pid = child.id();
-    let mut sessions = UsedSessions::new(req.sessions.as_ref(), adapter);
-    sessions.note(req.cli_session_id.as_ref()).await;
-
-    let input = match adapter {
-        "claude-agent-sdk" => claude::user_message(&prompt),
-        "codex-app-server" => codex::prompt_text(&prompt),
-        _ => String::new(),
-    };
-    // Pictures do not fit into the pipe. Written beside the reading, they hold up neither a stop nor
-    // a deadline when the CLI does not read them.
-    let mut stdin_tasks = tokio::task::JoinSet::new();
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin_tasks.spawn(async move {
-            let _ = stdin.write_all(input.as_bytes()).await;
-            let _ = stdin.shutdown().await;
         });
     }
-
-    let mut stderr_tasks = tokio::task::JoinSet::new();
-    if let Some(stderr) = child.stderr.take() {
-        stderr_tasks.spawn(async move {
-            let mut buf = String::new();
-            let mut reader = BufReader::new(stderr);
-            let _ = reader.read_to_string(&mut buf).await;
-            buf
-        });
-    }
-
-    let stdout = child.stdout.take();
-    let mut output = CliOutput {
-        captured_session_id: req.cli_session_id.clone(),
-        ..CliOutput::default()
-    };
-    let mut aborted = *cancel_rx.borrow();
-    let mut timed_out: Option<(&'static str, String)> = None;
-    let is_claude = adapter == "claude-agent-sdk";
-
-    if aborted {
-        signal_child(child_pid, adapter);
-    }
-
-    if let Some(stdout) = stdout {
-        let mut reader = BufReader::new(stdout);
-        let mut line_buf = Vec::new();
-        loop {
-            line_buf.clear();
-            let wait_ms = output.next_line_within_ms(deadlines);
-            let read_res = tokio::select! {
-                _ = cancel_rx.wait_for(|&v| v), if !aborted => {
-                    aborted = true;
-                    signal_child(child_pid, adapter);
-                    break;
-                }
-                () = tokio::time::sleep(Duration::from_millis(wait_ms)) => {
-                    // The answer is whole. Some CLIs stay for minutes to send reports of their own.
-                    if output.terminal_done {
-                        break;
-                    }
-                    let is_idle = output.saw_first_content_event;
-                    let code = if is_idle { "idle_timeout" } else { "first_event_timeout" };
-                    timed_out = Some((code, deadline_message(is_idle, wait_ms)));
-                    signal_child(child_pid, adapter);
-                    kill_child_group(child_pid);
-                    let _ = child.start_kill();
-                    break;
-                }
-                res = reader.read_until(b'\n', &mut line_buf) => res,
-            };
-            let n = match read_res {
-                Ok(0) | Err(_) => break,
-                Ok(n) => n,
-            };
-            if is_claude && n > MAX_CLAUDE_EVENT_BYTES {
-                output.terminal_error = Some((
-                    "model_error",
-                    "Claude CLI produced an invalid or oversized stream event.".to_owned(),
-                    false,
-                    None,
-                ));
-                let _ = child.start_kill();
-                break;
-            }
-            let line = String::from_utf8_lossy(&line_buf);
-            let trimmed = line.trim();
-            if trimmed.is_empty() {
+    let mut stopped = false;
+    let outcome = loop {
+        let event = tokio::select! {
+            _ = cancel_rx.wait_for(|&v| v), if !stopped => {
+                stopped = true;
+                session.stop();
                 continue;
             }
-            let Ok(obj) = serde_json::from_str::<Value>(trimmed) else {
-                if is_claude {
-                    output.terminal_error = Some((
-                        "model_error",
-                        "Claude CLI produced an invalid or oversized stream event.".to_owned(),
-                        false,
-                        None,
-                    ));
-                    let _ = child.start_kill();
-                    break;
-                }
-                output.saw_first_content_event = true;
-                output.accumulated_text.push_str(trimmed);
-                continue;
-            };
-
-            if let Some(sid) = obj
-                .get("session_id")
-                .or_else(|| obj.get("cliSessionId"))
-                .or_else(|| obj.get("thread_id"))
-                .or_else(|| obj.get("conversation_id"))
-                .and_then(Value::as_str)
-                && !sid.is_empty()
-            {
-                output.captured_session_id = sid.parse().ok();
-                sessions.note(output.captured_session_id.as_ref()).await;
+            event = session.next_event() => event,
+        };
+        match event {
+            SessionEvent::Session(id) => sessions.note(Some(&id)).await,
+            // A later tool event can invalidate the whole answer. Keep text private until finish_done
+            // publishes the verified reply. Other progress reaches the owner immediately.
+            SessionEvent::Progress(ProviderStreamEvent::TextDelta(_)) => {}
+            SessionEvent::Progress(event) => {
+                let _ = event_tx.send(event).await;
             }
-            if unexpected_tool(adapter, &obj, &allowed_tool_names) {
-                output.terminal_error = Some((
-                    UNEXPECTED_TOOL,
-                    "The agent used a tool outside this turn. Choose another model and try again."
-                        .to_owned(),
-                    false,
-                    None,
-                ));
-                kill_child_group(child_pid);
-                let _ = child.start_kill();
-                break;
-            }
-            if output.accept_antigravity(&obj, &event_tx).await {
-                continue;
-            }
-            if !output
-                .accept_event(&obj, is_claude, &allowed_tool_names, &event_tx)
-                .await
-            {
-                let _ = child.start_kill();
-                break;
-            }
+            SessionEvent::Ended(outcome) => break outcome,
         }
-    }
-
-    if is_claude {
-        for ev in output.claude.finish_tools() {
-            let _ = event_tx.send(ev).await;
-        }
-    }
-
-    let wait_timeout = if timed_out.is_some() {
-        Duration::from_millis(500)
-    } else {
-        Duration::from_secs(3)
     };
-    let status = if let Ok(Ok(s)) = tokio::time::timeout(wait_timeout, child.wait()).await {
-        Some(s)
-    } else {
-        kill_child_group(child_pid);
-        let _ = child.start_kill();
-        child.wait().await.ok()
-    };
-
-    let stderr_text = if let Ok(Some(Ok(text))) =
-        tokio::time::timeout(Duration::from_millis(500), stderr_tasks.join_next()).await
-    {
-        text
-    } else {
-        stderr_tasks.abort_all();
-        String::new()
-    };
-
-    if let Some(b) = mcp_bridge {
-        b.close();
-    }
-    sessions.end().await;
-
-    output.finish(
-        req,
-        adapter,
-        CliExit {
-            agent_name,
-            agent_label,
-            stderr_text,
-            exit_code: status.and_then(|s| s.code()),
-            timed_out,
-            aborted: aborted || *cancel_rx.borrow(),
-        },
-    )
+    sessions.end(session).await;
+    outcome
 }
 
+fn agent_names(adapter: &str, executable_path: &str) -> (String, String) {
+    let label = Path::new(executable_path)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| agent_default_executable(adapter));
+    (agent_display_name(adapter).to_owned(), label.to_owned())
+}
+
+/// How a turn ended, beside what the CLI wrote.
+#[derive(Default)]
 struct CliExit {
-    agent_name: String,
-    agent_label: String,
-    stderr_text: String,
-    exit_code: Option<i32>,
+    output_tail: Vec<String>,
+    /// `None` while the process goes on, and when Sigo does not know it.
+    status: Option<ExitStatus>,
     timed_out: Option<(&'static str, String)>,
-    aborted: bool,
+    stopped: bool,
+    /// The process had a turn before this one, and no tool started in this one. So a new session can
+    /// take the turn when it turns out that the process was of no use.
+    can_start_again: bool,
+    /// The next turn can go on in the session.
+    session_stays: bool,
 }
 
 impl CliOutput {
-    fn finish(
-        self,
-        req: &ProviderInvokeRequest,
-        adapter: &str,
-        exit: CliExit,
-    ) -> ProviderStepOutcome {
+    fn finish(self, launch: &Launch, exit: CliExit) -> ProviderStepOutcome {
+        let adapter = launch.adapter.as_str();
+        let (agent_name, agent_label) = agent_names(adapter, &launch.executable_path);
         let CliExit {
-            agent_name,
-            agent_label,
-            stderr_text,
-            exit_code,
+            output_tail,
+            status,
             timed_out,
-            aborted,
+            stopped,
+            can_start_again,
+            session_stays,
         } = exit;
         let CliOutput {
             accumulated_text,
@@ -932,59 +729,54 @@ impl CliOutput {
             terminal_done,
             ..
         } = self;
-        if aborted && !matches!(terminal_error, Some((UNEXPECTED_TOOL, ..))) {
+        if stopped && !matches!(terminal_error, Some((UNEXPECTED_TOOL, ..))) {
             return ProviderStepOutcome::Aborted {
                 partial_text: accumulated_text,
+                cli_session_id: captured_session_id.filter(|_| session_stays),
             };
         }
 
-        let output_tail: Vec<String> = stderr_text
-            .lines()
-            .map(str::trim_end)
-            .filter(|l| !l.is_empty())
-            .rev()
-            .take(STDERR_TAIL_LINES)
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .map(ToOwned::to_owned)
-            .collect();
-
-        if let Some((code, msg)) = timed_out {
-            return ProviderStepOutcome::Failed(ProviderFailure {
+        let failed = |code: &str, summary: String, is_quota_exhausted, resets_at, output_tail| {
+            ProviderStepOutcome::Failed(ProviderFailure {
                 failure_code: code.to_owned(),
-                summary: msg,
-                agent_name: Some(agent_name),
+                summary,
+                agent_name: Some(agent_name.clone()),
                 agent_label: Some(agent_label),
                 output_tail,
-                is_quota_exhausted: false,
-                resets_at: None,
-            });
+                is_quota_exhausted,
+                resets_at,
+            })
+        };
+        // Since its last turn the process can have died, and the owner can have signed in again.
+        let is_stale = match &terminal_error {
+            None => !terminal_done && timed_out.is_none(),
+            Some((code, ..)) => *code == "auth_failed",
+        };
+        if can_start_again && is_stale {
+            let summary = format!("{agent_name} did not go on with its session.");
+            return failed(SESSION_LOST, summary, false, None, output_tail);
+        }
+
+        if let Some((code, msg)) = timed_out {
+            return failed(code, msg, false, None, output_tail);
         }
 
         if let Some((code, msg, is_quota, resets_at)) = terminal_error {
-            return ProviderStepOutcome::Failed(ProviderFailure {
-                failure_code: code.to_owned(),
-                summary: msg,
-                agent_name: Some(agent_name),
-                agent_label: Some(agent_label),
-                output_tail: if code == UNEXPECTED_TOOL {
-                    Vec::new()
-                } else {
-                    output_tail
-                },
-                is_quota_exhausted: is_quota,
-                resets_at,
-            });
+            let output_tail = if code == UNEXPECTED_TOOL {
+                Vec::new()
+            } else {
+                output_tail
+            };
+            return failed(code, msg, is_quota, resets_at, output_tail);
         }
 
-        if !terminal_done && exit_code.is_some_and(|c| c != 0) {
-            let code = exit_code.unwrap_or(1);
+        if !terminal_done && let Some(status) = status.filter(|status| !status.success()) {
             let when = if saw_first_content_event {
                 " mid-answer"
             } else {
                 " before its first reply"
             };
+            let stderr_text = output_tail.join("\n");
             let quota = is_quota_text(&stderr_text);
             let auth = !quota && is_auth_text(&stderr_text);
             let failure_code = if quota {
@@ -994,34 +786,21 @@ impl CliOutput {
             } else {
                 "process_exit"
             };
-            return ProviderStepOutcome::Failed(ProviderFailure {
-                failure_code: failure_code.to_owned(),
-                summary: format!("{agent_name} exited with code {code}{when}."),
-                agent_name: Some(agent_name),
-                agent_label: Some(agent_label),
-                output_tail,
-                is_quota_exhausted: quota,
-                resets_at: None,
-            });
+            let summary = match status.code() {
+                Some(code) => format!("{agent_name} exited with code {code}{when}."),
+                None => format!("{agent_name} was ended{when}."),
+            };
+            return failed(failure_code, summary, quota, None, output_tail);
         }
 
         if !terminal_done && saw_claude_partial {
-            return ProviderStepOutcome::Failed(ProviderFailure {
-                failure_code: "model_error".to_owned(),
-                summary: "Claude CLI stream ended before its result.".to_owned(),
-                agent_name: Some(agent_name),
-                agent_label: Some(agent_label),
-                output_tail,
-                is_quota_exhausted: false,
-                resets_at: None,
-            });
+            let summary = "Claude CLI stream ended before its result.".to_owned();
+            return failed("model_error", summary, false, None, output_tail);
         }
 
         if let Some(ref usage) = captured_usage {
             tracing::debug!(
-                bot_id = %req.bot_id,
                 adapter,
-                mode_delta = req.mode_delta,
                 input_tokens = usage.input,
                 output_tokens = usage.output,
                 cache_read_tokens = ?usage.cache_read,

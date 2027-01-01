@@ -1,9 +1,10 @@
+import type { BotDecisionCardView, BotSummary, LocalTask } from "@sigo/bots/contract";
+import type { FreshStart } from "@sigo/bots/headless";
 /**
  * What the tests of a Bot's pages share: the Bot and its conversation, and the module mocks. `vi.mock` is per file, so
  * each file calls it with a factory from here; this module imports no app code at the top for that reason.
  */
-import type { BotDecisionCardView, BotSummary, LocalTask } from "@sigo/bots/contract";
-import type { FreshStart } from "@sigo/bots/headless";
+import { noOutgoing } from "@sigo/bots/testing";
 import { act, createElement, Fragment, useImperativeHandle, type ReactNode, type Ref } from "react";
 import { vi } from "vitest";
 
@@ -112,6 +113,7 @@ export async function uiMock() {
     import("../ui/infra/confirm-destructive/useConfirmDestructive.ts"),
     import("../ui/infra/sheet/useSheet.ts"),
     import("../ui/patterns/bot-decision-card/BotDecisionCard.tsx"),
+    import("../ui/patterns/bot-message/BotMessage.tsx"),
     import("../ui/patterns/bot-reply/BotReplyNote.tsx"),
     import("../ui/patterns/callout/Callout.tsx"),
     import("../ui/patterns/local-task-rows/LocalTaskRows.tsx"),
@@ -328,14 +330,13 @@ export function botConversation({
     loading: false,
     failure: null,
     retry: vi.fn(),
-    sending: false,
+    outgoing: { ...noOutgoing, say: vi.fn(noOutgoing.say) },
     stopping: false,
     stopTurn: vi.fn(async () => undefined),
     localTasks: noLocalTasks(),
     target: noLocalTasks().target,
     answeringCardId: null,
     previewBusy: false,
-    sendMessage: vi.fn(async () => undefined),
     answerCard: vi.fn<FakeConversation["answerCard"]>(async () => ({ ok: true }) as never),
     replyCard: vi.fn(async () => undefined),
     freshStart,

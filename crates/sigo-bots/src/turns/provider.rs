@@ -23,7 +23,7 @@ use super::http_tools::{HttpApi, StreamedCalls, message_text};
 
 /// Normalized transcript message passed to a model provider.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BrainMessage {
+pub(crate) struct BrainMessage {
     pub role: String,
     pub text: String,
     pub tool_name: Option<String>,
@@ -70,7 +70,7 @@ pub(crate) struct ShownMessage {
 }
 
 /// Tool schema advertised to providers and the ephemeral MCP bridge.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct BrainToolSpec {
     pub name: String,
     pub description: String,
@@ -161,6 +161,8 @@ pub(crate) enum ProviderStepOutcome {
     },
     Aborted {
         partial_text: String,
+        /// The session that holds the turn up to where it was stopped.
+        cli_session_id: Option<CliSessionId>,
     },
     Failed(ProviderFailure),
 }
@@ -274,7 +276,7 @@ pub(crate) async fn invoke_brain_provider(
             effort,
             ..
         } => {
-            invoke_coding_plan_cli(
+            Box::pin(invoke_coding_plan_cli(
                 &req,
                 &adapter,
                 &executable_path,
@@ -282,7 +284,7 @@ pub(crate) async fn invoke_brain_provider(
                 effort.as_deref(),
                 event_tx,
                 cancel_rx,
-            )
+            ))
             .await
         }
         ResolvedBrainTarget::HttpApi {
@@ -354,7 +356,7 @@ async fn invoke_http_provider(
         };
         let shown = tokio::select! {
             _ = cancel_rx.wait_for(|&v| v) => {
-                return ProviderStepOutcome::Aborted { partial_text: String::new() };
+                return ProviderStepOutcome::Aborted { partial_text: String::new(), cli_session_id: None };
             }
             shown = req.shown(message) => shown,
         };
@@ -420,7 +422,7 @@ async fn invoke_http_provider(
         }
         let response = tokio::select! {
             _ = cancel_rx.wait_for(|&v| v) => {
-                return ProviderStepOutcome::Aborted { partial_text: String::new() };
+                return ProviderStepOutcome::Aborted { partial_text: String::new(), cli_session_id: None };
             }
             res = request.send() => match res {
                 Ok(r) => r,
@@ -465,7 +467,7 @@ async fn invoke_http_provider(
         }
         let body_text = tokio::select! {
             _ = cancel_rx.wait_for(|&v| v) => {
-                return ProviderStepOutcome::Aborted { partial_text: String::new() };
+                return ProviderStepOutcome::Aborted { partial_text: String::new(), cli_session_id: None };
             }
             body = response.text() => body.unwrap_or_default(),
         };
@@ -551,7 +553,7 @@ async fn read_answer(
     loop {
         let chunk = tokio::select! {
             _ = cancel_rx.wait_for(|&v| v) => {
-                return ProviderStepOutcome::Aborted { partial_text: text };
+                return ProviderStepOutcome::Aborted { partial_text: text, cli_session_id: None };
             }
             chunk = response.chunk() => chunk,
         };

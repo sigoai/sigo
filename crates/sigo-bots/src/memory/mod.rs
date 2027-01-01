@@ -14,7 +14,7 @@ mod store;
 use std::io;
 
 use sigo_store::StoreError;
-use sigo_types::id::{BotId, ConversationId, TurnId};
+use sigo_types::id::{BotId, ConversationId, MemoryNoteId, TurnId};
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -109,6 +109,14 @@ pub(crate) struct BotMemory {
 fn short_id(prefix: &str) -> String {
     let id = Uuid::new_v4().simple().to_string();
     format!("{prefix}_{}", &id[..16])
+}
+
+#[expect(
+    clippy::expect_used,
+    reason = "the fixed prefix and sixteen hexadecimal digits are a valid ID"
+)]
+fn new_note_id() -> MemoryNoteId {
+    short_id("note").parse().expect("generated ID is valid")
 }
 
 impl BotMemory {
@@ -317,7 +325,7 @@ impl log::Difference {
     fn change(self, created_at: i64) -> MemoryChange {
         MemoryChange {
             id: short_id("mem"),
-            note_id: self.note_id.unwrap_or_else(|| short_id("note")),
+            note_id: self.note_id.unwrap_or_else(new_note_id),
             before: self.before,
             after: self.after,
             removed_lines: None,

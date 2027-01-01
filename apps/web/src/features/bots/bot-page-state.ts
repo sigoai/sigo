@@ -1,7 +1,24 @@
 import { isBotFirstMessageState } from "@sigo/bots/contract";
 
+import type { BotHomeRequest } from "./bot-home-view.ts";
+import type { BotPanelHost } from "./bot-panel-host.ts";
 import type { useBotConversation, useBotLocalTasks } from "./bots-api.ts";
-import type { useBotPageConversation } from "./use-bot-page-conversation.ts";
+import type {
+  BotConversationAddress,
+  useBotPageConversation,
+} from "./use-bot-page-conversation.ts";
+
+export interface BotPageProps {
+  readonly environmentId: string;
+  readonly botId: string;
+  /** The shell that shows the command for Bot home itself, such as the Desktop View menu. */
+  readonly panelHost?: BotPanelHost | undefined;
+  readonly request?: BotHomeRequest | undefined;
+  /** What a link, such as the one in a chat app, asks the person to decide. */
+  readonly decision?: string | undefined;
+  /** Where the shell keeps which conversation is open. Without it the page keeps that itself. */
+  readonly address?: BotConversationAddress | undefined;
+}
 
 /** Nobody wrote to the Bot, and neither a Routine nor a Local Task has something to show. */
 export function isFirstPage(

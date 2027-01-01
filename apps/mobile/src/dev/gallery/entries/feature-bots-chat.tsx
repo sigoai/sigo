@@ -1,5 +1,4 @@
 // Gallery: the bar title and the bottom card of a Bot's chat (IOSBotChat). Nothing here reaches a computer.
-import { createBotConversationStore } from "@sigo/bots/client";
 import type { BotSummary } from "@sigo/bots/contract";
 import { useRef, useState } from "react";
 import { View, type TextInputInstance } from "react-native";
@@ -7,20 +6,13 @@ import { View, type TextInputInstance } from "react-native";
 import { ActivitySummaryBlock } from "../../../bots/bot-chat-activity.tsx";
 import { BotChatComposer, type BotChatComposerProps } from "../../../bots/bot-chat-composer.tsx";
 import { BotTimelineGap } from "../../../bots/bot-chat-timeline.tsx";
-import { BotOwnerMessage, WaitsForRoom } from "../../../bots/bot-owner-message.tsx";
+import { BotOwnerMessage } from "../../../bots/bot-owner-message.tsx";
 import { BotReplyBubble } from "../../../bots/bot-reply-bubble.tsx";
-import { BotSeen } from "../../../bots/bot-seen.tsx";
 import {
   useVoiceDictation,
   type VoiceDictationBackend,
 } from "../../../dictation/voice-dictation.ts";
-import {
-  AgentMark,
-  BotAvatar,
-  BotDecisionCard,
-  LocalTaskRows,
-  PageTitle,
-} from "../../../ui/index.ts";
+import { AgentMark, BotAvatar, BotDecisionCard, LocalTaskRows, PageTitle } from "../../../ui/index.ts";
 import { AfterAnswer } from "../../../ui/patterns/chat-thread/ChatNextStep.tsx";
 import { FIXED_NOW, noop } from "../fixtures.ts";
 import type { GalleryEntry } from "../gallery-types.ts";
@@ -162,17 +154,6 @@ export const botChatGalleryEntry: GalleryEntry = {
   })),
 };
 
-const SEEN = createBotConversationStore("iris");
-SEEN.apply({
-  kind: "part_started",
-  revision: 1,
-  botId: "iris",
-  conversationId: "iris",
-  turnId: "now",
-  startedAt: FIXED_NOW,
-  part: { kind: "status", id: "status", status: "thinking" },
-});
-
 function Mine({
   id,
   text,
@@ -184,7 +165,13 @@ function Mine({
 }) {
   return (
     <BotOwnerMessage
-      withBot={!waits}
+      delivery={
+        waits ? { state: "waiting", for: { kind: "room", newest: true } } : { state: "delivered" }
+      }
+      onAction={noop}
+      botId="iris"
+      computerName="MacBook Pro"
+      online
       botName="Iris"
       item={{
         id,
@@ -201,7 +188,7 @@ function Mine({
   );
 }
 
-/** The two sides of a Bot's conversation (decision 0249), and one that has no room (0272). */
+/** The two sides of a Bot's conversation (decision 0249). */
 export const botConversationGalleryEntry: GalleryEntry = {
   component: "BotReplyBubble",
   states: [
@@ -210,10 +197,7 @@ export const botConversationGalleryEntry: GalleryEntry = {
       render: () => (
         <GalleryAttachments>
           <View className="gap-[24px] px-[20px] pt-4">
-            <View className="gap-[6px]">
-              <Mine id="ask" text="Write the release notes for 0.2.0 from what was merged." waits />
-              <WaitsForRoom />
-            </View>
+            <Mine id="ask" text="Write the release notes for 0.2.0 from what was merged." waits />
             <BotDecisionCard
               botName="Iris"
               currentDeviceLabel="iPhone"
@@ -243,7 +227,7 @@ export const botConversationGalleryEntry: GalleryEntry = {
       ),
     },
     {
-      label: "state=seen",
+      label: "state=sent",
       render: () => (
         <GalleryAttachments>
           <View className="px-[20px]">
@@ -255,7 +239,6 @@ export const botConversationGalleryEntry: GalleryEntry = {
             <BotTimelineGap />
             <View className="gap-[6px]">
               <Mine id="now" text="Now make the checkout page open faster." />
-              <BotSeen conversation={SEEN} turnId="now" />
             </View>
           </View>
         </GalleryAttachments>

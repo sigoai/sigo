@@ -1,6 +1,5 @@
 import { createBotConversationStore } from "@sigo/bots/client";
 import type { BotConversationItem } from "@sigo/bots/contract";
-import { DOMAIN_CODES, DaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
@@ -286,40 +285,6 @@ describe("BotChatScreen (IOSBotChat), the conversation", () => {
     act(() => root.unmount());
   });
 
-  it("says Seen from when the Bot begins until its first word", () => {
-    const asked: BotConversationItem = {
-      kind: "user_message",
-      id: "ask",
-      seq: 9,
-      botId: "iris",
-      conversationId: "iris",
-      turnId: "t1",
-      text: "Look at the payout",
-      createdAt: 2000,
-      source: { kind: "trusted_device" },
-    };
-    const { root } = open({ state: { items: [history, asked], activeTurn: null } });
-    expect(shows(root, "bot-message-seen")).toBe(false);
-
-    const turn = { botId: "iris", conversationId: "iris", turnId: "t1", startedAt: 2000 } as const;
-    const part = (id: string, status: "thinking") => ({ kind: "status", id, status }) as const;
-    act(() =>
-      live.apply({ kind: "part_started", revision: 1, ...turn, part: part("s", "thinking") }),
-    );
-    expect(textOf(byTestID(root, "bot-message-seen"))).toBe("Seen");
-
-    act(() =>
-      live.apply({
-        kind: "part_started",
-        revision: 2,
-        ...turn,
-        part: { kind: "text", id: "reply", text: "On it" },
-      }),
-    );
-    expect(shows(root, "bot-message-seen")).toBe(false);
-    act(() => root.unmount());
-  });
-
   it("shows an answer while it is written, with what the Bot does", () => {
     startLiveTurn();
     const { root } = open({ state: { items: [history], activeTurn: answering } });
@@ -547,14 +512,14 @@ describe("BotChatScreen (IOSBotChat), the message field", () => {
     expect(hint()).toBe("Let go to drop it");
     act(() => mic().onResponderMove({ nativeEvent: { pageY: 500 } }));
     await act(async () => mic().onPressOut());
-    expect(conv.sendMessage).not.toHaveBeenCalled();
+    expect(conv.outgoing.say).not.toHaveBeenCalled();
     expect(field(root).value).toBe("Also open a task for Chrome");
     expect(shows(root, "bot-voice-transcribed-hint")).toBe(true);
     expect(shows(root, "bot-chat-mic")).toBe(true);
     expect(shows(root, "chat-field-send")).toBe(true);
 
     await press(root, "Send");
-    expect(conv.sendMessage).toHaveBeenCalledExactlyOnceWith({
+    expect(conv.outgoing.say).toHaveBeenCalledExactlyOnceWith({
       text: "Also open a task for Chrome",
     });
     expect(shows(root, "bot-voice-transcribed-hint")).toBe(false);
@@ -579,58 +544,10 @@ describe("BotChatScreen (IOSBotChat), the message field", () => {
     show({ ...saved, readOnlySource: "live" }, { online: true });
     expect(shows(root, "bot-chat-connecting")).toBe(false);
     await press(root, "Send");
-    expect(conversation.current.sendMessage).toHaveBeenCalledExactlyOnceWith({
+    expect(conversation.current.outgoing.say).toHaveBeenCalledExactlyOnceWith({
       text: "Hello",
     });
     expect(field(root).value).toBe("");
-    act(() => root.unmount());
-  });
-
-  it("returns a failed message ahead of the newer draft", async () => {
-    const failed = Promise.withResolvers<void>();
-    const sendMessage = vi.fn(() => failed.promise);
-    const { root } = open({ state: { items: [history] }, sendMessage });
-    try {
-      type(root, "First question");
-      await press(root, "Send");
-      expect(sendMessage).toHaveBeenCalledOnce();
-      type(root, "Second question");
-      await act(async () => failed.reject(new Error("Offline")));
-      expect(field(root).value).toBe("First question\nSecond question");
-    } finally {
-      act(() => root.unmount());
-    }
-  });
-
-  it("gives a message back with the reason when it was not sent", async () => {
-    const sendMessage = vi.fn(async () => {
-      throw new Error("Offline");
-    });
-    const { root } = open({ state: { items: [history] }, sendMessage });
-    type(root, "Hello");
-    await press(root, "Send");
-    expect(field(root).value).toBe("Hello");
-    expect(textOf(byTestID(root, "chat-problem"))).toBe(
-      "Not sent. Check your connection and try again.",
-    );
-    act(() => root.unmount());
-  });
-
-  it("gives a message back without a word of its own when the model is not ready: the card says why", async () => {
-    const { root } = open({
-      state: { items: [history] },
-      sendMessage: vi.fn(async () => {
-        throw new DaemonRpcError(
-          StatusCode.FAILED_PRECONDITION,
-          DOMAIN_CODES.MODEL_NOT_READY,
-          "Model is not ready",
-        );
-      }),
-    });
-    type(root, "Hello");
-    await press(root, "Send");
-    expect(field(root).value).toBe("Hello");
-    expect(shows(root, "chat-problem")).toBe(false);
     act(() => root.unmount());
   });
 });

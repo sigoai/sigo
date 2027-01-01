@@ -115,7 +115,15 @@ async function show(
         computerName="Mac mini"
         items={[{ ...item, attachments: now }]}
       >
-        <BotOwnerMessage item={{ ...item, attachments: now }} botName="Iris" />
+        <BotOwnerMessage
+          item={{ ...item, attachments: now }}
+          delivery={{ state: "delivered" }}
+          onAction={vi.fn()}
+          botId="iris"
+          botName="Iris"
+          computerName="Mac mini"
+          online={live}
+        />
       </BotAttachmentsProvider>
     </QueryClientProvider>
   );
@@ -438,6 +446,8 @@ test("a model that cannot see is said once, under the last picture, until the Bo
         onOpenMemory={vi.fn()}
         onUndoMemory={undefined}
         onChangeModel={onChangeModel}
+        onEditMessage={vi.fn()}
+        onRetryCard={vi.fn()}
       />
     </QueryClientProvider>,
   );

@@ -1,3 +1,4 @@
+import { createOutgoingMessages } from "@sigo/bots/client";
 import { BOT_CONVERSATION_PROTOCOL_VERSION } from "@sigo/bots/contract";
 import {
   useBotConversationSubscription,
@@ -156,6 +157,7 @@ function showCards(first: Answer, { onTask = false }: { readonly onTask?: boolea
     if (value instanceof Error) throw value;
     return value;
   };
+  const outgoing = createOutgoingMessages();
   const rpc = createFakeRpcClient(
     ({ method, input }) => {
       if (method === "ListLocalTasks") {
@@ -198,6 +200,7 @@ function showCards(first: Answer, { onTask = false }: { readonly onTask?: boolea
     environmentKey: "env",
     environmentId: "env",
     rpc,
+    outgoing: () => outgoing,
     snapshots: {
       readBots: () => Promise.reject(new Error("offline")),
       readConversation: () => Promise.reject(new Error("offline")),

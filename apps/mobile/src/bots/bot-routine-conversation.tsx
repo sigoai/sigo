@@ -1,13 +1,19 @@
-import { messageOutcome, type BotConversationStore } from "@sigo/bots/client";
+import type { BotConversationStore } from "@sigo/bots/client";
 import {
   botReplyText,
   formatBotRelativeTime,
+  isToldByMessage,
   lastPictureMessage,
+  messageDelivery,
+  messageKey,
+  outgoingDelivery,
+  withOutgoing,
   type BotDecisionCardView,
   type BotDecisionAnswer,
   type BotMessageInput,
 } from "@sigo/bots/contract";
-import { useOwnerConversation, type BotActionTarget } from "@sigo/bots/headless";
+import { messageAct, useOwnerConversation, type BotActionTarget } from "@sigo/bots/headless";
+import { withTextBack } from "@sigo/conversations/client";
 import type { RoutineHit } from "@sigo/routines/contract";
 import { clockTime } from "@sigo/routines/headless";
 import { randomUUID } from "expo-crypto";
@@ -30,7 +36,7 @@ import { BotPictureTray } from "./bot-picture-tray.tsx";
 import { BotReplyBubble } from "./bot-reply-bubble.tsx";
 import { routineTime } from "./bot-routine-list.tsx";
 import { BotSight } from "./bot-sight.tsx";
-import { messageNotSent } from "./use-bot-chat-handlers.ts";
+import { ATTACHMENTS_GONE } from "./use-bot-chat-handlers.ts";
 import { useBotPictures } from "./use-bot-pictures.ts";
 
 export interface RoutineSelection {
@@ -73,7 +79,7 @@ export function BotRoutineConversation({
   readonly problem?: string | undefined;
 }) {
   const { conversationId } = hit;
-  const { content, loading, failed, retry, send, stop } = useOwnerConversation(
+  const { content, loading, failed, retry, outgoing, stop } = useOwnerConversation(
     target,
     bot.id,
     conversation,
@@ -97,18 +103,25 @@ export function BotRoutineConversation({
       : hit.triggerSummary;
   const words = draft.trim();
   const canSend =
-    online &&
-    !blocked &&
-    !!content &&
-    !send.isPending &&
-    !pictures.waiting &&
-    (words !== "" || pictures.some);
+    online && !blocked && !!content && !pictures.waiting && (words !== "" || pictures.some);
 
-  const say = (message: BotMessageInput) =>
-    messageOutcome(send.mutateAsync(message), (error) => {
-      setDraft((current) => current || message.text);
-      setNotSent(messageNotSent(error));
-    });
+  const giveBack = (text: string) => setDraft((current) => withTextBack(current, text));
+  const act = messageAct({
+    outgoing,
+    onEdit: giveBack,
+    onRetryCard: (card) => onAnswer(card, { decision: "retry" }),
+    onChangeModel,
+  });
+  const reach = { botId: bot.id, botName: bot.name, computerName: computer, online };
+
+  async function say(message: BotMessageInput) {
+    const outcome = await outgoing.say(message);
+    if (outcome === "attachments_gone") {
+      giveBack(message.text);
+      setNotSent(ATTACHMENTS_GONE);
+    }
+    return outcome;
+  }
 
   function cardView(card: BotDecisionCardView) {
     return (
@@ -167,13 +180,27 @@ export function BotRoutineConversation({
             />
           )}
           {failed && <Button onPress={retry}>Try loading the conversation again</Button>}
-          {items.map((item) => {
-            if (item.kind === "user_message")
-              return item.turnId === hit.turnId && !item.steered && !item.replyToCardId ? null : (
+          {withOutgoing(items, outgoing.messages).map((item) => {
+            if (item.kind === "outgoing")
+              return (
                 <BotOwnerMessage
                   key={item.id}
+                  item={item.message}
+                  delivery={outgoingDelivery(item.message)}
+                  onAction={(action) => act.outgoing(item.message, action)}
+                  {...reach}
+                />
+              );
+            if (item.kind === "user_message") {
+              const delivery = messageDelivery(item, items, thread);
+              return item.turnId === hit.turnId && !item.steered && !item.replyToCardId ? null : (
+                <BotOwnerMessage
+                  key={messageKey(item)}
                   item={item}
-                  botName={bot.name}
+                  delivery={delivery}
+                  onAction={(action) => act.delivered(delivery, action)}
+                  answering={Boolean(active)}
+                  {...reach}
                   sight={
                     item.id === withPicture && (
                       <BotSight
@@ -188,6 +215,7 @@ export function BotRoutineConversation({
                   }
                 />
               );
+            }
             if (item.kind === "assistant_message")
               return (
                 <View key={item.id} className="gap-1.5">
@@ -209,7 +237,7 @@ export function BotRoutineConversation({
               return <HomeText key={item.id}>{item.text}</HomeText>;
             if (item.kind === "decision_card") {
               const card = thread.find((c) => c.id === item.cardId);
-              return card ? cardView(card) : null;
+              return card && !isToldByMessage(card) ? cardView(card) : null;
             }
             return null;
           })}

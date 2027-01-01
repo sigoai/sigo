@@ -1,15 +1,10 @@
 // A Bot's chat on the phone and the iPad (IOSBotChat board, decisions 0050, 0053 and 0225): the conversation, one card at
 // the bottom with what waits and the message field, and Tasks, About and Settings behind `⋯`.
+import { GONE_CONVERSATION_NOTICE, localTaskHome, workOfConversation } from "@sigo/bots/contract";
 import {
-  GONE_CONVERSATION_NOTICE,
-  isBotFirstMessageState,
-  localTaskHome,
-  workOfConversation,
-} from "@sigo/bots/contract";
-import {
+  asksInCard,
   decisionTarget,
   isTaskAsk,
-  waitingAsks,
   type LocalTaskCard,
   type ReviewChangesRef,
 } from "@sigo/bots/headless";
@@ -23,14 +18,15 @@ import { BotChatComposer } from "./bot-chat-composer.tsx";
 import { BotChatHome } from "./bot-chat-home.tsx";
 import { BotChatFailure, BotChatLoading } from "./bot-chat-loading.tsx";
 import { BotChatNotice, BotChatOverlays } from "./bot-chat-overlays.tsx";
-import type { BotChatScreenProps } from "./bot-chat-props.ts";
-import { BotChatTimeline, botTimelineItems, type BotTimelineItem } from "./bot-chat-timeline.tsx";
+import { isFirstPage, type BotChatScreenProps } from "./bot-chat-props.ts";
+import { BotChatTimeline } from "./bot-chat-timeline.tsx";
 import { botBlock } from "./bot-chat-top.tsx";
 import { BotFirstPage, BotNewConversationPage } from "./bot-first-page.tsx";
 import { BotLendCards, useBotLend } from "./bot-lend-cards.tsx";
 import { BotLocalTaskCards, type LocalTaskCardsHandle } from "./bot-local-task-cards.tsx";
 import { useCodingPlanSignIn } from "./bot-model-section.tsx";
 import { useBotRoutinePages, type RoutineView } from "./bot-routine-page.tsx";
+import { botTimelineItems, type BotTimelineItem } from "./bot-timeline-items.ts";
 import { useConnectorCards } from "./connectors/use-connector-cards.tsx";
 import { useBotChatHandlers } from "./use-bot-chat-handlers.ts";
 import { useBotConversationPage, useShownTask } from "./use-bot-conversation-page.tsx";
@@ -191,17 +187,7 @@ export function BotChatScreen({
     now,
     offline: block === "offline" ? environmentName : undefined,
   });
-  const nobodyWroteYet =
-    !aside &&
-    !routines.hasReports &&
-    !localTasks.failed &&
-    !localTasks.tasks?.length &&
-    isBotFirstMessageState({
-      responsibility: bot?.responsibility,
-      items: state.items,
-      activeTurn,
-      hasEarlierMessages: conv.hasEarlierMessages,
-    });
+  const nobodyWroteYet = !aside && !routines.hasReports && isFirstPage(conv);
   // What is kept from last time cannot say yet whether the decision still waits.
   const linked = decisionTarget(
     routines.linked || (conv.readOnlySource === "snapshot" && online) ? undefined : decision,
@@ -212,11 +198,12 @@ export function BotChatScreen({
   // Each Local Task is shown where the owner asked for it.
   const sideId = conv.open?.kind === "side" ? conv.open.id : undefined;
   const here = workOfConversation(aside ? sideId : bot?.ownerConversationId, localTasks, state);
-  const asks = waitingAsks(conv.cards, here.cards, {
+  const asks = asksInCard(conv.cards, here.cards, {
     answering: activeTurn !== null,
     taskId,
     linked: linked?.key,
   });
+  const wrote = conv.outgoing.messages.length > 0;
   const problemOfAsk = asks[0]?.from === "bot" && problem?.cardId === asks[0].card.id;
 
   const notice = conversationGone ? GONE_CONVERSATION_NOTICE : linked?.notice;
@@ -243,9 +230,9 @@ export function BotChatScreen({
       <View className="flex-1">
         {!bot || conv.loadingConversation ? (
           <BotChatLoading waitingFor={environmentName} onRetry={conv.retry} />
-        ) : conv.open?.kind === "new" ? (
+        ) : conv.open?.kind === "new" && !wrote ? (
           <BotNewConversationPage bot={bot} />
-        ) : nobodyWroteYet ? (
+        ) : nobodyWroteYet && !wrote ? (
           <BotFirstPage bot={bot} onPick={write} />
         ) : (
           <BotChatTimeline
@@ -257,6 +244,7 @@ export function BotChatScreen({
               cardsById,
               activeTurn?.turnId,
               aside ? [] : routines.reports,
+              conv.outgoing.messages,
             )}
             onOpenRoutine={routines.openReport}
             onChangeModel={() => home.open({ page: "model" })}
@@ -268,6 +256,11 @@ export function BotChatScreen({
             onOpenOutside={setOutsideId}
             onOpenMemory={() => home.open({ page: "memory" })}
             onUndoMemory={live ? (receipt) => void handlers.undoMemory(receipt) : undefined}
+            onEditMessage={(text) => {
+              handlers.giveBack(text);
+              write();
+            }}
+            onRetryCard={(card) => void answerCard(card, { decision: "retry" })}
             onOpenTask={openTask}
             taskCards={
               <>
@@ -354,7 +347,8 @@ export function BotChatScreen({
               setAnswered(true);
               void replyCard(cardId, words);
             }}
-            sending={conv.sending}
+            // The first message opens the conversation, and a second one waits for it.
+            sending={conv.open?.kind === "new" && conv.outgoing.sending}
             onStop={activeTurn !== null || conv.stopping ? () => void stop() : undefined}
             stopping={conv.stopping}
             voice={voice}
@@ -368,7 +362,7 @@ export function BotChatScreen({
               ) : undefined
             }
             onJump={
-              timeline.atLatest || nobodyWroteYet || conv.open?.kind === "new"
+              timeline.atLatest || (!wrote && (nobodyWroteYet || conv.open?.kind === "new"))
                 ? undefined
                 : timeline.jumpToLatest
             }
