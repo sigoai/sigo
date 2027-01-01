@@ -8,9 +8,8 @@ import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 
 // SIGO-638: a Bot whose model is not Ready never gets a doomed turn (ADR-0057, decision 0122).
-// A fix card stands above the message field with Send disabled for every readiness, `No model` included (Host daemon
-// tests cover the server refusing a send that adds nothing), and New Bot shows the coding plan Host daemon picks
-// automatically.
+// A fix card stands above the message field for every readiness, `No model` included, a message waits until there is a
+// model (SIGO-1582, decision 0272), and New Bot shows the coding plan Host daemon picks automatically.
 
 const chatShot = (page: Page, state: string) =>
   recordDesignShot(page.locator('main[aria-label$=" session"]'), {
