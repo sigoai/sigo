@@ -132,3 +132,60 @@ it("unsorts the whole tree atomically when an outcome is deleted", async () => {
     "active outcome",
   );
 });
+
+it("protects another member's outcome edit from batch creation Undo", async () => {
+  const { mutate, kernel, projectId, first } = await workspace();
+  const created = await mutate("tasks.createMany", {
+    tasks: [{ id: "root", title: "Check", projectId }],
+  });
+  await kernel.executeMutation({
+    accountId: "bea",
+    mutationId: crypto.randomUUID(),
+    type: "tasks.update",
+    payload: { id: "root", outcomeId: first },
+  });
+  await expect(mutate("tasks.createMany", { undoOperationId: created.mutationId })).rejects.toThrow(
+    "Could not undo.",
+  );
+  expect(
+    await kernel.query({ accountId: "bea", type: "tasks.getContext", payload: { taskId: "root" } }),
+  ).toMatchObject({ task: { projectId, outcomeId: first } });
+});
+
+it("restores the original placement on Board move Undo", async () => {
+  const { mutate, projectId, other, first } = await workspace();
+  await mutate("tasks.create", { id: "root", title: "Check", projectId, outcomeId: first });
+  await mutate("tasks.create", { id: "child", title: "Child", parentTaskId: "root" });
+  const moved = await mutate("tasks.boardMove", { positions: [{ id: "root", projectId: other }] });
+  expect(moved.result).toMatchObject({ tasks: [{ projectId: other, outcomeId: null }] });
+  const result = await mutate("tasks.boardMove", { undoOperationId: moved.mutationId });
+  expect(result.result).toMatchObject({ tasks: [{ projectId, outcomeId: first }] });
+  expect(result.changes).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        entityId: "child",
+        payload: expect.objectContaining({ projectId, outcomeId: first }),
+      }),
+    ]),
+  );
+});
+
+it("rejects Board Undo after another member assigns an outcome in the new Project", async () => {
+  const { mutate, kernel, projectId, other, first } = await workspace();
+  const assigned = crypto.randomUUID();
+  await mutate("projects.addOutcome", { projectId: other, id: assigned, sentence: "Labels print" });
+  await mutate("tasks.create", { id: "root", title: "Check", projectId, outcomeId: first });
+  const moved = await mutate("tasks.boardMove", { positions: [{ id: "root", projectId: other }] });
+  await kernel.executeMutation({
+    accountId: "bea",
+    mutationId: crypto.randomUUID(),
+    type: "tasks.update",
+    payload: { id: "root", outcomeId: assigned },
+  });
+  await expect(mutate("tasks.boardMove", { undoOperationId: moved.mutationId })).rejects.toThrow(
+    "moved",
+  );
+  expect(
+    await kernel.query({ accountId: "bea", type: "tasks.getContext", payload: { taskId: "root" } }),
+  ).toMatchObject({ task: { projectId: other, outcomeId: assigned } });
+});

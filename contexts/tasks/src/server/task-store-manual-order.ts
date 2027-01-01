@@ -199,6 +199,7 @@ function applyBoardMovePositions(
       ...(updated &&
         updated.projectId !== previousProjectId && {
           previousProjectId,
+          previousOutcomeId: previous.outcome_id,
           nextProjectId: updated.projectId,
         }),
       changedLabels,
@@ -275,6 +276,7 @@ function applyBoardMoveUndo(
       previousPriority: priority,
       previousAssignee: assignee,
       previousProjectId: projectId,
+      previousOutcomeId: outcomeId,
     } = position;
     if (
       statusId !== undefined ||
@@ -284,7 +286,7 @@ function applyBoardMoveUndo(
     )
       applyTaskUpdate(
         ctx,
-        { id: position.id, statusId, priority, assignee, projectId },
+        { id: position.id, statusId, priority, assignee, projectId, outcomeId },
         { statusMoves },
       );
     const previous = { statusId, priority, assignee, projectId };

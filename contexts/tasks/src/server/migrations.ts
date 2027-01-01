@@ -13,6 +13,7 @@ import {
   taskLabelRestoreUndoSql,
 } from "./task-label-migration.ts";
 import { migrateTaskManualOrder, normalizeManualOrderKeys } from "./task-manual-order-migration.ts";
+import { migrateTaskOutcomes } from "./task-outcome-migration.ts";
 import { taskRelationsSql } from "./task-relation-migration.ts";
 import { migrateTaskStatuses } from "./task-status-migration.ts";
 import { renameDefaultTaskStatuses } from "./task-status-rename-migration.ts";
@@ -412,5 +413,6 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
         CREATE INDEX task_by_outcome ON tasks(outcome_id) WHERE outcome_id IS NOT NULL;
       `,
     },
+    { version: 46, name: "task_outcome_history_and_undo", sql: migrateTaskOutcomes },
   ],
 };
