@@ -17,57 +17,57 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | reviewer / review / review-writing / review-changes / review-working / review-superseded / review-newer / review-offline / review-teammate / review-unassigned / review-accepted / review-above / review-above-ready / review-includes / planned / assign-bot / blocked / running / question / answered / not-sent / failed / offline / request-changes / changes / accepted / closed / teammate / guest / loading / long / offline-changes / menu / status-menu / label-picker / parent-picker / mark-as / relation-picker / relation-remove / duplicate / history / history-open / history-name / history-name-now / history-restored / slash / convert / co-editing / uploading / deleted / deleted-no-restore / sub-tasks / composer / paste-preview / paste-created / drag-nest / all-done / sub-task-deleted / undo-conflict / comments / comment-writing / comments-unread / comment-arrived / deleted-comment / unassigned / former-member / working / assignee-picker / confirm-unassign / confirm-assign / agent-menu / confirm-end | "reviewer" |
+| `state` | enum | reviewer / review / review-writing / review-changes / review-working / review-superseded / review-newer / review-offline / review-teammate / review-unassigned / review-accepted / review-above / review-above-ready / review-includes / review-accepted-last / review-risks / review-scrolled / review-list-changed / review-picture / title-edit / planned / assign-bot / blocked / running / question / answered / not-sent / failed / offline / request-changes / changes / accepted / closed / teammate / guest / loading / long / offline-changes / menu / status-menu / label-picker / parent-picker / mark-as / relation-picker / relation-remove / duplicate / history / history-open / history-name / history-name-now / history-restored / slash / convert / co-editing / uploading / deleted / deleted-no-restore / sub-tasks / composer / paste-preview / paste-created / drag-nest / all-done / sub-task-deleted / undo-conflict / comments / comment-writing / comments-unread / comment-arrived / unassigned / former-member / working / assignee-picker / confirm-unassign / confirm-assign / agent-menu / confirm-end | "reviewer" |
 | `width` | enum | wide / narrow / small | "wide" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=planned / blocked / running / failed / reviewer / teammate / changes / accepted / offline / menu, platform=desktop, width=wide | desktop | partial | 1 |
-| state=planned / blocked / running / failed / reviewer / teammate / changes / accepted / offline / menu, platform=web, width=wide | web | partial | 1 |
-| state=deleted / guest, platform=desktop, width=wide | desktop | partial | 1 |
-| state=co-editing / slash / uploading, platform=desktop, width=wide | desktop | partial | 1 |
-| state=history, platform=desktop, width=wide | desktop | implemented | 1 |
-| state=deleted / guest, platform=web, width=wide | web | partial | 1 |
-| state=co-editing / slash / uploading, platform=web, width=wide | web | partial | 1 |
-| state=history, platform=web, width=wide | web | implemented | 1 |
-| state=reviewer / running / planned, platform=desktop, width=narrow | desktop | partial | 1 |
-| state=all-done / closed, width=wide / narrow, platform=desktop | desktop | partial | 0 |
-| state=paste-preview / paste-created, width=wide / narrow, platform=desktop | desktop | partial | 2 |
-| state=drag-nest, width=wide / narrow, platform=desktop | desktop | partial | 1 |
-| state=parent-picker, width=wide / narrow, platform=desktop | desktop | partial | 0 |
-| state=mark-as / relation-picker / relation-remove / duplicate, width=wide / narrow, platform=desktop | desktop | partial | 1 |
-| state=undo-conflict, width=wide / narrow, platform=desktop | desktop | partial | 0 |
-| state=sub-task-deleted, width=wide / narrow, platform=desktop | desktop | partial | 0 |
+| state=planned / blocked / running / failed / reviewer / teammate / changes / accepted / offline / menu, platform=desktop, width=wide | desktop | partial | 2 |
+| state=planned / blocked / running / failed / reviewer / teammate / changes / accepted / offline / menu, platform=web, width=wide | web | partial | 2 |
+| state=deleted / guest, platform=desktop, width=wide | desktop | partial | 2 |
+| state=co-editing / slash / uploading, platform=desktop, width=wide | desktop | partial | 2 |
+| state=history, platform=desktop, width=wide | desktop | implemented | 2 |
+| state=deleted / guest, platform=web, width=wide | web | partial | 2 |
+| state=co-editing / slash / uploading, platform=web, width=wide | web | partial | 2 |
+| state=history, platform=web, width=wide | web | implemented | 2 |
+| state=reviewer / running / planned, platform=desktop, width=narrow | desktop | partial | 2 |
+| state=all-done / closed, width=wide / narrow, platform=desktop | desktop | partial | 1 |
+| state=paste-preview / paste-created, width=wide / narrow, platform=desktop | desktop | partial | 3 |
+| state=drag-nest, width=wide / narrow, platform=desktop | desktop | partial | 2 |
+| state=parent-picker, width=wide / narrow, platform=desktop | desktop | partial | 1 |
+| state=mark-as / relation-picker / relation-remove / duplicate, width=wide / narrow, platform=desktop | desktop | partial | 2 |
+| state=undo-conflict, width=wide / narrow, platform=desktop | desktop | partial | 1 |
+| state=sub-task-deleted, width=wide / narrow, platform=desktop | desktop | partial | 1 |
 | state=deleted-no-restore, width=wide / narrow, platform=desktop | desktop | partial | 0 |
-| state=sub-tasks / composer, width=wide / narrow, platform=desktop | desktop | partial | 0 |
-| state=all-done / closed, width=wide / narrow, platform=web | web | partial | 0 |
-| state=paste-preview / paste-created, width=wide / narrow, platform=web | web | partial | 2 |
-| state=drag-nest, width=wide / narrow, platform=web | web | partial | 1 |
-| state=parent-picker, width=wide / narrow, platform=web | web | partial | 0 |
-| state=mark-as / relation-picker / relation-remove / duplicate, width=wide / narrow, platform=web | web | partial | 1 |
-| state=undo-conflict, width=wide / narrow, platform=web | web | partial | 0 |
-| state=sub-task-deleted, width=wide / narrow, platform=web | web | partial | 0 |
+| state=sub-tasks / composer, width=wide / narrow, platform=desktop | desktop | partial | 1 |
+| state=all-done / closed, width=wide / narrow, platform=web | web | partial | 1 |
+| state=paste-preview / paste-created, width=wide / narrow, platform=web | web | partial | 3 |
+| state=drag-nest, width=wide / narrow, platform=web | web | partial | 2 |
+| state=parent-picker, width=wide / narrow, platform=web | web | partial | 1 |
+| state=mark-as / relation-picker / relation-remove / duplicate, width=wide / narrow, platform=web | web | partial | 2 |
+| state=undo-conflict, width=wide / narrow, platform=web | web | partial | 1 |
+| state=sub-task-deleted, width=wide / narrow, platform=web | web | partial | 1 |
 | state=deleted-no-restore, width=wide / narrow, platform=web | web | partial | 0 |
-| state=sub-tasks / composer, width=wide / narrow, platform=web | web | partial | 0 |
+| state=sub-tasks / composer, width=wide / narrow, platform=web | web | partial | 1 |
 | state=label-picker, width=wide / narrow, platform=desktop | desktop | not-started | 0 |
-| state=status-menu, width=wide / narrow, platform=desktop | desktop | partial | 1 |
+| state=status-menu, width=wide / narrow, platform=desktop | desktop | partial | 2 |
 | state=label-picker, width=wide / narrow, platform=web | web | not-started | 0 |
-| state=status-menu, width=wide / narrow, platform=web | web | partial | 1 |
-| state=label-picker, platform=web, width=wide | web | partial | 0 |
-| state=label-picker, platform=desktop, width=wide | desktop | partial | 0 |
+| state=status-menu, width=wide / narrow, platform=web | web | partial | 2 |
+| state=label-picker, platform=web, width=wide | web | partial | 1 |
+| state=label-picker, platform=desktop, width=wide | desktop | partial | 1 |
 | state=assign-bot / question / answered / not-sent / request-changes / loading / long / offline-changes, platform=desktop, width=wide | desktop | not-started | 0 |
 | state=assign-bot / question / answered / not-sent / request-changes / loading / long / offline-changes, platform=web, width=wide | web | not-started | 0 |
 | state=convert, platform=desktop, width=wide | desktop | not-started | 0 |
 | state=convert, platform=web, width=wide | web | not-started | 0 |
 | state=planned / reviewer, platform=desktop, width=small | desktop | not-started | 0 |
 | state=planned / reviewer, platform=web, width=small | web | not-started | 0 |
-| state=comments / comment-writing, platform=desktop, width=wide | desktop | partial | 1 |
+| state=comments / comment-writing, platform=desktop, width=wide | desktop | partial | 2 |
 | state=deleted-comment, platform=desktop, width=wide | desktop | partial | 0 |
-| state=comment-arrived, platform=desktop, width=wide | desktop | partial | 2 |
-| state=comments-unread, platform=desktop, width=wide | desktop | partial | 1 |
-| state=comments / comment-writing, platform=web, width=wide | web | partial | 1 |
+| state=comment-arrived, platform=desktop, width=wide | desktop | partial | 3 |
+| state=comments-unread, platform=desktop, width=wide | desktop | partial | 2 |
+| state=comments / comment-writing, platform=web, width=wide | web | partial | 2 |
 | state=deleted-comment, platform=web, width=wide | web | partial | 0 |
 | state=comment-arrived, platform=web, width=wide | web | partial | 2 |
 | state=comments-unread, platform=web, width=wide | web | partial | 1 |
@@ -85,6 +85,8 @@ Manifest records (`docs/design/manifest.json`):
 | state=review, platform=desktop, width=narrow | desktop | partial | 0 |
 | state=review / review-writing / review-changes / review-working / review-superseded / review-newer / review-offline / review-teammate / review-unassigned / review-accepted / review-above / review-above-ready / review-includes, platform=web, width=wide | web | partial | 0 |
 | state=review, platform=web, width=narrow | web | partial | 0 |
+| state=review-accepted-last / review-risks / review-scrolled / review-list-changed / review-picture / title-edit, platform=desktop, width=wide | desktop | not-started | 0 |
+| state=review-accepted-last / review-risks / review-scrolled / review-list-changed / review-picture / title-edit, platform=web, width=wide | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/export/DeskTaskDetail/`, 2×, not committed):
 
@@ -508,28 +510,55 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=web, state=review-includes, width=wide | light | `DeskTaskDetail/platform-web__state-review-includes__width-wide.light.png` |
 | platform=web, state=review, width=narrow | dark | `DeskTaskDetail/platform-web__state-review__width-narrow.dark.png` |
 | platform=web, state=review, width=narrow | light | `DeskTaskDetail/platform-web__state-review__width-narrow.light.png` |
+| platform=desktop, state=review-accepted-last, width=wide | dark | `DeskTaskDetail/platform-desktop__state-review-accepted-last__width-wide.dark.png` |
+| platform=desktop, state=review-accepted-last, width=wide | light | `DeskTaskDetail/platform-desktop__state-review-accepted-last__width-wide.light.png` |
+| platform=desktop, state=review-risks, width=wide | dark | `DeskTaskDetail/platform-desktop__state-review-risks__width-wide.dark.png` |
+| platform=desktop, state=review-risks, width=wide | light | `DeskTaskDetail/platform-desktop__state-review-risks__width-wide.light.png` |
+| platform=desktop, state=review-scrolled, width=wide | dark | `DeskTaskDetail/platform-desktop__state-review-scrolled__width-wide.dark.png` |
+| platform=desktop, state=review-scrolled, width=wide | light | `DeskTaskDetail/platform-desktop__state-review-scrolled__width-wide.light.png` |
+| platform=desktop, state=review-list-changed, width=wide | dark | `DeskTaskDetail/platform-desktop__state-review-list-changed__width-wide.dark.png` |
+| platform=desktop, state=review-list-changed, width=wide | light | `DeskTaskDetail/platform-desktop__state-review-list-changed__width-wide.light.png` |
+| platform=desktop, state=review-picture, width=wide | dark | `DeskTaskDetail/platform-desktop__state-review-picture__width-wide.dark.png` |
+| platform=desktop, state=review-picture, width=wide | light | `DeskTaskDetail/platform-desktop__state-review-picture__width-wide.light.png` |
+| platform=desktop, state=title-edit, width=wide | dark | `DeskTaskDetail/platform-desktop__state-title-edit__width-wide.dark.png` |
+| platform=desktop, state=title-edit, width=wide | light | `DeskTaskDetail/platform-desktop__state-title-edit__width-wide.light.png` |
+| platform=web, state=review-accepted-last, width=wide | dark | `DeskTaskDetail/platform-web__state-review-accepted-last__width-wide.dark.png` |
+| platform=web, state=review-accepted-last, width=wide | light | `DeskTaskDetail/platform-web__state-review-accepted-last__width-wide.light.png` |
+| platform=web, state=review-risks, width=wide | dark | `DeskTaskDetail/platform-web__state-review-risks__width-wide.dark.png` |
+| platform=web, state=review-risks, width=wide | light | `DeskTaskDetail/platform-web__state-review-risks__width-wide.light.png` |
+| platform=web, state=review-scrolled, width=wide | dark | `DeskTaskDetail/platform-web__state-review-scrolled__width-wide.dark.png` |
+| platform=web, state=review-scrolled, width=wide | light | `DeskTaskDetail/platform-web__state-review-scrolled__width-wide.light.png` |
+| platform=web, state=review-list-changed, width=wide | dark | `DeskTaskDetail/platform-web__state-review-list-changed__width-wide.dark.png` |
+| platform=web, state=review-list-changed, width=wide | light | `DeskTaskDetail/platform-web__state-review-list-changed__width-wide.light.png` |
+| platform=web, state=review-picture, width=wide | dark | `DeskTaskDetail/platform-web__state-review-picture__width-wide.dark.png` |
+| platform=web, state=review-picture, width=wide | light | `DeskTaskDetail/platform-web__state-review-picture__width-wide.light.png` |
+| platform=web, state=title-edit, width=wide | dark | `DeskTaskDetail/platform-web__state-title-edit__width-wide.dark.png` |
+| platform=web, state=title-edit, width=wide | light | `DeskTaskDetail/platform-web__state-title-edit__width-wide.light.png` |
 
 ## Shared components
 
 - **DeskShell** (width={{shellWidth}}, theme={{theme}}, platform={{platform}}, bots=populated, workspaces=shared, workspaces-active=true, inbox={{inbox}})
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{f.who.who}}, letter={{f.who.letter}}, size=18)
 - **AssigneePicker** (theme={{theme}}, state=other, placed=true)
+- **TaskChecklist** (theme={{theme}}, state={{verdicts.state}}, who={{verdicts.who}}, revision={{verdicts.rev}}, guest={{verdicts.guest}}, placed=true)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{r.assignee.who}}, letter={{r.assignee.letter}}, size=18)
-- **TaskResult** (theme={{theme}}, state={{came}}, revision={{cameAs}}, placed=true)
+- **TaskResult** (theme={{theme}}, state={{came}}, who={{cameFrom}}, revision={{cameAs}}, placed=true)
 - **TaskActivity** (theme={{theme}}, state={{talk.state}}, before={{talk.before}}, between={{talk.between}}, after={{talk.after}}, placed=true)
-- **MarkIcon** (theme={{theme}}, platform=desk, who={{next.who.who}}, letter={{next.who.letter}}, size=18)
-- **MarkIcon** (theme={{theme}}, platform=desk, who={{next.target.who}}, letter={{next.target.letter}}, size=18)
-- **MarkIcon** (theme={{theme}}, platform=desk, who={{m.mark.who}}, letter={{m.mark.letter}}, size=16)
 - **MarkIcon** (theme={{theme}}, platform=desk, who={{f.who.who}}, letter={{f.who.letter}}, size=18)
 - **StatusPicker** (theme={{theme}}, state=menu, placed=true)
 - **AssigneePicker** (theme={{theme}}, state=other, placed=true)
 - **LabelPicker** (theme={{theme}}, state=open, labels=Bug,Safari, toggled=Checkout, suggested=Checkout,Accessibility, placed=true)
 - **EarlierVersions** (theme={{theme}}, platform={{platform}}, state={{versions}}, of=task, placed=true, over={{versionsOver}})
+- **MarkIcon** (theme={{theme}}, platform=desk, who={{next.who.who}}, letter={{next.who.letter}}, size=18)
+- **MarkIcon** (theme={{theme}}, platform=desk, who={{next.who.who}}, letter={{next.who.letter}}, size=18)
+- **MarkIcon** (theme={{theme}}, platform=desk, who={{next.target.who}}, letter={{next.target.letter}}, size=18)
+- **MarkIcon** (theme={{theme}}, platform=desk, who={{m.mark.who}}, letter={{m.mark.letter}}, size=16)
+- **Scrollbar** (theme={{theme}}, height=460)
 - **AssigneePicker** (theme={{theme}}, state={{ask}}, placed=true)
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-composer`, `--elevation-composer-focus`, `--elevation-lift`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-diff-`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-diff-`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--label-blue`, `--label-gray`, `--label-green`, `--label-orange`, `--label-red`, `--label-teal`, `--label-violet`, `--label-yellow`, `--line`, `--line-control`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-pane-dim`, `--surface-popover`
+`--accent`, `--danger`, `--elevation-composer`, `--elevation-composer-focus`, `--elevation-lift`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-diff-`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-diff-`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--label-blue`, `--label-gray`, `--label-green`, `--label-orange`, `--label-red`, `--label-teal`, `--label-violet`, `--label-yellow`, `--line`, `--line-control`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-pane-dim`, `--surface-popover`
 
 ## Structure
 
@@ -541,19 +570,23 @@ Only semantic elements, control flow (if / each) and component references are ke
     - button aria-label=“All Tasks of Payments” type=“button”
       - svg
       - “Payments”
-    - if `{{parentTitle}}`
+    - if `{{parent}}`
       - “/”
-      - button type=“button” “{{parentTitle}}”
+      - button aria-label=“{{parent.key}} {{parent.title}}” type=“button” title=“{{parent.title}}” “{{parent.key}}”
     - “/”
     - “{{key}}”
+    - if `{{scrolled}}` “{{title}}”
     - if `{{offlineChanges}}`
       - span role=“status” “Offline. 2 changes will be sent later”
     - if `{{versionsButton}}`
       - button aria-pressed=“{{versionsOver}}” type=“button” “Earlier versions”
     - if `{{hasPage}}`
+      - if `{{position}}` “{{position}}”
       - button aria-label=“Previous Task” type=“button” title=“Previous Task”
         - svg
       - button aria-label=“Next Task” type=“button” title=“Next Task”
+        - svg
+      - button aria-label=“Copy link” type=“button” title=“Copy link”
         - svg
       - button aria-label=“More” aria-expanded=“{{menuOpen}}” type=“button”
         - svg
@@ -576,7 +609,14 @@ Only semantic elements, control flow (if / each) and component references are ke
               - “{{m.name}}”
               - kbd “{{m.key}}”
   - if `{{hasPage}}`
-    - h1 “{{title}}”
+    - h1
+      - “{{title}}”
+      - if `{{titleEdit}}`
+    - if `{{parent}}`
+      - button type=“button”
+        - “Sub-task of”
+        - “{{parent.title}}”
+        - “{{parent.count}}”
     - if `{{picker.rows}}`
       - div role=“dialog” aria-label=“{{picker.name}}”
         - “{{picker.hint}}”
@@ -626,6 +666,7 @@ Only semantic elements, control flow (if / each) and component references are ke
         - “{{aboutBefore}}”
         - if `{{caret}}` “Mei”
         - “{{aboutAfter}}”
+      - h2 “Done when”
       - if `{{convert}}`
         - button aria-label=“More for this list” aria-expanded=“true” type=“button”
           - svg
@@ -633,14 +674,16 @@ Only semantic elements, control flow (if / each) and component references are ke
           - button role=“menuitem” type=“button” “Make 3 sub-tasks”
           - button role=“menuitem” type=“button” “Tick all”
           - button role=“menuitem” type=“button” “Copy”
-      - ul
-        - each `{{done}}` as `d`
-          - li
-            - span role=“checkbox” aria-label=“{{d.text}}” aria-checked=“{{d.on}}”
-              - if `{{d.on}}`
-                - svg
-            - “{{d.text}}”
-            - “{{d.note}}”
+      - if `{{verdicts}}`
+        - component **TaskChecklist**
+      - if `{{boxes}}`
+        - ul
+          - each `{{done}}` as `d`
+            - li
+              - span role=“checkbox” aria-label=“{{d.text}}” aria-checked=“{{d.on}}”
+                - if `{{d.on}}`
+                  - svg
+              - “{{d.text}}”
     - if `{{slash}}`
       - “/”
       - div role=“menu” aria-label=“Insert”
@@ -679,69 +722,13 @@ Only semantic elements, control flow (if / each) and component references are ke
           - each `{{composer.buttons}}` as `b`
             - button type=“button” “{{b.name}}”
           - “{{composer.hint}}”
-    - if `{{result}}`
-      - section aria-label=“Result”
-        - h2 “Result”
-        - ul
-          - li “The pay window opens as soon as the button is pressed”
-          - li “The button works with Enter and Space”
-          - li “One new browser test each for Safari and Chrome”
-        - each `{{shots}}` as `i`
-          - button aria-label=“Open {{i.name}}” type=“button”
-            - if `{{i.plays}}`
-              - svg
-            - “{{i.name}}”
-        - button type=“button”
-          - “View changes”
-          - “6 files”
-          - “+142”
-          - “−38”
     - if `{{came}}`
       - component **TaskResult**
-    - component **TaskActivity**
-    - if `{{arrived}}`
+    - if `{{addSubs}}`
       - button type=“button”
         - svg
-        - “{{arrived}}”
-    - if `{{next}}`
-      - section aria-label=“Next step”
-        - if `{{next.who}}`
-          - header
-            - component **MarkIcon**
-            - “{{next.who.name}}”
-            - “{{next.place}}”
-            - “{{next.time}}”
-        - if `{{next.title}}`
-          - h2 “{{next.title}}”
-        - if `{{next.text}}`
-          - p “{{next.text}}”
-        - if `{{next.field}}` “{{next.field}}”
-        - if `{{next.problem}}`
-          - p role=“alert” “{{next.problem}}”
-        - if `{{next.hasFoot}}`
-          - footer
-            - if `{{next.target}}`
-              - button aria-label=“Assign to {{next.target.name}}” aria-expanded=“{{targetsOpen}}” type=“button”
-                - component **MarkIcon**
-                - “{{next.target.name}}”
-                - svg
-              - “{{next.where}}”
-              - if `{{targets}}`
-                - div role=“menu” aria-label=“Assign to”
-                  - each `{{targets}}` as `m`
-                    - button role=“menuitemradio” aria-checked=“{{m.on}}” type=“button”
-                      - component **MarkIcon**
-                      - “{{m.name}}”
-                      - “{{m.where}}”
-                      - if `{{m.on}}`
-                        - svg
-            - if `{{next.end}}`
-            - each `{{next.buttons}}` as `b`
-              - button type=“button”
-                - “{{b.name}}”
-                - if `{{b.key}}` “{{b.key}}”
-            - if `{{next.quiet}}`
-              - button type=“button” “{{next.quiet}}”
+        - “Add sub-tasks”
+    - component **TaskActivity**
     - if `{{facts}}`
       - aside aria-label=“Facts”
         - each `{{facts}}` as `f`
@@ -759,11 +746,29 @@ Only semantic elements, control flow (if / each) and component references are ke
             - if `{{f.value}}`
               - “{{f.value}}”
               - if `{{f.note}}` “{{f.note}}”
+              - if `{{f.as}}` “{{f.as}}”
             - if `{{f.labels}}`
               - each `{{f.labels}}` as `l` “{{l.name}}”
-          - if `{{f.x}}`
-            - button aria-label=“Remove {{f.value}}” type=“button” title=“Remove”
-              - svg
+        - if `{{related}}`
+          - each `{{related}}` as `g`
+            - section aria-label=“{{g.name}}”
+              - h2
+                - “{{g.name}}”
+                - “{{g.count}}”
+              - ul
+                - each `{{g.rows}}` as `r`
+                  - li
+                    - button type=“button” title=“{{r.key}} {{r.name}}”
+                      - svg role=“img” aria-label=“{{r.s.name}}”
+                      - “{{r.key}}”
+                      - “{{r.name}}”
+                    - if `{{r.x}}`
+                      - button aria-label=“Remove {{r.key}}” type=“button” title=“Remove”
+                        - svg
+              - if `{{g.more}}`
+                - button aria-expanded=“false” type=“button” “{{g.more}}”
+        - if `{{updated}}`
+          - p title=“{{created}}” “{{updated}}”
         - if `{{statusMenu}}`
           - component **StatusPicker**
         - if `{{assigneeMenu}}`
@@ -776,9 +781,74 @@ Only semantic elements, control flow (if / each) and component references are ke
     - if `{{versionsOver}}`
     - if `{{versions}}`
       - component **EarlierVersions**
+    - if `{{next}}`
+    - if `{{arrived}}`
+      - button type=“button”
+        - svg
+        - “{{arrived}}”
+    - if `{{next}}`
+      - section aria-label=“Next step”
+        - if `{{next.row}}`
+          - if `{{next.who}}`
+            - component **MarkIcon**
+          - h2 “{{next.title}}”
+          - if `{{next.text}}`
+            - p “{{next.text}}”
+          - if `{{next.field}}`
+            - p role=“textbox” aria-label=“{{next.title}}” “{{next.field}}”
+          - if `{{next.problem}}`
+            - p role=“alert” “{{next.problem}}”
+          - if `{{next.quiet}}`
+            - button type=“button” “{{next.quiet}}”
+          - each `{{next.buttons}}` as `b`
+            - button type=“button”
+              - “{{b.name}}”
+              - if `{{b.key}}` “{{b.key}}”
+        - if `{{next.tall}}`
+          - if `{{next.who}}`
+            - header
+              - component **MarkIcon**
+              - “{{next.who.name}}”
+              - “{{next.place}}”
+              - “{{next.time}}”
+          - if `{{next.title}}`
+            - h2 “{{next.title}}”
+          - if `{{next.text}}`
+            - p “{{next.text}}”
+          - if `{{next.field}}` “{{next.field}}”
+          - if `{{next.problem}}`
+            - p role=“alert” “{{next.problem}}”
+          - if `{{next.hasFoot}}`
+            - footer
+              - if `{{next.target}}`
+                - button aria-label=“Assign to {{next.target.name}}” aria-expanded=“{{targetsOpen}}” type=“button”
+                  - component **MarkIcon**
+                  - “{{next.target.name}}”
+                  - svg
+                - “{{next.where}}”
+                - if `{{targets}}`
+                  - div role=“menu” aria-label=“Assign to”
+                    - each `{{targets}}` as `m`
+                      - button role=“menuitemradio” aria-checked=“{{m.on}}” type=“button”
+                        - component **MarkIcon**
+                        - “{{m.name}}”
+                        - “{{m.where}}”
+                        - if `{{m.on}}`
+                          - svg
+              - if `{{next.end}}`
+              - each `{{next.buttons}}` as `b`
+                - button type=“button”
+                  - “{{b.name}}”
+                  - if `{{b.key}}` “{{b.key}}”
+              - if `{{next.quiet}}`
+                - button type=“button” “{{next.quiet}}”
+    - if `{{beside}}`
+    - if `{{scrolled}}`
+      - component **Scrollbar**
   - if `{{loading}}`
     - section aria-label=“Loading the Task”
       - each `{{loading}}` as `k`
+      - if `{{beside}}`
   - if `{{blank}}`
     - section aria-label=“{{blank.title}}”
       - h1 “{{blank.title}}”
@@ -799,6 +869,16 @@ Only semantic elements, control flow (if / each) and component references are ke
             - kbd “⌘Z”
       - button aria-label=“Close message” type=“button”
         - svg
+- if `{{viewer}}`
+  - div role=“dialog” aria-label=“{{viewer.name}}, {{viewer.at}}” aria-modal=“true”
+    - “{{viewer.name}}”
+    - “{{viewer.at}}”
+    - button aria-label=“Previous file” type=“button” title=“Previous file”
+      - svg
+    - button aria-label=“Next file” type=“button” title=“Next file”
+      - svg
+    - button aria-label=“Close” type=“button” title=“Close”
+      - svg
 - if `{{ask}}`
   - component **AssigneePicker**
 
@@ -813,12 +893,15 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Earlier versions”
 - “Previous Task”
 - “Next Task”
+- “Copy link”
 - “More”
 - “Mark as”
+- “Sub-task of”
 - “Tasks”
 - “Claude Code on Leen’s MacBook”
 - “End work…”
 - “Mei”
+- “Done when”
 - “More for this list”
 - “This list”
 - “Make 3 sub-tasks”
@@ -831,28 +914,24 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Add sub-task”
 - “Unassigned”
 - “Needs you”
-- “Result”
-- “The pay window opens as soon as the button is pressed”
-- “The button works with Enter and Space”
-- “One new browser test each for Safari and Chrome”
-- “Open {{i.name}}”
-- “View changes”
-- “6 files”
-- “+142”
-- “−38”
+- “Add sub-tasks”
+- “Facts”
+- “{{f.name}}: {{f.value}}”
+- “Remove {{r.key}}”
+- “Remove”
 - “Next step”
 - “Assign to {{next.target.name}}”
 - “Assign to”
-- “Facts”
-- “{{f.name}}: {{f.value}}”
-- “Remove {{f.value}}”
-- “Remove”
 - “Loading the Task”
 - “Your comment was not posted”
 - “Copy text”
 - “Undo”
 - “⌘Z”
 - “Close message”
+- “{{viewer.name}}, {{viewer.at}}”
+- “Previous file”
+- “Next file”
+- “Close”
 
 ### Script (default data and state-switched copy)
 
@@ -915,12 +994,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “The pay window opens within 300 ms in Safari 17”
 - “Chrome and Firefox behave as before”
 - “VoiceOver reads the button label and the price”
+- “The button keeps its width while the pay window loads”
 - “The pay button on the checkout page does not respond to clicks in Safari. Customers on Safari cannot pay.”
 - “It started with the release of December 4 and was first seen by support, who can reproduce it on three devices. Refreshing the page helps once.”
 - “in Safari 17”
-- “Tested”
-- “Needs a check”
-- “Needs your check”
 - “Added”
 - “Removed”
 - “The pay button”
@@ -930,6 +1007,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Safari”
 - “. Customers on Safari cannot pay.”
 - “Refreshing the page helps once.”
+- “Done when”
 - “Iris”
 - “Add a note, or just assign it”
 - “on the Cloud computer”
@@ -939,7 +1017,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “This is a duplicate of PAY-39”
 - “Refund flow for partial captures goes on there.”
 - “Open PAY-39”
-- “is working on the Cloud computer”
+- “Iris is working on the Cloud computer”
 - “Reading src/pay/pay-button.tsx”
 - “Open chat”
 - “Stop”
@@ -953,16 +1031,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “They ran for 10 minutes without an answer. Nothing was changed.”
 - “Try again”
 - “Assign to another…”
-- “cannot be reached”
 - “The cloud computer did not reply”
 - “Iris goes on by itself when it is back. What it did so far is kept.”
-- “is done”
-- “The Safari pay click is fixed”
-- “Safari 17, Chrome and Firefox pass. VoiceOver needs your check.”
-- “Accept”
+- “r1 waits for your review”
 - “Request changes…”
-- “is making your changes”
-- ““Keep the word Pay on the button. VoiceOver should read the price after it.””
+- “Accept”
+- “Iris is making your changes”
+- “Started 2 minutes ago”
 - “Accepted. Merge the pull request to finish”
 - “All 5 checks of #10812 pass, and it fits on main.”
 - “Merge”
@@ -977,22 +1052,20 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Review it myself”
 - “This is how it was on Dec 21”
 - “Leen edited it. Restoring keeps the versions after it.”
-- “Restore this version”
 - “Back to now”
+- “Restore this version”
 - “Nobody has this Task”
 - “Take it yourself, or give it to someone.”
-- “Assign to me”
 - “Assign to…”
+- “Assign to me”
 - “Noor has left Payments”
 - “This Task needs someone who is still here.”
 - “Fix Safari pay click waits for your review”
 - “After it, one sub-task is left.”
 - “Review PAY-41”
-- “Claude Code”
 - “Keep the word Pay on the button. VoiceOver should read the price after it.”
 - “Cancel”
 - “Send”
-- “delivered r2”
 - “r2 waits for your review”
 - “What should change in r2?”
 - “You asked for changes”
@@ -1013,9 +1086,14 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “PAY-40 is still being worked on. Its review includes this result.”
 - “Open PAY-40”
 - “PAY-40 has its result now. Accepting it accepts this one too.”
+- “Next in review: PAY-36 Retry webhook deliveries with backoff”
+- “Undo”
+- “Review next”
+- “J”
+- “Nothing else waits for your review”
 - “Answered on iPhone: Only Safari”
 - “Not sent. The cloud computer did not reply. Choose again to send it.”
-- “gets this and goes on”
+- “What should change in r1?”
 - “All 4 sub-tasks are done”
 - “Tick what is left above, then accept the Task.”
 - “It is the last one.”
@@ -1028,7 +1106,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Claude Code on MacBook Pro”
 - “Claude Code on Leen’s MacBook”
 - “Claude Code on the Cloud computer”
-- “Add”
 - “Unassigned”
 - “Feature”
 - “Checkout”
@@ -1036,6 +1113,18 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Refund”
 - “Bug”
 - “Triage”
+- “PAY-”
+- “Blocked by”
+- “Download the payout report by month”
+- “Blocking”
+- “Audit payout CSV export”
+- “Related to”
+- “Retry webhook deliveries with backoff”
+- “Send payout receipts in the merchant’s language”
+- “Move invoices to the new PDF renderer”
+- “Apple Pay on web checkout”
+- “Reproduce the reports on Safari 16 and 17”
+- “Duplicate of”
 - “Status”
 - “Assignee”
 - “Former member”
@@ -1043,30 +1132,26 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Started”
 - “Reviewer”
 - “Priority”
-- “Due”
+- “Set priority”
+- “Due date”
 - “Dec 29”
+- “Add date”
 - “Project”
+- “Add to project”
 - “Instant payouts”
 - “Payments v2”
+- “as PAY-40”
 - “Labels”
-- “Blocked by”
-- “PAY-39 Refund flow for partial captures”
-- “PAY-30 Download the payout report by month”
-- “Blocking”
-- “PAY-49 Audit payout CSV export”
-- “Related to”
-- “PAY-36 Retry webhook deliveries with backoff”
-- “Duplicate of”
+- “Add label”
 - “Links”
 - “Issue #88”
 - “Pull request #10812”
 - “Duplicate of PAY-39”
+- “Due”
 - “Due Dec 29”
-- “PAY-”
 - “Show an error when the pay window is blocked”
 - “Test on an iPhone with iOS 17”
 - “Ask support to check the November reports”
-- “Reproduce the reports on Safari 16 and 17”
 - “Check the pay window with pop-ups blocked”
 - “Safari 16 Apple Pay sheet fallback”
 - “Support Safari 15”
@@ -1088,6 +1173,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “moved from Todo to Duplicate”
 - “Dec 18”
 - “assigned it to Leen”
+- “Claude Code”
 - “started on Leen’s MacBook”
 - “moved it to In progress”
 - “Dec 12”
@@ -1115,11 +1201,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Sub-task of”
 - “Make it a sub-task of…”
 - “No parent”
-- “Apple Pay on web checkout”
-- “Move invoices to the new PDF renderer”
 - “Blocked by…”
-- “Send payout receipts in the merchant’s language”
-- “Audit payout CSV export”
 - “Waits for this”
 - “Parent of…”
 - “Sub-task of…”
@@ -1134,7 +1216,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Move to”
 - “P”
 - “L”
-- “Due date”
 - “D”
 - “Mark as”
 - “Copy link”
@@ -1153,8 +1234,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Mei deleted Fix Safari pay click just now. Mei or Leen can restore it until Jan 22.”
 - “I will test it on an iPad this afternoon.”
 - “Add an index to the orders table”
-- “Chrome”
-- “Recording, 42 seconds”
+- “Updated just now”
+- “Updated 18m ago”
+- “Created Dec 19 by Mei”
 - “Heading”
 - “M4 3v10M12 3v10M4 8h8”
 - “To-do list”

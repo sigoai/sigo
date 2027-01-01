@@ -8309,6 +8309,15 @@
           "what": "Task detail v1 delivers breadcrumb, inline editable title, collaborative Tiptap 3 + Yjs Description editor (slash menu, interactive checklists, live co-editing carets, image uploads, Earlier versions), Activity system events with collapse and Former member labels, Properties (Status, Priority, Assignee, Due date, Labels, Created, Updated), and More actions (Copy link, Copy ID, Earlier versions, Cancel Task, Delete Task). Post-v1 sections and menu actions (Links, Bot delegation/runs/Reviewer/BotDecisionCard, Subscriptions, Copy branch name, Create related/Make a copy/Move to another Workspace) are omitted.",
           "reason": "Decision 0124 and SIGO-647 scope v1 Task detail to core Task properties, collaborative description, system Activity, and links; Bot delegation, review cards, Sub-tasks, and Relations are deferred past v1.",
           "ticket": "SIGO-647"
+        },
+        {
+          "state": {
+            "state": "planned|blocked|running|failed|reviewer|teammate|changes|accepted|offline|menu",
+            "platform": "desktop",
+            "width": "wide"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
         }
       ]
     },
@@ -8335,6 +8344,15 @@
           "what": "Task detail v1 delivers breadcrumb, inline editable title, collaborative Tiptap 3 + Yjs Description editor (slash menu, interactive checklists, live co-editing carets, image uploads, Earlier versions), Activity system events with collapse and Former member labels, Properties (Status, Priority, Assignee, Due date, Labels, Created, Updated), and More actions (Copy link, Copy ID, Earlier versions, Cancel Task, Delete Task). Post-v1 sections and menu actions (Links, Bot delegation/runs/Reviewer/BotDecisionCard, Subscriptions, Copy branch name, Create related/Make a copy/Move to another Workspace) are omitted.",
           "reason": "Decision 0124 and SIGO-647 scope v1 Task detail to core Task properties, collaborative description, system Activity, and links; Bot delegation, review cards, Sub-tasks, and Relations are deferred past v1.",
           "ticket": "SIGO-647"
+        },
+        {
+          "state": {
+            "state": "planned|blocked|running|failed|reviewer|teammate|changes|accepted|offline|menu",
+            "platform": "web",
+            "width": "wide"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
         }
       ]
     },
@@ -8361,6 +8379,15 @@
           "what": "Deleted Task page, Unassignment history, and Guest plain-text read-only presentation are implemented without post-v1 Bot/Sub-tasks/Relations sections.",
           "reason": "Decision 0124 and SIGO-647 defer Bot delegation, Sub-tasks, and Relations past v1.",
           "ticket": "SIGO-647"
+        },
+        {
+          "state": {
+            "state": "guest",
+            "platform": "desktop",
+            "width": "wide"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
         }
       ]
     },
@@ -8387,6 +8414,15 @@
           "what": "Collaborative Tiptap 3 + Yjs description editor delivers live co-editing carets/selections, `/` slash block insert menu, interactive checklists, authenticated R2 image upload placeholders, and Earlier versions with restore; post-v1 Bot/Sub-tasks/Relations sections on the surrounding detail frame are omitted.",
           "reason": "Decision 0124 and SIGO-647 defer Bot delegation, Sub-tasks, and Relations past v1.",
           "ticket": "SIGO-647"
+        },
+        {
+          "state": {
+            "state": "co-editing|slash|uploading",
+            "platform": "desktop",
+            "width": "wide"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
         }
       ]
     },
@@ -8411,6 +8447,15 @@
           "what": "Shared version previews use the diff fills at 70% opacity at every width.",
           "reason": "With the original fills, light text contrast falls below AA at 4.47:1 for additions and 4.38:1 for deletions. The diff foreground tokens stay unchanged.",
           "ticket": "SIGO-1439"
+        },
+        {
+          "state": {
+            "state": "history",
+            "platform": "desktop",
+            "width": "wide"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
         }
       ]
     },
@@ -8437,6 +8482,15 @@
           "what": "Deleted Task page, Unassignment history, and Guest plain-text read-only presentation are implemented without post-v1 Bot/Sub-tasks/Relations sections.",
           "reason": "Decision 0124 and SIGO-647 defer Bot delegation, Sub-tasks, and Relations past v1.",
           "ticket": "SIGO-647"
+        },
+        {
+          "state": {
+            "state": "guest",
+            "platform": "web",
+            "width": "wide"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
         }
       ]
     },
@@ -8463,6 +8517,15 @@
           "what": "Collaborative Tiptap 3 + Yjs description editor delivers live co-editing carets/selections, `/` slash block insert menu, interactive checklists, authenticated R2 image upload placeholders, and Earlier versions with restore; post-v1 Bot/Sub-tasks/Relations sections on the surrounding detail frame are omitted.",
           "reason": "Decision 0124 and SIGO-647 defer Bot delegation, Sub-tasks, and Relations past v1.",
           "ticket": "SIGO-647"
+        },
+        {
+          "state": {
+            "state": "co-editing|slash|uploading",
+            "platform": "web",
+            "width": "wide"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
         }
       ]
     },
@@ -8487,6 +8550,15 @@
           "what": "Shared version previews use the diff fills at 70% opacity at every width.",
           "reason": "With the original fills, light text contrast falls below AA at 4.47:1 for additions and 4.38:1 for deletions. The diff foreground tokens stay unchanged.",
           "ticket": "SIGO-1439"
+        },
+        {
+          "state": {
+            "state": "history",
+            "platform": "web",
+            "width": "wide"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
         }
       ]
     },
@@ -8513,6 +8585,15 @@
           "what": "Narrow Task detail folds Status, Priority, Assignee, and Due date into interactive property chips (plain text for Guests) and omits post-v1 Sub-tasks, Relations, and Bot delegation/runs/review cards.",
           "reason": "Decision 0124 and SIGO-647 defer Sub-tasks, Relations, and Bot delegation/review cards past v1.",
           "ticket": "SIGO-647"
+        },
+        {
+          "state": {
+            "state": "reviewer|running|planned",
+            "platform": "desktop",
+            "width": "narrow"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
         }
       ]
     },
@@ -8528,7 +8609,18 @@
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
       "fixture": "manual:verify-desktop",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "all-done|closed",
+            "width": "wide|narrow",
+            "platform": "desktop"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -8557,6 +8649,15 @@
           },
           "what": "The Activity list uses a native disclosure control.",
           "reason": "The disclosure keeps the batch summary and ordered Task list in one keyboard-accessible Activity item."
+        },
+        {
+          "state": {
+            "state": "paste-preview|paste-created",
+            "width": "wide|narrow",
+            "platform": "desktop"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
         }
       ]
     },
@@ -8581,6 +8682,15 @@
           "what": "Dragging into a different parent is no longer available.",
           "reason": "ADR-0089 and Design Decision 0155 restrict dragging to reordering siblings. Parent controls handle reparenting.",
           "ticket": "SIGO-1088"
+        },
+        {
+          "state": {
+            "state": "drag-nest",
+            "width": "wide|narrow",
+            "platform": "desktop"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
         }
       ]
     },
@@ -8596,7 +8706,18 @@
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
       "fixture": "manual:verify-desktop",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "parent-picker",
+            "width": "wide|narrow",
+            "platform": "desktop"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -8618,6 +8739,15 @@
           },
           "what": "The page has no card for the next step (`Waiting on PAY-39`, `Open PAY-39`), no Previous and Next buttons, and the picker is the centered one of `Sub-task of...`.",
           "reason": "The next step card comes with delivery and review on the Workspace (ADR-0132, part 3). All pickers for a Task stay one component."
+        },
+        {
+          "state": {
+            "state": "mark-as|relation-picker|relation-remove|duplicate",
+            "width": "wide|narrow",
+            "platform": "desktop"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
         }
       ]
     },
@@ -8633,7 +8763,18 @@
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
       "fixture": "manual:verify-desktop",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "undo-conflict",
+            "width": "wide|narrow",
+            "platform": "desktop"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -8647,7 +8788,18 @@
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
       "fixture": "manual:verify-desktop",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "sub-task-deleted",
+            "width": "wide|narrow",
+            "platform": "desktop"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -8675,7 +8827,18 @@
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
       "fixture": "gallery:task-sub-tasks",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "sub-tasks|composer",
+            "width": "wide|narrow",
+            "platform": "desktop"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -8689,7 +8852,18 @@
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
       "fixture": "e2e:tooling/tests/workspace-task-disposition.spec.ts#Closing parent Tasks on the Web",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "all-done|closed",
+            "width": "wide|narrow",
+            "platform": "web"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -8718,6 +8892,15 @@
           },
           "what": "The Activity list uses a native disclosure control.",
           "reason": "The disclosure keeps the batch summary and ordered Task list in one keyboard-accessible Activity item."
+        },
+        {
+          "state": {
+            "state": "paste-preview|paste-created",
+            "width": "wide|narrow",
+            "platform": "web"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
         }
       ]
     },
@@ -8742,6 +8925,15 @@
           "what": "Dragging into a different parent is no longer available.",
           "reason": "ADR-0089 and Design Decision 0155 restrict dragging to reordering siblings. Parent controls handle reparenting.",
           "ticket": "SIGO-1088"
+        },
+        {
+          "state": {
+            "state": "drag-nest",
+            "width": "wide|narrow",
+            "platform": "web"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
         }
       ]
     },
@@ -8757,7 +8949,18 @@
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
       "fixture": "e2e:tooling/tests/workspace-task-moves.spec.ts#Task parent picker, cross-Project feedback, and Undo",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "parent-picker",
+            "width": "wide|narrow",
+            "platform": "web"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -8779,6 +8982,15 @@
           },
           "what": "The page has no card for the next step (`Waiting on PAY-39`, `Open PAY-39`), no Previous and Next buttons, and the picker is the centered one of `Sub-task of...`.",
           "reason": "The next step card comes with delivery and review on the Workspace (ADR-0132, part 3). All pickers for a Task stay one component."
+        },
+        {
+          "state": {
+            "state": "mark-as|relation-picker|relation-remove|duplicate",
+            "width": "wide|narrow",
+            "platform": "web"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
         }
       ]
     },
@@ -8794,7 +9006,18 @@
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
       "fixture": "e2e:tooling/tests/workspace-task-moves.spec.ts#Task move and guarded Undo reconcile after reconnect",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "undo-conflict",
+            "width": "wide|narrow",
+            "platform": "web"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -8808,7 +9031,18 @@
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
       "fixture": "e2e:tooling/tests/workspace-task-subtree-deletion.spec.ts#deletes a Task subtree, undoes it, and restores it from a descendant",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "sub-task-deleted",
+            "width": "wide|narrow",
+            "platform": "web"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -8836,7 +9070,18 @@
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
       "fixture": "gallery:task-sub-tasks",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "sub-tasks|composer",
+            "width": "wide|narrow",
+            "platform": "web"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -8871,6 +9116,15 @@
           "what": "The Task page opens the shared StatusPicker beside the properties with the Payments status categories, colors, roles, and descriptions. The fixture Task omits the board sample labels, sub-tasks, and other post-v1 detail sections.",
           "reason": "Task labels and post-v1 Task detail sections belong to their own features; this state verifies the status menu placement and contents.",
           "ticket": "SIGO-1079"
+        },
+        {
+          "state": {
+            "state": "status-menu",
+            "width": "wide|narrow",
+            "platform": "desktop"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
         }
       ]
     },
@@ -8907,6 +9161,15 @@
           "what": "The Task page opens the shared StatusPicker beside the properties with the Payments status categories, colors, roles, and descriptions. The fixture Task omits the board sample labels, sub-tasks, and other post-v1 detail sections.",
           "reason": "Task labels and post-v1 Task detail sections belong to their own features; this state verifies the status menu placement and contents.",
           "ticket": "SIGO-1079"
+        },
+        {
+          "state": {
+            "state": "status-menu",
+            "width": "wide|narrow",
+            "platform": "web"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
         }
       ]
     },
@@ -8922,7 +9185,18 @@
         "component": "apps/web/src/features/tasks/task-label-controls.tsx#TaskLabelControls"
       },
       "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Task labels from the list and detail",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "label-picker",
+            "platform": "web",
+            "width": "wide"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -8936,7 +9210,18 @@
         "component": "apps/web/src/features/tasks/task-label-controls.tsx#TaskLabelControls"
       },
       "fixture": "manual:verify-desktop",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "label-picker",
+            "platform": "desktop",
+            "width": "wide"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -9027,6 +9312,15 @@
           "what": "The page has no Result, no next step card with `Accept`, no Bot, and no Links, and the sections above the Activity have the look of Task detail v1.",
           "reason": "Decision 0124 and SIGO-647 defer Bot delegation and review cards past v1. The rule of the card for `Cmd+Enter` has nothing to act on yet; the field keeps the key to itself.",
           "ticket": "SIGO-647"
+        },
+        {
+          "state": {
+            "state": "comments|comment-writing",
+            "platform": "desktop",
+            "width": "wide"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
         }
       ]
     },
@@ -9077,6 +9371,15 @@
           "what": "`new comments` stands 12px above the end of the page.",
           "reason": "The board places it on top of the next step card, which the page does not have yet.",
           "ticket": "SIGO-647"
+        },
+        {
+          "state": {
+            "state": "comment-arrived",
+            "platform": "desktop",
+            "width": "wide"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
         }
       ]
     },
@@ -9103,6 +9406,15 @@
           "what": "The page has no Result, no next step card with `Accept`, no Bot, and no Links, and the sections above the Activity have the look of Task detail v1.",
           "reason": "Decision 0124 and SIGO-647 defer Bot delegation and review cards past v1. The rule of the card for `Cmd+Enter` has nothing to act on yet; the field keeps the key to itself.",
           "ticket": "SIGO-647"
+        },
+        {
+          "state": {
+            "state": "comments-unread",
+            "platform": "desktop",
+            "width": "wide"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
         }
       ]
     },
@@ -9129,6 +9441,15 @@
           "what": "The page has no Result, no next step card with `Accept`, no Bot, and no Links, and the sections above the Activity have the look of Task detail v1.",
           "reason": "Decision 0124 and SIGO-647 defer Bot delegation and review cards past v1. The rule of the card for `Cmd+Enter` has nothing to act on yet; the field keeps the key to itself.",
           "ticket": "SIGO-647"
+        },
+        {
+          "state": {
+            "state": "comments|comment-writing",
+            "platform": "web",
+            "width": "wide"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
         }
       ]
     },
@@ -9179,6 +9500,15 @@
           "what": "`new comments` stands 12px above the end of the page.",
           "reason": "The board places it on top of the next step card, which the page does not have yet.",
           "ticket": "SIGO-647"
+        },
+        {
+          "state": {
+            "state": "comment-arrived",
+            "platform": "web",
+            "width": "wide"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
         }
       ]
     },
@@ -9205,6 +9535,15 @@
           "what": "The page has no Result, no next step card with `Accept`, no Bot, and no Links, and the sections above the Activity have the look of Task detail v1.",
           "reason": "Decision 0124 and SIGO-647 defer Bot delegation and review cards past v1. The rule of the card for `Cmd+Enter` has nothing to act on yet; the field keeps the key to itself.",
           "ticket": "SIGO-647"
+        },
+        {
+          "state": {
+            "state": "comments-unread",
+            "platform": "web",
+            "width": "wide"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
         }
       ]
     },
@@ -9229,6 +9568,15 @@
           "what": "The detail pane shows the Assignee property, Task history and Former member labels. A departure leaves a live Task unassigned.",
           "reason": "The shared Workspace shell owns the layout. The Service clears live assignments on departure. The Activity keeps the historical member name.",
           "ticket": "SIGO-1396"
+        },
+        {
+          "state": {
+            "state": "unassigned|former-member|assignee-picker",
+            "platform": "desktop",
+            "width": "wide|narrow"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
         }
       ]
     },
@@ -9253,6 +9601,15 @@
           "what": "The Agent row follows Assignee. The narrow layout uses a compact elapsed time. The shared Workspace shell and live Task details differ from the sample.",
           "reason": "The Web page uses its existing property order, Activity timeline, and Workspace navigation.",
           "ticket": "SIGO-1401"
+        },
+        {
+          "state": {
+            "state": "working|confirm-unassign|confirm-assign|agent-menu|confirm-end",
+            "platform": "desktop",
+            "width": "wide|narrow"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
         }
       ]
     },
@@ -9277,6 +9634,15 @@
           "what": "The detail pane shows the Assignee property, Task history and Former member labels. A departure leaves a live Task unassigned.",
           "reason": "The shared Workspace shell owns the layout. The Service clears live assignments on departure. The Activity keeps the historical member name.",
           "ticket": "SIGO-1396"
+        },
+        {
+          "state": {
+            "state": "unassigned|former-member|assignee-picker",
+            "platform": "web",
+            "width": "wide|narrow"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
         }
       ]
     },
@@ -9301,6 +9667,15 @@
           "what": "The Agent row follows Assignee. The narrow layout uses a compact elapsed time. The shared Workspace shell and live Task details differ from the sample.",
           "reason": "The Web page uses its existing property order, Activity timeline, and Workspace navigation.",
           "ticket": "SIGO-1401"
+        },
+        {
+          "state": {
+            "state": "working|confirm-unassign|confirm-assign|agent-menu|confirm-end",
+            "platform": "web",
+            "width": "wide|narrow"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
         }
       ]
     },
@@ -19314,7 +19689,18 @@
         "component": "apps/web/src/features/tasks/task-detail-collab-shell.tsx#TaskDetailCollabShell"
       },
       "status": "implemented",
-      "fixture": "manual:verify-desktop"
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "history-open|history-name|history-name-now|history-restored",
+            "platform": "desktop",
+            "width": "wide"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -19328,7 +19714,18 @@
         "component": "apps/web/src/features/tasks/task-detail-collab-shell.tsx#TaskDetailCollabShell"
       },
       "status": "implemented",
-      "fixture": "manual:verify-desktop"
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "history",
+            "platform": "desktop",
+            "width": "narrow"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -19342,7 +19739,18 @@
         "component": "apps/web/src/features/tasks/task-detail-collab-shell.tsx#TaskDetailCollabShell"
       },
       "status": "implemented",
-      "fixture": "manual:verify-desktop"
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "history|history-open",
+            "platform": "desktop",
+            "width": "small"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
+        }
+      ]
     },
     {
       "board": "DeskProjectDetail",
@@ -19430,7 +19838,18 @@
         "component": "apps/web/src/features/tasks/task-detail-collab-shell.tsx#TaskDetailCollabShell"
       },
       "status": "implemented",
-      "fixture": "e2e:tooling/tests/workspace-task-collab.spec.ts#supports / slash menu + checklist markdown, live co-editing carets, local-only Cmd+Z vs outside Cmd+Z, offline auto-merge, pasted image + 404 gate, Earlier versions + restore, and 512 KB cap"
+      "fixture": "e2e:tooling/tests/workspace-task-collab.spec.ts#supports / slash menu + checklist markdown, live co-editing carets, local-only Cmd+Z vs outside Cmd+Z, offline auto-merge, pasted image + 404 gate, Earlier versions + restore, and 512 KB cap",
+      "exceptions": [
+        {
+          "state": {
+            "state": "history-open|history-name|history-name-now|history-restored",
+            "platform": "web",
+            "width": "wide"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -19444,7 +19863,18 @@
         "component": "apps/web/src/features/tasks/task-detail-collab-shell.tsx#TaskDetailCollabShell"
       },
       "status": "implemented",
-      "fixture": "e2e:tooling/tests/workspace-task-collab.spec.ts#supports / slash menu + checklist markdown, live co-editing carets, local-only Cmd+Z vs outside Cmd+Z, offline auto-merge, pasted image + 404 gate, Earlier versions + restore, and 512 KB cap"
+      "fixture": "e2e:tooling/tests/workspace-task-collab.spec.ts#supports / slash menu + checklist markdown, live co-editing carets, local-only Cmd+Z vs outside Cmd+Z, offline auto-merge, pasted image + 404 gate, Earlier versions + restore, and 512 KB cap",
+      "exceptions": [
+        {
+          "state": {
+            "state": "history",
+            "platform": "web",
+            "width": "narrow"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -19458,7 +19888,18 @@
         "component": "apps/web/src/features/tasks/task-detail-collab-shell.tsx#TaskDetailCollabShell"
       },
       "status": "implemented",
-      "fixture": "e2e:tooling/tests/workspace-task-collab.spec.ts#supports / slash menu + checklist markdown, live co-editing carets, local-only Cmd+Z vs outside Cmd+Z, offline auto-merge, pasted image + 404 gate, Earlier versions + restore, and 512 KB cap"
+      "fixture": "e2e:tooling/tests/workspace-task-collab.spec.ts#supports / slash menu + checklist markdown, live co-editing carets, local-only Cmd+Z vs outside Cmd+Z, offline auto-merge, pasted image + 404 gate, Earlier versions + restore, and 512 KB cap",
+      "exceptions": [
+        {
+          "state": {
+            "state": "history|history-open",
+            "platform": "web",
+            "width": "small"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
+        }
+      ]
     },
     {
       "board": "DeskProjectDetail",
@@ -21915,10 +22356,10 @@
       "exceptions": [
         {
           "state": {
-            "state": "earlier"
+            "state": "waiting|files|earlier|changes|accepted|long|bare|list-changed|not-recorded"
           },
-          "what": "An open earlier revision shows its findings, checks and files whole. The board shows how many items were met.",
-          "reason": "Someone who opens it compares it with the newest one, and the count alone does not say what changed."
+          "what": "The Result repeats the checklist with its verdicts, lists the checks that passed one by one above smaller pictures, and has the heading `What Sigo recorded` over the branch and the changed files on two lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
         }
       ]
     },
@@ -21934,7 +22375,36 @@
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
       "fixture": "manual:verify-desktop",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "review|review-writing|review-changes|review-working|review-superseded|review-newer|review-offline|review-teammate|review-unassigned|review-accepted",
+            "platform": "desktop",
+            "width": "wide"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
+        },
+        {
+          "state": {
+            "state": "review|review-writing|review-changes|review-working|review-superseded|review-newer|review-offline|review-teammate|review-unassigned|review-accepted",
+            "platform": "desktop",
+            "width": "wide"
+          },
+          "what": "The verdicts of the agent stand in the Result, those that are not met or not verified first, and the description keeps its checkboxes.",
+          "reason": "Design Decision 0273 puts each verdict beside the words it answers. The code follows."
+        },
+        {
+          "state": {
+            "state": "review-accepted",
+            "platform": "desktop",
+            "width": "wide"
+          },
+          "what": "After Accept the card goes. There is no `Undo` and no `Review next`.",
+          "reason": "The Service refuses a decision on a closed Task. `Undo` needs a withdrawal of the decision that is recorded and synced (Design Decision 0273)."
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -21948,7 +22418,27 @@
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
       "fixture": "manual:verify-desktop",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "review",
+            "platform": "desktop",
+            "width": "narrow"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
+        },
+        {
+          "state": {
+            "state": "review",
+            "platform": "desktop",
+            "width": "narrow"
+          },
+          "what": "The verdicts of the agent stand in the Result, those that are not met or not verified first, and the description keeps its checkboxes.",
+          "reason": "Design Decision 0273 puts each verdict beside the words it answers. The code follows."
+        }
+      ]
     },
     {
       "board": "TaskResult",
@@ -21964,10 +22454,10 @@
       "exceptions": [
         {
           "state": {
-            "state": "earlier"
+            "state": "waiting|files|earlier|changes|accepted|long|bare|list-changed|not-recorded"
           },
-          "what": "An open earlier revision shows its findings, checks and files whole. The board shows how many items were met.",
-          "reason": "Someone who opens it compares it with the newest one, and the count alone does not say what changed."
+          "what": "The Result repeats the checklist with its verdicts, lists the checks that passed one by one above smaller pictures, and has the heading `What Sigo recorded` over the branch and the changed files on two lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
         }
       ]
     },
@@ -21983,7 +22473,36 @@
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
       "fixture": "e2e:tooling/tests/workspace-task-review.spec.ts#the person who has the Task reviews what an agent delivered",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "review|review-writing|review-changes|review-working|review-superseded|review-newer|review-offline|review-teammate|review-unassigned|review-accepted",
+            "platform": "web",
+            "width": "wide"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
+        },
+        {
+          "state": {
+            "state": "review|review-writing|review-changes|review-working|review-superseded|review-newer|review-offline|review-teammate|review-unassigned|review-accepted",
+            "platform": "web",
+            "width": "wide"
+          },
+          "what": "The verdicts of the agent stand in the Result, those that are not met or not verified first, and the description keeps its checkboxes.",
+          "reason": "Design Decision 0273 puts each verdict beside the words it answers. The code follows."
+        },
+        {
+          "state": {
+            "state": "review-accepted",
+            "platform": "web",
+            "width": "wide"
+          },
+          "what": "After Accept the card goes. There is no `Undo` and no `Review next`.",
+          "reason": "The Service refuses a decision on a closed Task. `Undo` needs a withdrawal of the decision that is recorded and synced (Design Decision 0273)."
+        }
+      ]
     },
     {
       "board": "DeskTaskDetail",
@@ -21997,7 +22516,27 @@
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
       "fixture": "e2e:tooling/tests/workspace-task-review.spec.ts#the person who has the Task reviews what an agent delivered",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "review",
+            "platform": "web",
+            "width": "narrow"
+          },
+          "what": "The page follows decisions 0066 and 0067: text at 14/22 in a narrower column that scrolls beside the facts, the next step as a taller card with its own room below the text, the title of the parent in the header, no position in the list, no title in the header after scrolling, empty facts as `Add`, and related Tasks on several lines.",
+          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
+        },
+        {
+          "state": {
+            "state": "review",
+            "platform": "web",
+            "width": "narrow"
+          },
+          "what": "The verdicts of the agent stand in the Result, those that are not met or not verified first, and the description keeps its checkboxes.",
+          "reason": "Design Decision 0273 puts each verdict beside the words it answers. The code follows."
+        }
+      ]
     },
     {
       "board": "DeskWorkspaceWaiting",
@@ -22851,6 +23390,14 @@
         "state": "writing|stopped|withdrawn",
         "width": "wide",
         "fresh": "none"
+      }
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "review-accepted-last|review-risks|review-scrolled|review-list-changed|review-picture|title-edit",
+        "platform": "desktop",
+        "width": "wide"
       },
       "platform": "desktop",
       "target": {},
@@ -22975,6 +23522,12 @@
         "state": "withdrawn",
         "width": "narrow",
         "fresh": "none"
+      }
+    },
+    {
+      "board": "TaskResult",
+      "state": {
+        "state": "checks|risks"
       },
       "platform": "desktop",
       "target": {},
@@ -23105,6 +23658,15 @@
       "status": "not-started"
     },
     {
+      "board": "TaskChecklist",
+      "state": {
+        "state": "answered|opened|risks|ticked|changed|earlier"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "DeskBotChat",
       "state": {
         "platform": "web",
@@ -23223,6 +23785,14 @@
         "state": "withdrawn",
         "width": "narrow",
         "fresh": "none"
+      }
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "review-accepted-last|review-risks|review-scrolled|review-list-changed|review-picture|title-edit",
+        "platform": "web",
+        "width": "wide"
       },
       "platform": "web",
       "target": {},
@@ -23344,6 +23914,15 @@
       "status": "not-started"
     },
     {
+      "board": "TaskResult",
+      "state": {
+        "state": "checks|risks"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "IOSBotChat",
       "state": {
         "platform": "ios",
@@ -23564,6 +24143,15 @@
       },
       "status": "partial",
       "fixture": "manual:verify-mobile"
+    },
+    {
+      "board": "TaskChecklist",
+      "state": {
+        "state": "answered|opened|risks|ticked|changed|earlier"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
     }
   ]
 }

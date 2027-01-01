@@ -23,7 +23,9 @@ What came of a Task that a person supervises: its Delivery revisions, the newest
 
 ## States
 
-- `state`: waiting / files / earlier / changes / accepted / long / bare / list-changed / not-recorded
+- `state`: waiting / checks / files / earlier / changes / accepted / risks / long / bare / list-changed / not-recorded
+
+The board follows [Design Decision 0273](../../../../../docs/design/decisions/0273-the-task-page-answers-each-item-once.md), which the code does not do yet: the verdicts move to the description, and `checks` and `risks` are new. In `checks` the checks that passed are open, in `risks` one failed.
 
 `waiting`, `changes` and `accepted` are the decision about the newest revision. In `files` and `earlier` a row is open. `long` has many items and a failed check, `bare` only a summary. In `list-changed` the checklist is another one than the agent answered, and the items stay as it was given them. In `not-recorded` the agent did not work in a Git repository, or Sigo could not read it.
 
@@ -35,6 +37,7 @@ What came of a Task that a person supervises: its Delivery revisions, the newest
 | `revision` | `deliveries[0].revision`     | Written as `r2`                                                           |
 | none       | `roster`, `currentAccountId` | Names whoever decided: `you`, the name of today, or the one saved with it |
 | none       | `workspaceId`                | Addresses the files, which are read with the credential of the Account    |
+| `who`      | `deliveries[0].agentName`    | The mark and the name of the agent or Bot that delivered                  |
 | `placed`   | none                         | The page places it; only the board draws a stage                          |
 
 ## Tokens
