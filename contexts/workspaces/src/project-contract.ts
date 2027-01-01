@@ -265,23 +265,26 @@ export const workspaceProjectSchema: z.ZodType<WorkspaceProject> = projectRecord
   })
   .transform((project) => ({ ...project, shortId: project.shortId ?? projectShortId(project.id) }));
 
+const projectEventKinds = [
+  "outcome_met",
+  "outcome_reopened",
+  "outcome_updated",
+  "outcome_moved",
+  "outcome_deleted",
+  "outcome_added",
+  "status",
+  "lead",
+  "target_date",
+  "name",
+  "repositories",
+  "deleted",
+  "restored",
+] as const;
+
 export type ProjectEvent = {
   id: string;
   projectId: string;
-  kind:
-    | "outcome_met"
-    | "outcome_reopened"
-    | "outcome_updated"
-    | "outcome_moved"
-    | "outcome_deleted"
-    | "outcome_added"
-    | "status"
-    | "lead"
-    | "target_date"
-    | "name"
-    | "repositories"
-    | "deleted"
-    | "restored";
+  kind: (typeof projectEventKinds)[number];
   actorAccountId: string | null;
   actorName: string | null;
   /** System lead-clear events keep the former lead's name here, with their Account ID as fallback. */
@@ -295,21 +298,7 @@ export type ProjectEvent = {
 export const projectEventSchema: z.ZodType<ProjectEvent> = z.object({
   id: z.uuid(),
   projectId: z.uuid(),
-  kind: z.enum([
-    "outcome_met",
-    "outcome_reopened",
-    "outcome_updated",
-    "outcome_moved",
-    "outcome_deleted",
-    "outcome_added",
-    "status",
-    "lead",
-    "target_date",
-    "name",
-    "repositories",
-    "deleted",
-    "restored",
-  ]),
+  kind: z.enum(projectEventKinds),
   actorAccountId: projectAccountIdSchema.nullable(),
   actorName: z.string().nullable(),
   fromValue: z.string().nullable(),
