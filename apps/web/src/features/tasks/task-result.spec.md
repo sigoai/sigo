@@ -5,7 +5,7 @@ component: apps/web/src/features/tasks/task-result.tsx#TaskResult
 
 # TaskResult
 
-What came of a Task that a person supervises: its Delivery revisions, the newest open and the earlier ones as lines below it. Board [TaskResult](../../../../../docs/design/TaskResult.dc.html), decided in [Design Decision 0067](../../../../../docs/design/decisions/0067-task-responsibility-and-review.md) and [ADR-0132](../../../../../docs/adr/0132-coding-agents-work-on-workspace-tasks.md). `TaskDetailView` places it between the sub-tasks and the Activity. The decision itself is in `TaskReviewCard`, below what is read.
+What came of a Task that a person supervises: its Delivery revisions, the newest open and the earlier ones as lines below it. Board [TaskResult](../../../../../docs/design/TaskResult.dc.html), decided in [Design Decision 0067](../../../../../docs/design/decisions/0067-delivery-and-review.md) and [ADR-0132](../../../../../docs/adr/0132-sigo-is-built-with-sigo-tasks.md). `TaskDetailView` places it between the sub-tasks and the Activity. The decision itself is in `TaskReviewCard`, below what is read.
 
 ## Structure
 

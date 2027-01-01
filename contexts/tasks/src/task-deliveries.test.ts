@@ -168,7 +168,7 @@ it("what the report may not hold is refused", async () => {
     { findings: [{ item: "It opens", finding: "not_met", note: "" }] },
     { checks: [{ name: "ci", result: "passed", url: "file:///etc/passwd" }] },
     { pullRequest: "sigo://task/1" },
-    { directory: "/Users/leen/secret" },
+    { directory: "/Users/ada/secret" },
   ])
     await expect(at.deliver("one", more)).rejects.toMatchObject({ code: "INVALID_MUTATION" });
 });
