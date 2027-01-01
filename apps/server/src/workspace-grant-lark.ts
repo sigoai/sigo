@@ -34,7 +34,7 @@ type Change =
   | Replacement
   | { action: "remove"; connection: string; time: number }
   | { owner: string; action: "disable"; connection: string }
-  | { owner: string; pending: string[] }
+  | { owner: string; pending: string[]; automatic?: true }
   | { owner: string; autoJoin: boolean }
   | { accountId: string; time: number };
 
@@ -125,7 +125,11 @@ async function plan(
     )
       return;
     return {
-      verification: { connectionId: binding.connectionId, enabledAt: now },
+      verification: {
+        connectionId: binding.connectionId,
+        enabledAt: now,
+        ...(change.automatic && { autoJoin: true as const }),
+      },
       members: people
         .filter((p) => p.verified)
         .map((p) => ({ accountId: p.accountId, verifiedAt: now })),

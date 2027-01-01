@@ -1,6 +1,6 @@
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 
@@ -61,7 +61,10 @@ test("Desktop opens the Workspace's Lark settings in a browser and refreshes on 
   expect(refresh).toHaveBeenCalledOnce();
 });
 
-async function confirmCompany(error?: "expired" | "identity_taken" | "sign_in_again") {
+async function confirmCompany(
+  error?: "expired" | "identity_taken" | "sign_in_again",
+  { autoJoin = true, joined = true } = {},
+) {
   const user = userEvent.setup();
   const origin = "https://sigo.example.test";
   const callback = origin + "/api/auth/callback/lark";
@@ -87,23 +90,25 @@ async function confirmCompany(error?: "expired" | "identity_taken" | "sign_in_ag
             },
             { status: 409 },
           )
-        : Response.json({ saved: true });
+        : Response.json({ saved: true, ...(autoJoin && { autoJoin: joined }) });
     }
     if (request.method === "DELETE") return Response.json({ cancelled: true });
     return Response.json({ status: "company", company: null, error: null });
   });
   const refresh = vi.fn();
-  render(
-    <QueryClientProvider client={createTestQueryClient()}>
+  const client = createTestQueryClient();
+  const view = (app: { appId: string; company: string } | null) => (
+    <QueryClientProvider client={client}>
       <WorkspaceLarkSettings
         transport={{ origin, fetch }}
         id="payments"
         name="Payments"
-        settings={{ callback, app: null }}
+        settings={{ callback, app }}
         refresh={refresh}
       />
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const { rerender } = render(view(null));
   expect(screen.getByText(callback)).toBeVisible();
   await user.type(screen.getByLabelText("App ID"), "cli_example");
   const secret = screen.getByLabelText("App Secret");
@@ -113,15 +118,44 @@ async function confirmCompany(error?: "expired" | "identity_taken" | "sign_in_ag
   await user.type(await screen.findByLabelText("Company name"), "Acme");
   expect(go).toHaveBeenCalledWith(launch);
   expect(screen.queryByLabelText("App Secret")).toBeNull();
+  const joining = screen.getByRole("switch", { name: "Company members join automatically" });
+  expect(joining).toBeChecked();
+  expect(screen.getByText(/Anyone at Acme can join as a Member without approval/)).toBeVisible();
+  if (!autoJoin) {
+    await user.click(joining);
+    await screen.findByText(/Acme members send an Access request/);
+  }
   await user.click(screen.getByRole("button", { name: "Connect Acme" }));
-  expect(await fetch.mock.calls.at(-1)?.[0].json()).toEqual({ attempt, company: "Acme" });
-  return { user, refresh };
+  expect(await fetch.mock.calls.at(-1)?.[0].json()).toEqual({
+    attempt,
+    company: "Acme",
+    ...(autoJoin && { autoJoin: true }),
+  });
+  return {
+    user,
+    refresh,
+    connected: () => rerender(view({ appId: "cli_example", company: "Acme" })),
+  };
 }
 
 test("The Owner confirms the name shown by Lark after the masked secret is cleared", async () => {
   const { refresh } = await confirmCompany();
   expect(refresh).toHaveBeenCalledOnce();
 });
+
+test.each([
+  ["on", { autoJoin: true, joined: true }, 0],
+  ["refused", { autoJoin: true, joined: false }, 1],
+  ["not wanted", { autoJoin: false }, 0],
+] as const)(
+  "Connecting with automatic joining %s warns the Owner only when it stays off",
+  async (_, choice, count) => {
+    const { refresh, connected } = await confirmCompany(undefined, choice);
+    await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+    connected();
+    expect(screen.queryAllByText(/automatic joining did not turn on/)).toHaveLength(count);
+  },
+);
 
 test.each([
   ["expired", "expired"],

@@ -15,7 +15,7 @@ The first team customer works in Lark and wants its people to enter Sigo with th
 - **The Owner connects the company's own Lark app** by App ID and App Secret. No organization or team is added: the company is a property of the Workspace, its `tenant_key`.
 - **Verification belongs to a person and a Workspace,** not to a session or a device. Web, Desktop, Mobile, the CLI and the Host daemon's replica all follow it without a prompt of their own.
 - **Members must pass.** The Owner is never locked out, or nobody could repair the setup. Guests are exempt and join by invitation only.
-- **`Company members join automatically` is off by default,** because each one is billed. When it is off, a colleague without an invitation sends an Access request.
+- **`Company members join automatically` is offered when the Owner connects the app, and is on by default there.** An Owner who connects the company expects its people to get in. The switch stands beside the button and says that no approval is needed, that current Members have 7 days to verify, and that each Member is billed on a paid plan. Leaving it on turns on verification and automatic joining together. When it is off, a colleague without an invitation sends an Access request. Changed on 2027-01-01 by the owner: it was off by default because of billing, and the first colleague to sign in met an Access request. Workspaces that are already connected keep their setting.
 - Several Workspaces may use the same app, each with its own settings.
 
 ### Lark is also a way to sign in to an Account (P1)

@@ -140,6 +140,7 @@ body{margin:0}
 
         <sc-if value="{{isWeb}}" hint-placeholder-val="{{ false }}"><button type="button" class="ws-icon end" style="margin-left: 9px" aria-label="Close Workspace settings"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button></sc-if>
       </header>
+      <main class="set-page">
 
         <sc-if value="{{connected}}" hint-placeholder-val="{{ false }}">
           <section class="set-group" aria-label="Lark app">
@@ -148,6 +149,7 @@ body{margin:0}
             <div class="set-row"><span class="set-text">App ID</span><span class="set-value set-mono">cli_a7d2b96c</span></div>
             <div class="set-row"><span class="set-text">App Secret</span><button type="button" class="set-btn">Replace App Secret…</button></div>
           </section>
+          <sc-if value="{{joiningOff}}" hint-placeholder-val="{{ false }}"><p role="alert">Acme is connected, but automatic joining did not turn on. Check Lark verification below.</p></sc-if>
           <section class="set-group" aria-label="Access">
             <div class="set-row"><span class="set-text">Lark verification</span><button type="button" class="set-btn">Turn on verification…</button></div>
             <div class="set-row"><span class="set-text">Company members join automatically</span><button type="button" role="switch" class="set-sw" aria-label="Company members join automatically" aria-checked="false"></button></div>
@@ -180,6 +182,9 @@ body{margin:0}
         </sc-if>
         <sc-if value="{{confirm}}" hint-placeholder-val="{{ false }}">
           <div class="set-note"><span class="set-text">Connect Acme to Payments?<span class="set-sub">People at Acme will be able to sign in with Lark. Publish the app in Lark so your colleagues can use it.</span></span></div>
+          <section class="set-group" aria-label="Joining">
+            <div class="set-row two"><span class="set-text">Company members join automatically<span class="set-sub">{{joining}}</span></span><button type="button" role="switch" class="set-sw" aria-label="Company members join automatically" aria-checked="{{autoJoin}}"></button></div>
+          </section>
           <p class="set-help">Leaving Acme does not end access. Remove people from Members when they leave.</p>
         </sc-if>
         <sc-if value="{{replace}}" hint-placeholder-val="{{ false }}">
@@ -200,7 +205,7 @@ body{margin:0}
   </section>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["empty","copied","filling","checking","badId","badSecret","callback","disabled","unpublished","waiting","cancelled","expired","failed","offline","company","connected","replace","rejected","saved","selfHosted"],"default":"empty"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["empty","copied","filling","checking","badId","badSecret","callback","disabled","unpublished","waiting","cancelled","expired","failed","offline","company","approval","connected","joiningOff","replace","rejected","saved","selfHosted"],"default":"empty"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light';
@@ -213,9 +218,9 @@ class Component extends DCLogic {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform,
       isWeb, isDesktop: !isWeb, modal: String(isWeb), sceneKind: isWeb ? 'web' : ''
     };
-    const connected = is('connected', 'saved');
+    const connected = is('connected', 'saved', 'joiningOff');
     const waiting = is('waiting', 'cancelled', 'expired');
-    const confirm = is('company');
+    const confirm = is('company', 'approval');
     const replace = is('replace', 'rejected');
     const form = !connected && !waiting && !confirm && !replace;
     const blank = is('empty', 'copied', 'selfHosted');
@@ -231,7 +236,11 @@ class Component extends DCLogic {
     const idError = is('badId') ? 'Lark could not find this app. Check the App ID in Lark.' : '';
     const secretError = is('badSecret', 'rejected') ? 'Lark rejected this App Secret. Copy the current one from Lark and try again.' : '';
     return {
-      ...frame, connected, waiting, confirm, replace, form, saved: is('saved'),
+      ...frame, connected, waiting, confirm, replace, form, saved: is('saved'), joiningOff: is('joiningOff'),
+      autoJoin: String(is('company')),
+      joining: is('company')
+        ? 'Anyone at Acme can join as a Member without approval. Members already here have 7 days to verify in Lark. On a paid plan, each Member is billed.'
+        : 'Without an invitation, Acme members send an Access request.',
       callback: (is('selfHosted') ? 'https://sigo.example.com' : 'https://api.sigo.sh') + '/api/auth/callback/lark',
       copy: is('copied') ? 'Copied' : 'Copy URL',
       appId: blank ? '' : 'cli_a7d2b96c', secret: blank ? '' : '••••••••••••',

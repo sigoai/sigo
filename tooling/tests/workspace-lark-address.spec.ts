@@ -64,6 +64,7 @@ test("Sign in with a Workspace address and remember it on this Service", async (
     await expect(browser.getByText("Return to Workspace settings", { exact: false })).toBeVisible();
     await browser.close();
     await dialog.getByLabel("Company name").fill("Acme");
+    await dialog.getByRole("switch", { name: "Company members join automatically" }).click();
     await dialog.getByRole("button", { name: "Connect Acme" }).click();
     await dialog.getByRole("button", { name: "Set address" }).click();
     await settings.getByRole("textbox", { name: "Workspace address", exact: true }).fill("acme");

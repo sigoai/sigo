@@ -29,13 +29,27 @@ const start: z.ZodUnion<
     typeof cancel,
   ]
 > = z.union([id.extend({ ...larkCredentialsSchema.shape, replace: z.uuid().optional() }), cancel]);
+// `autoJoin` belongs to a first connection. Replacing an app keeps the Workspace's own setting.
 const confirm: z.ZodObject<
-  typeof id.shape & typeof larkConfirmSchema.shape & { replace: z.ZodOptional<z.ZodUUID> }
-> = id.extend({ ...larkConfirmSchema.shape, replace: z.uuid().optional() });
+  typeof id.shape &
+    typeof larkConfirmSchema.shape & {
+      replace: z.ZodOptional<z.ZodUUID>;
+      autoJoin: z.ZodOptional<z.ZodLiteral<true>>;
+    }
+> = id.extend({
+  ...larkConfirmSchema.shape,
+  replace: z.uuid().optional(),
+  autoJoin: z.literal(true).optional(),
+});
 const rotate: z.ZodObject<typeof id.shape & { secret: z.ZodString }> = id.extend({
   secret: larkCredentialsSchema.shape.secret,
 });
 const saved: z.ZodObject<{ saved: z.ZodLiteral<true> }> = z.object({ saved: z.literal(true) });
+// Answers a request for `autoJoin`: whether it is on. The app is connected either way.
+const confirmed: z.ZodObject<{
+  saved: z.ZodLiteral<true>;
+  autoJoin: z.ZodOptional<z.ZodBoolean>;
+}> = saved.extend({ autoJoin: z.boolean().optional() });
 const cancelled: z.ZodObject<{ cancelled: z.ZodLiteral<true> }> = z.object({
   cancelled: z.literal(true),
 });
@@ -122,7 +136,7 @@ export type LarkContract = {
   read: Procedure<typeof read, typeof result>;
   start: Procedure<typeof start, typeof larkLaunchSchema>;
   rotate: Procedure<typeof rotate, typeof saved>;
-  confirm: Procedure<typeof confirm, typeof saved>;
+  confirm: Procedure<typeof confirm, typeof confirmed>;
   cancel: Procedure<typeof cancel, typeof cancelled>;
   address: Procedure<typeof address, typeof claimed>;
   review: Procedure<typeof id, typeof review>;
@@ -138,7 +152,7 @@ export const larkContract: LarkContract = {
   read: base.route({ method: "GET", path }).input(read).output(result),
   start: base.route({ method: "POST", path }).input(start).output(larkLaunchSchema),
   rotate: base.route({ method: "PATCH", path }).input(rotate).output(saved),
-  confirm: base.route({ method: "PUT", path }).input(confirm).output(saved),
+  confirm: base.route({ method: "PUT", path }).input(confirm).output(confirmed),
   cancel: base.route({ method: "DELETE", path }).input(cancel).output(cancelled),
   address: base
     .route({ method: "PUT", path: `${path}/address` })

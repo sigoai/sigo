@@ -68,9 +68,18 @@ test("An Owner connects a Lark app after confirming the company", async ({ page,
     await expect(browser.getByText("Return to Workspace settings", { exact: false })).toBeVisible();
     await browser.close();
     await dialog.getByLabel("Company name").fill("Acme");
+    const joining = dialog.getByRole("switch", { name: "Company members join automatically" });
+    await expect(joining).toBeChecked();
+    await recordDesignShot(page, {
+      board: "DeskLarkSetup",
+      state: { platform: "web", state: "company" },
+      theme: "light",
+    });
     await dialog.getByRole("button", { name: "Connect Acme" }).click();
     await expect(dialog.getByText("Acme", { exact: true })).toBeVisible();
     await expect(dialog.getByText("test-application-key")).toHaveCount(0);
+    await expect(dialog.getByText("Lark verification is on")).toBeVisible();
+    await expect(joining).toBeChecked();
     await recordDesignShot(page, {
       board: "DeskLarkSetup",
       state: { platform: "web", state: "connected" },

@@ -3,7 +3,7 @@
 # Desktop · Workspace settings · Lark (DeskLarkSetup)
 
 - Source: [DeskLarkSetup.dc.html](../DeskLarkSetup.dc.html)
-- Source hash: `sha256:ff0d4f60e33a2b11`
+- Source hash: `sha256:8651b5bbe8bfb4dc`
 - Page title: Desktop · Workspace settings · Lark
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,14 +17,14 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | empty / copied / filling / checking / badId / badSecret / callback / disabled / unpublished / waiting / cancelled / expired / failed / offline / company / connected / replace / rejected / saved / selfHosted | "empty" |
+| `state` | enum | empty / copied / filling / checking / badId / badSecret / callback / disabled / unpublished / waiting / cancelled / expired / failed / offline / company / approval / connected / joiningOff / replace / rejected / saved / selfHosted | "empty" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, state=empty / copied / filling / checking / badId / badSecret / callback / disabled / unpublished / waiting / cancelled / expired / failed / offline / company / connected / replace / rejected / saved / selfHosted | desktop | partial | 1 |
-| platform=web, state=empty / copied / filling / checking / badId / badSecret / callback / disabled / unpublished / waiting / cancelled / expired / failed / offline / company / connected / replace / rejected / saved / selfHosted | web | partial | 3 |
+| platform=desktop, state=empty / copied / filling / checking / badId / badSecret / callback / disabled / unpublished / waiting / cancelled / expired / failed / offline / company / approval / connected / joiningOff / replace / rejected / saved / selfHosted | desktop | partial | 1 |
+| platform=web, state=empty / copied / filling / checking / badId / badSecret / callback / disabled / unpublished / waiting / cancelled / expired / failed / offline / company / approval / connected / joiningOff / replace / rejected / saved / selfHosted | web | partial | 3 |
 
 State screenshots (run `pnpm design:render DeskLarkSetup` into `docs/design/export/DeskLarkSetup/`, 2×, not committed):
 
@@ -60,8 +60,12 @@ State screenshots (run `pnpm design:render DeskLarkSetup` into `docs/design/expo
 | platform=desktop, state=offline | light | `DeskLarkSetup/platform-desktop__state-offline.light.png` |
 | platform=desktop, state=company | dark | `DeskLarkSetup/platform-desktop__state-company.dark.png` |
 | platform=desktop, state=company | light | `DeskLarkSetup/platform-desktop__state-company.light.png` |
+| platform=desktop, state=approval | dark | `DeskLarkSetup/platform-desktop__state-approval.dark.png` |
+| platform=desktop, state=approval | light | `DeskLarkSetup/platform-desktop__state-approval.light.png` |
 | platform=desktop, state=connected | dark | `DeskLarkSetup/platform-desktop__state-connected.dark.png` |
 | platform=desktop, state=connected | light | `DeskLarkSetup/platform-desktop__state-connected.light.png` |
+| platform=desktop, state=joiningOff | dark | `DeskLarkSetup/platform-desktop__state-joiningOff.dark.png` |
+| platform=desktop, state=joiningOff | light | `DeskLarkSetup/platform-desktop__state-joiningOff.light.png` |
 | platform=desktop, state=replace | dark | `DeskLarkSetup/platform-desktop__state-replace.dark.png` |
 | platform=desktop, state=replace | light | `DeskLarkSetup/platform-desktop__state-replace.light.png` |
 | platform=desktop, state=rejected | dark | `DeskLarkSetup/platform-desktop__state-rejected.dark.png` |
@@ -100,8 +104,12 @@ State screenshots (run `pnpm design:render DeskLarkSetup` into `docs/design/expo
 | platform=web, state=offline | light | `DeskLarkSetup/platform-web__state-offline.light.png` |
 | platform=web, state=company | dark | `DeskLarkSetup/platform-web__state-company.dark.png` |
 | platform=web, state=company | light | `DeskLarkSetup/platform-web__state-company.light.png` |
+| platform=web, state=approval | dark | `DeskLarkSetup/platform-web__state-approval.dark.png` |
+| platform=web, state=approval | light | `DeskLarkSetup/platform-web__state-approval.light.png` |
 | platform=web, state=connected | dark | `DeskLarkSetup/platform-web__state-connected.dark.png` |
 | platform=web, state=connected | light | `DeskLarkSetup/platform-web__state-connected.light.png` |
+| platform=web, state=joiningOff | dark | `DeskLarkSetup/platform-web__state-joiningOff.dark.png` |
+| platform=web, state=joiningOff | light | `DeskLarkSetup/platform-web__state-joiningOff.light.png` |
 | platform=web, state=replace | dark | `DeskLarkSetup/platform-web__state-replace.dark.png` |
 | platform=web, state=replace | light | `DeskLarkSetup/platform-web__state-replace.light.png` |
 | platform=web, state=rejected | dark | `DeskLarkSetup/platform-web__state-rejected.dark.png` |
@@ -155,64 +163,71 @@ Only semantic elements, control flow (if / each) and component references are ke
     - if `{{isWeb}}`
       - button aria-label=“Close Workspace settings” type=“button”
         - svg
-  - if `{{connected}}`
-    - section aria-label=“Lark app”
-      - “Company”
-      - “Acme”
-      - “Workspace address”
-      - button type=“button” “acme”
-      - “App ID”
-      - “cli_a7d2b96c”
-      - “App Secret”
-      - button type=“button” “Replace App Secret…”
-    - section aria-label=“Access”
-      - “Lark verification”
-      - button type=“button” “Turn on verification…”
-      - “Company members join automatically”
-      - button role=“switch” aria-label=“Company members join automatically” aria-checked=“false” type=“button”
+  - main
+    - if `{{connected}}`
+      - section aria-label=“Lark app”
+        - “Company”
+        - “Acme”
+        - “Workspace address”
+        - button type=“button” “acme”
+        - “App ID”
+        - “cli_a7d2b96c”
+        - “App Secret”
+        - button type=“button” “Replace App Secret…”
+      - if `{{joiningOff}}`
+        - p role=“alert” “Acme is connected, but automatic joining did not turn on. Check Lark verification below.”
+      - section aria-label=“Access”
+        - “Lark verification”
+        - button type=“button” “Turn on verification…”
+        - “Company members join automatically”
+        - button role=“switch” aria-label=“Company members join automatically” aria-checked=“false” type=“button”
+        - p “Leaving Acme does not end access. Remove people from Members when they leave.”
+      - section aria-label=“Change app”
+        - “Lark app”
+        - button type=“button” “Replace Lark app…”
+        - button type=“button” “Remove Lark app…”
+      - if `{{saved}}`
+        - p role=“status” “App Secret replaced.”
+    - if `{{form}}`
+      - p “Create a Lark app with no permissions, or use an existing app, even a Bot's. Sigo stores the App Secret, so it can act as that app.”
+      - section aria-label=“Redirect URL”
+        - “Redirect URL”
+        - “{{callback}}”
+        - button type=“button” “{{copy}}”
+        - p “Add this URL to the app in Lark before signing in. If you see 20029, check the URL and wait a minute before trying again.”
+      - label “App ID”
+      - input
+      - if `{{idError}}`
+        - p role=“alert” “{{idError}}”
+      - label “App Secret”
+      - input type=“password”
+      - if `{{secretError}}`
+        - p role=“alert” “{{secretError}}”
+      - p “Sign in as the Owner to confirm the company. Until then, nobody can use this app to sign in.”
+    - if `{{waiting}}`
+      - “Finish in your browser”
+      - “Sign in with your company account in Lark. Come back here to confirm the company.”
+      - p “The app stays off until you confirm.”
+    - if `{{confirm}}`
+      - “Connect Acme to Payments?”
+      - “People at Acme will be able to sign in with Lark. Publish the app in Lark so your colleagues can use it.”
+      - section aria-label=“Joining”
+        - “Company members join automatically”
+        - “{{joining}}”
+        - button role=“switch” aria-label=“Company members join automatically” aria-checked=“{{autoJoin}}” type=“button”
       - p “Leaving Acme does not end access. Remove people from Members when they leave.”
-    - section aria-label=“Change app”
-      - “Lark app”
-      - button type=“button” “Replace Lark app…”
-      - button type=“button” “Remove Lark app…”
-    - if `{{saved}}`
-      - p role=“status” “App Secret replaced.”
-  - if `{{form}}`
-    - p “Create a Lark app with no permissions, or use an existing app, even a Bot's. Sigo stores the App Secret, so it can act as that app.”
-    - section aria-label=“Redirect URL”
-      - “Redirect URL”
-      - “{{callback}}”
-      - button type=“button” “{{copy}}”
-      - p “Add this URL to the app in Lark before signing in. If you see 20029, check the URL and wait a minute before trying again.”
-    - label “App ID”
-    - input
-    - if `{{idError}}`
-      - p role=“alert” “{{idError}}”
-    - label “App Secret”
-    - input type=“password”
-    - if `{{secretError}}`
-      - p role=“alert” “{{secretError}}”
-    - p “Sign in as the Owner to confirm the company. Until then, nobody can use this app to sign in.”
-  - if `{{waiting}}`
-    - “Finish in your browser”
-    - “Sign in with your company account in Lark. Come back here to confirm the company.”
-    - p “The app stays off until you confirm.”
-  - if `{{confirm}}`
-    - “Connect Acme to Payments?”
-    - “People at Acme will be able to sign in with Lark. Publish the app in Lark so your colleagues can use it.”
-    - p “Leaving Acme does not end access. Remove people from Members when they leave.”
-  - if `{{replace}}`
-    - label “New App Secret”
-    - input type=“password”
-    - if `{{secretError}}`
-      - p role=“alert” “{{secretError}}”
-    - p “The current secret stays in use until Lark accepts the new one. You cannot see it again after saving.”
-  - if `{{error}}`
-    - p role=“alert” “{{error}}”
-  - if `{{action}}`
-    - if `{{cancel}}`
-      - button type=“button” “Cancel”
-    - button type=“button” “{{action}}”
+    - if `{{replace}}`
+      - label “New App Secret”
+      - input type=“password”
+      - if `{{secretError}}`
+        - p role=“alert” “{{secretError}}”
+      - p “The current secret stays in use until Lark accepts the new one. You cannot see it again after saving.”
+    - if `{{error}}`
+      - p role=“alert” “{{error}}”
+    - if `{{action}}`
+      - if `{{cancel}}`
+        - button type=“button” “Cancel”
+      - button type=“button” “{{action}}”
 
 ## Copy
 
@@ -241,6 +256,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “cli_a7d2b96c”
 - “App Secret”
 - “Replace App Secret…”
+- “Acme is connected, but automatic joining did not turn on. Check Lark verification below.”
 - “Access”
 - “Lark verification”
 - “Turn on verification…”
@@ -259,6 +275,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “The app stays off until you confirm.”
 - “Connect Acme to Payments?”
 - “People at Acme will be able to sign in with Lark. Publish the app in Lark so your colleagues can use it.”
+- “Joining”
 - “New App Secret”
 - “The current secret stays in use until Lark accepts the new one. You cannot see it again after saving.”
 - “Cancel”
@@ -274,6 +291,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “You are offline. Reconnect and try again.”
 - “Lark could not find this app. Check the App ID in Lark.”
 - “Lark rejected this App Secret. Copy the current one from Lark and try again.”
+- “Anyone at Acme can join as a Member without approval. Members already here have 7 days to verify in Lark. On a paid plan, each Member is billed.”
+- “Without an invitation, Acme members send an Access request.”
 - “https://sigo.example.com”
 - “https://api.sigo.sh”
 - “Copied”
