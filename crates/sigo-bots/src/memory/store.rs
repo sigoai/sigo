@@ -1,7 +1,7 @@
 //! `bot_memory_changes` in `bots.sqlite`. Rows are only added, and go with their Bot.
 
 use rusqlite::{Connection, params};
-use sigo_store::{StoreError, row_optional_id};
+use sigo_store::{StoreError, row_id, row_optional_id};
 use sigo_types::id::{BotId, ConversationId, TurnId};
 
 use super::Saved;
@@ -25,7 +25,7 @@ fn collect(
         let words = |text: Option<String>| text.map(|text| super::notes::words(&text));
         Ok(MemoryChange {
             id: row.get(0)?,
-            note_id: row.get(1)?,
+            note_id: row_id(row, 1)?,
             before: words(row.get(2)?),
             after: words(row.get(3)?),
             removed_lines: row.get(4)?,
@@ -75,7 +75,7 @@ pub(crate) fn insert_changes(
         stmt.execute(params![
             bot.as_str(),
             change.id,
-            change.note_id,
+            change.note_id.as_str(),
             change.before,
             change.after,
             change.removed_lines,

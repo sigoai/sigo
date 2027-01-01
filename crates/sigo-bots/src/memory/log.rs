@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
-use sigo_types::id::{ConversationId, TurnId};
+use sigo_types::id::{ConversationId, MemoryNoteId, TurnId};
 
 use super::likeness::{holds, words};
 use super::notes::{self, Removed};
@@ -21,7 +21,7 @@ const TOLD_CHANGES: usize = 200;
 #[serde(rename_all = "camelCase")]
 pub struct MemoryChange {
     pub id: String,
-    pub note_id: String,
+    pub note_id: MemoryNoteId,
     pub before: Option<String>,
     pub after: Option<String>,
     /// The lines of the file that `before` stood in, and the line above them.
@@ -47,7 +47,7 @@ impl MemoryChange {
 /// A note that is in the file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Kept {
-    id: String,
+    id: MemoryNoteId,
     words: String,
     last_change: String,
 }
@@ -220,7 +220,7 @@ fn there(text: &str) -> HashSet<String> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Difference {
     /// `None` for a note that is new.
-    pub note_id: Option<String>,
+    pub note_id: Option<MemoryNoteId>,
     pub before: Option<String>,
     pub after: Option<String>,
 }
@@ -247,7 +247,7 @@ mod tests {
     fn change(n: i64, note: &str, before: Option<&str>, after: Option<&str>) -> MemoryChange {
         MemoryChange {
             id: format!("mem_{n}"),
-            note_id: note.to_owned(),
+            note_id: note.parse().unwrap(),
             before: before.map(ToOwned::to_owned),
             after: after.map(ToOwned::to_owned),
             removed_lines: before.map(|words| format!("- {words}")),
@@ -321,7 +321,7 @@ mod tests {
         ]);
         let text = "- Release on Fridays at noon\n- Ada reviews\n- Ken ships\n";
         let of = |id: Option<&str>, before: Option<&str>, after: Option<&str>| Difference {
-            note_id: id.map(ToOwned::to_owned),
+            note_id: id.map(|id| id.parse().unwrap()),
             before: before.map(ToOwned::to_owned),
             after: after.map(ToOwned::to_owned),
         };
