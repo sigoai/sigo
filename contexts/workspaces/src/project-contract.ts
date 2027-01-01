@@ -288,6 +288,8 @@ export type ProjectEvent = {
   fromValue: string | null;
   toValue: string | null;
   createdAt: number;
+  /** Orders Project events committed in the same millisecond. */
+  ordinal?: number | undefined;
 };
 
 export const projectEventSchema: z.ZodType<ProjectEvent> = z.object({
@@ -313,6 +315,7 @@ export const projectEventSchema: z.ZodType<ProjectEvent> = z.object({
   fromValue: z.string().nullable(),
   toValue: z.string().nullable(),
   createdAt: projectTimeSchema,
+  ordinal: z.number().int().nonnegative().optional(),
 });
 
 export const createProjectInputSchema: z.ZodType<CreateProjectInput> = z.strictObject({

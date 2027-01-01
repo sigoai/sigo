@@ -21,7 +21,7 @@ const sentence: z.ZodString = z
   .trim()
   .min(1)
   .max(300)
-  .regex(/^[^\p{Cc}\p{Cf}]+$/u);
+  .regex(/^[^\p{Cc}\p{Cf}\p{Cs}]+$/u);
 export const updateOutcomeInputSchema: z.ZodObject<
   Identity & { sentence: z.ZodString },
   z.core.$strict

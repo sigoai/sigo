@@ -158,6 +158,15 @@ export function createProjectsWorkspaceModule(): WorkspaceContentModule {
             CREATE INDEX project_outcome_order_idx ON project_outcomes (project_id, order_key);
           `,
         },
+        {
+          version: 6,
+          name: "order_project_events_within_a_millisecond",
+          sql: `
+            ALTER TABLE project_events ADD COLUMN ordinal INTEGER NOT NULL DEFAULT 0;
+            DROP INDEX project_event_time_idx;
+            CREATE INDEX project_event_time_idx ON project_events (project_id, created_at DESC, ordinal DESC, id DESC);
+          `,
+        },
       ],
     },
     mutations: {

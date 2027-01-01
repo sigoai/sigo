@@ -1,4 +1,5 @@
-import { generateSortKeyBetween } from "@sigo/workspaces/contract";
+import { generateManualOrderKey } from "@sigo/workspaces/contract";
+export { allocateManualOrderKeys, generateManualOrderKey } from "@sigo/workspaces/contract";
 import { z } from "zod";
 
 import { taskIdSchema, type TaskRow } from "./tasks.ts";
@@ -54,11 +55,6 @@ export type ManualTaskOrderInput = z.infer<typeof manualTaskOrderInputSchema>;
 
 export type ManualPosition = Pick<TaskRow, "id" | "manualOrderKey">;
 
-/** Removing zero padding preserves the interval and makes every key densely insertable. */
-export function generateManualOrderKey(before?: string | null, after?: string | null): string {
-  return generateSortKeyBetween(before, after).replace(/0+$/, "");
-}
-
 export function compareManualTaskOrder(a: ManualPosition, b: ManualPosition): number {
   if (a.manualOrderKey !== b.manualOrderKey) return a.manualOrderKey < b.manualOrderKey ? -1 : 1;
   return a.id < b.id ? -1 : Number(a.id !== b.id);
@@ -94,19 +90,4 @@ export function planManualOrderEdge(
     before = manualOrderKey;
     return { id, manualOrderKey };
   });
-}
-
-/** Spread keys across the available range to keep their lengths bounded. */
-export function allocateManualOrderKeys(count: number): string[] {
-  const keys: string[] = [];
-  function fill(start: number, end: number, before?: string, after?: string) {
-    if (start >= end) return;
-    const middle = Math.floor((start + end) / 2);
-    const key = generateManualOrderKey(before, after);
-    keys[middle] = key;
-    fill(start, middle, before, key);
-    fill(middle + 1, end, key, after);
-  }
-  fill(0, count);
-  return keys;
 }

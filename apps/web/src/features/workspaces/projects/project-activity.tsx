@@ -129,6 +129,7 @@ export function ProjectActivity({
         id: `project:${event.id}`,
         kind: event.kind,
         createdAt: event.createdAt,
+        ordinal: event.ordinal ?? 0,
         text: formatProjectEvent(event, names),
         marker:
           event.kind === "status" && event.toValue === "in_progress"
@@ -146,11 +147,17 @@ export function ProjectActivity({
         id: `task:${event.id}`,
         kind: "task_completed",
         createdAt: event.createdAt,
+        ordinal: 0,
         text: `${actor} completed ${formatTaskIdentifier(workspaceKey, number)}`,
         marker: statusTone("done"),
       };
     }),
-  ].sort((left, right) => right.createdAt - left.createdAt || right.id.localeCompare(left.id));
+  ].sort(
+    (left, right) =>
+      right.createdAt - left.createdAt ||
+      right.ordinal - left.ordinal ||
+      right.id.localeCompare(left.id),
+  );
 
   return (
     <aside

@@ -161,7 +161,12 @@ export {
   type WorkspacePaletteEntry,
 } from "./palette-items.ts";
 
-export { generateSortKeyBetween, generateTrailingSortKey } from "./contract/sort-key.ts";
+export {
+  allocateManualOrderKeys,
+  generateManualOrderKey,
+  generateSortKeyBetween,
+  generateTrailingSortKey,
+} from "./contract/sort-key.ts";
 
 export {
   WORKSPACE_SYNC_CONTRACT_OLDEST_VERSION,

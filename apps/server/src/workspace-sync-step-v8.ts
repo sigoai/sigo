@@ -17,10 +17,12 @@ export const PROJECT_OUTCOMES_STEP: SyncContractStep = {
     [PROJECT_EVENTS_COLLECTION]: {
       toOlder: (raw) => {
         const row = projectEventSchema.parse(raw);
-        return row.kind.startsWith("outcome_") ? null : row;
+        if (row.kind.startsWith("outcome_")) return null;
+        const { ordinal: _ordinal, ...older } = row;
+        return older;
       },
       examples: [
-        { ...event, kind: "name", toValue: "Payments" },
+        { ...event, kind: "name", toValue: "Payments", ordinal: 2 },
         { ...event, kind: "outcome_added", toValue: "Receipt" },
       ],
     },

@@ -1,7 +1,6 @@
 import type { SqliteExecutor } from "@sigo/sqlite-store";
-import { z } from "zod";
 
-import { generateSortKeyBetween } from "../contract/sort-key.ts";
+import { allocateManualOrderKeys, generateManualOrderKey } from "../contract/sort-key.ts";
 import {
   PROJECT_OUTCOMES_COLLECTION,
   addOutcomeInputSchema,
@@ -24,15 +23,19 @@ export function readProjectOutcomes(tx: SqliteExecutor): ProjectOutcome[] {
     .map((row) => projectOutcomeSchema.parse(row));
 }
 
-function insertKey(tx: SqliteExecutor, position: OutcomePosition, current?: string): string {
+function insertKey(
+  ctx: WorkspaceMutationContext,
+  position: OutcomePosition,
+  current?: string,
+): string {
   const { projectId, id, beforeId, afterId } = position;
-  const siblings = tx
+  const siblings = ctx.tx
     .all(
-      "SELECT id, order_key AS key FROM project_outcomes WHERE project_id = ? AND deleted_at IS NULL AND id <> ? ORDER BY order_key",
+      `SELECT ${columns} FROM project_outcomes WHERE project_id = ? AND deleted_at IS NULL AND id <> ? ORDER BY order_key`,
       projectId,
       id,
     )
-    .map((row) => z.object({ id: z.string(), key: z.string() }).parse(row));
+    .map((row) => projectOutcomeSchema.parse(row));
   const index = beforeId
     ? siblings.findIndex((row) => row.id === beforeId)
     : afterId
@@ -44,10 +47,21 @@ function insertKey(tx: SqliteExecutor, position: OutcomePosition, current?: stri
       "The outcome order changed. Refresh and choose its position again.",
     );
   }
-  const low = siblings[index - 1]?.key;
-  const high = siblings[index]?.key;
+  const low = siblings[index - 1]?.orderKey;
+  const high = siblings[index]?.orderKey;
   if (current && (!low || low < current) && (!high || current < high)) return current;
-  return generateSortKeyBetween(low, high).replace(/0+$/, "");
+  const key = generateManualOrderKey(low, high);
+  if (key.length <= 64) return key;
+
+  // Leave the requested slot open and publish only the siblings whose keys changed.
+  const keys = allocateManualOrderKeys(siblings.length + 1);
+  for (const [offset, sibling] of siblings.entries()) {
+    const orderKey = keys[offset < index ? offset : offset + 1]!;
+    if (sibling.orderKey === orderKey) continue;
+    ctx.tx.run("UPDATE project_outcomes SET order_key = ? WHERE id = ?", orderKey, sibling.id);
+    emitOutcome(ctx, { ...sibling, orderKey });
+  }
+  return keys[index]!;
 }
 
 export function addOutcome(
@@ -64,7 +78,7 @@ export function addOutcome(
   if (ctx.tx.get("SELECT 1 FROM project_outcomes WHERE id = ?", id)) {
     throw new WorkspaceStoreError("CONFLICT", "That outcome already exists.");
   }
-  const orderKey = insertKey(ctx.tx, input.data);
+  const orderKey = insertKey(ctx, input.data);
   const outcome = { projectId, id, sentence, orderKey, metAt: null, metBy: null, deletedAt: null };
   ctx.tx.run(
     "INSERT INTO project_outcomes (id, project_id, sentence, order_key) VALUES (?, ?, ?, ?)",
@@ -113,7 +127,7 @@ export function changeOutcome(
     return publish(ctx, kind, previous, outcome);
   }
   if (kind === "outcome_moved") {
-    const orderKey = insertKey(ctx.tx, input.data, previous.orderKey);
+    const orderKey = insertKey(ctx, input.data, previous.orderKey);
     if (orderKey === previous.orderKey) return { outcome: previous };
     ctx.tx.run("UPDATE project_outcomes SET order_key = ? WHERE id = ?", orderKey, id);
     return publish(ctx, kind, previous, { ...previous, orderKey });
@@ -144,15 +158,9 @@ function publish(
   previous: ProjectOutcome | null,
   outcome: ProjectOutcome,
 ) {
-  const { id, projectId } = outcome;
-  ctx.emitChange({
-    collection: PROJECT_OUTCOMES_COLLECTION,
-    entityId: id,
-    op: "upsert",
-    payload: outcome,
-  });
+  emitOutcome(ctx, outcome);
   writeProjectEvent(ctx, {
-    projectId,
+    projectId: outcome.projectId,
     kind,
     actorAccountId: ctx.actorAccountId,
     actorName: ctx.actorName,
@@ -160,4 +168,13 @@ function publish(
     toValue: JSON.stringify(outcome),
   });
   return { outcome };
+}
+
+function emitOutcome(ctx: WorkspaceMutationContext, outcome: ProjectOutcome) {
+  ctx.emitChange({
+    collection: PROJECT_OUTCOMES_COLLECTION,
+    entityId: outcome.id,
+    op: "upsert",
+    payload: outcome,
+  });
 }

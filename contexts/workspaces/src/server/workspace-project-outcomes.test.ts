@@ -83,6 +83,12 @@ it("orders concurrent mark and reopen commands, records both previous states and
     { metAt: null },
     { kind: "outcome_reopened", actorAccountId: "member", fromValue: expect.any(String) },
   ]);
+  const snapshot = await kernel.pull({ accountId: "guest", sinceSeq: 0 });
+  if (snapshot.mode !== "snapshot") throw new Error("Expected a snapshot.");
+  const events = snapshot.collections.find(
+    ({ collection }) => collection === "project_events",
+  )?.items;
+  expect(events?.slice(0, 2)).toEqual([delta.changes[3]?.payload, delta.changes[1]?.payload]);
   const previous = (payload: unknown): unknown =>
     JSON.parse(z.object({ fromValue: z.string() }).parse(payload).fromValue);
   expect(previous(delta.changes[1]?.payload)).toEqual(created.changes[0]?.payload);
@@ -216,4 +222,58 @@ it("denies every outcome write to a Guest before validating its payload", async 
     });
   }
   expect(await kernel.pull({ accountId: "guest", sinceSeq: 0 })).toEqual(baseline);
+});
+
+it("rejects lone surrogate code units before storing or publishing a sentence", async () => {
+  const malformed = JSON.parse('"A\\ud800B"');
+  await expect(
+    mutate("projects.addOutcome", { projectId, id, sentence: malformed }),
+  ).rejects.toMatchObject({
+    code: "INVALID_MUTATION",
+  });
+  const created = await mutate("projects.addOutcome", { projectId, id, sentence: "到账 🧾" });
+  await expect(
+    mutate("projects.updateOutcome", { projectId, id, sentence: malformed }),
+  ).rejects.toMatchObject({
+    code: "INVALID_MUTATION",
+  });
+  expect(await kernel.pull({ accountId: "guest", sinceSeq: created.seq })).toMatchObject({
+    changes: [],
+  });
+});
+
+it("rebalances keys inside one Project and sends every changed row to subscribers", async () => {
+  const other = crypto.randomUUID();
+  await mutate("projects.create", { id: other, name: "Billing" });
+  await mutate("projects.addOutcome", { projectId: other, id: crypto.randomUUID(), sentence });
+  const order = [id, crypto.randomUUID(), crypto.randomUUID()];
+  for (const item of order) await mutate("projects.addOutcome", { projectId, id: item, sentence });
+  const before = await kernel.pull({ accountId: "guest", sinceSeq: 0 });
+  if (before.mode !== "snapshot") throw new Error("Expected a snapshot.");
+  const readOutcomes = (snapshot: typeof before) =>
+    z
+      .array(projectOutcomeSchema)
+      .parse(
+        snapshot.collections.find(({ collection }) => collection === "project_outcomes")?.items,
+      );
+  const replica = new Map(readOutcomes(before).map((outcome) => [outcome.id, outcome]));
+  for (let i = 0; i < 80; i++) {
+    const first = order.shift()!;
+    await mutate("projects.moveOutcome", { projectId, id: first, afterId: order.at(-1) });
+    order.push(first);
+  }
+  const delta = await kernel.pull({ accountId: "guest", sinceSeq: before.seq });
+  if (delta.mode !== "delta") throw new Error("Expected changes.");
+  for (const change of delta.changes) {
+    if (change.collection !== "project_outcomes") continue;
+    const outcome = projectOutcomeSchema.parse(change.payload);
+    expect(outcome.projectId).toBe(projectId);
+    expect(outcome.orderKey.length).toBeLessThanOrEqual(64);
+    replica.set(outcome.id, outcome);
+  }
+  const after = await kernel.pull({ accountId: "guest", sinceSeq: 0 });
+  if (after.mode !== "snapshot") throw new Error("Expected a snapshot.");
+  const outcomes = readOutcomes(after);
+  expect(outcomes.filter((row) => row.projectId === projectId).map((row) => row.id)).toEqual(order);
+  expect(new Map(outcomes.map((row) => [row.id, row]))).toEqual(replica);
 });
