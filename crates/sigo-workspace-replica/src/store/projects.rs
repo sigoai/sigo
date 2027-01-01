@@ -17,7 +17,8 @@ use crate::model::{ProjectListSnapshot, ProjectViewSnapshot, ReadContentError};
 use crate::mutations::{CacheInfo, OutboxEntry};
 use crate::optimistic::{effective_task_project_id, optimistic_task_rows};
 use crate::project_validation::{
-    can_restore_project, create_workspace_project_from_payload, update_fields_from_payload,
+    can_manage_project, can_restore_project, create_workspace_project_from_payload,
+    update_fields_from_payload,
 };
 use crate::projects::{
     ADD_OUTCOME_MUTATION, CREATE_PROJECT_MUTATION, DELETE_OUTCOME_MUTATION,
@@ -25,7 +26,7 @@ use crate::projects::{
     RESTORE_PROJECT_MUTATION, UPDATE_OUTCOME_MUTATION, UPDATE_PROJECT_MUTATION,
 };
 use crate::projects::{
-    ProjectOutcome, ProjectOverlay, WorkspaceProject, apply_project_overlay,
+    ProjectOutcome, ProjectOverlay, ProjectStatus, WorkspaceProject, apply_project_overlay,
     calculate_project_progress, matching_workspace_projects, project_outcomes,
     sort_workspace_projects,
 };
@@ -295,8 +296,25 @@ pub(super) fn read_projected_project_rows(
         let now = accepted.as_ref().map_or(entry.queued_at, |p| p.updated_at);
         let existing = projected.get(&id).cloned();
 
+        // The Service checks the lead before applying the entire patch, including a transfer.
+        let payload = &entry.mutation.payload;
+        let marked = payload.get("via").is_some();
+        let managing = mtype != UPDATE_PROJECT_MUTATION
+            || payload.get("status").is_some()
+            || payload.get("leadAccountId").is_some();
+        if accepted.is_none()
+            && mtype != CREATE_PROJECT_MUTATION
+            && managing
+            && (marked
+                || existing.as_ref().is_none_or(|project| {
+                    !can_manage_project(project, Some(account_id), workspace.role)
+                }))
+        {
+            continue;
+        }
         match mtype {
             CREATE_PROJECT_MUTATION if existing.is_none() => {
+                let pending = accepted.is_none();
                 if let Some(proj) = accepted.or_else(|| {
                     create_workspace_project_from_payload(
                         &entry.mutation.payload,
@@ -304,6 +322,14 @@ pub(super) fn read_projected_project_rows(
                         now,
                     )
                 }) {
+                    if pending
+                        && marked
+                        && (payload.get("leadAccountId").is_some()
+                            || proj.status == ProjectStatus::Paused
+                            || proj.status.is_closed())
+                    {
+                        continue;
+                    }
                     projected.insert(id.clone(), proj);
                 }
             }

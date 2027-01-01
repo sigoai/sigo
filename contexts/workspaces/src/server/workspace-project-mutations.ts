@@ -11,6 +11,7 @@ import {
   updateWorkspaceProject,
   type WorkspaceProject,
 } from "../project-contract.ts";
+import { isProjectManagement, isRestrictedProjectCreation } from "../project-permissions.ts";
 import {
   assertValidLead,
   emitProject,
@@ -53,15 +54,7 @@ export function handleCreateProject(
 ): { project: WorkspaceProject } {
   const input = createProjectInputSchema.safeParse(raw);
   if (!input.success) throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid Project fields.");
-  const { status, leadAccountId, via } = input.data;
-  if (
-    leadAccountId !== undefined ||
-    status === "completed" ||
-    status === "paused" ||
-    status === "canceled"
-  ) {
-    requirePerson(via);
-  }
+  if (isRestrictedProjectCreation(input.data)) requirePerson(input.data.via);
   const project = createWorkspaceProject(input.data, ctx.actorAccountId, ctx.now);
   if (project.briefMarkdown && !markdownFitsCollabStateLimit(project.briefMarkdown)) {
     throw new WorkspaceStoreError(
@@ -160,7 +153,7 @@ export function handleUpdateProject(
   if (previous.deletedAt !== null) {
     throw new WorkspaceStoreError("CONFLICT", deletedProjectMessage(previous));
   }
-  if (leadAccountId !== undefined || input.data.status !== undefined) {
+  if (isProjectManagement(input.data)) {
     requireProjectManager(ctx, previous, input.data.via);
   }
   if (leadAccountId !== undefined) assertValidLead(ctx, leadAccountId);
