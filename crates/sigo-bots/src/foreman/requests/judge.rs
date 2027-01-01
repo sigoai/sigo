@@ -208,6 +208,7 @@ pub(in crate::foreman) async fn answer_of_bot(
             if asked.kind != AskedKind::Stopped {
                 return Ok(Err(BadAnswer::CannotWait));
             }
+            records.record_reason(&request, &reason)?;
             let command = SupervisorCommand::Answer {
                 request,
                 answer: SupervisorAnswer::Wait,
@@ -237,7 +238,7 @@ pub(in crate::foreman) async fn answer_of_bot(
         };
         let (answer, took) = match (reply, may) {
             (None, _) => {
-                records.passed_on(&request, &reason)?;
+                records.record_reason(&request, &reason)?;
                 (SupervisorAnswer::PassToOwner, Took::Passed)
             }
             (Some(_), Err(_)) => (SupervisorAnswer::PassToOwner, Took::Refused),

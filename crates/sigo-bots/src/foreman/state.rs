@@ -242,6 +242,9 @@ fn write_requests(
                 "you answered: {answer}. The owner corrected you: {}",
                 record.correction.as_deref().unwrap_or_default()
             ),
+            RequestStatus::Gone if by_bot && record.reason.is_some() => {
+                "you chose to wait".to_owned()
+            }
             RequestStatus::Gone => "it was answered in the terminal".to_owned(),
             RequestStatus::Expired => "nobody answered it before the Attempt ended".to_owned(),
         };
