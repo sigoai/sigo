@@ -1,3 +1,4 @@
+use super::state_machine::{CONTEXT_FULL, full_context_words};
 use super::store::FailureNotice;
 use super::{
     BOT_CONVERSATION_PROTOCOL_VERSION, BotDocument, BotSummary, BrainTargetError, CliCursorRecord,
@@ -50,7 +51,7 @@ impl TurnEngine {
         bot_id: &BotId,
         conversation_id: &ConversationId,
     ) -> Result<crate::turn_machine::CompactionMirrorState, super::TurnCommandError> {
-        let _guard = self.admission(conversation_id).lock_owned().await;
+        let guard = self.admission(conversation_id).lock_owned().await;
         let started = self
             .core
             .turn_store
@@ -78,6 +79,11 @@ impl TurnEngine {
         if !started.cards.is_empty() {
             self.emit_bots_updated().await;
         }
+        // The line about a failed summary goes with the context.
+        self.emit_conversation_updated(bot_id, conversation_id)
+            .await;
+        drop(guard);
+        self.answer_what_had_no_room(bot_id, conversation_id).await;
         Ok(started.checkpoint)
     }
 
@@ -108,6 +114,7 @@ impl TurnEngine {
                 None,
                 instructions,
                 super::compaction_trigger_tokens(window),
+                std::future::pending(),
             )
             .await?)
     }
@@ -873,6 +880,17 @@ impl TurnEngine {
         let turn = self.core.turn_store.get_turn(turn_id).await.ok().flatten();
         let is_kind = |kind| turn.as_ref().is_some_and(|turn| turn.kind == kind);
         let is_wake = is_kind(WAKE_TURN_KIND);
+        let full = failure.failure_code == CONTEXT_FULL;
+        // A turn that waited in the line starts without its message, which has to go again here.
+        let waited = match &turn {
+            Some(turn) if full && retry_item_id.is_none() => {
+                let store = &self.core.turn_store;
+                let item = store.find_user_item_for_turn(&turn.conversation_id, turn_id);
+                item.await.ok().flatten().map(|item| item.id)
+            }
+            _ => None,
+        };
+        let retry_item_id = retry_item_id.or(waited.as_ref());
         // The model notice covers these for a message that the owner sent. Nothing else would tell
         // them that a Task waits.
         let opens_card = is_wake
@@ -900,6 +918,10 @@ impl TurnEngine {
                     "The Bot model reached its usage limit.".into(),
                     "Wait for the model limit to reset, then choose Start now.",
                 ),
+                CONTEXT_FULL => (
+                    "The older messages could not be summed up, so there was no room.".into(),
+                    "Choose Start now.",
+                ),
                 _ => (
                     "The Bot model stopped before answering.".into(),
                     "Check the Bot model in Settings, then choose Start now.",
@@ -912,16 +934,27 @@ impl TurnEngine {
                 .iter()
                 .map(|line| clip_str(line, MAX_TAIL_LINE_CHARS))
                 .collect();
-            let title = format!(
-                "{} stopped before answering",
-                failure.agent_name.as_deref().unwrap_or("The Bot model")
-            );
+            let (cause, title, summary) = if full {
+                let bot = self.core.bot_store.get_bot(bot_id).await.ok().flatten();
+                let (title, summary) =
+                    full_context_words(bot.as_ref().map_or("The Bot", |bot| &bot.name));
+                (CONTEXT_FULL, title, summary)
+            } else {
+                (
+                    "model",
+                    format!(
+                        "{} stopped before answering",
+                        failure.agent_name.as_deref().unwrap_or("The Bot model")
+                    ),
+                    clip_str(&failure.summary, MAX_SUMMARY_CHARS),
+                )
+            };
             let mut p = serde_json::json!({
                 "title": title,
-                "summary": clip_str(&failure.summary, MAX_SUMMARY_CHARS),
+                "summary": summary,
                 "meta": "Turn ended",
                 "tried": [],
-                "cause": "model",
+                "cause": cause,
                 "turnId": turn_id,
                 "failureCode": failure.failure_code,
             });

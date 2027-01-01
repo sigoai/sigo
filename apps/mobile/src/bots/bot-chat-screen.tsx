@@ -324,8 +324,7 @@ export function BotChatScreen({
                 },
                 onOpenTerminal: (terminal, title) =>
                   onOpenTerminal({ environmentId, ...terminal }, title),
-                onOpenSettings: () => home.open({ page: "settings" }),
-                onOpenModel: () => home.open({ page: "model" }),
+                ...page.ways,
                 onOpenOutside: setOutsideId,
                 onSignIn: codingPlanSignIn.start,
                 onResume: () =>

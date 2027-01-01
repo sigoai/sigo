@@ -2,7 +2,7 @@ import { skippedAttachmentLines, type BotConversationItem } from "@sigo/bots/con
 import { Reply } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { SkippedAttachmentNotes } from "../../ui/index.ts";
+import { cn, SkippedAttachmentNotes } from "../../ui/index.ts";
 import { MessageAttachments, type AttachmentReach } from "./bot-message-attachments.tsx";
 
 /** What the owner said: what came with it, the words in their bubble, and under it where it came from. */
@@ -10,11 +10,14 @@ export function BotUserMessage({
   item,
   botName,
   reach,
+  waits,
   sight,
 }: {
   readonly item: Extract<BotConversationItem, { readonly kind: "user_message" }>;
   readonly botName: string;
   readonly reach: AttachmentReach;
+  /** Why the Bot does not have it yet (decision 0272). */
+  readonly waits?: string | undefined;
   /** That the model cannot see its images, below everything else. */
   readonly sight?: ReactNode;
 }) {
@@ -33,7 +36,10 @@ export function BotUserMessage({
           data-slot="bot-user-message"
           data-steered={item.steered ? "true" : undefined}
           data-reply-card={item.replyToCardId}
-          className="flex max-w-[78%] flex-col gap-1 rounded-bubble bg-fill-regular px-4 py-2.5 text-body-xl whitespace-pre-wrap text-fg"
+          className={cn(
+            "flex max-w-[78%] flex-col gap-1 rounded-bubble px-4 py-2.5 text-body-xl whitespace-pre-wrap text-fg",
+            waits === undefined ? "bg-fill-regular" : "ring-1 ring-line-control ring-inset",
+          )}
         >
           {item.replyToCardId && (
             <span className="inline-flex items-center gap-1 text-label text-fg-subtle">
@@ -43,6 +49,15 @@ export function BotUserMessage({
           )}
           {item.text && <span>{item.text}</span>}
         </div>
+      )}
+      {waits && (
+        <p
+          role="status"
+          data-slot="bot-message-waits"
+          className="m-0 pr-1.5 text-right text-body text-pretty text-fg-muted"
+        >
+          {waits}
+        </p>
       )}
       {via !== undefined && (
         <span className="pr-4 text-label text-fg-subtle">

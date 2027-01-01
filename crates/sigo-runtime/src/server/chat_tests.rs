@@ -810,8 +810,16 @@ async fn brain_endpoint(
     let task = tokio::spawn(async move {
         loop {
             let (mut stream, received) = next_request(&listener).await;
+            let summarizes = received
+                .to_string()
+                .contains("Summarize conversation history");
             if let Some(sender) = &capture {
                 let _ = sender.send(received);
+            }
+            if summarizes {
+                let summary = json!({"summary": "They looked at pictures.", "constraints": []});
+                respond(&mut stream, &says(&summary.to_string())).await;
+                continue;
             }
             if request.is_none() {
                 if let Some(signal) = signal.take() {

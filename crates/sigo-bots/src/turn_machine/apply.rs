@@ -113,6 +113,7 @@ pub fn apply_effect(state: &mut BotDurableState, effect: &TurnEffect) {
             ..
         } => {
             state.compaction_mirror = Some(record.clone());
+            state.summary_failed_at = None;
             if let Some(turn) = active_turn {
                 update_turn(state, turn);
             }
@@ -120,8 +121,10 @@ pub fn apply_effect(state: &mut BotDurableState, effect: &TurnEffect) {
                 .cli_cursors
                 .retain(|cursor| cursor.compaction_epoch >= *delete_cursors_before_epoch);
         }
+        TurnEffect::RecordSummaryFailure { now, .. } => state.summary_failed_at = Some(*now),
         TurnEffect::StartCleanContext { record } => {
             state.compaction_mirror = Some(record.clone());
+            state.summary_failed_at = None;
             state.cli_cursors.clear();
         }
         TurnEffect::SettleTurnDone {

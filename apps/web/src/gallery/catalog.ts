@@ -32,6 +32,7 @@ export const GALLERY_ENTRIES = [
   { id: "bot-attachment-drop", title: "Attachments held over a conversation" },
   { id: "bot-avatar", title: "BotAvatar" },
   { id: "bot-blocks", title: "LocalTaskRows" },
+  { id: "bot-reply", title: "BotReply" },
   { id: "bot-decision-card", title: "BotDecisionCard" },
   { id: "bot-lend-card", title: "BotLendCard" },
   { id: "bot-proposal-card", title: "BotProposalCard" },

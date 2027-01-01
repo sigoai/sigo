@@ -443,7 +443,7 @@ pub(crate) fn expire_stale_turn_error_cards_tx(
             continue;
         }
         let cause = card.payload.get("cause").and_then(Value::as_str);
-        if !matches!(cause, Some("model" | "interrupted")) {
+        if !matches!(cause, Some("model" | "interrupted" | "context_full")) {
             continue;
         }
         // Another message does not make up for a wake-up that failed: its Task still waits.

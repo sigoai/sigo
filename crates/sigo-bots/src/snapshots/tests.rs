@@ -9,9 +9,9 @@ use std::sync::{Arc, Mutex};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use sigo_protocol::bots::v1::{
-    BotAvatar, CompactBotContextRequest, CreateBotRequest, ExportMigrationRequest,
-    ImportMigrationRequest, ListLocalTasksRequest, LocalTask, LocalTaskState,
-    StartCleanBotContextRequest, TaskAttemptState,
+    BotAvatar, CreateBotRequest, ExportMigrationRequest, ImportMigrationRequest,
+    ListLocalTasksRequest, LocalTask, LocalTaskState, StartCleanBotContextRequest,
+    TaskAttemptState,
 };
 use sigo_routines::{
     AutomationError, BotRoutinesMigrationBundle, PreparedWebhookKeys, RepointedWebhookRoute,
@@ -741,11 +741,17 @@ async fn a_moved_bot_keeps_the_summary_of_its_compacted_conversation() {
         .await;
     source
         .bots
-        .turns
-        .compact_context(CompactBotContextRequest {
-            conversation_id: bot.to_string(),
-            bot_id: bot.to_string(),
-            instructions: String::new(),
+        .core
+        .store
+        .sqlite()
+        .write_async(|conn| {
+            conn.execute_batch(
+                "INSERT INTO bot_compaction_mirror (bot_id, conversation_id, compaction_epoch,
+                    summary, constraints_json, compacted_through_seq, tainted, updated_at)
+                 SELECT bot_id, conversation_id, 1, 'The owner said: Rule: use pnpm', '[]', MAX(seq),
+                    0, 5 FROM bot_conversation_items WHERE turn_id = 'turn_1' GROUP BY bot_id;",
+            )?;
+            Ok(())
         })
         .await
         .unwrap();

@@ -9,7 +9,7 @@ import type {
 import type { ComponentProps, RefObject } from "react";
 
 import type { RoutineReports } from "../routines/routine-reports.tsx";
-import { BotChatTimeline, type TimelineMemory } from "./bot-chat-timeline.tsx";
+import { BotChatTimeline, type FailedSummary, type TimelineMemory } from "./bot-chat-timeline.tsx";
 import { BotFirstPage, BotNewConversationPage } from "./bot-first-message.tsx";
 import type { AttachmentReach } from "./bot-message-attachments.tsx";
 import type { BotTimelineHandle } from "./bot-timeline.tsx";
@@ -31,6 +31,7 @@ export function BotPageStream({
   items,
   activeTurn,
   waits,
+  failedSummary,
   conversation,
   bot,
   cardsById,
@@ -57,6 +58,7 @@ export function BotPageStream({
   readonly activeTurn: ActiveBotTurn | null;
   /** What the turn of a Side conversation waits for, while the shared slots of the Bot are taken. */
   readonly waits: BotTurnWait | undefined;
+  readonly failedSummary: FailedSummary | undefined;
   readonly conversation: BotConversationStore;
   readonly bot: BotSummary;
   readonly cardsById: ReadonlyMap<string, BotDecisionCardView>;
@@ -108,6 +110,7 @@ export function BotPageStream({
           onOpenTask={onOpenTask}
           activeTurn={activeTurn}
           waits={waits}
+          failedSummary={failedSummary}
           conversation={conversation}
           bot={bot}
           cardsById={cardsById}

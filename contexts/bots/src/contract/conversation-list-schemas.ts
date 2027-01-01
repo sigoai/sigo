@@ -47,6 +47,8 @@ export interface BotConversationSummary {
   readonly archivedAt: number | null;
   /** The turn of this conversation that waits for a shared slot. Absent while none does. */
   readonly waitingTurn?: BotTurnWait | undefined;
+  /** Its older messages could not be summed up. They are all still there, and the next try may work. */
+  readonly summaryFailed?: boolean | undefined;
 }
 
 export const botConversationSummarySchema: z.ZodType<BotConversationSummary> = z
@@ -62,6 +64,7 @@ export const botConversationSummarySchema: z.ZodType<BotConversationSummary> = z
     lastActivityAt: z.number().int().nonnegative(),
     archivedAt: z.number().int().nonnegative().nullable(),
     waitingTurn: botTurnWaitSchema.optional(),
+    summaryFailed: z.boolean().optional(),
   })
   .refine((conversation) =>
     conversation.scope === "side"

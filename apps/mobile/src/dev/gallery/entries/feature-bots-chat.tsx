@@ -6,14 +6,21 @@ import { View, type TextInputInstance } from "react-native";
 
 import { ActivitySummaryBlock } from "../../../bots/bot-chat-activity.tsx";
 import { BotChatComposer, type BotChatComposerProps } from "../../../bots/bot-chat-composer.tsx";
-import { BotOwnerMessage, BotTimelineGap } from "../../../bots/bot-chat-timeline.tsx";
+import { BotTimelineGap } from "../../../bots/bot-chat-timeline.tsx";
+import { BotOwnerMessage, WaitsForRoom } from "../../../bots/bot-owner-message.tsx";
 import { BotReplyBubble } from "../../../bots/bot-reply-bubble.tsx";
 import { BotSeen } from "../../../bots/bot-seen.tsx";
 import {
   useVoiceDictation,
   type VoiceDictationBackend,
 } from "../../../dictation/voice-dictation.ts";
-import { AgentMark, BotAvatar, LocalTaskRows, PageTitle } from "../../../ui/index.ts";
+import {
+  AgentMark,
+  BotAvatar,
+  BotDecisionCard,
+  LocalTaskRows,
+  PageTitle,
+} from "../../../ui/index.ts";
 import { AfterAnswer } from "../../../ui/patterns/chat-thread/ChatNextStep.tsx";
 import { FIXED_NOW, noop } from "../fixtures.ts";
 import type { GalleryEntry } from "../gallery-types.ts";
@@ -51,6 +58,7 @@ const TOP = {
   onOpenTerminal: noop,
   onOpenSettings: noop,
   onOpenModel: noop,
+  onStartFresh: noop,
   onOpenOutside: noop,
   onSignIn: noop,
   onResume: noop,
@@ -165,9 +173,18 @@ SEEN.apply({
   part: { kind: "status", id: "status", status: "thinking" },
 });
 
-function Mine({ id, text }: { readonly id: string; readonly text: string }) {
+function Mine({
+  id,
+  text,
+  waits = false,
+}: {
+  readonly id: string;
+  readonly text: string;
+  readonly waits?: boolean;
+}) {
   return (
     <BotOwnerMessage
+      withBot={!waits}
       botName="Iris"
       item={{
         id,
@@ -184,10 +201,47 @@ function Mine({ id, text }: { readonly id: string; readonly text: string }) {
   );
 }
 
-/** The two sides of a Bot's conversation (decision 0249). */
+/** The two sides of a Bot's conversation (decision 0249), and one that has no room (0272). */
 export const botConversationGalleryEntry: GalleryEntry = {
   component: "BotReplyBubble",
   states: [
+    {
+      label: "state=full",
+      render: () => (
+        <GalleryAttachments>
+          <View className="gap-[24px] px-[20px] pt-4">
+            <View className="gap-[6px]">
+              <Mine id="ask" text="Write the release notes for 0.2.0 from what was merged." waits />
+              <WaitsForRoom />
+            </View>
+            <BotDecisionCard
+              botName="Iris"
+              currentDeviceLabel="iPhone"
+              when="now"
+              onAnswer={noop}
+              onStartFresh={noop}
+              card={{
+                id: "full",
+                botId: "iris",
+                conversationId: "iris",
+                kind: "error",
+                status: "pending",
+                version: 1,
+                payload: {
+                  title: "This conversation is full",
+                  summary:
+                    "Iris could not sum up the older messages, so there is no room for a new one. Nothing was deleted.",
+                  cause: "context_full",
+                  retryItemId: "ask",
+                },
+                createdAt: FIXED_NOW,
+                updatedAt: FIXED_NOW,
+              }}
+            />
+          </View>
+        </GalleryAttachments>
+      ),
+    },
     {
       label: "state=seen",
       render: () => (

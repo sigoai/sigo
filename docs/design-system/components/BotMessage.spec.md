@@ -4,7 +4,7 @@ board: BotMessage
 
 # BotMessage
 
-What the owner wrote to a Bot, and what became of it. Board [BotMessage](../../design/BotMessage.dc.html), [decision 0272](../../design/decisions/0272-every-message-to-a-bot-has-an-outcome.md); every word is in the [rules](../../design/rules/words-and-marks.md#messages-to-a-bot). Not in code yet.
+What the owner wrote to a Bot, and what became of it. Board [BotMessage](../../design/BotMessage.dc.html), [decision 0272](../../design/decisions/0272-every-message-to-a-bot-has-an-outcome.md); every word is in the [rules](../../design/rules/words-and-marks.md#messages-to-a-bot). In code only `room` exists, without `Edit` and `Cancel`.
 
 ## Structure
 

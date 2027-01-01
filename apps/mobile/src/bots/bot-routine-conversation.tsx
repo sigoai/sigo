@@ -24,8 +24,8 @@ import {
   BotAttachmentsProvider,
   BotSkippedAttachments,
 } from "./bot-attachments.tsx";
-import { BotOwnerMessage } from "./bot-chat-timeline.tsx";
 import { HomeText } from "./bot-home-parts.tsx";
+import { BotOwnerMessage } from "./bot-owner-message.tsx";
 import { BotPictureTray } from "./bot-picture-tray.tsx";
 import { BotReplyBubble } from "./bot-reply-bubble.tsx";
 import { routineTime } from "./bot-routine-list.tsx";

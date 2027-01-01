@@ -123,6 +123,7 @@ export function decodeBotConversationSummary(
     lastActivityAt: proto.lastActivityAt,
     archivedAt: proto.archivedAt ?? null,
     ...(proto.waitingTurn && { waitingTurn: proto.waitingTurn }),
+    ...(proto.summaryFailed && { summaryFailed: true }),
   });
 }
 

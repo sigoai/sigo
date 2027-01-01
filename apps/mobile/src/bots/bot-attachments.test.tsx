@@ -18,7 +18,8 @@ import { noLocalTasks } from "../test/no-local-tasks.ts";
 import type { ConfirmDestructiveRequest } from "../ui/infra/confirm-destructive/useConfirmDestructive.ts";
 import { fileName } from "./attachment-files.ts";
 import { BotAttachmentsProvider } from "./bot-attachments.tsx";
-import { BotChatTimeline, BotOwnerMessage } from "./bot-chat-timeline.tsx";
+import { BotChatTimeline } from "./bot-chat-timeline.tsx";
+import { BotOwnerMessage } from "./bot-owner-message.tsx";
 
 vi.mock("react-native", async () => ({
   ...(await import("../test/bot-chat.tsx")).reactNativeMock(),

@@ -3,9 +3,12 @@ import {
   botReplyText,
   lastPictureMessage,
   memoryWithout,
+  messagesWithoutRoom,
   rememberedWords,
+  summaryFailedLine,
   toldActivity,
   waitingMessageId,
+  WAITS_FOR_ROOM_LINE,
   type ActiveBotTurn,
   type BotConversationItem,
   type BotDecisionCardView,
@@ -15,7 +18,7 @@ import {
 } from "@sigo/bots/contract";
 import { Fragment, type ReactNode, type RefObject } from "react";
 
-import { Button, MessageActions, toast } from "../../ui/index.ts";
+import { BotReplyNote, Button, MessageActions, toast } from "../../ui/index.ts";
 import { copyText } from "../../ui/lib/clipboard.ts";
 import { RoutineReportRow, type RoutineReports } from "../routines/routine-reports.tsx";
 import { ActivitySummaryRow, BotLiveActivity } from "./bot-activity-row.tsx";
@@ -37,6 +40,13 @@ export interface TimelineMemory {
   readonly onForget: ((receipt: MemoryReceipt) => void) | undefined;
 }
 
+/** The older messages could not be summed up. */
+export interface FailedSummary {
+  readonly trying: boolean;
+  /** Undefined while its computer is away. */
+  readonly onTryAgain: (() => void) | undefined;
+}
+
 interface BotChatTimelineProps {
   /** The result that a link led to. */
   readonly linked?: string | undefined;
@@ -48,6 +58,7 @@ interface BotChatTimelineProps {
   readonly activeTurn: ActiveBotTurn | null;
   /** What the turn of the newest message waits for, while the shared slots of the Bot are taken. */
   readonly waits?: BotTurnWait | undefined;
+  readonly failedSummary?: FailedSummary | undefined;
   readonly conversation: BotConversationStore;
   readonly bot: { readonly id: string; readonly name: string };
   readonly cardsById: ReadonlyMap<string, BotDecisionCardView>;
@@ -75,6 +86,7 @@ export function BotChatTimeline({
   routines,
   activeTurn,
   waits,
+  failedSummary,
   conversation,
   bot,
   cardsById,
@@ -89,6 +101,7 @@ export function BotChatTimeline({
   onChangeModel,
 }: BotChatTimelineProps) {
   const waitsUnder = waitingMessageId(items, activeTurn, waits);
+  const noRoom = messagesWithoutRoom(items, cardsById.values());
   const withPicture = lastPictureMessage(items);
   const timeline = [
     ...items,
@@ -185,6 +198,14 @@ export function BotChatTimeline({
               item={item}
               botName={bot.name}
               reach={reach}
+              // Only the newest of several has the line, and each has the look.
+              waits={
+                noRoom.includes(item.id)
+                  ? item.id === noRoom.at(-1)
+                    ? WAITS_FOR_ROOM_LINE
+                    : ""
+                  : undefined
+              }
               sight={
                 item.id === withPicture && (
                   <MessageSight reach={reach} bot={bot} onChangeModel={onChangeModel} />
@@ -220,6 +241,22 @@ export function BotChatTimeline({
       })}
 
       {taskCards}
+
+      {/* A turn that runs has tried it again, and the card of a full conversation says it itself. */}
+      {failedSummary && !activeTurn && noRoom.length === 0 && (
+        <BotReplyNote
+          slot="bot-summary-failed"
+          action={
+            failedSummary.onTryAgain && {
+              label: "Try again",
+              pending: failedSummary.trying,
+              run: failedSummary.onTryAgain,
+            }
+          }
+        >
+          {summaryFailedLine(bot.name)}
+        </BotReplyNote>
+      )}
 
       {activeTurn &&
         !items.some(

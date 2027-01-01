@@ -6,6 +6,8 @@ import {
   formatWorkedDuration,
   lastPictureMessage,
   memoryWithout,
+  messagesWithoutRoom,
+  summaryFailedLine,
   toldActivity,
   waitingMessageId,
   type BotConversationItem,
@@ -18,8 +20,7 @@ import { FlatList, Pressable, Text, View } from "react-native";
 import { mobileDeviceLabel } from "../environment/device-label.ts";
 import { InvertedListFrame } from "../page-header/inverted-list-frame.tsx";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
-import { BotDecisionCard, Button, Icon, useColumnWidth } from "../ui/index.ts";
-import { useChatLook } from "../ui/patterns/chat-thread/useChatLook.ts";
+import { BotDecisionCard, BotReplyNote, Button, Icon, useColumnWidth } from "../ui/index.ts";
 import {
   BotAttachments,
   BotAttachmentsProvider,
@@ -28,6 +29,7 @@ import {
 import { BotLiveActivity, ActivitySummaryBlock } from "./bot-chat-activity.tsx";
 import { botChatStyles as styles } from "./bot-chat-styles.ts";
 import { BotLiveReply } from "./bot-live-reply.tsx";
+import { BotOwnerMessage, WaitsForRoom } from "./bot-owner-message.tsx";
 import { BotProposalLine } from "./bot-proposal-card.tsx";
 import { RememberedLine } from "./bot-remembered-line.tsx";
 import { BotReplyBubble } from "./bot-reply-bubble.tsx";
@@ -105,7 +107,8 @@ export function BotChatTimeline({
   const botName = state.bot?.name ?? "The Bot";
   const withPicture = lastPictureMessage(state.items);
   const live = conversation.readOnlySource !== "snapshot";
-  const { waits } = conversation;
+  const { waits, failedSummary } = conversation;
+  const noRoom = messagesWithoutRoom(state.items, cardsById.values());
   // The turns of later messages, and what the Bot said, are items after it.
   const newest = state.items.at(-1);
   const waitsUnder = waitingMessageId(state.items, state.activeTurn, waits);
@@ -142,6 +145,7 @@ export function BotChatTimeline({
           <BotOwnerMessage
             item={item}
             botName={botName}
+            withBot={!noRoom.includes(item.id)}
             sight={
               item.id === withPicture && (
                 <BotSight
@@ -158,6 +162,7 @@ export function BotChatTimeline({
           {item === newest && (
             <BotSeen conversation={conversation.liveConversation} turnId={item.turnId} />
           )}
+          {item.id === noRoom.at(-1) && <WaitsForRoom />}
           {waits && item.id === waitsUnder && (
             // Nothing can be done about it and it ends by itself, so it is plain text (decision 0238).
             <Text
@@ -267,6 +272,23 @@ export function BotChatTimeline({
     );
   }
 
+  // A turn that runs has tried it again, and the card of a full conversation says it itself.
+  const summary = failedSummary && !state.activeTurn && noRoom.length === 0 && (
+    <View className="pt-[20px]">
+      <BotReplyNote
+        testID="bot-summary-failed"
+        text={summaryFailedLine(botName)}
+        action={
+          failedSummary.onTryAgain && {
+            label: "Try again",
+            pending: failedSummary.trying,
+            run: failedSummary.onTryAgain,
+          }
+        }
+      />
+    </View>
+  );
+
   return (
     <BotAttachmentsProvider
       target={conversation.target}
@@ -306,8 +328,14 @@ export function BotChatTimeline({
             paddingHorizontal: side,
           }}
           testID="bot-chat-timeline"
-          {...(taskCards !== null &&
-            taskCards !== undefined && { ListHeaderComponent: <>{taskCards}</> })}
+          {...((taskCards || summary) && {
+            ListHeaderComponent: (
+              <>
+                {taskCards}
+                {summary}
+              </>
+            ),
+          })}
           {...(hasEarlierMessages &&
             loadEarlierMessages && {
               ListFooterComponent: (
@@ -334,53 +362,6 @@ export function BotChatTimeline({
         />
       </InvertedListFrame>
     </BotAttachmentsProvider>
-  );
-}
-
-/** What the owner wrote, and the chat app if that is where: a message somebody else sent from it is noticed (0219). */
-export function BotOwnerMessage({
-  item: { seq, source, text, botId, conversationId, attachments, skippedAttachments },
-  botName,
-  sight,
-}: {
-  readonly item: Extract<BotConversationItem, { kind: "user_message" }>;
-  readonly botName: string;
-  /** That the model cannot see its images, below everything else. */
-  readonly sight?: ReactNode;
-}) {
-  const { reading } = useChatLook();
-  const chatApp = source.kind === "chat_account" ? source.label : undefined;
-  return (
-    <View className="items-end gap-1.5">
-      <BotAttachments
-        attachments={attachments}
-        botId={botId}
-        conversationId={conversationId}
-        side="end"
-      />
-      {text !== "" && (
-        <View
-          testID={`bot-msg-user-${seq}`}
-          className="max-w-[80%] rounded-[22px] bg-fill-primary px-[16px] py-[10px]"
-        >
-          <Text selectable className={`text-fg-on-primary ${reading}`}>
-            {text}
-          </Text>
-        </View>
-      )}
-      {chatApp !== undefined && (
-        <Text className="mx-4 max-w-[82%] text-label text-fg-muted">
-          {`via \u2068${chatApp}\u2069`}
-        </Text>
-      )}
-      <BotSkippedAttachments
-        skipped={skippedAttachments}
-        botName={botName}
-        chatApp={chatApp}
-        side="end"
-      />
-      {sight}
-    </View>
   );
 }
 

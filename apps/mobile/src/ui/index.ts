@@ -196,6 +196,7 @@ export {
   BotDecisionCard,
   type BotDecisionCardProps,
 } from "./patterns/bot-decision-card/BotDecisionCard.tsx";
+export { BotReplyNote } from "./patterns/bot-reply/BotReplyNote.tsx";
 export { LocalTaskRows } from "./patterns/local-task-rows/LocalTaskRows.tsx";
 export {
   LendProposalCard,

@@ -136,19 +136,21 @@ pub(super) fn decide(
         }
         TurnEvent::CompactionCommit {
             turn_id,
-            instructions,
             candidates,
             summary,
             retain_tokens,
         } => super::lifecycle::decide_compaction_commit(
             state,
             turn_id.as_ref(),
-            instructions.as_deref(),
             &candidates,
-            summary,
+            &summary,
             retain_tokens,
             now,
         ),
+        TurnEvent::SummaryFailed => Ok(vec![TurnEffect::RecordSummaryFailure {
+            conversation_id: state.conversation_id.clone(),
+            now,
+        }]),
         TurnEvent::StartCleanContext => super::lifecycle::decide_start_clean_context(state, now),
         TurnEvent::ModelCompleted {
             turn_id,

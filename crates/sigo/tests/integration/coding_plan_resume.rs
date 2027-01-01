@@ -721,8 +721,11 @@ async fn cursor_invalidates_on_model_switch_soul_edit_compaction_and_session_err
         r#"#!/bin/sh
 if [ "$1" = "--version" ]; then echo "claude 1.2.3"; exit 0; fi
 if [ "$1" = "auth" ]; then exit 0; fi
-# The model writes no recap, so the checkpoint falls back to the deterministic one.
-case "$*" in *--no-session-persistence*) exit 1 ;; esac
+case "$*" in *--no-session-persistence*)
+  cat > /dev/null
+  echo '{{"type":"result","result":"{{\"summary\":\"They talked about latency.\",\"constraints\":[]}}"}}'
+  exit 0 ;;
+esac
 trace_dir="{trace}"
 n_file="$trace_dir/inv.count"
 n=$(cat "$n_file" 2>/dev/null || echo 0)
