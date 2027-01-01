@@ -19,7 +19,7 @@ export type WaitReason =
   | { readonly kind: "no_credit"; readonly providerName: string }
   | { readonly kind: "paused" };
 
-export interface WaitingMessage {
+export interface HeldMessage {
   /** The item of the message. */
   readonly id: string;
   /** Nothing was done for it yet, so its words can still change. Canceling stops work that began. */
@@ -27,7 +27,7 @@ export interface WaitingMessage {
 }
 
 /** The messages that one turn will answer. A conversation has more than one only while one `asks`. */
-export interface WaitingMessages {
+export interface BotMessageWait {
   readonly turnId: string;
   readonly reason: WaitReason;
   /**
@@ -38,7 +38,7 @@ export interface WaitingMessages {
   /** Since when the oldest of them waits. */
   readonly since: number;
   /** Oldest first. */
-  readonly messages: readonly WaitingMessage[];
+  readonly messages: readonly HeldMessage[];
 }
 
 const plan = z.enum(BOT_CODING_PLANS);
@@ -57,7 +57,7 @@ const waitReasonSchema: z.ZodType<WaitReason> = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("paused") }),
 ]);
 
-export const waitingMessagesSchema: z.ZodType<WaitingMessages> = z.object({
+export const botMessageWaitSchema: z.ZodType<BotMessageWait> = z.object({
   turnId: z.string().min(1).max(128),
   reason: waitReasonSchema,
   asks: z.boolean(),
@@ -110,8 +110,8 @@ export function waitReasonWords(
 
 /** The wait of a message, or none when the Bot has it. */
 export function waitOfMessage(
-  waits: readonly WaitingMessages[] | undefined,
+  waits: readonly BotMessageWait[] | undefined,
   itemId: string,
-): WaitingMessages | undefined {
+): BotMessageWait | undefined {
   return waits?.find(({ messages }) => messages.some(({ id }) => id === itemId));
 }

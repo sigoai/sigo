@@ -1,6 +1,6 @@
 export * from "./contract/decision-link.ts";
 export * from "./contract/message-delivery.ts";
-export * from "./contract/waiting-messages.ts";
+export * from "./contract/message-waits.ts";
 export {
   openLivePreviewRequestSchema,
   openLivePreviewResponseSchema,

@@ -38,7 +38,7 @@ import {
   createBotResponseSchema,
   sendBotMessageResponseSchema,
   stopBotTurnResponseSchema,
-  waitingMessagesSchema,
+  botMessageWaitSchema,
   type AnswerDecisionCardResponse,
   type BotAttachment,
   type BotConversationItem,
@@ -57,7 +57,7 @@ import {
   type SendBotMessageResponse,
   type StopBotTurnResponse,
   type UpdateBotResponse,
-  type WaitingMessages,
+  type BotMessageWait,
 } from "../contract.ts";
 import {
   BotConversationError,
@@ -376,8 +376,8 @@ export function decodeStreamBotsEvent({ eventJson }: StreamBotsResponse): BotStr
 }
 
 /** The fields that a reason has no use for are empty. The schema keeps those of its kind. */
-export function decodeWaitingMessages(proto: ProtoBotMessageWait): WaitingMessages {
-  return waitingMessagesSchema.parse({
+export function decodeBotMessageWait(proto: ProtoBotMessageWait): BotMessageWait {
+  return botMessageWaitSchema.parse({
     turnId: proto.turnId,
     reason: {
       kind: proto.reason,

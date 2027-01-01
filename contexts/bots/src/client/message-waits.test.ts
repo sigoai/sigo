@@ -5,7 +5,7 @@ import { expect, test } from "vitest";
 import { waitOfMessage, waitReasonWords, type BotConversationItem } from "../contract.ts";
 import { createBotConversationStore } from "./bot-conversation.client.ts";
 import { getBotConversation } from "./bots-rpc.ts";
-import { changeWaitingMessages } from "./waiting-messages-rpc.ts";
+import { changeWaitingMessages } from "./message-waits-rpc.ts";
 
 const BOT = "bot_iris";
 

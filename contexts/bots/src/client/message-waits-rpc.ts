@@ -1,7 +1,7 @@
 import { BotsService, type DaemonRpcClient } from "@sigo/daemon-protocol";
 
-import type { BotConversationItem, WaitingMessageChange, WaitingMessages } from "../contract.ts";
-import { decodeBotConversationItem, decodeWaitingMessages } from "./bots-codec.ts";
+import type { BotConversationItem, WaitingMessageChange, BotMessageWait } from "../contract.ts";
+import { decodeBotConversationItem, decodeBotMessageWait } from "./bots-codec.ts";
 
 export interface ChangedWaitingMessages {
   /** `false` when the Bot has one of them by now, and nothing was changed. */
@@ -9,7 +9,7 @@ export interface ChangedWaitingMessages {
   /** The items that changed. */
   readonly items: readonly BotConversationItem[];
   /** What waits in the conversation now. */
-  readonly waits: readonly WaitingMessages[];
+  readonly waits: readonly BotMessageWait[];
 }
 
 /** Changes messages that no model has yet, all of them or none. */
@@ -32,7 +32,7 @@ export async function changeWaitingMessages(
   return {
     applied: reply.applied,
     items: reply.items.map(decodeBotConversationItem),
-    waits: reply.waits.map(decodeWaitingMessages),
+    waits: reply.waits.map(decodeBotMessageWait),
   };
 }
 

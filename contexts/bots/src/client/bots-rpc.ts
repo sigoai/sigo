@@ -49,7 +49,7 @@ import {
   decodeSendBotMessageResponse,
   decodeStopBotTurnResponse,
   decodeUpdateBotResponse,
-  decodeWaitingMessages,
+  decodeBotMessageWait,
 } from "./bots-codec.ts";
 import { botConversationReadError } from "./bots-errors.ts";
 
@@ -130,7 +130,7 @@ export async function getBotConversation(
       ...reply,
       items: reply.items.map(decodeBotConversationItem),
       activeTurn: reply.activeTurnJson ? JSON.parse(reply.activeTurnJson) : null,
-      waits: reply.waits.map(decodeWaitingMessages),
+      waits: reply.waits.map(decodeBotMessageWait),
     });
     if (
       transcript.items.some(

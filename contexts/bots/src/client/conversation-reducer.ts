@@ -7,7 +7,7 @@ import type {
   BotStreamEvent,
   BotSummary,
   GetBotResponse,
-  WaitingMessages,
+  BotMessageWait,
 } from "../contract.ts";
 import {
   upsertBotConversation,
@@ -19,7 +19,7 @@ export interface BotConversationContent {
   readonly items: readonly BotConversationItem[];
   readonly activeTurn: ActiveBotTurn | null;
   /** What waits for a model or for the owner. Absent while this client does not know. */
-  readonly waits?: readonly WaitingMessages[] | undefined;
+  readonly waits?: readonly BotMessageWait[] | undefined;
 }
 
 /** Whether `next` is a later copy of an item: its owner changed it, or took it back, in between. */

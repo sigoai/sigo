@@ -19,9 +19,9 @@ import {
   type BotDocument,
 } from "./conversation-schemas.ts";
 import { botIdSchema, conversationIdSchema } from "./core-schemas.ts";
+import { botMessageWaitSchema, type BotMessageWait } from "./message-waits.ts";
 import { botModelReadinessSchema, type BotModelReadiness } from "./model-readiness-schemas.ts";
 import { botDecisionCardViewSchema, type BotDecisionCardView } from "./tasks.ts";
-import { waitingMessagesSchema, type WaitingMessages } from "./waiting-messages.ts";
 
 const botPartEventTargetSchema = {
   revision: z.number().int().nonnegative(),
@@ -73,7 +73,7 @@ export type BotStreamEvent =
       readonly revision: number;
       readonly botId: string;
       readonly conversationId: string;
-      readonly waits: readonly WaitingMessages[];
+      readonly waits: readonly BotMessageWait[];
     }
   | {
       /** The owner deleted a Side conversation: its messages, its cards and its turn went with it. */
@@ -179,7 +179,7 @@ export const botStreamEventSchema: z.ZodType<BotStreamEvent> = z.discriminatedUn
     revision: z.number().int().nonnegative(),
     botId: botIdSchema,
     conversationId: conversationIdSchema,
-    waits: z.array(waitingMessagesSchema),
+    waits: z.array(botMessageWaitSchema),
   }),
   z.object({
     kind: z.literal("conversation_deleted"),

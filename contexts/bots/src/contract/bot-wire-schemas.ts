@@ -28,11 +28,11 @@ import {
   type BotDocumentKind,
   type BotRuntimeTarget,
 } from "./core-schemas.ts";
+// ---- Request & Response Wire Schemas ----
+import { botMessageWaitSchema, type BotMessageWait } from "./message-waits.ts";
 import { botModelReadinessSchema, type BotModelReadiness } from "./model-readiness-schemas.ts";
 import { type BotAvatar, type BotPresetId } from "./presets.ts";
 import { botDecisionCardViewSchema, type BotDecisionCardView } from "./tasks.ts";
-// ---- Request & Response Wire Schemas ----
-import { waitingMessagesSchema, type WaitingMessages } from "./waiting-messages.ts";
 
 export interface CreateBotRequest {
   readonly name: string;
@@ -147,14 +147,14 @@ export interface BotConversationTranscript {
   readonly activeTurn: ActiveBotTurn | null;
   readonly compactedThroughSeq: number;
   /** What waits for a model or for the owner. */
-  readonly waits?: readonly WaitingMessages[] | undefined;
+  readonly waits?: readonly BotMessageWait[] | undefined;
 }
 
 export const botConversationTranscriptSchema: z.ZodType<BotConversationTranscript> = z.object({
   items: z.array(botConversationItemSchema),
   activeTurn: activeBotTurnSchema.nullable(),
   compactedThroughSeq: z.number().int().nonnegative(),
-  waits: z.array(waitingMessagesSchema).optional(),
+  waits: z.array(botMessageWaitSchema).optional(),
 });
 
 export interface RoutineWindow {
