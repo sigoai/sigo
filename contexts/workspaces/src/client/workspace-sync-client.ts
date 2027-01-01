@@ -129,6 +129,11 @@ export function openWorkspaceSyncSession(
     ...session,
     accountId,
     workspaceId,
+    optimisticClearOutcomeReferences(outcome) {
+      return options.collections.flatMap(
+        (collection) => collection.onClearOutcomeReferences?.(session, outcome) ?? [],
+      );
+    },
     async listArchivedMutations() {
       return (await session.listArchivedMutations()).flatMap((rejection) => {
         const parsed = workspaceMutationRejectionSchema.safeParse(rejection);

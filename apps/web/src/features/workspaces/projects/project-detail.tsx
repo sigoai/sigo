@@ -15,7 +15,7 @@ import { isEditableShortcutTarget, isTaskComposingKey } from "../../tasks/task-u
 import { TaskUndoToast } from "../../tasks/task-undo-toast.tsx";
 import { WorkspaceTaskCapture } from "../../tasks/workspace-task-bar-controls.tsx";
 import { useWorkspaceTasksSession } from "../../tasks/workspace-tasks-sync-context.tsx";
-import { projectsLink, workspacesLink } from "../workspaces-links.ts";
+import { projectLink, projectsLink, workspacesLink } from "../workspaces-links.ts";
 import { ProjectActivity } from "./project-activity.tsx";
 import { ProjectDeletedSlot } from "./project-deleted-slot.tsx";
 import { ProjectDetailActions, ProjectProperties } from "./project-detail-parts.tsx";
@@ -66,13 +66,15 @@ function ProjectPage(
   const { project, metrics, workspaceContext, updateProject } = props;
   const { workspace, canMutate, session, newTaskOpen } = workspaceContext;
   const navigate = useNavigate();
-  const actions = useProjectOutcomes(metrics.outcomes);
+  const page = useRef<HTMLDivElement>(null);
+  const actions = useProjectOutcomes(metrics.outcomes, (id) => {
+    page.current?.querySelector<HTMLButtonElement>(`[data-project-row="${id}"]`)?.focus();
+  });
   const { items } = useWorkspaceTasks(session);
   const [panel, setPanel] = useState<Panel | null | undefined>();
   const [taskKey, setTaskKey] = useState<string>();
   const [width, setWidth] = useState(0);
   const wide = width >= 720 + 8 + 376;
-  const page = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLElement | null>(null);
   const returnFocus = useRef(false);
   const about = useRef<HTMLButtonElement>(null);
@@ -229,14 +231,7 @@ function ProjectPage(
           <TaskUndoToast
             inFlow
             notice={workspaceContext.toastNotice}
-            onUndo={() => {
-              const id = actions.note?.id;
-              workspaceContext.undoLast();
-              if (id)
-                page.current
-                  ?.querySelector<HTMLButtonElement>(`[data-project-row="${id}"]`)
-                  ?.focus();
-            }}
+            onUndo={workspaceContext.undoLast}
             onDismiss={workspaceContext.dismissToast}
           />
         )}
@@ -275,7 +270,7 @@ function ProjectPage(
               onCloseTask={close}
               onOpenProject={(other) => {
                 if (other.id === project.id) close();
-                else void navigate(projectsLink(workspace.id));
+                else void navigate(projectLink(workspace.id, other));
               }}
             />
           ) : (
@@ -342,6 +337,7 @@ function ProjectBottom({
           <ProjectDraft
             key={note.id}
             label="What is missing?"
+            noteDraft={actions.noteDraft}
             onCancel={actions.dismissNote}
             onSave={(value) => {
               const input = { projectId: project.id, id: note.id, note: value };

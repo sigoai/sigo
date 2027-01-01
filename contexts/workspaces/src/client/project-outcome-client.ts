@@ -71,9 +71,13 @@ export function mutateOutcomeOptimistically(
     (!current || current.deletedAt !== null || current.projectId !== projectId)
   )
     return;
-  const send = (payload: Identity, optimistic: WorkspaceOptimisticOp) => {
+  const send = (
+    payload: Identity,
+    optimistic: WorkspaceOptimisticOp,
+    related: readonly WorkspaceOptimisticOp[] = [],
+  ) => {
     const confirmed = session
-      .mutate({ mutationId, type, payload, optimistic: [optimistic] })
+      .mutate({ mutationId, type, payload, optimistic: [optimistic, ...related] })
       .then(({ result }) => outcomeResultSchema.parse(result).outcome);
     return { mutationId, confirmed };
   };
@@ -111,8 +115,14 @@ export function mutateOutcomeOptimistically(
         }),
       );
     }
-    case DELETE_OUTCOME_MUTATION:
-      return send(outcomeIdentitySchema.parse(input), patch(id, { deletedAt: Date.now() }));
+    case DELETE_OUTCOME_MUTATION: {
+      const payload = outcomeIdentitySchema.parse(input);
+      return send(
+        payload,
+        patch(id, { deletedAt: Date.now() }),
+        session.optimisticClearOutcomeReferences(payload),
+      );
+    }
     case MARK_MET_MUTATION:
       return send(
         outcomeIdentitySchema.parse(input),

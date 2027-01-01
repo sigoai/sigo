@@ -88,15 +88,19 @@ export function ProjectTextField({
 export function ProjectDraft({
   label,
   initial = "",
+  noteDraft,
   onSave,
   onCancel,
 }: {
   label: "Outcome" | "Task title" | "What is missing?";
   initial?: string;
+  noteDraft?: { value: string; change: (value: string) => void };
   onSave: (value: string) => boolean;
   onCancel: () => void;
 }) {
-  const [draft, setDraft] = useState(initial);
+  const [localDraft, setLocalDraft] = useState(initial);
+  const draft = noteDraft?.value ?? localDraft;
+  const setDraft = noteDraft?.change ?? setLocalDraft;
   const focusField = useCallback((node: HTMLTextAreaElement | null) => node?.focus(), []);
   const note = label === "What is missing?";
   const submit = () => {
@@ -105,7 +109,6 @@ export function ProjectDraft({
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <Textarea
-        data-project-draft=""
         aria-label={label}
         value={draft}
         rows={1}

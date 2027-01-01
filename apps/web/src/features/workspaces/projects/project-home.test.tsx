@@ -1,0 +1,216 @@
+import { createTestQueryClient } from "@sigo/state/testing";
+import { tasksCollectionDescriptor } from "@sigo/tasks/client";
+import {
+  DEFAULT_TASK_STATUSES,
+  TASK_STATUSES_COLLECTION,
+  TASKS_COLLECTION,
+} from "@sigo/tasks/contract";
+import {
+  createWorkspaceProject,
+  PROJECTS_COLLECTION,
+  PROJECT_OUTCOMES_COLLECTION,
+  projectLinkReference,
+  type ProjectOutcome,
+} from "@sigo/workspaces/contract";
+import { openWorkspaceSyncSession } from "@sigo/workspaces/headless";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, cleanup, within, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { expect, it, vi, afterEach } from "vitest";
+
+import { MEMBERS, NOW, WORKSPACE, makeTask } from "../../tasks/task-list-test-fixture.tsx";
+import { WORKSPACE_SYNC_COLLECTIONS } from "../../tasks/workspace-sync-collections.ts";
+import { WorkspaceTasksSyncProvider } from "../../tasks/workspace-tasks-sync-context.tsx";
+import { WorkspaceProjectContent } from "./workspace-project-content.tsx";
+
+const navigate =
+  vi.fn<(options: { search: (previous: Record<string, unknown>) => unknown }) => void>();
+vi.mock("@tanstack/react-router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/react-router")>()),
+  useNavigate: () => navigate,
+  Link: ({ children }: { children: React.ReactNode }) => <a href="/">{children}</a>,
+}));
+
+const project = createWorkspaceProject({ id: crypto.randomUUID(), name: "First" }, "acc-zio", NOW);
+const other = createWorkspaceProject({ id: crypto.randomUUID(), name: "Second" }, "acc-zio", NOW);
+function outcome(sentence: string, met = false): ProjectOutcome {
+  return {
+    id: crypto.randomUUID(),
+    projectId: project.id,
+    sentence,
+    orderKey: sentence,
+    note: null,
+    metAt: met ? NOW : null,
+    metBy: met ? "acc-zio" : null,
+    deletedAt: null,
+  };
+}
+const a = outcome("A", true);
+const b = outcome("B");
+function task(title: string, outcomeId: string | null, number: number) {
+  return makeTask({
+    id: crypto.randomUUID(),
+    title,
+    projectId: project.id,
+    outcomeId,
+    number,
+    identifier: "PAY-" + number,
+  });
+}
+const first = task("First Task", a.id, 1);
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+let session: ReturnType<typeof openWorkspaceSyncSession>;
+afterEach(() => {
+  cleanup();
+  session?.close();
+  navigate.mockClear();
+});
+async function page(tasks = [first], outcomes = [a, b]) {
+  const user = userEvent.setup();
+  session = openWorkspaceSyncSession({
+    workspaceId: WORKSPACE.id,
+    serviceOrigin: "https://api.sigo.sh",
+    getToken: () => "test-token",
+    collections: WORKSPACE_SYNC_COLLECTIONS,
+    indexedDB: null,
+    broadcastChannel: null,
+    autoReconnect: false,
+    connectWebSocket: () => new Promise(() => undefined),
+    storage: {
+      loadInitialState: async () => ({
+        seq: 1,
+        workspaceKey: WORKSPACE.key,
+        role: "owner",
+        collections: {
+          [TASK_STATUSES_COLLECTION]: DEFAULT_TASK_STATUSES,
+          [TASKS_COLLECTION]: tasks,
+          [PROJECTS_COLLECTION]: [project, other],
+          [PROJECT_OUTCOMES_COLLECTION]: outcomes,
+        },
+      }),
+      saveSnapshot: async () => undefined,
+      saveDelta: async () => undefined,
+      clear: async () => undefined,
+    },
+    outbox: { enqueue: () => new Promise(() => undefined), pendingCount: () => 0 },
+  });
+  await session.localReady;
+  const client = createTestQueryClient();
+  render(
+    <QueryClientProvider client={client}>
+      <WorkspaceTasksSyncProvider
+        workspace={WORKSPACE}
+        members={MEMBERS}
+        currentAccountId="acc-zio"
+        sessionOverride={session}
+      >
+        <WorkspaceProjectContent
+          reference={projectLinkReference(project)}
+          newOpen={false}
+          closeNew={() => {}}
+          openNew={() => {}}
+        />
+      </WorkspaceTasksSyncProvider>
+    </QueryClientProvider>,
+  );
+  await screen.findByRole("heading", { name: "First" });
+  return user;
+}
+
+it("undoes a move to Not sorted yet after removing the original outcome offline", async () => {
+  const child = { ...task("Child", a.id, 2), parentTaskId: first.id, subTaskOrderKey: "aV" };
+  const unrelated = task("Other Task", b.id, 3);
+  const user = await page([first, child, unrelated]);
+  const tasks = session.getCollection(tasksCollectionDescriptor);
+  const placement = () => [first, child, unrelated].map(({ id }) => tasks.get(id)?.outcomeId);
+  await user.click(button("Outcome actions: A"));
+  await user.click(screen.getByRole("menuitem", { name: "Remove" }));
+  expect(placement()).toEqual([null, null, b.id]);
+  await user.click(button("Task actions: First Task"));
+  screen.getByRole("menuitem", { name: "Move to..." }).focus();
+  await user.keyboard("{ArrowRight}");
+  expect(await screen.findByRole("menuitem", { name: "B" })).toHaveFocus();
+  await user.keyboard("{Enter}");
+  expect(placement()).toEqual([b.id, b.id, b.id]);
+  await user.click(button(/Undo/));
+  expect(placement()).toEqual([null, null, b.id]);
+  const unsorted = screen.getByRole("region", { name: "Not sorted yet" });
+  expect(unsorted).toHaveTextContent("First Task");
+  expect(unsorted).toHaveTextContent("Child");
+});
+
+it("keeps a single row in the tab order when waiting Tasks fold", async () => {
+  const tasks = Array.from({ length: 6 }, (_, i) => task("Waiting " + i, a.id, i + 1));
+  const user = await page(tasks);
+  const group = screen.getByRole("group", { name: "Outcomes and Tasks" });
+  const stops = () =>
+    within(group)
+      .getAllByRole("button")
+      .filter((element) => element.tabIndex === 0);
+  const outcome = button(/^A\s*Met$/);
+  expect(stops()).toEqual([outcome, button("Add outcome")]);
+  await user.click(button("6 more wait"));
+  await user.keyboard("{ArrowDown}{ArrowDown}");
+  expect(button("Waiting 1")).toHaveFocus();
+  await user.click(button("Hide waiting Tasks"));
+  expect(stops()).toEqual([outcome, button("Add outcome")]);
+  expect(outcome).toHaveFocus();
+  await user.keyboard("{ArrowRight}{ArrowDown}");
+  expect(button("Waiting 0")).toHaveFocus();
+  await user.keyboard("{ArrowLeft}");
+  expect(outcome).toHaveFocus();
+  expect(screen.queryByRole("button", { name: "Waiting 0" })).toBeNull();
+});
+
+it("preserves a reopen draft when another outcome is reopened", async () => {
+  const user = await page([first], [a, { ...b, metAt: NOW, metBy: "acc-zio" }]);
+  await user.click(button("Outcome actions: A"));
+  await user.click(screen.getByRole("menuitem", { name: "Not met yet" }));
+  const field = await screen.findByRole("textbox", { name: "What is missing?" });
+  expect(field).toHaveFocus();
+  await user.type(field, "缺少退款测试");
+  await user.click(button("Outcome actions: B"));
+  await user.click(screen.getByRole("menuitem", { name: "Not met yet" }));
+  await waitFor(() =>
+    expect(screen.getByRole("textbox", { name: "What is missing?" })).toHaveValue(""),
+  );
+  await user.click(button(/Undo/));
+  expect(button(/^B\s*Met$/)).toBeVisible();
+  const restored = screen.getByRole("textbox", { name: "What is missing?" });
+  expect(restored).toHaveValue("缺少退款测试");
+  await user.click(button("Add note"));
+  expect(screen.getByRole("region", { name: "A" })).toHaveTextContent("缺少退款测试");
+});
+it("follows a task to its new Project when using its breadcrumb", async () => {
+  const user = await page();
+  await user.click(button("First Task"));
+  await user.click(button("Project: First"));
+  await user.click(screen.getByRole("menuitemradio", { name: "Second" }));
+  const crumb = within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByRole("button", {
+    name: "Second",
+  });
+  await user.click(crumb);
+  expect(navigate.mock.lastCall?.[0].search({})).toMatchObject({
+    project: projectLinkReference(other),
+  });
+});
+it("restores the row after opening Task from its menu", async () => {
+  const user = await page();
+  button("First Task").focus();
+  await user.keyboard("{Shift>}{F10}{/Shift}");
+  await user.keyboard("{Enter}");
+  await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  await waitFor(() => expect(screen.getByRole("complementary", { name: "Task" })).toHaveFocus());
+  await user.keyboard("{Escape}");
+  expect(button("First Task")).toHaveFocus();
+});
+it("restores the row after a note is saved and the reopen action is undone", async () => {
+  const user = await page();
+  await user.click(button("Outcome actions: A"));
+  await user.click(screen.getByRole("menuitem", { name: "Not met yet" }));
+  const field = await screen.findByRole("textbox", { name: "What is missing?" });
+  await user.type(field, "缺少退款测试{Enter}");
+  expect(screen.getByText("缺少退款测试")).toBeVisible();
+  await user.click(button(/Undo/));
+  expect(button(/^A\s*Met$/)).toHaveFocus();
+});

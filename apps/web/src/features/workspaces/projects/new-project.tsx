@@ -1,4 +1,5 @@
-import { createProjectOptimistically } from "@sigo/workspaces/client";
+import { SyncMutationNotQueuedError, SyncUpgradeRequiredError } from "@sigo/sync-client";
+import { createProjectOptimistically, projectsCollectionDescriptor } from "@sigo/workspaces/client";
 import { createProjectInputSchema, type WorkspaceProject } from "@sigo/workspaces/contract";
 import { ArrowUp, ChevronLeft } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
@@ -6,7 +7,7 @@ import { useCallback, useRef, useState } from "react";
 import { Button, Textarea } from "../../../ui/index.ts";
 import { isTaskComposingKey } from "../../tasks/task-undo-stack.ts";
 import { useWorkspaceTasksSession } from "../../tasks/workspace-tasks-sync-context.tsx";
-import { useProjectLifecycleActions } from "./workspace-projects.ts";
+import { projectGoalError, useProjectLifecycleActions } from "./workspace-projects.ts";
 
 function projectName(goal: string) {
   const sentence = goal.split(/[.!?](?=\s|$)|[。！？]/u, 1)[0]?.trim() || goal;
@@ -39,6 +40,7 @@ export function NewProject({
   const [goal, setGoal] = useState("");
   const [error, setError] = useState("");
   const field = useRef<HTMLTextAreaElement>(null);
+  const [submitting, setSubmitting] = useState(false);
   const submitted = useRef(false);
   const focusField = useCallback((node: HTMLTextAreaElement | null) => {
     field.current = node;
@@ -48,6 +50,9 @@ export function NewProject({
   function submit() {
     if (!canMutate || submitted.current) return;
     const summary = goal.trim();
+    const goalError = summary
+      ? projectGoalError(summary)
+      : "Write what should be true when the Project is done.";
     const parsed = createProjectInputSchema.safeParse({
       id: crypto.randomUUID(),
       name: projectName(summary),
@@ -55,20 +60,44 @@ export function NewProject({
       icon: projectIcon(summary),
       color: "tile-2",
     });
-    if (!summary || !parsed.success) {
-      setError(
-        summary
-          ? "Keep the goal on one line with up to 300 characters."
-          : "Write what should be true when the Project is done.",
-      );
+    if (goalError || !parsed.success) {
+      setError(goalError ?? "Keep the goal on one line with up to 300 characters.");
       field.current?.focus();
       return;
     }
     submitted.current = true;
-    const handle = createProjectOptimistically(session, parsed.data, currentAccountId);
-    void handle.confirmed.catch(() => undefined);
-    recordProjectCreation(handle.mutationId, handle.project);
-    onCreate(handle.project);
+    setSubmitting(true);
+    setError("");
+    let onQueued!: () => void;
+    const queued = new Promise<void>((resolve) => {
+      onQueued = resolve;
+    });
+    const handle = createProjectOptimistically(
+      { ...session, mutate: (input) => session.mutate({ ...input, onQueued }) },
+      parsed.data,
+      currentAccountId,
+    );
+    void queued.then(() => {
+      // An injected outbox can roll back its preview as soon as enqueue returns.
+      if (
+        !field.current ||
+        !session.getCollection(projectsCollectionDescriptor).has(handle.project.id)
+      )
+        return;
+      recordProjectCreation(handle.mutationId, handle.project);
+      onCreate(handle.project);
+    });
+    void handle.confirmed.catch((reason: unknown) => {
+      if (!field.current) return;
+      submitted.current = false;
+      setSubmitting(false);
+      if (reason instanceof SyncMutationNotQueuedError) {
+        setError("Sigo could not save this Project on this device. Try again.");
+      } else if (reason instanceof SyncUpgradeRequiredError) {
+        setError("Update Sigo before creating this Project.");
+      }
+      field.current.focus();
+    });
   }
 
   return (
@@ -110,6 +139,7 @@ export function NewProject({
               aria-required="true"
               rows={2}
               value={goal}
+              readOnly={submitting}
               className="block min-h-18 resize-none border-0 bg-transparent px-4.5 pt-4 pb-2 text-body-xl"
               onChange={(event) => {
                 setGoal(event.target.value);
@@ -133,6 +163,7 @@ export function NewProject({
               )}
               <Button
                 type="submit"
+                disabled={submitting}
                 variant="primary"
                 iconOnly
                 aria-label="Create Project"

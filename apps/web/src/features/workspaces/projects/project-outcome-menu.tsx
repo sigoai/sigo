@@ -7,7 +7,7 @@ import {
   type ProjectOutcome,
 } from "@sigo/workspaces/contract";
 import { MoreHorizontal } from "lucide-react";
-import { useRef, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 
 import {
   Button,
@@ -23,15 +23,17 @@ import {
 import { useWorkspaceTasksSession } from "../../tasks/workspace-tasks-sync-context.tsx";
 import type { useProjectOutcomes } from "./use-project-outcomes.ts";
 
-function RowMenu({ label, children }: { label: string; children: ReactNode }) {
+function RowMenu({
+  label,
+  children,
+}: {
+  label: string;
+  children: (afterClose: (action: () => void) => void) => ReactNode;
+}) {
   const trigger = useRef<HTMLButtonElement>(null);
-  const owner = useRef<HTMLElement | null>(null);
+  const [pending, setPending] = useState<(() => void) | null>(null);
   return (
-    <DropdownMenu
-      onOpenChange={(open) => {
-        if (open) owner.current = trigger.current?.closest("[data-slot=project-detail]") ?? null;
-      }}
-    >
+    <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button
           ref={trigger}
@@ -51,25 +53,20 @@ function RowMenu({ label, children }: { label: string; children: ReactNode }) {
         aria-label={label}
         className="w-48"
         onCloseAutoFocus={(event) => {
-          const field = owner.current?.querySelector<HTMLTextAreaElement>(
-            "textarea[data-project-draft]",
-          );
-          if (field) {
-            event.preventDefault();
-            field.focus();
-          } else if (
-            trigger.current &&
-            document.activeElement?.getAttribute("aria-label") !== "Task"
-          ) {
-            event.preventDefault();
-            trigger.current
-              .closest(".group")
-              ?.querySelector<HTMLButtonElement>("[data-project-row]")
-              ?.focus();
+          event.preventDefault();
+          // The menu traps focus until it closes. Mount the new focus target after it releases focus.
+          if (pending) {
+            setPending(null);
+            pending();
+            return;
           }
+          trigger.current
+            ?.closest(".group")
+            ?.querySelector<HTMLButtonElement>("[data-project-row]")
+            ?.focus();
         }}
       >
-        {children}
+        {children((action) => setPending(() => action))}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -94,43 +91,55 @@ export function OutcomeMenu({
   const input = { id: outcome.id, projectId: outcome.projectId };
   return (
     <RowMenu label={`Outcome actions: ${outcome.sentence}`}>
-      <DropdownMenuItem onSelect={edit}>Edit</DropdownMenuItem>
-      <DropdownMenuItem onSelect={addTask}>Add Task</DropdownMenuItem>
-      {before && (
-        <DropdownMenuItem
-          onSelect={() =>
-            actions.send({ type: MOVE_OUTCOME_MUTATION, input: { ...input, beforeId: before.id } })
-          }
-        >
-          Move up
-        </DropdownMenuItem>
+      {(afterClose) => (
+        <>
+          <DropdownMenuItem onSelect={() => afterClose(edit)}>Edit</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => afterClose(addTask)}>Add Task</DropdownMenuItem>
+          {before && (
+            <DropdownMenuItem
+              onSelect={() =>
+                actions.send({
+                  type: MOVE_OUTCOME_MUTATION,
+                  input: { ...input, beforeId: before.id },
+                })
+              }
+            >
+              Move up
+            </DropdownMenuItem>
+          )}
+          {after && (
+            <DropdownMenuItem
+              onSelect={() =>
+                actions.send({
+                  type: MOVE_OUTCOME_MUTATION,
+                  input: { ...input, afterId: after.id },
+                })
+              }
+            >
+              Move down
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuSeparator />
+          {outcome.metAt === null ? (
+            <DropdownMenuItem onSelect={() => actions.mark(input, MARK_MET_MUTATION)}>
+              Mark as met
+            </DropdownMenuItem>
+          ) : (
+            <DropdownMenuItem
+              onSelect={() => afterClose(() => actions.mark(input, REOPEN_OUTCOME_MUTATION))}
+            >
+              Not met yet
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            variant="destructive"
+            onSelect={() => actions.send({ type: DELETE_OUTCOME_MUTATION, input })}
+          >
+            Remove
+          </DropdownMenuItem>
+        </>
       )}
-      {after && (
-        <DropdownMenuItem
-          onSelect={() =>
-            actions.send({ type: MOVE_OUTCOME_MUTATION, input: { ...input, afterId: after.id } })
-          }
-        >
-          Move down
-        </DropdownMenuItem>
-      )}
-      <DropdownMenuSeparator />
-      {outcome.metAt === null ? (
-        <DropdownMenuItem onSelect={() => actions.mark(input, MARK_MET_MUTATION)}>
-          Mark as met
-        </DropdownMenuItem>
-      ) : (
-        <DropdownMenuItem onSelect={() => actions.mark(input, REOPEN_OUTCOME_MUTATION)}>
-          Not met yet
-        </DropdownMenuItem>
-      )}
-      <DropdownMenuSeparator />
-      <DropdownMenuItem
-        variant="destructive"
-        onSelect={() => actions.send({ type: DELETE_OUTCOME_MUTATION, input })}
-      >
-        Remove
-      </DropdownMenuItem>
     </RowMenu>
   );
 }
@@ -148,25 +157,29 @@ export function ProjectTaskMenu({
   const move = (outcomeId: string | null) => updateTask(task, { outcomeId }, `Moved ${task.title}`);
   return (
     <RowMenu label={`Task actions: ${task.title}`}>
-      <DropdownMenuItem onSelect={open}>Open Task</DropdownMenuItem>
-      {task.parentTaskId === null && (outcomes.length > 0 || task.outcomeId !== null) && (
-        <DropdownMenuSub>
-          <DropdownMenuSubTrigger>Move to...</DropdownMenuSubTrigger>
-          <DropdownMenuSubContent aria-label="Move to..." className="w-72">
-            {outcomes.map((outcome) => (
-              <DropdownMenuItem
-                key={outcome.id}
-                disabled={outcome.id === task.outcomeId}
-                onSelect={() => move(outcome.id)}
-              >
-                <span className="wrap-anywhere">{outcome.sentence}</span>
-              </DropdownMenuItem>
-            ))}
-            <DropdownMenuItem disabled={task.outcomeId === null} onSelect={() => move(null)}>
-              Not sorted yet
-            </DropdownMenuItem>
-          </DropdownMenuSubContent>
-        </DropdownMenuSub>
+      {(afterClose) => (
+        <>
+          <DropdownMenuItem onSelect={() => afterClose(open)}>Open Task</DropdownMenuItem>
+          {task.parentTaskId === null && (outcomes.length > 0 || task.outcomeId !== null) && (
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger>Move to...</DropdownMenuSubTrigger>
+              <DropdownMenuSubContent aria-label="Move to..." className="w-72">
+                {outcomes.map((outcome) => (
+                  <DropdownMenuItem
+                    key={outcome.id}
+                    disabled={outcome.id === task.outcomeId}
+                    onSelect={() => move(outcome.id)}
+                  >
+                    <span className="wrap-anywhere">{outcome.sentence}</span>
+                  </DropdownMenuItem>
+                ))}
+                <DropdownMenuItem disabled={task.outcomeId === null} onSelect={() => move(null)}>
+                  Not sorted yet
+                </DropdownMenuItem>
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+          )}
+        </>
       )}
     </RowMenu>
   );

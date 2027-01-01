@@ -3,8 +3,8 @@ import type {
   SyncPartitionedCollectionDescriptor as WorkspaceSyncPartitionedCollectionDescriptor,
   SyncStoredRows as WorkspaceSyncStoredRows,
   SyncCollection as WorkspaceSyncCollection,
-  SyncCollectionDescriptor as WorkspaceSyncCollectionDescriptor,
-  SyncCollectionEntry as WorkspaceSyncCollectionEntry,
+  SyncCollectionDescriptor,
+  SyncCollectionEntry,
 } from "@sigo/sync-client";
 import type {
   SyncBroadcastChannelFactory as WorkspaceSyncBroadcastChannelFactory,
@@ -15,6 +15,7 @@ import type {
 } from "@sigo/sync-client";
 
 import type { WorkspaceRole, WorkspaceRecoveryStatus } from "../contract.ts";
+import type { ProjectOutcome } from "../project-outcome-contract.ts";
 import type {
   WorkspaceChangeRecord,
   WorkspaceMutateInput,
@@ -25,6 +26,7 @@ import type { WorkspaceSyncIdbFactory, WorkspaceSyncPersistedState } from "./wor
 import type {
   WorkspaceClientMutateInput,
   WorkspaceMutationRejection,
+  WorkspaceOptimisticOp,
 } from "./workspace-sync-outbox.ts";
 
 export type {
@@ -32,9 +34,19 @@ export type {
   SyncPartitionedCollectionDescriptor as WorkspaceSyncPartitionedCollectionDescriptor,
   SyncStoredRows as WorkspaceSyncStoredRows,
   SyncCollection as WorkspaceSyncCollection,
-  SyncCollectionDescriptor as WorkspaceSyncCollectionDescriptor,
-  SyncCollectionEntry as WorkspaceSyncCollectionEntry,
 } from "@sigo/sync-client";
+
+type OutcomeIdentity = Pick<ProjectOutcome, "projectId" | "id">;
+
+export interface WorkspaceSyncCollectionEntry extends SyncCollectionEntry {
+  readonly onClearOutcomeReferences?: (
+    session: Pick<WorkspaceSyncSession, "getCollection">,
+    outcome: OutcomeIdentity,
+  ) => readonly WorkspaceOptimisticOp[];
+}
+
+export type WorkspaceSyncCollectionDescriptor<T extends Record<string, unknown>> =
+  SyncCollectionDescriptor<T> & WorkspaceSyncCollectionEntry;
 
 // Public types for the headless Workspace sync client (ADR-0059, SIGO-649, SIGO-650).
 
@@ -147,6 +159,7 @@ export interface WorkspaceSyncSession {
   getCollection<T extends Record<string, unknown>>(
     descriptor: WorkspaceSyncCollectionDescriptor<T>,
   ): WorkspaceSyncCollection<T>;
+  optimisticClearOutcomeReferences(outcome: OutcomeIdentity): readonly WorkspaceOptimisticOp[];
   /** The rows of one page in the collections with partitions. It is closed until `open`. */
   getPartition(partition: string): WorkspaceSyncPartition;
   /** The partition of a row, also of one that is closed. Undefined when this device has no such row. */
