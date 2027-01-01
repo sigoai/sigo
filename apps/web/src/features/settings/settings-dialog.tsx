@@ -16,8 +16,9 @@ import { AccessTokensSection } from "../access-tokens/access-tokens-section.tsx"
 import { useAccessTokensAvailable } from "../access-tokens/use-access-tokens.ts";
 import { PlaceholderUserIcon } from "../account/account-chrome.tsx";
 import { useBrowserAccountSession } from "../account/account-session.ts";
-import { useAccountScope } from "../account/account-transport.ts";
+import { useAccountScope, useAccountSignIn } from "../account/account-transport.ts";
 import { useCloudUsage } from "../cloud/cloud-api.ts";
+import { ComputersSettings } from "../computers/computers-settings.tsx";
 import { ConnectorsSettingsPage } from "../connectors/settings/connectors-settings-page.tsx";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { formatPendingDeviceNotices, useDeviceNoticeCount } from "../devices/desktop-devices.tsx";
@@ -229,11 +230,12 @@ function BrowserSettingsDialog() {
   const settings = useSettingsLink();
   const keyboard = useSettingsLink("keyboard");
   const tokens = useAccessTokensAvailable();
-  const section = requested && resolveSection(requested, { host, local, tokens });
+  const signedIn = useAccountSignIn().kind !== "signed_out";
+  const section = requested && resolveSection(requested, { host, local, tokens, signedIn });
   useShortcut("settings", () => void navigate(settings));
   useShortcut("keyboard-settings", () => void navigate(keyboard));
   if (!section) return <SignInSuggestion />;
-  const sections = settingsSections({ local, tokens });
+  const sections = settingsSections({ local, signedIn });
   return environment ? (
     <EnvironmentSettingsDialog section={section} sections={sections} />
   ) : (
@@ -270,6 +272,7 @@ function OpenSettingsDialog({
 }) {
   const navigate = useNavigate();
   const { captureFocus, restoreFocus } = useOverlayFocus();
+  const { service } = useAccountScope();
   // This instance spans one open session; switching sections keeps it mounted, while closing and reopening starts a new generation.
   const generation = useRef<number | undefined>(undefined);
   return (
@@ -321,41 +324,47 @@ function OpenSettingsDialog({
           />
         </aside>
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <header
-            data-slot="settings-header"
-            className="flex flex-none items-center gap-3 pt-5 pr-3.5 pb-1 pl-8 max-sm:pl-4"
-          >
-            {section === "methods" && (
-              <Button
-                variant="ghost"
-                size="small"
-                aria-label="Back to Account"
-                onClick={() => void navigate(settingsLink("account", true))}
+          {section === "devices" && service ? (
+            <ComputersSettings service={service} />
+          ) : (
+            <>
+              <header
+                data-slot="settings-header"
+                className="flex flex-none items-center gap-3 pt-5 pr-3.5 pb-1 pl-8 max-sm:pl-4"
               >
-                <ChevronLeft aria-hidden="true" />
-              </Button>
-            )}
-            <h2 className="m-0 flex-1 text-title-lg leading-6.5 font-semibold tracking-[-0.01em]">
-              {SETTINGS_SECTION_LABELS[section]}
-            </h2>
-            <DialogClose asChild>
-              <Button
-                type="button"
-                variant="ghost"
-                size="small"
-                iconOnly
-                aria-label="Close settings"
-                className="size-7 text-fg-subtle hover:text-fg"
-              >
-                <CloseIcon />
-              </Button>
-            </DialogClose>
-          </header>
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            <SettingsPage>
-              <SectionBody section={section} />
-            </SettingsPage>
-          </div>
+                {section === "methods" && (
+                  <Button
+                    variant="ghost"
+                    size="small"
+                    aria-label="Back to Account"
+                    onClick={() => void navigate(settingsLink("account", true))}
+                  >
+                    <ChevronLeft aria-hidden="true" />
+                  </Button>
+                )}
+                <h2 className="m-0 flex-1 text-title-lg leading-6.5 font-semibold tracking-[-0.01em]">
+                  {SETTINGS_SECTION_LABELS[section]}
+                </h2>
+                <DialogClose asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="small"
+                    iconOnly
+                    aria-label="Close settings"
+                    className="size-7 text-fg-subtle hover:text-fg"
+                  >
+                    <CloseIcon />
+                  </Button>
+                </DialogClose>
+              </header>
+              <div className="min-h-0 flex-1 overflow-y-auto">
+                <SettingsPage>
+                  <SectionBody section={section} />
+                </SettingsPage>
+              </div>
+            </>
+          )}
         </div>
       </DialogContent>
     </Dialog>
