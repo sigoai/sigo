@@ -52,6 +52,7 @@ A map and its tickets are questions and no work for `/ship-ticket`, so they stay
 
 ## Writing a Task
 
+- **Assignee**: assign every new Task, parent and Sub-task alike, to the person who asks for it: `--assignee me`, or `"assignee": "me"` in a file. Sigo asks the Assignee to review what an agent delivers, and asks nobody while there is none. It does not keep an agent of that person from taking the Task. Wayfinder tickets are the exception: there an Assignee means a claim.
 - **Language**: for a `/to-spec` parent and its `/to-tickets` Sub-tasks, write titles and prose in Simplified Chinese, including the Acceptance checklist and the drafts under `.scratch`. Keep the Markdown headings of the template, checkbox syntax, Task numbers and label names verbatim.
 - **Acceptance checklist**: `- [ ]` items in the description, each one thing that a command or a look can prove. The agent answers them word for word in its report, so no two read the same.
 - **Order** is `blockedBy`, never prose: `sigo task next` and every start read the relation.
@@ -63,7 +64,7 @@ A map and its tickets are questions and no work for `/ship-ticket`, so they stay
 - **`/to-spec`**: write `.scratch/<feature>/spec.md`, then create the parent. It stays in `Backlog` until it has its Sub-tasks:
 
   ```sh
-  sigo task create "<title>" --description-file .scratch/<feature>/spec.md --status Backlog --add-label feat --add-label needs-triage --json
+  sigo task create "<title>" --description-file .scratch/<feature>/spec.md --status Backlog --assignee me --add-label feat --add-label needs-triage --json
   ```
 
 - **`/to-tickets`**: write all Sub-tasks with their order to `.scratch/<feature>/sub-tasks.json` ([format](../cli.md#relations-and-order)), then create them at once:
@@ -74,7 +75,7 @@ A map and its tickets are questions and no work for `/ship-ticket`, so they stay
   sigo task edit SIGO-<p> --status Todo --add-label ready-for-agent --remove-label needs-triage
   ```
 
-  Give each Sub-task `"labels": ["ready-for-agent", "feat"]`, or `bug` in place of `feat`. New Sub-tasks are in `Todo`, so an agent can take them at once. The second command shows the order as agents will see it. `/ticket-pipeline` takes the parent from `Todo`.
+  Give each Sub-task `"assignee": "me"` and `"labels": ["ready-for-agent", "feat"]`, or `bug` in place of `feat`. New Sub-tasks are in `Todo`, so an agent can take them at once. The second command shows the order as agents will see it. `/ticket-pipeline` takes the parent from `Todo`.
 
 - **`/triage`** of one Task, and `triage-batch` for many: the table above.
 
