@@ -137,7 +137,6 @@ async function openComputer(page: Page, computer: LinkedEnvironment) {
 }
 
 async function openHome(page: Page) {
-  // SIGO-1601 moves these approval tests to the dialog. Until then, start without a saved address.
   await page.evaluate(() => {
     for (const key of Object.keys(localStorage)) {
       if (key.startsWith("sigo:last-location:")) localStorage.removeItem(key);
@@ -367,7 +366,7 @@ test("marks made in one browser show in another, and a row opens its terminal", 
   await second.context().close();
 });
 
-test("a new browser is approved from the first page after comparing its code", async ({
+test("a new browser is approved for a background computer after comparing its code", async ({
   browser,
 }) => {
   const page = await openBrowser(browser);
@@ -376,7 +375,7 @@ test("a new browser is approved from the first page after comparing its code", a
   const [mine] = access(guarded).pending;
   expect((await runDevicesAsync(guarded.env, "approve", mine!.deviceId.slice(0, 12))).code).toBe(0);
   await expect(row(page, "epsilon")).toBeVisible({ timeout: 30_000 });
-  await openHome(page);
+  await openComputer(page, studio);
 
   const newcomer = await (await browser.newContext()).newPage();
   await signInAs(newcomer, site.service, owner.sessionToken);
@@ -385,24 +384,16 @@ test("a new browser is approved from the first page after comparing its code", a
   await expect(code).toBeVisible({ timeout: 20_000 });
   const shown = (await code.textContent())?.trim() ?? "";
 
-  const request = page
-    .locator('[data-slot="home-inbox"]')
-    .getByRole("status")
-    .filter({ hasText: "requests access" });
+  const request = page.getByRole("dialog", { name: /wants to connect to / });
   await expect(request).toContainText(shown, { timeout: 20_000 });
-  await expect(sidebarOf(page).locator('[data-slot="settings-needs-you"]')).toBeVisible();
-  await expect(sidebarOf(page).getByRole("link", { name: "Settings" })).toHaveAttribute(
-    "href",
-    /settings=devices/,
-  );
+  await expect(page.locator('[data-slot="settings-needs-you"]')).toBeVisible();
   await expect(inboxOf(page).locator('[data-slot="inbox-request"]')).toHaveCount(0);
   await request.getByRole("button", { name: "Approve" }).click();
   await expect(
     newcomer.locator('[data-slot="computer-surface"][data-connected="true"]'),
   ).toBeVisible({ timeout: 30_000 });
-  // What was decided keeps its place and says how it ended until the person leaves the page.
-  const decided = page.getByRole("listitem", { name: /^New device on / });
-  await expect(decided).toContainText("Approved");
+  const decided = page.getByRole("dialog", { name: /is connected to / });
+  await decided.getByRole("button", { name: "Done" }).click();
   await expect(request).toHaveCount(0);
   await expect(sidebarOf(page).locator('[data-slot="settings-needs-you"]')).toHaveCount(0);
   await newcomer.context().close();

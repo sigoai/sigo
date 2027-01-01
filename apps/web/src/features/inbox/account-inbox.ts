@@ -48,6 +48,7 @@ const RENEW_CACHE_MS = 60 * 60_000;
 interface DeviceRequests {
   readonly environmentId: string;
   readonly computer: string;
+  readonly cloud: boolean;
   readonly requests: readonly PendingApproval[];
 }
 
@@ -207,6 +208,7 @@ export function useCreateAccountInbox({
     .map(({ computer }) => ({
       environmentId: computer.id,
       computer: computer.name,
+      cloud: cloud?.includes(computer.id) ?? false,
     }));
   const notices = useQueries({
     queries: connected.map(({ environmentId }) => {

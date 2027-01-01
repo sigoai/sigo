@@ -3,7 +3,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, test, vi } from "vitest";
 
-import { ApprovalBanner, ApprovalPolicySwitch } from "./approval-views.tsx";
+import { ApprovalRequests, ApprovalPolicySwitch } from "./approval-views.tsx";
 import { DeviceList, deviceLine, NewDeviceBanner } from "./device-views.tsx";
 import { RevokedDevices } from "./revoked-devices.tsx";
 
@@ -62,14 +62,14 @@ describe("DeskDevices views", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
-  test("ApprovalBanner shows verification code and uses accent primary action", async () => {
+  test("Devices shows the code and asks for approval", async () => {
     const user = userEvent.setup();
     const onApprove = vi.fn();
     const onDeny = vi.fn();
     render(
-      <ApprovalBanner
-        request={approvalRequest}
-        now={NOW}
+      <ApprovalRequests
+        requests={[approvalRequest]}
+        failed={false}
         pending={false}
         onApprove={onApprove}
         onDeny={onDeny}
@@ -77,9 +77,8 @@ describe("DeskDevices views", () => {
     );
 
     const banner = screen.getByRole("status");
-    expect(banner).toHaveTextContent("iPad Air requests access");
-    expect(banner).toHaveTextContent("Check the code on the tablet: K7QM-2XFD");
-    expect(banner).toHaveTextContent("expires in 9 min");
+    expect(banner).toHaveTextContent("iPad Air wants to connect");
+    expect(banner).toHaveTextContent("Approve only if its screen shows K7QM-2XFD");
     const deny = screen.getByRole("button", { name: "Deny" });
     const approve = screen.getByRole("button", { name: "Approve" });
     expect(deny).toHaveAttribute("data-variant", "secondary");

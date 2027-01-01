@@ -7,7 +7,6 @@ import {
   revokeTrustedDevice,
   setAccessPolicy,
 } from "@sigo/environment/client";
-import { useQuery } from "@tanstack/react-query";
 
 import { environmentKey, type EnvironmentClient } from "../environment/environment-api.ts";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
@@ -51,15 +50,6 @@ export function newDevicesQuery(
     refreshMs,
     enabled,
   );
-}
-
-/**
- * Other devices auto-trusted via Account that have not yet been confirmed with "That's me", plus pending
- * approval requests; polled while this device is trusted (`enabled`).
- */
-export function useNewDevices(enabled: boolean) {
-  const { client } = useEnvironmentContext();
-  return useQuery(newDevicesQuery(client, client.rpc, enabled));
 }
 
 /** "That's me", revoke, approve, deny, and the "New-device approval" toggle in device lists and notices. */

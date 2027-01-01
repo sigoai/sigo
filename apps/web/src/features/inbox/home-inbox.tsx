@@ -1,4 +1,3 @@
-import type { PendingApproval } from "@sigo/access/contract";
 import type { ChatSnapshot } from "@sigo/conversations/client";
 import type { ChatRequest } from "@sigo/daemon-protocol";
 import { useStore } from "@sigo/state/react";
@@ -7,7 +6,6 @@ import { useEffect, useState } from "react";
 
 import { useAccountWorkspaceInbox } from "../workspaces/workspace-inbox-items.tsx";
 import { useAccountInbox, type AccountInbox } from "./account-inbox.ts";
-import { DeviceRequest } from "./device-requests.tsx";
 import { answerId, requestKey, saidOf } from "./held-answers.ts";
 import { OperationRequest } from "./operation-request.tsx";
 import { terminalKey } from "./question-reader.ts";
@@ -15,12 +13,6 @@ import { keepPlaces, type Candidate, type ShownItem } from "./shown-items.ts";
 import { WaitingCard } from "./waiting-card.tsx";
 
 type Item =
-  | {
-      readonly kind: "device";
-      readonly environmentId: string;
-      readonly computer: string;
-      readonly request: PendingApproval;
-    }
   | { readonly kind: "operation"; readonly approval: OperationApproval }
   | {
       readonly kind: "waiting";
@@ -32,15 +24,7 @@ type Item =
       readonly answered: boolean;
     };
 
-const deviceId = (environmentId: string, { deviceId: id, code }: PendingApproval) =>
-  JSON.stringify([environmentId, id, code]);
-
 function sameItem(before: Item, after: Item): boolean {
-  if (before.kind === "device" && after.kind === "device")
-    return (
-      deviceId(before.environmentId, before.request) ===
-      deviceId(after.environmentId, after.request)
-    );
   if (before.kind === "operation" && after.kind === "operation")
     return before.approval.id === after.approval.id;
   if (before.kind !== "waiting" || after.kind !== "waiting") return false;
@@ -70,17 +54,11 @@ function wentOn({ since }: InboxEntry, chat: ChatSnapshot | undefined): boolean 
 }
 
 function candidates(
-  { view, devices }: AccountInbox,
+  { view }: AccountInbox,
   chats: ReadonlyMap<string, ChatSnapshot>,
   { answered, leaving }: ReturnType<AccountInbox["answers"]["store"]["getState"]>,
 ): readonly Candidate<Item>[] {
   return [
-    ...devices.flatMap(({ environmentId, computer, requests }) =>
-      requests.map((request) => ({
-        id: deviceId(environmentId, request),
-        value: { kind: "device" as const, environmentId, computer, request },
-      })),
-    ),
     ...view.approvals.map((approval) => ({
       id: approval.id,
       value: { kind: "operation" as const, approval },
@@ -138,7 +116,7 @@ function useChats(
 /** What needs you on every computer, on the first page. Here it is answered; the sidebar opens it. */
 export function HomeInbox() {
   const inbox = useAccountInbox();
-  const { view, answers, now } = inbox;
+  const { view, answers } = inbox;
   const workspaceItems = useAccountWorkspaceInbox(true).items.length;
   const held = useStore(answers.store, (state) => state);
   const [shown, setShown] = useState<readonly ShownItem<Item>[]>([]);
@@ -162,25 +140,10 @@ export function HomeInbox() {
   if (items !== shown) setShown(items);
   const visible = items.filter(({ value }) => value.kind !== "waiting" || !value.answered);
   const waits = visible.some((item) => !item.gone && !settledOperation(item));
-  const list = visible.map((item, index) => {
+  const list = visible.map((item) => {
     const { id, value, gone } = item;
     if (value.kind === "operation")
       return <OperationRequest key={id} approval={value.approval} gone={gone} />;
-    if (value.kind === "device")
-      return (
-        <DeviceRequest
-          key={id}
-          request={value.request}
-          computer={value.computer}
-          client={inbox.clientFor(value.environmentId)}
-          gone={gone}
-          above={visible
-            .slice(0, index)
-            .map((before) => before.id)
-            .join(" ")}
-          now={now}
-        />
-      );
     const { entry, asked } = value;
     return (
       <WaitingCard

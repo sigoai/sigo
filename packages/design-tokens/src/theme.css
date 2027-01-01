@@ -442,6 +442,8 @@
   --text-display--line-height: 2.25rem;
   --text-display-lg: 2.25rem;
   --text-display-lg--line-height: 2.75rem;
+  --text-verification-code: 2.5rem;
+  --text-verification-code--line-height: 3rem;
   --text-prose-code: 0.8125rem;
   --text-prose-code--line-height: 1.25rem;
   --text-prose: 0.9375rem;
