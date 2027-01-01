@@ -18,9 +18,9 @@ What a Bot itself asks for, on the phone: a question, a guardrail, a turn withou
 ## Variants
 
 - `question`: its options as rows. Words in the message field answer it as well.
-- `question` with a `proposal`: a Task that somebody asked for in an Outside conversation (decision [0219](../../../../../../docs/design/decisions/0219-outside-conversations-are-read-in-bot-home.md)), as plain text: what it is, and when it is done. `Start` waits for the full text like `Approve` does; `Don't start` never waits.
+- `question` with a `proposal`: a Task that somebody asked for in an Outside conversation (decision [0219](../../../../../../docs/design/decisions/0219-outside-conversations-are-read-in-bot-home.md)), as plain text: what it is, and when it is done. `Start` waits for the end of the text like `Approve` does; `Don't start` never waits.
 - `card.origin`: who asked for it and where, under the title, also when it is settled. It opens that conversation.
-- `guardrail`: the rule by its name, then each value that the approval uses. A value over 12 lines or 600 characters is cut with a mark, and `Approve` waits until `Show full text` was pressed. Words in the message field decline it and say what to do instead.
+- `guardrail`: the rule by its name, then each value that the approval uses. A long action scrolls between the title and the buttons, and `Approve` waits until its end was on the screen (decision [0265](../../../../../../docs/design/decisions/0265-a-long-request-scrolls-inside-its-card.md)). Words in the message field decline it and say what to do instead.
 - `guardrail` caused by text from outside (`approvalCause`, decision 0205): fixed plain words, and `Open Settings`.
 - `error` of a turn: what is in the way, the last output of the model or the message that was not finished, and `Retry`, `Use another model` or `Dismiss` (decision 0122).
 - `setting`: what is to be set up, `Later` and the button that does it.

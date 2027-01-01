@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { mapConcurrent } from "./concurrent.ts";
 import { FileInventory, type FileSources } from "./workspace-backup-files.ts";
 import {
   assertRecoverable,
@@ -133,6 +134,9 @@ function inventory(point: z.infer<typeof captureSchema>) {
   ].flatMap(({ roomId, tables }) => tables.map((table) => ({ ...table, roomId })));
 }
 const LEGACY_PAGE_ROWS = 8;
+// A Worker has at most six requests waiting for their answer. One after the other, a Workspace with a few
+// hundred opened descriptions takes longer than the five minutes between two sweeps.
+export const PARALLEL_READS = 6;
 async function readPage(
   env: BackupBindings,
   root: string,
@@ -179,10 +183,15 @@ export async function publishWorkspacePoint(
     { onlyIf: { etagDoesNotMatch: "*" } },
   );
   const files = new FileInventory();
-  const pages: Manifest["pages"] = [];
   const options = { onlyIf: { etagDoesNotMatch: "*" } };
   const directory = pageRoot(env, point.workspaceId, point.capturedAt, point.redactedThrough);
-  for (const { name, roomId, rows: total } of inventory(point)) {
+  // The rows in a page set the offset of the next one, so only different tables can go at the same time.
+  const publishTable = async ({
+    name,
+    roomId,
+    rows: total,
+  }: ReturnType<typeof inventory>[number]) => {
+    const pages: Manifest["pages"] = [];
     for (let offset = 0; offset < total;) {
       const batch = await read(name, offset, roomId ?? undefined);
       if (batch.length === 0 || batch.length > total - offset)
@@ -203,11 +212,13 @@ export async function publishWorkspacePoint(
       };
       const key = directory + page.digest;
       if (!(await env.POINTS.head(key))) await env.POINTS.put(key, raw, options);
-      await readPage(env, directory, page, page.rows);
       pages.push(page);
       offset += page.rows;
     }
-  }
+    return pages;
+  };
+  // The verification at the end reads every page back.
+  const pages = (await mapConcurrent(inventory(point), PARALLEL_READS, publishTable)).flat();
   const payload = JSON.stringify(
     manifestSchema.parse({
       ...point,
@@ -267,6 +278,7 @@ export async function verifiedWorkspacePoint(
   }
   const directory = pageRoot(env, id, point.capturedAt, point.redactedThrough);
   const index = new Map<string, { offset: number; rows: number; load: () => Promise<Row[]> }[]>();
+  const loads: (() => Promise<Row[]>)[] = [];
   let next = 0;
   for (const { name, roomId, rows: total } of inventory(point)) {
     const slices = [];
@@ -277,13 +289,14 @@ export async function verifiedWorkspacePoint(
       const size = page.rows ?? Math.min(LEGACY_PAGE_ROWS, total - offset);
       if (size > total - offset) throw new Error("Invalid recovery inventory");
       const load = () => readPage(env, directory, page, size);
-      await load();
+      loads.push(load);
       slices.push({ offset, rows: size, load });
       offset += size;
     }
     index.set(JSON.stringify([name, roomId]), slices);
   }
   if (next !== pages.length) throw new Error("Invalid recovery inventory");
+  await mapConcurrent(loads, PARALLEL_READS, async (load) => void (await load()));
   await available(env, id, point);
   return {
     ...point,

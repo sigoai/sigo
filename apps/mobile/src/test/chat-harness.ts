@@ -31,6 +31,20 @@ export function shows(renderer: Root, testID: string): boolean {
   return renderer.container.queryAll((element) => element.props.testID === testID).length > 0;
 }
 
+/** Gives the text of the open card its size on the screen, and all of it when nothing is said. */
+export function drawText(renderer: Root, { shown, whole } = { shown: 100, whole: 100 }): void {
+  const { onLayout, onContentSizeChange } = byTestID(renderer, "card-reading").props;
+  act(() => {
+    (onLayout as (event: object) => void)({ nativeEvent: { layout: { height: shown } } });
+    (onContentSizeChange as (width: number, height: number) => void)(320, whole);
+  });
+}
+
+export function scrollText(renderer: Root, y: number): void {
+  const { onScroll } = byTestID(renderer, "card-reading").props;
+  act(() => (onScroll as (event: object) => void)({ nativeEvent: { contentOffset: { y } } }));
+}
+
 /** Chooses where a picture or file comes from, in the menu of the plus. */
 export async function attach(renderer: Root, way: AttachWay): Promise<void> {
   const { onAction } = byTestID(renderer, "chat-field-attach").props;

@@ -11,13 +11,14 @@ import {
   type AgentRequestReply,
   type AgentRequestView,
 } from "@sigo/bots/contract";
-import { useRequestSteps, type RequestSteps } from "@sigo/bots/headless";
+import { useRequestSteps, useTextReading, type RequestSteps } from "@sigo/bots/headless";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
 import { Icon } from "../../primitives/icon/Icon.tsx";
 import { ApprovalText } from "../bot-decision-card/ApprovalText.tsx";
+import { CardReading } from "../bot-decision-card/CardReading.tsx";
 import { DecisionOrigin, type DecisionOriginProps } from "../bot-decision-card/DecisionOrigin.tsx";
 import { useAfter } from "../chat-thread/useAfter.ts";
 import { RequestOptions } from "../request-card/RequestOptions.tsx";
@@ -26,7 +27,6 @@ import {
   CardActions,
   CardBlock,
   CardButton,
-  CardEffect,
   CardHeader,
   CardNote,
   CardProblem,
@@ -65,7 +65,6 @@ export function AgentRequestCard({
     onAnswer({ kind: "answer", answers }),
   );
   const { step, last, chosen, choose, words, write, canSubmit, submit, back } = steps ?? ownSteps;
-  const [fullText, setFullText] = useState(false);
   const [expanded, setExpanded] = useState(false);
   // A tap that was meant for what was here before is lost (rule A6).
   const settled = useAfter(NEW_CARD_MS, `question ${step}`);
@@ -75,7 +74,9 @@ export function AgentRequestCard({
   const ready = delivery !== undefined && delivery.state !== "sending";
   const question = questions[step];
   const own = ownWords(ask, step);
-  const text = requestText(request, fullText);
+  const text = requestText(request);
+  const textKey = JSON.stringify(text.fields);
+  const reading = useTextReading(textKey);
   const title = requestTitle(request, step);
   const explanation = requestExplanation(request);
   const typing = words !== undefined;
@@ -130,11 +131,9 @@ export function AgentRequestCard({
       {about !== "" && step === 0 && <CardText>{about}</CardText>}
       {question?.several && !line && <CardText>You can choose more than one.</CardText>}
       {!review && step === 0 && text.fields.length > 0 && (
-        <ApprovalText
-          review={text}
-          scrolls={bottom !== undefined}
-          onShowFullText={() => setFullText(true)}
-        />
+        <CardReading key={textKey} reading={reading}>
+          <ApprovalText review={text} />
+        </CardReading>
       )}
       {state.state === "offline" && <CardBlock {...offlineNotice(state, "answer")} />}
       {question && question.options.length > 0 && !line && (
@@ -163,7 +162,6 @@ export function AgentRequestCard({
       {delivery?.state === "not_sent" && (
         <CardProblem>{`Not sent. ${delivery.reason}`}</CardProblem>
       )}
-      {!review && text.state === "closed" && !line && <CardEffect>{text.reason}</CardEffect>}
       {review && !line && (
         <CardActions>
           <CardButton tone="primary" onPress={review}>
@@ -175,7 +173,7 @@ export function AgentRequestCard({
         <CardActions row>
           <CardButton
             tone="primary"
-            disabled={!ready || text.state !== "ready"}
+            disabled={!ready || (text.fields.length > 0 && !reading.read)}
             testID="agent-request-approve"
             onPress={approve}
           >

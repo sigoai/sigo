@@ -52,7 +52,7 @@ test("the owner corrects an answer of the Bot, answers its agent and approves a 
       { do: "ask", question: "Which font?", options: [option("Inter"), option("Georgia")] },
       { do: "quiet" },
       { do: "ask", question: "Which color?", options: [option("Red"), option("Blue")] },
-      { do: "permission", command: "git push origin main", description: "Publish the page" },
+      { do: "permission", command: LONG_PUSH, description: "Publish the page" },
       { do: "stop" },
     ]);
     foreman.brainReplies("the login page", [
@@ -120,8 +120,26 @@ test("the owner corrects an answer of the Bot, answers its agent and approves a 
     await row.click(ARRIVES);
     const there = elsewhere.getByRole("region", { name: /^Guardrail:/ });
     await expect(there).toContainText("git push origin main", ARRIVES);
+    // The command is longer than the window: its answers and the message field stay on the screen, in both places.
+    const approve = guardrail.getByRole("button", { name: "Approve" });
+    for (const card of [guardrail, there]) {
+      await expect(card.getByRole("button", { name: "Approve" })).toBeInViewport({ ratio: 1 });
+      await expect(card.getByRole("button", { name: "Decline" })).toBeInViewport({ ratio: 1 });
+      await expect(card.getByRole("button", { name: "Approve" })).toBeDisabled();
+    }
+    await expect(chat.getByRole("main").getByLabel("Message Iris")).toBeInViewport({ ratio: 1 });
     await capture(chat, "bot-agent-requests-guardrail");
-    await guardrail.getByRole("button", { name: "Approve" }).click();
+    await capture(elsewhere, "bot-agent-requests-guardrail-elsewhere");
+    await chat.setViewportSize({ width: 1280, height: 420 });
+    await expect(approve).toBeInViewport({ ratio: 1 });
+    await expect(approve).toBeDisabled();
+    await capture(chat, "bot-agent-requests-guardrail-low");
+    await guardrail.getByRole("group", { name: "Request" }).hover();
+    await chat.mouse.wheel(0, 100);
+    await expect(approve).toBeDisabled();
+    await guardrail.getByRole("button", { name: /more lines$/ }).click();
+    await expect(approve).toBeEnabled();
+    await approve.click();
     await expect.poll(() => agent.events("answered").at(-1)?.kind, ARRIVES).toBe("permission");
     expect(agent.events("answered").at(-1)?.label).toBe("Yes");
     await expect(there).toBeHidden(ARRIVES);
@@ -143,6 +161,11 @@ test("the owner corrects an answer of the Bot, answers its agent and approves a 
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+const LONG_PUSH = [
+  "git push origin main",
+  ...Array.from({ length: 80 }, (_, line) => `echo "published part ${line + 1}"`),
+].join("\n");
 
 function option(label: string) {
   return { label, description: "" };
