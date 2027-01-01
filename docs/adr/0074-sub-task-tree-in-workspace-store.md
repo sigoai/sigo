@@ -26,7 +26,7 @@ A sub-task is an ordinary Task with a parent, not a separate entity. `tasks.pare
 
 ### Status and progress
 
-- No status moves between parent and child in either direction, and there is no setting for it. Clients offer the follow-up action instead (Decision 0145).
+- No status moves between parent and child in either direction, and there is no setting for it. Clients offer the follow-up action instead (Decision 0145). Accepting a result is no status move: `Accept` on a parent also decides about the results below it that the person saw ([ADR-0132](./0132-sigo-is-built-with-sigo-tasks.md#amended-2027-01-01-one-round-of-work-is-reviewed-once)).
 - Sub-task progress is completed direct children out of direct children that are not canceled. It is derived from the replica and never stored. This is the only definition, for every client, the CLI, and Bots.
 - The prompt to accept a parent checks the entire live subtree. It requires at least one non-canceled descendant and no open descendants, even below closed Tasks. This check is independent of the direct progress count and view filters.
 - Project progress (ADR-0064) still counts every Task once, parents and sub-tasks alike: a parent is accepted separately from its parts.

@@ -17,6 +17,7 @@ import {
   recordTaskParentRecovery,
   taskRecoveryFromProject,
 } from "./task-parent-recovery.ts";
+import { askForReview, askForReviewsBelow } from "./task-review.ts";
 import {
   buildDeletedTaskConflictError,
   cancelTaskWork,
@@ -249,6 +250,11 @@ export function handleRestoreTask(
     setUpdatesHidden(ctx, { kind: "task", id: row.id }, false);
     recordDeletionLifecycle(ctx, row.id, "restored");
   }
+
+  // Deleting ended the work above, so a result that was reviewed with it is asked about now.
+  const restored = readStoredTask(ctx.tx, root.id);
+  if (restored) askForReview(ctx, restored);
+  askForReviewsBelow(ctx, root.id);
 
   return { task: restoredRoot, ...(recovery && { recovery }) };
 }

@@ -1,18 +1,13 @@
-import { setReviewWaiting } from "@sigo/comments/server";
 import type { SqliteExecutor } from "@sigo/sqlite-store";
 import type { WorkspaceMutationContext, WorkspaceSystemTxContext } from "@sigo/workspaces/server";
 import { z } from "zod";
 
 import {
   TASK_DELIVERIES_COLLECTION,
-  assigneeAccountId,
-  isStatusCategoryClosed,
   taskDeliveryDecisionSchema,
   taskDeliveryRowSchema,
   type TaskDeliveryRow,
 } from "../contract.ts";
-import { readStatusById } from "./task-status-records.ts";
-import { parseAssignee, type StoredTaskRow } from "./task-store-schema.ts";
 
 // Stored Delivery revisions (ADR-0132).
 
@@ -111,30 +106,4 @@ export function purgeTaskDeliveries(ctx: WorkspaceSystemTxContext, taskId: strin
       payload: null,
     });
   }
-}
-
-/**
- * Keeps who is asked to review in step with the Task: the person who has it, while it is open and its
- * newest revision has no decision. Nothing stores a reviewer, so none can be out of date. `isNew` asks
- * again, for a revision that takes the place of one the person was asked about already.
- */
-export function askForReview(
-  ctx: WorkspaceMutationContext | WorkspaceSystemTxContext,
-  task: StoredTaskRow,
-  isNew = false,
-): void {
-  const delivery = readCurrentTaskDelivery(ctx.tx, task.id);
-  if (!delivery) return;
-  const category = readStatusById(ctx.tx, task.status_id)?.category;
-  const waits =
-    delivery.decision === null && !(category !== undefined && isStatusCategoryClosed(category));
-  setReviewWaiting(ctx, task.id, {
-    accountId: waits ? assigneeAccountId(parseAssignee(task.assignee)) : null,
-    by: {
-      actorId: delivery.deliveredBy,
-      actorName: delivery.deliveredByName,
-      via: delivery.agentName,
-    },
-    isNew,
-  });
 }

@@ -11,6 +11,7 @@ import {
   type MoveTaskResult,
 } from "../contract.ts";
 import { assertNoRelationInTree } from "./task-relation-records.ts";
+import { askForReview, askForReviewsBelow } from "./task-review.ts";
 import { taskInsertionKeys } from "./task-store-position.ts";
 import {
   buildDeletedTaskConflictError,
@@ -196,5 +197,10 @@ function applyPositions(
     if (previous.projectId !== next.projectId) emitTaskDescendants(ctx, id, next.projectId);
     return task;
   });
+  // Another Task above can be reviewed in their place now, or none.
+  for (const { id } of positions) {
+    askForReview(ctx, readLiveTask(ctx, id));
+    askForReviewsBelow(ctx, id);
+  }
   return { operationId: ctx.mutationId, tasks };
 }
