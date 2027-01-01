@@ -20748,9 +20748,31 @@
           "state": {
             "state": "empty|copied|filling|checking|badId|badSecret|callback|disabled|unpublished|waiting|cancelled|expired|failed|offline|company|approval|connected|joiningOff|replace|rejected|saved|selfHosted"
           },
-          "what": "Desktop shows the redirect URL during setup or the company, Workspace address and App ID for a connected app. Open in browser takes the Owner to Lark settings for changes",
+          "what": "Desktop shows the redirect URL during setup or the company and App ID for a connected app. Open in browser takes the Owner to Lark settings for changes",
           "reason": "Desktop uses an app JWT to read settings. Changes require the Owner's signed-in browser session.",
           "ticket": "SIGO-1565"
+        }
+      ]
+    },
+    {
+      "board": "DeskLarkSetup",
+      "state": {
+        "platform": "desktop",
+        "state": "linkCopied|noLink"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-lark-settings.tsx#WorkspaceLarkSettings"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "linkCopied|noLink"
+          },
+          "what": "Desktop shows the company and App ID. Open in browser takes the Owner to the sign-in link",
+          "reason": "Desktop uses an app JWT to read settings. Changes require the Owner's signed-in browser session."
         }
       ]
     },
@@ -20779,7 +20801,7 @@
           "state": {
             "state": "connected|joiningOff|saved"
           },
-          "what": "The connected group includes address editing and verification alongside the company and app details",
+          "what": "The connected group includes the sign-in link and verification alongside the company and app details",
           "reason": "Automatic joining and app changes have their own delivery tickets.",
           "ticket": "SIGO-1563"
         },
@@ -20790,6 +20812,28 @@
           "what": "The settings frame uses the shared Workspace dialog, inset groups and capsule inputs. Desktop uses its embedded Web settings surface",
           "reason": "The existing Workspace settings shell and controls follow decisions 0056 and 0143.",
           "ticket": "SIGO-1559"
+        }
+      ]
+    },
+    {
+      "board": "DeskLarkSetup",
+      "state": {
+        "platform": "web",
+        "state": "linkCopied|noLink"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-lark-settings.tsx#WorkspaceLarkSettings"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-lark-link.spec.ts#A sign-in link takes a colleague through Lark into the Workspace",
+      "exceptions": [
+        {
+          "state": {
+            "state": "linkCopied|noLink"
+          },
+          "what": "The settings frame uses the shared Workspace dialog, inset groups and capsule inputs",
+          "reason": "The existing Workspace settings shell and controls follow decisions 0056 and 0143."
         }
       ]
     },
@@ -20938,6 +20982,39 @@
       ]
     },
     {
+      "board": "WebLarkLogin",
+      "state": {
+        "state": "returning|longName"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/account/sign-in-page.tsx#SignInPage"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-lark-link.spec.ts#A sign-in link takes a colleague through Lark into the Workspace",
+      "exceptions": [
+        {
+          "state": {
+            "state": "returning|longName"
+          },
+          "what": "Continue with Lark appears in the shared Web sign-in card",
+          "reason": "The WebPair page keeps provider history, server selection and account notices together."
+        }
+      ]
+    },
+    {
+      "board": "WebLarkLogin",
+      "state": {
+        "state": "opening|unfinished|signedIn"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/account/lark-link-page.tsx#LarkLinkPage"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-lark-link.spec.ts#A sign-in link takes a colleague through Lark into the Workspace"
+    },
+    {
       "board": "WebLarkNarrow",
       "state": {
         "state": "login|link|cancelled|address|remembered|checking|unknown|unavailable|limited|offline|mismatch|failed|expired|choice|suggest|existing|conflict|desktop|approve|cli"
@@ -20982,6 +21059,39 @@
           "ticket": "SIGO-1563"
         }
       ]
+    },
+    {
+      "board": "WebLarkNarrow",
+      "state": {
+        "state": "returning|longName"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/account/sign-in-page.tsx#SignInPage"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-lark-address.spec.ts#Sign in with a Workspace name and remember it on this Service",
+      "exceptions": [
+        {
+          "state": {
+            "state": "returning|longName"
+          },
+          "what": "Continue with Lark appears in the shared Web sign-in card",
+          "reason": "The WebPair page keeps provider history, server selection and account notices together."
+        }
+      ]
+    },
+    {
+      "board": "WebLarkNarrow",
+      "state": {
+        "state": "opening|unfinished|signedIn"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/account/lark-link-page.tsx#LarkLinkPage"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-lark-address.spec.ts#Sign in with a Workspace name and remember it on this Service"
     },
     {
       "board": "IOSLarkLogin",

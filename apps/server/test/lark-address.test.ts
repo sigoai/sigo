@@ -83,11 +83,8 @@ test("A simultaneous claim has one winner and the loser cannot take the former a
   expect((await claim(won ? second : first, won ? another : owner, "acme")).status).toBe(409);
 });
 
-test("Only live connected Workspaces resolve, including former addresses", async () => {
-  const { owner, another } = await setup();
-  expect((await claim(first, owner, "acme")).status).toBe(200);
-  expect((await claim(second, another, "books")).status).toBe(200);
-  const setupResponse = await request(first, owner, "POST", {
+async function connect(endpoint: string, owner: TestAccount, company = "Acme") {
+  const setupResponse = await request(endpoint, owner, "POST", {
     appId: "cli_example",
     secret: "test-application-key",
   });
@@ -98,7 +95,90 @@ test("Only live connected Workspaces resolve, including former addresses", async
   const cookie = z.string().parse(redirect.headers.get("set-cookie")?.split(";")[0]);
   const callback = lark.authorize(z.url().parse(redirect.headers.get("location")));
   expect((await service.fetch(callback, { headers: { cookie } })).status).toBe(200);
-  expect((await request(first, owner, "PUT", { attempt, company: "Acme" })).status).toBe(200);
+  expect((await request(endpoint, owner, "PUT", { attempt, company })).status).toBe(200);
+}
+
+test("Connecting names the sign-in link after the Workspace, then after the company", async () => {
+  const { owner, another } = await setup();
+  const third = crypto.randomUUID();
+  const fourth = crypto.randomUUID();
+  const db = await service.d1();
+  await seedWorkspaces(db, another, [
+    { id: third, name: "Payments", key: "PAB" },
+    { id: fourth, name: "\u652f\u4ed8", key: "PAC" },
+  ]);
+  const endpoint = (workspace: string) => "/v1/workspaces/" + workspace + "/lark";
+  await connect(first, owner);
+  expect(await (await request(first, owner)).json()).toMatchObject({ address: "payments" });
+  // One person in Lark belongs to one Account.
+  lark.setUser("ou_second_owner");
+  await connect(endpoint(third), another);
+  expect(await (await request(endpoint(third), another)).json()).toMatchObject({ address: "acme" });
+  await connect(endpoint(fourth), another);
+  expect(await (await request(endpoint(fourth), another)).json()).not.toHaveProperty("address");
+});
+
+test("Connecting keeps the address the Owner chose", async () => {
+  const { owner } = await setup();
+  expect((await claim(first, owner, "pay")).status).toBe(200);
+  await connect(first, owner);
+  expect(await (await request(first, owner)).json()).toMatchObject({ address: "pay" });
+});
+
+test("A sign-in link tells a signed-in person their Workspace, and nobody else its id", async () => {
+  const { owner, another } = await setup();
+  await connect(first, owner);
+  const find = async (account?: TestAccount) =>
+    (await request("/v1/lark/login", account, "POST", { address: "payments" })).json();
+  expect(await find()).toEqual({ available: true, name: "Payments" });
+  expect(await find(owner)).toEqual({
+    available: true,
+    name: "Payments",
+    workspace: { id, member: true },
+  });
+  expect(await find(another)).toEqual({
+    available: true,
+    name: "Payments",
+    workspace: { id, member: false },
+  });
+});
+
+test("A signed-in person links Lark to the Account they have open", async () => {
+  const { owner, another } = await setup();
+  await connect(first, owner);
+  lark.setUser("ou_another");
+  const browser = "b".repeat(43);
+  const { launch } = z
+    .object({ launch: z.url() })
+    .parse(
+      await (
+        await request("/v1/lark/login", another, "POST", { address: "payments", browser })
+      ).json(),
+    );
+  const redirect = await service.fetch(launch);
+  const cookie = z.string().parse(redirect.headers.get("set-cookie")?.split(";")[0]);
+  const callback = lark.authorize(z.url().parse(redirect.headers.get("location")));
+  const back = await service.fetch(callback, { headers: { cookie } });
+  const result = new URLSearchParams(
+    new URL(z.url().parse(back.headers.get("location"))).hash.slice(1),
+  );
+  expect(result.get("lark")).toBe("choice");
+  const decide = (action: string, account: TestAccount) =>
+    request("/v1/lark/decision", account, "POST", {
+      pending: result.get("pending"),
+      browser,
+      action,
+    });
+  expect((await decide("link", owner)).status).toBe(409);
+  expect((await decide("create", another)).status).toBe(409);
+  expect(await (await decide("link", another)).json()).toEqual({ linked: true, workspace: id });
+});
+
+test("Only live connected Workspaces resolve, including former addresses", async () => {
+  const { owner, another } = await setup();
+  expect((await claim(first, owner, "acme")).status).toBe(200);
+  expect((await claim(second, another, "books")).status).toBe(200);
+  await connect(first, owner);
   expect((await claim(first, owner, "acme-pay")).status).toBe(200);
   for (const address of ["acme", "ACME-pay"]) {
     expect(await (await lookup(address)).json()).toEqual({ available: true, name: "Payments" });
@@ -118,4 +198,16 @@ test("Address discovery is rate limited", async () => {
     expect((await lookup("missing")).status).toBe(200);
   }
   expect((await lookup("missing")).status).toBe(429);
+});
+
+test("A whole company behind one address can come back from Lark within a minute", async () => {
+  await setup();
+  const open = () => service.fetch("/v1/lark/authorize?launch=missing");
+  const answers: number[] = [];
+  for (let index = 0; index < 10; index++) {
+    const batch = await Promise.all(Array.from({ length: 30 }, open));
+    answers.push(...batch.map((answer) => answer.status));
+  }
+  expect(new Set(answers)).toEqual(new Set([400]));
+  expect((await open()).status).toBe(429);
 });

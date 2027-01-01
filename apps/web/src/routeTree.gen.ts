@@ -16,6 +16,7 @@ import { Route as ShellIndexRouteImport } from "./routes/_shell.index";
 import { Route as CliConnectedRouteImport } from "./routes/cli.connected";
 import { Route as DesktopConnectedRouteImport } from "./routes/desktop.connected";
 import { Route as JoinTokenRouteImport } from "./routes/join.$token";
+import { Route as LarkAddressRouteImport } from "./routes/lark.$address";
 import { Route as OauthCallbackRouteImport } from "./routes/oauth.callback";
 import { Route as ShellComputersEnvironmentIdRouteImport } from "./routes/_shell.computers.$environmentId";
 import { Route as ShellComputersEnvironmentIdIndexRouteImport } from "./routes/_shell.computers.$environmentId.index";
@@ -56,6 +57,11 @@ const JoinTokenRoute = JoinTokenRouteImport.update({
   path: "/join/$token",
   getParentRoute: () => rootRouteImport,
 } as any);
+const LarkAddressRoute = LarkAddressRouteImport.update({
+  id: "/lark/$address",
+  path: "/lark/$address",
+  getParentRoute: () => rootRouteImport,
+} as any);
 const OauthCallbackRoute = OauthCallbackRouteImport.update({
   id: "/oauth/callback",
   path: "/oauth/callback",
@@ -93,6 +99,7 @@ export interface FileRoutesByFullPath {
   "/cli/connected": typeof CliConnectedRoute;
   "/desktop/connected": typeof DesktopConnectedRoute;
   "/join/$token": typeof JoinTokenRoute;
+  "/lark/$address": typeof LarkAddressRoute;
   "/oauth/callback": typeof OauthCallbackRoute;
   "/computers/$environmentId": typeof ShellComputersEnvironmentIdRouteWithChildren;
   "/computers/$environmentId/": typeof ShellComputersEnvironmentIdIndexRoute;
@@ -105,6 +112,7 @@ export interface FileRoutesByTo {
   "/cli/connected": typeof CliConnectedRoute;
   "/desktop/connected": typeof DesktopConnectedRoute;
   "/join/$token": typeof JoinTokenRoute;
+  "/lark/$address": typeof LarkAddressRoute;
   "/oauth/callback": typeof OauthCallbackRoute;
   "/": typeof ShellIndexRoute;
   "/computers/$environmentId": typeof ShellComputersEnvironmentIdIndexRoute;
@@ -119,6 +127,7 @@ export interface FileRoutesById {
   "/cli/connected": typeof CliConnectedRoute;
   "/desktop/connected": typeof DesktopConnectedRoute;
   "/join/$token": typeof JoinTokenRoute;
+  "/lark/$address": typeof LarkAddressRoute;
   "/oauth/callback": typeof OauthCallbackRoute;
   "/_shell/": typeof ShellIndexRoute;
   "/_shell/computers/$environmentId": typeof ShellComputersEnvironmentIdRouteWithChildren;
@@ -135,6 +144,7 @@ export interface FileRouteTypes {
     | "/cli/connected"
     | "/desktop/connected"
     | "/join/$token"
+    | "/lark/$address"
     | "/oauth/callback"
     | "/computers/$environmentId"
     | "/computers/$environmentId/"
@@ -147,6 +157,7 @@ export interface FileRouteTypes {
     | "/cli/connected"
     | "/desktop/connected"
     | "/join/$token"
+    | "/lark/$address"
     | "/oauth/callback"
     | "/"
     | "/computers/$environmentId"
@@ -160,6 +171,7 @@ export interface FileRouteTypes {
     | "/cli/connected"
     | "/desktop/connected"
     | "/join/$token"
+    | "/lark/$address"
     | "/oauth/callback"
     | "/_shell/"
     | "/_shell/computers/$environmentId"
@@ -175,6 +187,7 @@ export interface RootRouteChildren {
   CliConnectedRoute: typeof CliConnectedRoute;
   DesktopConnectedRoute: typeof DesktopConnectedRoute;
   JoinTokenRoute: typeof JoinTokenRoute;
+  LarkAddressRoute: typeof LarkAddressRoute;
   OauthCallbackRoute: typeof OauthCallbackRoute;
 }
 
@@ -227,6 +240,13 @@ declare module "@tanstack/react-router" {
       path: "/join/$token";
       fullPath: "/join/$token";
       preLoaderRoute: typeof JoinTokenRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
+    "/lark/$address": {
+      id: "/lark/$address";
+      path: "/lark/$address";
+      fullPath: "/lark/$address";
+      preLoaderRoute: typeof LarkAddressRouteImport;
       parentRoute: typeof rootRouteImport;
     };
     "/oauth/callback": {
@@ -308,6 +328,7 @@ const rootRouteChildren: RootRouteChildren = {
   CliConnectedRoute: CliConnectedRoute,
   DesktopConnectedRoute: DesktopConnectedRoute,
   JoinTokenRoute: JoinTokenRoute,
+  LarkAddressRoute: LarkAddressRoute,
   OauthCallbackRoute: OauthCallbackRoute,
 };
 export const routeTree = rootRouteImport

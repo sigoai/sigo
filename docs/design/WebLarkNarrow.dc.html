@@ -15,7 +15,7 @@
 </helmet>
 <dc-import name="WebLarkLogin" theme="{{theme}}" state="{{state}}" hint-size="320px,640px"></dc-import>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"state":{"editor":"enum","options":["login","link","cancelled","address","remembered","checking","unknown","unavailable","limited","offline","mismatch","failed","expired","choice","suggest","existing","conflict","desktop","approve","cli"],"default":"login"},"$preview":{"width":320,"height":640}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"state":{"editor":"enum","options":["login","link","cancelled","address","remembered","checking","unknown","unavailable","limited","offline","mismatch","failed","expired","choice","suggest","existing","conflict","desktop","approve","cli","returning","longName","opening","unfinished","signedIn"],"default":"login"},"$preview":{"width":320,"height":640}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light';

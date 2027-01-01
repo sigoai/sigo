@@ -1,4 +1,5 @@
 import googleMarkUrl from "../../assets/google-mark.svg?no-inline";
+import larkMarkUrl from "../../assets/lark-mark.svg?no-inline";
 
 // Brand marks used on the sign-in page, sourced from the WebPair board. Third-party marks keep their official brand colors rather than theme tokens.
 
@@ -37,4 +38,9 @@ export function AppleMark() {
 /** Google's four-color G: brand guidelines require original colors, kept in a standalone SVG asset outside theme tokens. */
 export function GoogleMark() {
   return <img src={googleMarkUrl} width={16} height={16} alt="" aria-hidden="true" />;
+}
+
+/** Lark's three-color bird, kept in its own colors like Google's mark. */
+export function LarkMark() {
+  return <img src={larkMarkUrl} width={18} height={18} alt="" aria-hidden="true" />;
 }

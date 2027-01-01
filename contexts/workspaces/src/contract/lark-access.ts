@@ -38,6 +38,24 @@ export const larkTargetSchema: z.ZodUnion<
   z.strictObject({ address: workspaceAddressSchema, link: z.literal(true).optional() }),
   z.strictObject({ token: invitationTokenSchema, verify: z.literal(true).optional() }),
 ]);
+/** What a sign-in link leads to. Only someone signed in learns which Workspace it is. */
+export const larkAddressSchema: z.ZodDiscriminatedUnion<
+  [
+    z.ZodObject<{
+      available: z.ZodLiteral<true>;
+      name: z.ZodString;
+      workspace: z.ZodOptional<z.ZodObject<{ id: z.ZodString; member: z.ZodBoolean }>>;
+    }>,
+    z.ZodObject<{ available: z.ZodLiteral<false> }>,
+  ]
+> = z.discriminatedUnion("available", [
+  z.object({
+    available: z.literal(true),
+    name: z.string(),
+    workspace: z.object({ id: workspaceIdSchema, member: z.boolean() }).optional(),
+  }),
+  z.object({ available: z.literal(false) }),
+]);
 export type LarkTarget = z.infer<typeof larkTargetSchema>;
 export const larkHandoffSchema: z.ZodObject<{ handoff: z.ZodString; workspace: z.ZodString }> =
   z.object({ handoff: z.string().min(1), workspace: workspaceIdSchema });

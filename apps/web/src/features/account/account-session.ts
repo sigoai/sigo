@@ -214,7 +214,8 @@ export async function requireAccount({
     const workspace = await completeLarkLink(service, location.hash, token);
     clearSessionInviteLinkSecrets(queryClient, service.origin);
     await resetServiceAccountQueries(queryClient, service.origin);
-    if (workspace && !back) {
+    // A sign-in link leads to its Workspace, also for someone who still has to ask for access there.
+    if (workspace && (!back || back.startsWith("/lark/"))) {
       throw redirect({
         to: "/",
         search: { service: service.origin, workspaces: workspace },
@@ -239,7 +240,8 @@ export async function requireAccount({
 
 function resumeAddressLogin(service: URL, path: string | undefined) {
   // A pending client request must recheck expiry before showing a choice or approval.
-  if (path && /^\/(desktop|cli)\/connected\?/.test(path))
+  // A sign-in link has a page of its own.
+  if (path && /^\/(?:(?:desktop|cli)\/connected\?|lark\/)/.test(path))
     return redirect({ href: path, replace: true });
   return redirect({
     to: "/login",
