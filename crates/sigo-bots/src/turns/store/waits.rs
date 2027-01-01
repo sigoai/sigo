@@ -7,14 +7,17 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sigo_store::{StoreError, row_id};
-use sigo_types::id::{BotId, ConversationId, ConversationItemId, TurnId, TurnMessageId};
+use sigo_types::id::{
+    BotId, ConversationId, ConversationItemId, DecisionCardId, TurnId, TurnMessageId,
+};
 
 use super::helpers::{append_turn_message_tx, name_attachments_tx};
-use super::{BotConversationItem, BotSummary, TurnStore, query_bot_by_id};
+use super::{BotConversationItem, BotSummary, DecisionCardView, TurnStore, query_bot_by_id};
 use crate::attachments::MessageAttachments;
 use crate::records::{MessageWait, WaitReason, WaitingMessage};
 use crate::store::{item_columns, map_item_row};
 use crate::turns::reply::TurnReply;
+use crate::turns::state_machine::CONTEXT_FULL;
 
 /// From when the owner is asked whether a message is still wanted.
 pub(in crate::turns) const ASKS_AFTER_MS: i64 = 6 * 60 * 60 * 1000;
@@ -73,6 +76,14 @@ pub(in crate::turns) struct PreparedPrompt {
     pub taint_source: Option<String>,
 }
 
+pub(in crate::turns) struct WaitingChanged {
+    /// The items that changed, with what a turn left behind that ended with its message.
+    pub items: Vec<BotConversationItem>,
+    /// The cards that are over, because their message was taken back.
+    pub cards: Vec<DecisionCardView>,
+    pub bot: BotSummary,
+}
+
 /// When something has to be looked at again that nobody tells about.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(in crate::turns) struct NextLook {
@@ -123,7 +134,7 @@ pub(super) fn wait_tx(
     Ok(())
 }
 
-/// Names the item of the newest message of `turn`, and since when it waits if its turn does.
+/// Names the item of the newest message of `turn`, and when its owner last said that they want it.
 pub(super) fn name_item_tx(
     conn: &Connection,
     turn: &TurnId,
@@ -132,9 +143,7 @@ pub(super) fn name_item_tx(
 ) -> Result<(), StoreError> {
     conn.execute(
         "UPDATE bot_turn_messages
-         SET item_id = ?2,
-             wanted_at = CASE WHEN EXISTS (SELECT 1 FROM bot_turn_waits WHERE turn_id = ?1)
-                 THEN ?3 END
+         SET item_id = ?2, wanted_at = ?3
          WHERE turn_id = ?1 AND seq = (SELECT MAX(seq) FROM bot_turn_messages WHERE turn_id = ?1)",
         params![turn.as_str(), item.as_str(), wanted_at],
     )?;
@@ -465,6 +474,83 @@ fn take_up_tx(
     read_item(conn, &item.conversation_id, &item.id)
 }
 
+/// A message that had no room in its conversation. Its turn is over, and its card sends it again from its
+/// item, so other words are all that a change needs.
+fn change_without_room_tx(
+    tx: &Connection,
+    bot: &BotId,
+    item: &BotConversationItem,
+    change: &WaitingChange,
+    now: i64,
+) -> Result<Option<(Vec<BotConversationItem>, Vec<DecisionCardView>)>, StoreError> {
+    let card: Option<DecisionCardId> = tx
+        .query_row(
+            "SELECT id FROM bot_decision_cards
+             WHERE scope_id = ?1 AND conversation_id = ?2 AND kind = 'error' AND status = 'pending'
+               AND json_extract(payload_json, '$.cause') = ?3
+               AND json_extract(payload_json, '$.retryItemId') = ?4",
+            [
+                bot.as_str(),
+                item.conversation_id.as_str(),
+                CONTEXT_FULL,
+                item.id.as_str(),
+            ],
+            |row| row_id(row, 0),
+        )
+        .optional()?;
+    let Some(card) = card else {
+        return Ok(None);
+    };
+    match change {
+        WaitingChange::Edit { text, .. } => {
+            edit_item_tx(tx, item, text, now)?;
+            let item = read_item(tx, &item.conversation_id, &item.id)?;
+            Ok(Some((vec![item], Vec::new())))
+        }
+        WaitingChange::Cancel => {
+            tx.execute(
+                "UPDATE bot_decision_cards SET status = 'superseded', version = version + 1,
+                     stale_reason = 'The message was canceled', updated_at = ?2, settled_at = ?2
+                 WHERE id = ?1",
+                params![card.as_str(), now],
+            )?;
+            super::recompute_needs_you_count_tx(tx, bot, now)?;
+            write_payload(tx, item, CANCELED_MESSAGE, None, now, |fields| {
+                fields.insert("canceled".to_owned(), Value::Null);
+            })?;
+            let item = read_item(tx, &item.conversation_id, &item.id)?;
+            let cards = super::query_card_by_id(tx, &card)?.into_iter().collect();
+            Ok(Some((vec![item], cards)))
+        }
+        // Nothing sends it by itself.
+        _ => Ok(Some((Vec::new(), Vec::new()))),
+    }
+}
+
+/// Puts other words in the place of those that the owner reads.
+fn edit_item_tx(
+    tx: &Connection,
+    item: &BotConversationItem,
+    text: &str,
+    now: i64,
+) -> Result<(), StoreError> {
+    write_payload(tx, item, "user_message", None, now, |fields| {
+        fields.insert("text".to_owned(), text.into());
+    })?;
+    if !text.is_empty() {
+        tx.execute(
+            "UPDATE bot_conversations SET last_message_preview = ?3
+             WHERE id = ?1 AND last_message_seq = ?2",
+            params![
+                item.conversation_id.as_str(),
+                item.seq,
+                super::truncate_preview(text, 160)
+            ],
+        )?;
+    }
+    Ok(())
+}
+
 fn change_one_tx(
     tx: &Connection,
     bot: &BotId,
@@ -472,7 +558,7 @@ fn change_one_tx(
     item: &ConversationItemId,
     change: &WaitingChange,
     now: i64,
-) -> Result<Option<Vec<BotConversationItem>>, StoreError> {
+) -> Result<Option<(Vec<BotConversationItem>, Vec<DecisionCardView>)>, StoreError> {
     if let WaitingChange::UndoCancel { prompt } = change {
         let canceled = tx
             .query_row(
@@ -501,16 +587,19 @@ fn change_one_tx(
             .map(CanceledWait::deserialize)
             .transpose()
             .map_err(std::io::Error::other)?;
-        return Ok(Some(vec![take_up_tx(
-            tx,
-            &item,
-            prompt,
-            wait.as_ref(),
-            now,
-        )?]));
+        let item = take_up_tx(tx, &item, prompt, wait.as_ref(), now)?;
+        return Ok(Some((vec![item], Vec::new())));
     }
     let Some(waiting) = find_waiting(tx, bot, conversation, item)? else {
-        return Ok(None);
+        let stored = read_item(tx, conversation, item).map(Some);
+        let stored = stored.or_else(|error| match error {
+            StoreError::Sqlite(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            error => Err(error),
+        })?;
+        return match stored {
+            Some(stored) => change_without_room_tx(tx, bot, &stored, change, now),
+            None => Ok(None),
+        };
     };
     let stored = read_item(tx, conversation, item)?;
     let message = waiting.message.as_str();
@@ -551,26 +640,17 @@ fn change_one_tx(
                      taint_source = COALESCE(taint_source, ?3) WHERE id = ?1",
                 params![waiting.turn.as_str(), prompt.tainted, prompt.taint_source],
             )?;
-            write_payload(tx, &stored, "user_message", None, now, |fields| {
-                fields.insert("text".to_owned(), text.as_str().into());
-            })?;
-            if !text.is_empty() {
-                tx.execute(
-                    "UPDATE bot_conversations SET last_message_preview = ?3
-                     WHERE id = ?1 AND last_message_seq = ?2",
-                    params![
-                        conversation.as_str(),
-                        stored.seq,
-                        super::truncate_preview(text, 160)
-                    ],
-                )?;
-            }
-            return Ok(Some(vec![read_item(tx, conversation, item)?]));
+            edit_item_tx(tx, &stored, text, now)?;
+            let item = read_item(tx, conversation, item)?;
+            return Ok(Some((vec![item], Vec::new())));
         }
-        WaitingChange::Cancel => return cancel_tx(tx, bot, &stored, &waiting, now).map(Some),
+        WaitingChange::Cancel => {
+            let items = cancel_tx(tx, bot, &stored, &waiting, now)?;
+            return Ok(Some((items, Vec::new())));
+        }
         WaitingChange::UndoCancel { .. } => {}
     }
-    Ok(Some(Vec::new()))
+    Ok(Some((Vec::new(), Vec::new())))
 }
 
 impl TurnStore {
@@ -757,6 +837,12 @@ impl TurnStore {
                     "UPDATE bot_turns SET status = 'queued', updated_at = ?2 WHERE id = ?1",
                     params![turn.as_str(), now],
                 )?;
+                // The time that a model worked on it is not time that it waited.
+                tx.execute(
+                    "UPDATE bot_turn_messages SET wanted_at = MIN(?2, wanted_at + MAX(0, ?2 - ?3))
+                     WHERE turn_id = ?1 AND wanted_at IS NOT NULL",
+                    params![turn.as_str(), now, record.started_at],
+                )?;
                 wait_tx(&tx, &turn, &reason, now)?;
                 let summary = query_bot_by_id(&tx, bot)?
                     .ok_or_else(|| StoreError::Io(std::io::Error::other("bot missing")))?;
@@ -766,8 +852,7 @@ impl TurnStore {
             .await
     }
 
-    /// Changes messages that no model has, all of them or none. Returns the items that changed, with what
-    /// a turn left behind that ended with its message. `None` when one of them is not such a
+    /// Changes messages that no model has, all of them or none. `None` when one of them is not such a
     /// message any more.
     pub(in crate::turns) async fn change_waiting(
         &self,
@@ -776,20 +861,30 @@ impl TurnStore {
         items: Vec<ConversationItemId>,
         change: WaitingChange,
         now: i64,
-    ) -> Result<Option<Vec<BotConversationItem>>, StoreError> {
+    ) -> Result<Option<WaitingChanged>, StoreError> {
         let (bot, conversation) = (bot.clone(), conversation.clone());
         self.sqlite
             .write_async(move |conn| {
                 let tx = conn.transaction()?;
-                let mut changed = Vec::new();
+                let (mut changed, mut cards) = (Vec::new(), Vec::new());
                 for item in &items {
                     match change_one_tx(&tx, &bot, &conversation, item, &change, now)? {
-                        Some(items) => changed.extend(items),
+                        Some((items, over)) => {
+                            changed.extend(items);
+                            cards.extend(over);
+                        }
                         None => return Ok(None),
                     }
                 }
+                let Some(bot) = query_bot_by_id(&tx, &bot)? else {
+                    return Ok(None);
+                };
                 tx.commit()?;
-                Ok(Some(changed))
+                Ok(Some(WaitingChanged {
+                    items: changed,
+                    cards,
+                    bot,
+                }))
             })
             .await
     }

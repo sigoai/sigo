@@ -300,6 +300,7 @@ async fn insert_turn(store: &TurnStore, turn_id: &str, tainted: bool, now_ms: i6
     store
         .insert_user_turn_and_message(InsertUserTurnInput {
             unanswerable: Unanswerable::Refuse,
+            wanted_at: None,
             opens: None,
             conversation_id: sigo_types::id::ConversationId::owner(&"bot_1".parse().unwrap()),
             speaker: None,
@@ -831,6 +832,7 @@ async fn startup_stops_work_left_in_closed_outside_conversations_once() {
         let turn = store
             .insert_user_turn_and_message(InsertUserTurnInput {
                 unanswerable: Unanswerable::Refuse,
+                wanted_at: None,
                 opens: None,
                 conversation_id: group.clone(),
                 speaker: Some("Mei".to_owned()),
@@ -908,6 +910,7 @@ async fn a_chat_message_goes_on_once_after_a_restart_unless_a_cli_began_it() {
         let turn = store
             .insert_user_turn_and_message(InsertUserTurnInput {
                 unanswerable: Unanswerable::Refuse,
+                wanted_at: None,
                 opens: None,
                 conversation_id: sigo_types::id::ConversationId::owner(&bot),
                 speaker: None,
@@ -974,6 +977,7 @@ async fn routine_decisions_release_shared_capacity_and_stay_out_of_main() {
     }).await.unwrap();
     let hit = |i| InsertUserTurnInput {
         unanswerable: Unanswerable::Refuse,
+        wanted_at: None,
         opens: Some(OpenedConversation::Routine(RoutineContext {
             text: "Check".into(),
             webhook_verified: (i == 6).then_some(false),

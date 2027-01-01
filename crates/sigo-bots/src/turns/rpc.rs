@@ -89,6 +89,7 @@ impl TurnEngine {
                     },
                     attachments,
                     quote: None,
+                    wanted_at: req.wanted_at,
                 },
                 if req.opens_conversation {
                     super::messaging::MessageTarget::NewSide(&req.conversation_id)

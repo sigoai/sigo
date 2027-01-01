@@ -253,6 +253,7 @@ export async function sendBotMessage(
       untrustedSource: request.untrustedSource ?? "",
       opensConversation: request.opensConversation ?? false,
       attachmentIds: [...(request.attachmentIds ?? [])],
+      ...(request.wantedAt !== undefined && { wantedAt: request.wantedAt }),
     },
     signal && { signal },
   );

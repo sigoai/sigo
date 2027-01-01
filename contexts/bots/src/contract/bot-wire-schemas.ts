@@ -251,6 +251,8 @@ export interface SendBotMessageRequest {
   readonly opensConversation?: boolean | undefined;
   /** Staged with `putBotAttachment` for this conversation, in the order of the message. */
   readonly attachmentIds?: readonly string[] | undefined;
+  /** When the owner last said that they want it, for one that waited on this device. */
+  readonly wantedAt?: number | undefined;
 }
 
 /** What the owner writes in a conversation: words, Attachments that are staged for it, or both. */
@@ -268,6 +270,7 @@ export const sendBotMessageRequestSchema: z.ZodType<SendBotMessageRequest> = z
     untrustedSource: z.string().trim().min(1).max(160).optional(),
     opensConversation: z.boolean().optional(),
     attachmentIds: z.array(z.string().min(1).max(64)).max(MAX_MESSAGE_ATTACHMENTS).optional(),
+    wantedAt: z.number().int().optional(),
   })
   .refine(({ text, attachmentIds }) => text.length > 0 || (attachmentIds?.length ?? 0) > 0);
 

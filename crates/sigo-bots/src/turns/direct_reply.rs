@@ -257,6 +257,7 @@ mod tests {
         let ended = |status, code: Option<&str>| {
             let row = Row {
                 status,
+                wait: None,
                 tool: Some("bot_read_tasks".to_owned()),
                 text: String::new(),
                 card: code.map(|code| (card.clone(), Some(code.to_owned()))),

@@ -282,16 +282,17 @@ proptest! {
             let driver = SimDriver::new().await;
             let mut places = [Place::Waits; 2];
             let mut now = BASE_NOW;
+            // Since when each waits, without the time that it was worked on, and when that began.
+            let (mut since, mut started) = ([BASE_NOW; 2], [BASE_NOW; 2]);
             for (index, turn) in TURNS.iter().enumerate() {
                 driver.seed_message(&format!("side_{index}"), turn);
             }
             driver.settle(Some(limit()), now).await;
-            let since = now;
             for op in ops {
                 match op {
                     WaitOp::Settle { blocked } => {
                         driver.settle(blocked.then(limit), now).await;
-                        for place in &mut places {
+                        for (place, since) in places.iter_mut().zip(since) {
                             if matches!(place, Place::Waits | Place::MayStart) {
                                 // Nobody answers the question after six hours here.
                                 let goes = !blocked && now - since < 6 * HOUR;
@@ -306,6 +307,7 @@ proptest! {
                             assert_eq!(starts, places[index] == Place::MayStart, "{turn}");
                             if starts {
                                 places[index] = Place::Started;
+                                started[index] = now;
                             }
                         }
                     }
@@ -323,6 +325,7 @@ proptest! {
                         assert_eq!(held.is_some(), runs);
                         if runs {
                             places[turn] = Place::Waits;
+                            since[turn] += now - started[turn];
                         }
                     }
                     WaitOp::Answer { turn } if places[turn] == Place::Asked => {

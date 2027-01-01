@@ -689,7 +689,8 @@ impl TurnStore {
                     input.now_ms,
                 )?;
                 name_attachments_tx(&tx, &turn_id, &input.attachments)?;
-                name_item_tx(&tx, &turn_id, &item_id, input.now_ms)?;
+                let wanted_at = input.wanted_at.map_or(input.now_ms, |at| at.min(input.now_ms));
+                name_item_tx(&tx, &turn_id, &item_id, wanted_at)?;
 
                 let turn = query_turn_by_id(&tx, &turn_id)?.ok_or_else(|| {
                     StoreError::Io(std::io::Error::other("turn missing after insert"))

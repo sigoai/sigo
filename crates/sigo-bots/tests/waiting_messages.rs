@@ -15,8 +15,8 @@ use common::connector_bot::{CONNECTION, FakeConnectors, READ_TOOL, eventually};
 use common::{FakeActivity, SavedSocket, clock};
 use serde_json::{Value, json};
 use sigo_bots::{
-    BotsServiceState, BotsStore, ChatMessage, ChatTarget, Config, ConnectorsPort, DirectReply,
-    ModelAccessPort,
+    BOT_CONVERSATION_PROTOCOL_VERSION, BotsServiceState, BotsStore, ChatMessage, ChatTarget,
+    Config, ConnectorsPort, DirectReply, ModelAccessPort,
 };
 use sigo_model_access::{ModelReadiness, ModelReadinessFix, ModelTargetError, ResolvedModelTarget};
 use sigo_protocol::bots::v1::change_waiting_messages_request::{
@@ -24,7 +24,7 @@ use sigo_protocol::bots::v1::change_waiting_messages_request::{
 };
 use sigo_protocol::bots::v1::{
     BotAvatar, BotConversationItem, BotMessageWait, ChangeWaitingMessagesRequest,
-    ChangeWaitingMessagesResponse, CreateBotRequest, GetBotConversationRequest,
+    ChangeWaitingMessagesResponse, CreateBotRequest, GetBotConversationRequest, GetBotRequest,
     SendBotMessageRequest, UpdateBotRequest,
 };
 use sigo_types::BoxFuture;
@@ -290,7 +290,13 @@ impl Talk {
     }
 
     async fn say(&self, text: &str) -> BotConversationItem {
+        self.say_again(text, None).await
+    }
+
+    /// Sends what waited on a device of the owner, who wants it since `wanted_at`.
+    async fn say_again(&self, text: &str, wanted_at: Option<i64>) -> BotConversationItem {
         let sent = self.state.turns.send_message(SendBotMessageRequest {
+            wanted_at,
             conversation_id: self.bot.clone(),
             bot_id: self.bot.clone(),
             text: text.to_owned(),
@@ -337,6 +343,24 @@ impl Talk {
             (self.reads().await == lines && self.waits().await.is_empty()).then_some(())
         })
         .await;
+    }
+
+    /// The cards about a failure.
+    async fn cards(&self) -> Vec<Value> {
+        let request = GetBotRequest {
+            bot_id: self.bot.clone(),
+            protocol_version: BOT_CONVERSATION_PROTOCOL_VERSION,
+        };
+        let cards = self
+            .state
+            .get_bot(&request)
+            .await
+            .unwrap()
+            .decision_cards_json;
+        let cards = cards.iter().map(|raw| serde_json::from_str(raw).unwrap());
+        cards
+            .filter(|card: &Value| card["kind"] == "error")
+            .collect()
     }
 
     async fn is_ready(&self) {
@@ -825,4 +849,76 @@ async fn a_message_of_a_chat_app_that_meets_the_limit_is_answered_there_later() 
         (reply == Some(DirectReply::Replied("Done.".to_owned()))).then_some(())
     })
     .await;
+}
+
+#[tokio::test]
+async fn the_age_of_a_message_comes_with_it_from_the_device() {
+    let talk = Talk::new().await;
+    let now = talk.clock.now().0;
+    let hour = 3_600_000;
+    talk.next_run(&json!([{ "fail": "usage limit" }]));
+    talk.say_again("Five hours old", Some(now - 5 * hour)).await;
+    let wait = talk
+        .wait_is("the limit", |wait| wait.reason == "limit")
+        .await;
+    assert_eq!(wait.since, now - 5 * hour);
+    talk.hours_pass(1);
+    talk.is_ready().await;
+    assert!(talk.waits().await[0].asks);
+    let [old] = &talk.waits().await[0].messages[..] else {
+        panic!("one message waits");
+    };
+    let old = BotConversationItem {
+        id: old.item_id.clone(),
+        ..Default::default()
+    };
+    talk.change(&[&old], Change::Cancel(Cancel {})).await;
+
+    // A clock that is ahead does not make a message younger than now.
+    talk.access.set(limit(None));
+    talk.say_again("From tomorrow", Some(now + 30 * hour)).await;
+    assert_eq!(talk.waits().await[0].since, talk.clock.now().0);
+}
+
+/// The summary failed, so the message has no room. Its card stays until there is some.
+#[tokio::test]
+async fn a_message_without_room_can_change_and_be_taken_back() {
+    let talk = Talk::new().await;
+    talk.next_run(&json!([{ "fail": "The model broke" }]));
+    let item = talk.say("Too much").await;
+    eventually("the card", async || {
+        (!talk.cards().await.is_empty()).then_some(())
+    })
+    .await;
+    // Any other failure is no wait.
+    assert!(!talk.change(&[&item], edit("Less")).await.applied);
+    rusqlite::Connection::open(talk.root.join("state/bots.sqlite"))
+        .unwrap()
+        .execute(
+            "UPDATE bot_decision_cards SET payload_json = json_set(payload_json, '$.cause', 'context_full')
+             WHERE kind = 'error'",
+            [],
+        )
+        .unwrap();
+    assert!(
+        talk.change(&[&item], Change::StartEdit(StartEdit {}))
+            .await
+            .applied
+    );
+    assert!(talk.change(&[&item], edit("Less")).await.applied);
+    assert_eq!(talk.reads().await, ["> Less"]);
+    assert!(
+        talk.change(&[&item], Change::Cancel(Cancel {}))
+            .await
+            .applied
+    );
+    assert_eq!(talk.reads().await, ["x Less"]);
+    assert_eq!(talk.cards().await[0]["status"], "superseded");
+    assert!(
+        talk.change(&[&item], Change::UndoCancel(UndoCancel {}))
+            .await
+            .applied
+    );
+    talk.reads_at_last(&["> Less", "Done."]).await;
+    assert!(talk.prompted(2).await.contains("Less"));
 }

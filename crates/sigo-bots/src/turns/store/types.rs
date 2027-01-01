@@ -395,6 +395,8 @@ pub struct InsertUserTurnInput {
     pub reply: TurnReply,
     /// What to do with it while nothing can answer it.
     pub unanswerable: Unanswerable,
+    /// When its owner last said that they want it, if it waited elsewhere before.
+    pub wanted_at: Option<i64>,
     pub now_ms: i64,
 }
 

@@ -46,6 +46,8 @@ pub(super) struct Said<'a> {
     /// What the message passes on of somebody else's words. The model reads it as untrusted content,
     /// in whichever conversation the message is for.
     pub quote: Option<&'a str>,
+    /// When the owner last said that they want it, for a message that waited on their device.
+    pub wanted_at: Option<i64>,
 }
 
 /// The words of a message, before they are made into what a model reads.
@@ -73,6 +75,7 @@ impl TurnEngine {
                 source: super::MessageSource::TrustedDevice,
                 attachments: MessageAttachments::default(),
                 quote: None,
+                wanted_at: None,
             },
             MessageTarget::Routine(&turn),
         )
@@ -93,6 +96,7 @@ impl TurnEngine {
             source,
             attachments,
             quote,
+            wanted_at,
         } = said;
         if attachments.ids.len() > MAX_MESSAGE_ATTACHMENTS {
             return Err(AttachmentError::TooMany.into());
@@ -252,6 +256,7 @@ impl TurnEngine {
             reply_to_title: None,
             reply: TurnReply::after_message(outside.is_none_or(|said| said.mentioned)),
             unanswerable,
+            wanted_at,
             now_ms,
         };
         let _admission = self.admission(&input.conversation_id).lock_owned().await;

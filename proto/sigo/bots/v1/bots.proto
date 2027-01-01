@@ -583,6 +583,9 @@ message SendBotMessageRequest {
   // conversation. Sent again with the same `operation_id`, it is the same message in the same
   // conversation, whatever ID it names.
   bool opens_conversation = 7;
+  // When the owner last said that they want this message, for one that waited on their device. An old one
+  // asks first, and the wait goes on from then. A time in the future counts as now.
+  optional int64 wanted_at = 8 [jstype = JS_NUMBER];
 }
 
 message SendBotMessageResponse {

@@ -238,7 +238,10 @@ impl TurnEngine {
         let Some(changed) = changed else {
             return self.unchanged(conversation).await;
         };
-        self.core.emit_changed_items(&changed).await;
+        for card in &changed.cards {
+            self.core.emit_card_updated(card, &changed.bot);
+        }
+        self.core.emit_changed_items(&changed.items).await;
         self.emit_waits(bot_id, conversation).await;
         self.emit_bots_updated().await;
         self.emit_conversation_updated(bot_id, conversation).await;
@@ -247,7 +250,7 @@ impl TurnEngine {
         self.look.notify_one();
         Ok(ChangedMessages {
             applied: true,
-            items: changed,
+            items: changed.items,
             waits: store.message_waits(conversation).await?,
         })
     }
@@ -326,7 +329,10 @@ impl TurnEngine {
                     pause = pause.saturating_mul(2).min(LONGEST_LOOK_MS);
                     look_at = Some(now.saturating_add(pause));
                     if let Some(models) = &self.ports.model_access {
-                        models.refresh_host_runtimes(true).await;
+                        tokio::select! {
+                            () = self.active_turns_token.cancelled() => return,
+                            () = models.refresh_host_runtimes(true) => {}
+                        }
                     }
                     self.publish_model_readiness(None).await;
                     self.start_all_waiting().await;

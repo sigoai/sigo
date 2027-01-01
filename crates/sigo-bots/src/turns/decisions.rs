@@ -500,6 +500,7 @@ impl TurnEngine {
             reply_to_title: Some(title),
             reply: crate::turns::TurnReply::Always,
             unanswerable: super::store::Unanswerable::Wait(None),
+            wanted_at: None,
             now_ms,
         };
         let _admission = self.admission(&input.conversation_id).lock_owned().await;
