@@ -5,7 +5,7 @@ use super::{
 };
 use crate::PaneRest;
 
-/// Every pane of the active Space in the order of its tabs (design decision 0261). `tab_bar` and
+/// Every pane of the active Space in the order of its tabs (design decision 0266). `tab_bar` and
 /// `chromes` are what the tabs and the panes themselves show, so a pane has one title everywhere.
 pub(super) fn project_pane_overview(
     record: Option<&ComputerRecord>,

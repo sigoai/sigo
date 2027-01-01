@@ -10,7 +10,7 @@ export const CARD_GAP = 12;
 export const OVERVIEW_INSET = 40;
 const MAX_COLUMNS = 4;
 
-/** What is read when the overview opens and is not stored (decision 0261). */
+/** What is read when the overview opens and is not stored (decision 0266). */
 export interface PaneWords {
   /** What the person last asked the agent. */
   readonly asked?: string;

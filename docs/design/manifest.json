@@ -9260,7 +9260,7 @@
     {
       "board": "DeskTaskList",
       "state": {
-        "state": "nested|progress-tip",
+        "state": "nested|long-numbers|progress-tip",
         "width": "wide|narrow",
         "platform": "desktop"
       },
@@ -9273,9 +9273,9 @@
       "exceptions": [
         {
           "state": {
-            "state": "nested|progress-tip"
+            "state": "nested|long-numbers|progress-tip"
           },
-          "what": "The gutter holds the row disclosure and property controls; the board also reserves room for a selection checkbox, which the list does not have yet.",
+          "what": "The checkbox and the disclosure of a row have places of their own, so rows start 20px further in than on the board, where the two share one place.",
           "reason": "Keep each control large enough to activate beside another row control.",
           "ticket": "SIGO-889"
         }
@@ -9298,7 +9298,7 @@
     {
       "board": "DeskTaskList",
       "state": {
-        "state": "nested|progress-tip",
+        "state": "nested|long-numbers|progress-tip",
         "width": "wide|narrow",
         "platform": "web"
       },
@@ -9311,9 +9311,9 @@
       "exceptions": [
         {
           "state": {
-            "state": "nested|progress-tip"
+            "state": "nested|long-numbers|progress-tip"
           },
-          "what": "The gutter holds the row disclosure and property controls; the board also reserves room for a selection checkbox, which the list does not have yet.",
+          "what": "The checkbox and the disclosure of a row have places of their own, so rows start 20px further in than on the board, where the two share one place.",
           "reason": "Keep each control large enough to activate beside another row control.",
           "ticket": "SIGO-889"
         }
@@ -13836,6 +13836,28 @@
           "ticket": "SIGO-1285"
         }
       ]
+    },
+    {
+      "board": "TaskWorkPeek",
+      "state": {
+        "peek": "done|opened|loading|gone|offline"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/bots/local-task-view.tsx#LocalTaskView"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "DeskBotMaterials",
+      "state": {
+        "view": "taskDone"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/bots/local-task-view.tsx#LocalTaskView"
+      },
+      "status": "not-started"
     },
     {
       "board": "TerminalPeek",

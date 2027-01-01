@@ -1910,7 +1910,7 @@ export interface PaletteWorkspaceItemVm {
   route: string;
 }
 
-/** One pane as the Pane overview shows it (design decision 0261). */
+/** One pane as the Pane overview shows it (design decision 0266). */
 export interface PaneCardSliceVm {
   paneId: string;
   tabId: string;

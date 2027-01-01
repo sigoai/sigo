@@ -3,7 +3,7 @@
 # Desktop · ⌘K command palette (DeskPalette)
 
 - Source: [DeskPalette.dc.html](../DeskPalette.dc.html)
-- Source hash: `sha256:1d3564d88acb2b28`
+- Source hash: `sha256:9af519c8f4b49f4e`
 - Page title: Desktop · Search
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -85,7 +85,7 @@ State screenshots (run `pnpm design:render DeskPalette` into `docs/design/export
 
 ## Token
 
-`--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--label-yellow`, `--line`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-float`, `--surface-ground`, `--surface-popover`
+`--elevation-floating`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-subtle`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--label-yellow`, `--line`, `--line-overlay`, `--line-overlay-divider`, `--radius-bubble`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--status-attention`, `--surface-glass-tint-field`, `--surface-ground`, `--surface-popover`
 
 ## Structure
 
@@ -95,7 +95,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - div role=“dialog” aria-label=“Search” aria-modal=“true”
   - svg
   - if `{{chip}}`
-    - button aria-label=“Search everything” type=“button” “{{chip}}”
+    - button aria-label=“Search everything” type=“button”
+      - “{{chip}}”
+      - svg
   - input role=“combobox” aria-label=“Search” aria-expanded=“true” type=“text” placeholder=“{{placeholder}}”
   - if `{{rangeName}}`
     - button aria-label=“Search in: {{rangeName}}” type=“button”
@@ -122,6 +124,9 @@ Only semantic elements, control flow (if / each) and component references are ke
           - “{{r.metaHit}}”
           - “{{r.metaPost}}”
           - “{{r.end}}”
+          - if `{{r.keys}}`
+            - each `{{r.keys}}` as `k`
+              - kbd “{{k}}”
           - if `{{r.needs}}`
             - span role=“img” aria-label=“Needs you”
           - if `{{r.runs}}`
@@ -136,8 +141,12 @@ Only semantic elements, control flow (if / each) and component references are ke
             - svg
             - “{{m.name}}”
             - “{{m.note}}”
-  - each `{{hints}}` as `h` “{{h}}”
-  - “{{leave}}”
+  - if `{{hasHints}}`
+    - each `{{hints}}` as `h`
+      - button type=“button”
+        - “{{h.name}}”
+        - each `{{h.keys}}` as `k`
+          - kbd “{{k}}”
 
 ## Copy
 
@@ -188,11 +197,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Audit terminal shortcuts”
 - “Review MR 769”
 - “Mac mini”
-- “Actions”
-- “New agent…”
-- “Terminal”
+- “Commands”
+- “New terminal”
 - “⌘T”
-- “Add phone…”
+- “Split right”
+- “⌘D”
 - “Settings”
 - “MacBook Pro”
 - “Space”
@@ -212,8 +221,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “CRIT-12 Auth expires during checkout”
 - “Task”
 - “Rename”
-- “Split right”
-- “⌘D”
 - “Split down”
 - “⇧⌘D”
 - “Changes”
@@ -221,6 +228,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “⇧⌘O”
 - “Focus pane left”
 - “Requires a pane to the left”
+- “New agent…”
+- “Terminal”
 - “New terminal…”
 - “New worktree…”
 - “Open worktree…”
@@ -238,28 +247,27 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “How a terminal reaches your phone”
 - “Only one device controls the terminal at a time”
 - “CRIT-9 Let support control a refund”
+- “Actions”
+- “K”
+- “Choose”
+- “Next”
+- “P”
+- “Let go to open”
+- “Run command”
+- “Show Tasks”
+- “Open terminal”
+- “On the right”
+- “Open Space”
+- “Search”
 - “This computer”
 - “All computers”
 - “Spaces”
 - “Search in sigo”
-- “Search actions”
+- “Search Commands”
 - “Search Spaces”
-- “Search, or do something”
+- “Search or run a command”
 - “Open”
 - “New terminal here”
 - “Reveal in Finder”
 - “Copy path”
 - “Add to Favorites”
-- “⏎ Choose”
-- “⌘P Next”
-- “Let go of ⌘ to open”
-- “⏎ Do it”
-- “⏎ Search”
-- “⏎ Open”
-- “⇥ Look inside”
-- “⌘K Actions”
-- “esc Back”
-- “esc Cancel”
-- “esc Clear”
-- “⌫ Search everything”
-- “esc Close”

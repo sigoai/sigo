@@ -4,12 +4,18 @@ import { SigoShortcuts } from "sigo-native";
 /** Words that the Command palette starts with when it opens next. */
 const palettePrefill = signal<string | null>(null);
 
-/** Gives the words to the palette once it is open, with every computer in range. */
+/**
+ * Gives the words to the palette once it is open, with every computer in range. A closed palette
+ * goes back to the range of the sidebar.
+ */
 export function usePrefill(
   isOpen: Accessor<boolean>,
   everywhere: Signal<boolean>,
   query: Signal<string>,
 ): void {
+  effect(() => {
+    if (!isOpen()) everywhere.set(false);
+  });
   effect(() => {
     const asked = palettePrefill();
     if (asked === null || !isOpen()) return;

@@ -1,4 +1,4 @@
-//! What an agent works on and what a terminal printed last, for a list of panes (design decision 0261).
+//! What an agent works on and what a terminal printed last, for a list of panes (design decision 0266).
 
 use prost::Message as _;
 use sigo_protocol::chat::v1::{

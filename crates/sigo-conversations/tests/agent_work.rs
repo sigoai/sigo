@@ -1,4 +1,4 @@
-//! What an agent works on and where, for a list of agents (design decision 0261): `ChatService.ReadAgentWork` as a
+//! What an agent works on and where, for a list of agents (design decision 0266): `ChatService.ReadAgentWork` as a
 //! client calls it, on the files that Claude Code writes.
 
 mod common;

@@ -354,7 +354,7 @@ pub struct TabBarSliceVm {
     pub tabs: Vec<TabItemSliceVm>,
 }
 
-/// One pane as the Pane overview shows it (design decision 0261).
+/// One pane as the Pane overview shows it (design decision 0266).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 pub struct PaneCardSliceVm {
@@ -581,6 +581,8 @@ pub struct PaletteBotItemVm {
     pub status: String,
     pub unread: bool,
     pub route: String,
+    pub avatar_seed: u32,
+    pub avatar_tone: u32,
     pub last_message_preview: String,
 }
 

@@ -104,13 +104,13 @@ test("the panes start below the tabs, 8px from the other edges, and next to the 
   const size = { width: 1440, height: 900 };
   expect(resolveWorkArea({ ...size, sidebarInline: true })).toEqual({
     x: 264,
-    y: 52,
+    y: 44,
     width: 1168,
-    height: 840,
+    height: 848,
   });
   expect(
     resolveWorkArea({ ...size, sidebarInline: false, rightRailInlineWidth: RIGHT_RAIL_WIDTH }),
-  ).toEqual({ x: 8, y: 52, width: 1152, height: 840 });
+  ).toEqual({ x: 8, y: 44, width: 1152, height: 848 });
   expect(resolveWorkArea({ width: 200, height: 900, sidebarInline: true })).toBe(undefined);
 });
 
@@ -160,6 +160,28 @@ test("DeskShell says on the sidebar button that a mention waits, only while the 
   expect(app.shows(dot)).toBe(false);
 });
 
+test("the buttons at the top are level with the tabs, or stand in the title row of a page alone", async () => {
+  const app = await open("./DeskShell.fixture.tsx", { platform: "macos" });
+  const middle = (id: string) => {
+    const box = app.layout(`id:${id}`);
+    const shell = app.layout("id:desktop-shell-root");
+    return box && shell ? box.y - shell.y + box.height / 2 : undefined;
+  };
+  const toggle = "workbench-sidebar-toggle";
+  expect([toggle, "workbench-sidebar-search", "desk-tab-strip-host"].map(middle)).toEqual([
+    22, 22, 22,
+  ]);
+  await app.press("id:btn-stage-web");
+  await app.waitFor("id:web-surface-host");
+  expect(middle(toggle)).toBe(22);
+
+  // The title row of its card is 8px from the top and 44px high.
+  await app.press(`id:${toggle}`);
+  await app.waitUntil(() => middle(toggle) === 30);
+  await app.press("id:btn-stage-workbench");
+  await app.waitUntil(() => middle(toggle) === 22);
+});
+
 test("DeskShell keeps the sidebar and panes mounted across stage switches and collapses", async () => {
   const app = await open("./DeskShell.fixture.tsx", { platform: "macos" });
 
@@ -169,10 +191,10 @@ test("DeskShell keeps the sidebar and panes mounted across stage switches and co
   const stage = app.layout("id:desktop-workbench-stage-host");
   const shell = app.layout("id:desktop-shell-root");
   expect(stage?.x).toBe(SIDEBAR_OPEN_WIDTH);
-  // The tabs are level with the window controls, and the cards start below them (decision 0179).
+  // The tabs are level with the window controls, and the cards start below them (decision 0263).
   const strip = app.layout("id:desk-tab-strip-host");
-  expect((strip?.y ?? 0) - (shell?.y ?? 0)).toBe(8);
-  expect((stage?.y ?? 0) - (shell?.y ?? 0)).toBe(52);
+  expect((strip?.y ?? 0) - (shell?.y ?? 0)).toBe(0);
+  expect((stage?.y ?? 0) - (shell?.y ?? 0)).toBe(44);
   expect(strip?.x).toBe(SIDEBAR_OPEN_WIDTH);
 
   const baselineMounts = app.workCounts().mountItems;

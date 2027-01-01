@@ -17,12 +17,12 @@ use dispatch2::DispatchQueue;
 use nsh_core::JsonValue;
 use nsh_platform_macos::objc2::rc::Retained;
 use nsh_platform_macos::objc2::{
-    AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
+    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send,
 };
 use nsh_platform_macos::objc2_app_kit::{
-    NSApplication, NSCursor, NSEvent, NSTrackingArea, NSTrackingAreaOptions, NSView,
+    NSApplication, NSCursor, NSEvent, NSTrackingAreaOptions, NSView,
 };
-use nsh_platform_macos::objc2_foundation::{NSPoint, NSRect};
+use nsh_platform_macos::objc2_foundation::NSPoint;
 use nsh_platform_macos::{ComponentContext, Components, NativeComponent};
 
 use sigo_layout_client::StageSize;
@@ -341,22 +341,7 @@ impl SigoDividerView {
         // SAFETY: Invokes `NSView`'s designated initializer `init`.
         let this: Retained<Self> = unsafe { msg_send![super(this), init] };
         this.setWantsLayer(true);
-        let options = NSTrackingAreaOptions::MouseEnteredAndExited
-            | NSTrackingAreaOptions::MouseMoved
-            | NSTrackingAreaOptions::CursorUpdate
-            | NSTrackingAreaOptions::ActiveInKeyWindow
-            | NSTrackingAreaOptions::InVisibleRect;
-        // SAFETY: The view owns the tracking area and implements its pointer callbacks.
-        let tracking = unsafe {
-            NSTrackingArea::initWithRect_options_owner_userInfo(
-                NSTrackingArea::alloc(),
-                NSRect::ZERO,
-                options,
-                Some(&this),
-                None,
-            )
-        };
-        this.addTrackingArea(&tracking);
+        crate::appkit::track_pointer(&this, NSTrackingAreaOptions::CursorUpdate);
         this
     }
 }

@@ -54,6 +54,8 @@ export interface DesktopShellProps {
   readonly webSurface?: Accessor<WebSurfaceSnapshot>;
   readonly windowWidth?: Accessor<number>;
   readonly fullScreen?: Accessor<boolean>;
+  /** The window controls stand on this line, from the top of the window. */
+  readonly onBarLine?: (line: number) => void;
   /** Asks for the devices that wait for approval on this computer. */
   readonly loadDeviceApprovals?: () => Promise<readonly InboxDeviceApproval[]>;
   /** Replaces the native owner of `sidebarChrome` in tests and fixtures. */

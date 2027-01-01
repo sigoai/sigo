@@ -600,7 +600,7 @@ pub enum PaneRest {
     Ended,
 }
 
-/// One pane as the Pane overview shows it (design decision 0261).
+/// One pane as the Pane overview shows it (design decision 0266).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PaneCardSlice {
@@ -822,6 +822,8 @@ pub struct PaletteBotItem {
     pub status: String,
     pub unread: bool,
     pub route: String,
+    pub avatar_seed: u32,
+    pub avatar_tone: u32,
     /// Latest message of its one conversation; empty before the first.
     pub last_message_preview: String,
 }

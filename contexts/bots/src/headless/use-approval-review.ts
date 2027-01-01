@@ -1,48 +1,41 @@
-import { useState } from "react";
-
 import {
   approvalCause,
   reviewApproval,
-  reviewFields,
+  wholeFields,
   type ApprovalCause,
   type ApprovalReview,
   type BotDecisionCardView,
 } from "../contract.ts";
+import { useTextReading, type TextReading } from "./use-text-reading.ts";
 
 /** What a guardrail card shows of its request and why it asks. Both are absent on other cards. */
 export interface CardApprovalReview {
   readonly review: ApprovalReview | undefined;
   readonly cause: ApprovalCause | undefined;
-  readonly showFullText: () => void;
-  readonly fullTextOpened: boolean;
+  /** Changes with the text, so that a new text starts at its first line. */
+  readonly textKey: string;
+  readonly reading: TextReading;
 }
 
 export function useApprovalReview(
   card: BotDecisionCardView,
   botName: string | undefined,
 ): CardApprovalReview {
-  const [openedText, setOpenedText] = useState<string | null>(null);
-  // A new version of the card can hold other text, so it has to be opened again.
+  // A new version of the card can hold other text, so it has to be read again.
   const textKey = `${card.id}:${card.version}`;
+  const reading = useTextReading(textKey);
   const guardrail = card.kind === "guardrail" ? card.payload : undefined;
   const proposal = card.kind === "question" ? card.payload.proposal : undefined;
-  const opened = openedText === textKey;
   const review = proposal
-    ? reviewFields(
-        [
-          { label: "Description", value: proposal.description },
-          ...proposal.checklist.map((value, index) => ({ label: String(index + 1), value })),
-        ],
-        opened,
-      )
-    : guardrail && reviewApproval(guardrail, opened);
+    ? wholeFields([
+        { label: "Description", value: proposal.description },
+        ...proposal.checklist.map((value, index) => ({ label: String(index + 1), value })),
+      ])
+    : guardrail && reviewApproval(guardrail);
   return {
-    review:
-      proposal && review?.state === "closed"
-        ? { ...review, reason: "Show the full text to start it." }
-        : review,
+    review,
     cause: guardrail && approvalCause(guardrail, botName ?? "The Bot"),
-    showFullText: () => setOpenedText(textKey),
-    fullTextOpened: opened,
+    textKey,
+    reading,
   };
 }

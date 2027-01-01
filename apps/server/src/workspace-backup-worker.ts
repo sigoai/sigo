@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import type { FileSources } from "./workspace-backup-files.ts";
+import { withSweepLease } from "./workspace-backup-lease.ts";
 import { refreshCoverage } from "./workspace-backup-scheduler.ts";
 import { publishWorkspacePoint, type BackupBindings } from "./workspace-backup.ts";
 import { sweepErasures, refreshAfterDeparture } from "./workspace-erasure.ts";
@@ -12,9 +13,9 @@ interface Bindings extends BackupBindings, FileSources, RecoveryBindings {
   READINESS: R2Bucket;
 }
 
-async function capture(env: Bindings, id: string) {
+async function capture(env: Bindings, id: string, limit?: number) {
   const cut = await env.WORKSPACE_GRANTS.getByName(id).backupCut(id);
-  const source = await env.WORKSPACE_GRANTS.getByName(id).capture(id);
+  const source = await env.WORKSPACE_GRANTS.getByName(id).capture(id, limit);
   if (!source || source.workspaceId !== id) return null;
 
   return publishWorkspacePoint(
@@ -33,6 +34,59 @@ const workspace = z.object({
   id: z.string().regex(/^[\w-]{1,128}$/),
   createdAt: z.int().positive(),
 });
+
+async function sweep(env: Bindings) {
+  let ready = await sweepErasures(env);
+  const seen = new Set<string>();
+  let capturedAt = Date.now();
+  let cursor = "";
+  const db = env.DB.withSession("first-primary");
+  for (;;) {
+    const result = await db
+      .prepare("SELECT id,created_at createdAt FROM workspaces WHERE id>? ORDER BY id LIMIT 100")
+      .bind(cursor)
+      .all();
+    const batch = workspace.array().parse(result.results);
+    for (const { id, createdAt } of batch) {
+      cursor = id;
+      seen.add(id);
+      try {
+        const health = await refreshAfterDeparture(env, id, createdAt, (limit) =>
+          capture(env, id, limit),
+        );
+        capturedAt = Math.min(capturedAt, health.capturedAt);
+        ready &&= health.ready;
+      } catch {
+        ready = false;
+        console.error("Workspace backup verification unavailable", { id });
+      }
+    }
+    if (batch.length < 100) break;
+  }
+  // A damaged D1 registry must not silently remove an existing Workspace
+  // from monitoring. Only an independent erasure marker retires its scope.
+  const prefix = "v1/" + env.ENVIRONMENT + "/";
+  let after = "";
+  for (;;) {
+    const page = await env.POINTS.list({
+      prefix,
+      delimiter: "/",
+      ...(after && { cursor: after }),
+    });
+    for (const root of page.delimitedPrefixes) {
+      const id = workspace.shape.id.parse(root.slice(prefix.length, -1));
+      if (seen.has(id) || (await env.FILES.head("sealed/" + root.slice(0, -1)))) continue;
+      ready = false;
+      await refreshCoverage(env, id, 0, async () => null);
+    }
+    if (!page.truncated) break;
+    after = page.cursor;
+  }
+  await env.READINESS.put(
+    "coverage.json",
+    JSON.stringify({ environment: env.ENVIRONMENT, ready, capturedAt }),
+  );
+}
 
 // A private service binding can request a first point, never content, overwrite
 // or deletion. The scheduler independently reads the primary registry.
@@ -60,53 +114,7 @@ export default {
     return new Response(null, { status: 503 });
   },
   async scheduled(_controller: ScheduledController, env: Bindings) {
-    let ready = await sweepErasures(env);
-    const seen = new Set<string>();
-    let capturedAt = Date.now();
-    let cursor = "";
-    const db = env.DB.withSession("first-primary");
-    for (;;) {
-      const result = await db
-        .prepare("SELECT id,created_at createdAt FROM workspaces WHERE id>? ORDER BY id LIMIT 100")
-        .bind(cursor)
-        .all();
-      const batch = workspace.array().parse(result.results);
-      for (const { id, createdAt } of batch) {
-        cursor = id;
-        seen.add(id);
-        try {
-          const health = await refreshAfterDeparture(env, id, createdAt, () => capture(env, id));
-          capturedAt = Math.min(capturedAt, health.capturedAt);
-          ready &&= health.ready;
-        } catch {
-          ready = false;
-          console.error("Workspace backup verification unavailable", { id });
-        }
-      }
-      if (batch.length < 100) break;
-    }
-    // A damaged D1 registry must not silently remove an existing Workspace
-    // from monitoring. Only an independent erasure marker retires its scope.
-    const prefix = "v1/" + env.ENVIRONMENT + "/";
-    let after = "";
-    for (;;) {
-      const page = await env.POINTS.list({
-        prefix,
-        delimiter: "/",
-        ...(after && { cursor: after }),
-      });
-      for (const root of page.delimitedPrefixes) {
-        const id = workspace.shape.id.parse(root.slice(prefix.length, -1));
-        if (seen.has(id) || (await env.FILES.head("sealed/" + root.slice(0, -1)))) continue;
-        ready = false;
-        await refreshCoverage(env, id, 0, async () => null);
-      }
-      if (!page.truncated) break;
-      after = page.cursor;
-    }
-    await env.READINESS.put(
-      "coverage.json",
-      JSON.stringify({ environment: env.ENVIRONMENT, ready, capturedAt }),
-    );
+    if (!(await withSweepLease(env.READINESS, () => sweep(env))))
+      console.warn("Workspace backup sweep skipped, the one before it still runs");
   },
 };

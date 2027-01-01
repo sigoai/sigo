@@ -59,6 +59,11 @@
   "workers_dev": false,
   "preview_urls": false,
   "send_metrics": false,
+  // One run copies and checks every Workspace, a page at a time.
+  "limits": {
+    "cpu_ms": 300000,
+    "subrequests": 100000,
+  },
   "observability": {
     "enabled": true,
   },

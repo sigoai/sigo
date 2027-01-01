@@ -160,23 +160,27 @@ export function ListDragFeedback({
 }
 
 export function ListGroupDragNote({
+  folded,
   target,
   result,
   sortedSource,
   ordering,
   onSwitchToManual,
 }: {
+  /** A folded group has less space above its heading. */
+  folded: boolean;
   target: boolean;
   result: TaskBoardMovePlan | undefined;
   sortedSource: boolean;
   ordering: TaskOrdering;
   onSwitchToManual: (() => void) | undefined;
 }) {
+  const place = cn("absolute right-3 text-label", folded ? "top-3" : "top-4.5");
   if (target && result?.allowed)
     return (
       <span
         role="status"
-        className="pointer-events-none absolute top-2 right-3 flex gap-2 text-label font-medium text-accent"
+        className={cn(place, "pointer-events-none flex gap-2 font-medium text-accent")}
       >
         {result.lines.map((line) => (
           <span key={line}>{line}</span>
@@ -185,7 +189,7 @@ export function ListGroupDragNote({
     );
   if (sortedSource)
     return (
-      <span className="absolute top-2 right-3 flex gap-2 text-label text-fg-muted">
+      <span className={cn(place, "flex gap-2 text-fg-muted")}>
         Sorted by {TASK_ORDERING_LABELS[ordering]}
         <button
           type="button"
@@ -197,10 +201,6 @@ export function ListGroupDragNote({
       </span>
     );
   if (result && !result.allowed)
-    return (
-      <span className="pointer-events-none absolute top-2 right-3 text-label text-fg-muted">
-        {result.reason}
-      </span>
-    );
+    return <span className={cn(place, "pointer-events-none text-fg-muted")}>{result.reason}</span>;
   return null;
 }

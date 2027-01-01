@@ -1,5 +1,5 @@
 //! Whether the person holds Command alone, for the numbers on the tabs (design decision 0232), and
-//! whether they pressed it twice, for the Pane overview (design decision 0261).
+//! whether they pressed it twice, for the Pane overview (design decision 0266).
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};

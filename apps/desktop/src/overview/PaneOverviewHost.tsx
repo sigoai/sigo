@@ -58,7 +58,7 @@ function dispatch(intent: Parameters<typeof SigoLayout.dispatch>[0]) {
   });
 }
 
-/** Opens and closes the Pane overview, and does what is chosen in it (decision 0261). */
+/** Opens and closes the Pane overview, and does what is chosen in it (decision 0266). */
 export function PaneOverviewHost(props: PaneOverviewHostProps) {
   const open = signal(false);
   /** Counts up each time the overview is to have the keyboard back. */

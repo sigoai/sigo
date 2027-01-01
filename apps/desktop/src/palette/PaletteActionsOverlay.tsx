@@ -1,7 +1,7 @@
 import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 
-import { Icon, type IconName } from "../ui/index.ts";
+import { Icon, type IconName, KeyCaps, keysOf } from "../ui/index.ts";
 import { useListSearchKeys } from "./list-search-keys.ts";
 import type { PaletteActionId, PaletteActionRowVm } from "./palette-types.ts";
 
@@ -54,7 +54,7 @@ export function PaletteActionsOverlay(props: PaletteActionsOverlayProps) {
       testID="command-palette-actions"
       role="menu"
       accessibilityLabel={`Actions for ${props.itemTitle}`}
-      class="absolute right-3 bottom-[50px] z-20 w-[300px] rounded-(--radius-card) corner-squircle bg-surface-popover border border-line-hair overflow-hidden select-none"
+      class="absolute right-2 bottom-[52px] z-20 w-[300px] rounded-(--radius-card) corner-squircle bg-surface-popover border-[0.5px] border-line shadow-lg select-none"
     >
       <View class="px-3.5 pt-2.5 pb-1.5">
         <Text class="text-(--text-label) font-semibold text-fg-subtle truncate">
@@ -85,9 +85,7 @@ export function PaletteActionsOverlay(props: PaletteActionsOverlayProps) {
                 >
                   <Icon name={LOOK[action().id][0]} size="sm" tone="muted" />
                   <Text class="flex-1 text-(--text-body) text-fg truncate">{action().title}</Text>
-                  {action().kbd ? (
-                    <Text class="shrink-0 text-(--text-label) text-fg-subtle">{action().kbd}</Text>
-                  ) : null}
+                  {action().kbd ? <KeyCaps keys={keysOf(action().kbd ?? "")} /> : null}
                 </View>
               </View>
             );

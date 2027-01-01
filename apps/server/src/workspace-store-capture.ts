@@ -11,11 +11,14 @@ const identifier = z.string().regex(/^[a-z][a-z0-9_]*$/);
 const table = z.object({ name: identifier, rows: z.int().nonnegative() });
 export type CaptureRequest = { pointId: string; deadline: number };
 
+/** How long a periodic point may hold back writes. */
+export const CAPTURE_LIMIT_MS = 1_000;
+
 // Only a periodic point has a timeout. Never clear an incident fence or an admission.
 // A failed cut is discarded and the scheduler starts a new operation with a fresh id.
 export async function boundedCapture<T>(
   run: (deadline: number) => Promise<T>,
-  deadline = Date.now() + 1000,
+  deadline: number = Date.now() + CAPTURE_LIMIT_MS,
 ): Promise<T | null> {
   if (Date.now() >= deadline) return null;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -32,6 +35,49 @@ export async function boundedCapture<T>(
   }
 }
 
+// A page of a recovery point holds as many rows as fit in this much text, and always at least one. A row
+// has at most 8 MB in a Durable Object, so a page also stays below the 32 MiB of a call between Workers.
+const SLICE_TEXT_LIMIT = 1_024 * 1_024;
+const READ_ROWS = 8;
+
+/** The rows of the page that starts at the first row given. */
+export function takeSlice<Row extends Record<string, SqlStorageValue>>(
+  rows: Iterable<Row>,
+): [Row, ...Row[]] | [] {
+  const slice: Row[] = [];
+  let size = 0;
+  for (const row of rows) {
+    // Numbers and short values count as well, so that a page of small rows stays bounded.
+    for (const value of Object.values(row))
+      size +=
+        8 +
+        (typeof value === "string"
+          ? value.length
+          : value instanceof ArrayBuffer
+            ? value.byteLength
+            : 0);
+    if (slice.length > 0 && size > SLICE_TEXT_LIMIT) break;
+    slice.push(row);
+  }
+  const [first, ...rest] = slice;
+  return first ? [first, ...rest] : [];
+}
+
+function dropPinnedTables(sql: SqlStorage, prefix: string) {
+  const old = sql
+    .exec("SELECT name FROM sqlite_master WHERE type='table' AND name GLOB ?", prefix + "row_*")
+    .toArray();
+  for (const row of old) sql.exec("DROP TABLE " + identifier.parse(row.name));
+}
+
+/** Frees the rows of the previous point. Doing it before the write barrier keeps the barrier short. */
+export function releaseStore(storage: DurableObjectStorage) {
+  storage.transactionSync(() => {
+    dropPinnedTables(storage.sql, "ws_capture_");
+    storage.sql.exec("DELETE FROM ws_capture_index");
+  });
+}
+
 // Pin SQL rows locally without moving the body through the Worker or relying on ws_changes.
 // One slot per object. A newer point invalidates every outstanding page token atomically.
 function pinTables(storage: DurableObjectStorage, request: CaptureRequest, scope: "ws" | "collab") {
@@ -40,10 +86,7 @@ function pinTables(storage: DurableObjectStorage, request: CaptureRequest, scope
   const index = prefix + "index";
   return storage.transactionSync(() => {
     if (Date.now() >= request.deadline) throw new Error("Capture expired");
-    const old = sql
-      .exec("SELECT name FROM sqlite_master WHERE type='table' AND name GLOB ?", prefix + "row_*")
-      .toArray();
-    for (const row of old) sql.exec("DROP TABLE " + identifier.parse(row.name));
+    dropPinnedTables(sql, prefix);
     sql.exec("DELETE FROM " + index);
     const source = sql
       .exec(
@@ -88,13 +131,19 @@ export function readSlice(
   if (!entry) throw new Error("Recovery slice unavailable");
   const start = z.int().nonnegative().parse(offset);
   if (entry.rows === 0 && start === 0) return [];
-  const page = sql
-    .exec(
-      "SELECT * FROM " + prefix + "row_" + name + " WHERE rowid>? ORDER BY rowid LIMIT 8",
-      start,
-    )
-    .toArray();
-  if (page.length !== Math.min(8, Number(entry.rows) - start))
+  // Read a few rows at a time to the end: a cursor that is left open locks the table.
+  function* pinned() {
+    for (let after = start; after < Number(entry?.rows); after += READ_ROWS)
+      yield* sql
+        .exec(
+          "SELECT * FROM " + prefix + "row_" + name + " WHERE rowid>? ORDER BY rowid LIMIT ?",
+          after,
+          READ_ROWS,
+        )
+        .toArray();
+  }
+  const page = takeSlice(pinned());
+  if (page.length === 0 || page.length > Number(entry.rows) - start)
     throw new Error("Incomplete recovery slice");
   return page;
 }

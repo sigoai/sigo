@@ -606,6 +606,8 @@ impl From<sigo_shell_client::PaletteIndexSlice> for PaletteIndexSliceVm {
                     status: b.status,
                     unread: b.unread,
                     route: b.route,
+                    avatar_seed: b.avatar_seed,
+                    avatar_tone: b.avatar_tone,
                     last_message_preview: b.last_message_preview,
                 })
                 .collect(),

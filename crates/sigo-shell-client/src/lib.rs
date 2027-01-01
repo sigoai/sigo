@@ -41,10 +41,10 @@ pub use computer_place::{
 pub use error::ShellClientError;
 pub use features::{FeatureProblem, ShellFeaturesPort};
 pub use files::{
-    FILES_SNAPSHOT_VERSION, FileFreshness, FileLineRange, FileLink, FilePeekSlice, FileViewId,
-    FilesChangeEntrySlice, FilesConnection, FilesConnector, FilesDirSnapshot, FilesProjection,
-    FilesRailEntrySlice, FilesRailSlice, FilesSnapshotCache, FilesSnapshotQuery, FilesTreeSnapshot,
-    ShellFilesPort, build_direct_chat_patch_peek, build_failed_file_slice,
+    FILES_SNAPSHOT_VERSION, FileAnswer, FileFreshness, FileLineRange, FileLink, FilePeekSlice,
+    FileViewId, FilesChangeEntrySlice, FilesConnection, FilesConnector, FilesDirSnapshot,
+    FilesProjection, FilesRailEntrySlice, FilesRailSlice, FilesSnapshotCache, FilesSnapshotQuery,
+    FilesTreeSnapshot, ShellFilesPort, build_direct_chat_patch_peek, build_failed_file_slice,
     build_loading_file_slice, parse_file_link,
 };
 pub use handoff::{HandoffController, HandoffSnapshot, HandoffSources};
@@ -59,10 +59,10 @@ pub use layout::{
     LayoutTarget, PaneAttention, StaleCloseQuestion, pane_to_close, terminal_at, terminal_launch,
 };
 pub use palette::{
-    PaletteCommandInput, PaletteGroupId, PaletteInsidePaneInput, PaletteInsideTabInput,
-    PaletteQueryRequest, PaletteQueryResult, PaletteResultGroup, PaletteResultRow, PaletteRowLead,
-    PaletteScope, PaletteScopeChip, PaletteTargetId, PaletteTextSpan, query_palette,
-    split_highlight, tile_initial, tile_tone_for_key,
+    PaletteCommandInput, PaletteGroupId, PaletteHint, PaletteHintAction, PaletteInsidePaneInput,
+    PaletteInsideTabInput, PaletteQueryRequest, PaletteQueryResult, PaletteResultGroup,
+    PaletteResultRow, PaletteRowLead, PaletteScope, PaletteScopeChip, PaletteTargetId,
+    PaletteTextSpan, query_palette, split_highlight,
 };
 pub use pane_words::{PaneWords, read_pane_words};
 pub use ports::{ShellEnvironmentStreamPort, ShellInboxStreamPort, SliceReceiver, SliceSlot};

@@ -24,15 +24,6 @@ function splitSpan(text: string, query: string): PaletteTextSpanVm {
   };
 }
 
-function toneForId(id: string): number {
-  let hash = 2166136261;
-  for (let i = 0; i < id.length; i += 1) {
-    hash ^= id.charCodeAt(i);
-    hash = Math.imul(hash, 16777619) >>> 0;
-  }
-  return (hash % 4) + 1;
-}
-
 /**
  * Synchronous fallback projection used before the first async `SigoProjection.queryPalette`
  * response arrives or inside standalone `nsh test` fixtures without a live projection runtime.
@@ -58,11 +49,7 @@ export function buildFallbackPaletteProjection(params: {
       id: `space:${spaceRefKey(space)}`,
       itemKind: "space",
       kindLabel: "Space",
-      lead: {
-        kind: "tile",
-        value: space.displayName.slice(0, 1).toUpperCase() || "S",
-        tone: toneForId(space.spaceId),
-      },
+      lead: { kind: "space", value: "", tone: 0 },
       title: splitSpan(space.displayName, params.query),
       fullTitle: space.displayName,
       metaMatch: null,
@@ -97,7 +84,7 @@ export function buildFallbackPaletteProjection(params: {
       title: splitSpan(cmd.title, params.query),
       fullTitle: cmd.title,
       metaMatch: null,
-      meta: cmd.unavailableReason ?? cmd.subtitle,
+      meta: cmd.unavailableReason ?? "",
       openCountLabel: null,
       statusDot: null,
       kbd: cmd.shortcut ?? null,
@@ -125,11 +112,13 @@ export function buildFallbackPaletteProjection(params: {
     chips: [],
     groups,
     defaultSelectedId,
-    hintsLeft: params.actionsOpen
-      ? ["↑↓ Select", "↵ Choose"]
+    hints: params.actionsOpen
+      ? [{ label: "Choose", keys: ["↵"], action: "choose" }]
       : rows.length > 0
-        ? ["↑↓ Select", "↵ Open", "⌘K Actions"]
+        ? [
+            { label: "Open", keys: ["↵"], action: "choose" },
+            { label: "Actions", keys: ["⌘", "K"], action: "actions" },
+          ]
         : [],
-    hintsRight: params.actionsOpen ? ["esc Back"] : [needle ? "esc Clear" : "esc Close"],
   };
 }

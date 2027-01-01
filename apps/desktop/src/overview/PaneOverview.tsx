@@ -64,7 +64,7 @@ const BLUR = {
   pointerEvents: "none",
 } as const;
 
-/** Every pane of the Space in front, one card each, over the whole window (decision 0261). */
+/** Every pane of the Space in front, one card each, over the whole window (decision 0266). */
 export function PaneOverview(props: PaneOverviewProps) {
   const clock = props.now ?? Date.now;
   const now = signal(clock());

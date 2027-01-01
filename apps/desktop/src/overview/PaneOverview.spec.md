@@ -5,7 +5,7 @@ component: apps/desktop/src/overview/PaneOverview.tsx#PaneOverview
 
 # PaneOverview (`PaneOverviewHost`, `PaneOverview` & `PaneCard`, Native macOS NSH)
 
-Every pane of the Space in front, one card each, over the whole window ([DeskPaneOverview.dc.html](../../../../docs/design/DeskPaneOverview.dc.html), Decision 0261).
+Every pane of the Space in front, one card each, over the whole window ([DeskPaneOverview.dc.html](../../../../docs/design/DeskPaneOverview.dc.html), Decision 0266).
 
 ## Structure
 

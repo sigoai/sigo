@@ -16,7 +16,10 @@ const tabKey = (app: App, id: string) => app.accessibility(`id:tab-key-${id}`)?.
 test("a tab says its name and state, and the front one has the close button and the light", async () => {
   const app = await openStrip();
   expect(app.layout("id:tab-strip")?.height).toBe(44);
-  expect(app.layout("id:tab-tab-1")?.height).toBe(26);
+  expect(app.layout("id:tab-tab-1")?.height).toBe(30);
+  // The light ends where the card starts.
+  const [strip, light] = [app.layout("id:tab-strip"), app.layout("id:tab-light")];
+  expect((light?.y ?? 0) + (light?.height ?? 0)).toBe((strip?.y ?? 0) + 44);
   expect(app.shows("label:Computer slowdown check, needs you")).toBe(true);
   expect(app.shows("label:Audit terminal shortcuts, done")).toBe(true);
   // What needs you in the front tab is in view already.

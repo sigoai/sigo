@@ -14,7 +14,7 @@ node tooling/release/src/run-workspace-drill.ts release "$RELEASE_SHA"
 
 The command marks the pointer unavailable before provisioning. It publishes a validated archive followed by its run ID only after cleanup succeeds. Both promotion stages independently read the policy, pointers and immutable reports before migrations or deployment. Expired or incomplete evidence adds a warning to the job summary and does not block promotion while Sigo has no external users. Make it blocking again in `tooling/release/src/deploy.ts` before inviting them (P5). Resolve the incident, verify cleanup and rerun. A release run expires in seven days.
 
-For an explicitly approved manual Release, set `skip-workspace-drills-for` to the same full SHA as `sha`. The plan records the exception and both environments report it in the job summary. Without the exception, both environments check the reports and warn. The exception does not waive Service backup coverage, enrollment or migration requirements (P4).
+For an explicitly approved manual Release, set `skip-workspace-drills-for` to the same full SHA as `sha`. The plan records the exception and both environments report it in the job summary. Without the exception, both environments check the reports and warn. The exception does not waive Service backup coverage, enrollment or migration requirements (P4). A release that repairs backups has [its own exception](../../tooling/release/README.md#workspace-recovery-prerequisite).
 
 ## Private site integration
 

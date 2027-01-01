@@ -18,6 +18,8 @@ import { ChatThread } from "./ChatThread.tsx";
 import { patchOf } from "./line-patch.ts";
 
 const COPIED_MS = 1500;
+/** The height of an empty message field with its settings, until the real one is measured. */
+const COMPOSER_HEIGHT = 92;
 
 export interface ChatPaneProps {
   readonly paneId: string;
@@ -110,6 +112,8 @@ export function ChatPane(props: ChatPaneProps) {
       if (copied) copiedId.set(id);
     });
 
+  /** The composer floats over the conversation, which keeps this much room for it at its end. */
+  const composerHeight = signal(COMPOSER_HEIGHT);
   const place = () => {
     switch (chat.place()) {
       case "rows":
@@ -118,6 +122,7 @@ export function ChatPane(props: ChatPaneProps) {
             paneId={props.paneId}
             chat={chat}
             follow={follow}
+            room={composerHeight}
             onOpenFile={openFile}
             filePlace={{ folder: props.folder, isLocal: props.isLocal }}
             imageOf={compose.attachments.sentPreview}
@@ -163,8 +168,15 @@ export function ChatPane(props: ChatPaneProps) {
 
   return (
     <View testID={`pane-chat-surface-${props.paneId}`} class="flex-1">
-      {place}
+      <View
+        class="flex-1"
+        style={{ paddingBottom: chat.place() === "rows" ? 0 : composerHeight() }}
+      >
+        {place}
+      </View>
       <ChatComposer
+        floats={() => chat.place() === "rows"}
+        onHeight={(height) => composerHeight.set(height)}
         chat={chat}
         computer={() => props.computer() || "the computer"}
         place={() => `${props.terminal().terminalId} ${props.folder()}`}

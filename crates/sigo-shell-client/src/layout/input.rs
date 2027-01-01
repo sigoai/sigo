@@ -1,6 +1,5 @@
 //! Input ownership while a split is awaiting a terminal stream.
 
-use crate::inbox_actions::PEEK_PANE_ID;
 use sigo_environment_client::WindowDemand;
 use sigo_layout_client::{LayoutSceneView, LayoutSessions};
 use sigo_types::id::{CoreId, EnvironmentId, OperationId, PaneId, TerminalId};
@@ -15,13 +14,16 @@ use sigo_terminal_client::{
 pub struct LayoutInput {
     sessions: Arc<LayoutSessions>,
     pending: Mutex<PendingInput>,
+    /// Peek and Scratch float over the layout and own their input, whatever pane is selected.
+    is_overlay: fn(&PaneId) -> bool,
 }
 
 impl LayoutInput {
-    pub fn new(window: WindowDemand) -> Self {
+    pub fn new(window: WindowDemand, is_overlay: fn(&PaneId) -> bool) -> Self {
         Self {
             sessions: Arc::new(LayoutSessions::new(window)),
             pending: Mutex::default(),
+            is_overlay,
         }
     }
 
@@ -44,7 +46,7 @@ impl LayoutInput {
     }
 
     pub fn pending_text_owner(&self, responder: &PaneId) -> Option<PaneId> {
-        if responder.as_str() == PEEK_PANE_ID {
+        if (self.is_overlay)(responder) {
             return None;
         }
         let focused = self
@@ -57,7 +59,7 @@ impl LayoutInput {
     }
 
     pub fn blocks(&self, responder: &PaneId) -> bool {
-        if responder.as_str() == PEEK_PANE_ID {
+        if (self.is_overlay)(responder) {
             return false;
         }
         self.sessions.client().is_some_and(|client| {

@@ -1,4 +1,4 @@
-//! What an agent works on and where, for a list of agents such as the Pane overview (design decision 0261). It is read
+//! What an agent works on and where, for a list of agents such as the Pane overview (design decision 0266). It is read
 //! each time and not kept: from the end of the transcript, or from the screen of an agent whose transcript cannot
 //! be told, as with Codex in its daemon mode.
 

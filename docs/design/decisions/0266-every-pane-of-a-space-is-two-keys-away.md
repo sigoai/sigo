@@ -1,11 +1,11 @@
 ---
-id: 0261
+id: 0266
 title: Every pane of a Space is two keys away
 group: Main window (decided 2026-12-31)
 date: 2026-12-31
 ---
 
-# 0261 Every pane of a Space is two keys away
+# 0266 Every pane of a Space is two keys away
 
 > 2026-12-31, asked for by the owner, who chose each point below on the boards.
 

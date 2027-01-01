@@ -87,7 +87,7 @@ export const DESKTOP_DEFAULTS = {
   "toggle-right-panel": ["workbench", "Meta+Alt+b", "Ctrl+Alt+b", "Ctrl+Alt+b"],
   "toggle-files": ["workbench", "Meta+Shift+e", "", ""],
   "show-changes": ["workbench", "", "", ""],
-  // Command pressed twice opens it (decision 0261), which no chord can say, so it has no key here.
+  // Command pressed twice opens it (decision 0266), which no chord can say, so it has no key here.
   "show-all-panes": ["workbench", "", "", ""],
   "toggle-scratch": ["workbench", "Meta+j", "Ctrl+`", "Ctrl+`"],
   // Desktop handles Cmd+Enter in the Scratch sheet itself; this row names the action for the Web.

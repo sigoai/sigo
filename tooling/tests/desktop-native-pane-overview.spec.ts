@@ -7,7 +7,7 @@ import { layoutRpc, startCore } from "./core-fixture.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
 import { expectViewVisible } from "./desktop-native-ui.ts";
 
-// The Pane overview (design decision 0261) over live terminals. The events are real NSEvents sent
+// The Pane overview (design decision 0266) over live terminals. The events are real NSEvents sent
 // through NSApplication, so they pass the monitor that watches Command. The window is said to be in
 // front, because test apps stay behind; an input method of the system is not covered.
 

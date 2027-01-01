@@ -1,4 +1,4 @@
-//! What was said last in each pane of the Pane overview (design decision 0261). It is read when the overview opens and
+//! What was said last in each pane of the Pane overview (design decision 0266). It is read when the overview opens and
 //! not kept, so an idle window reads no transcript.
 
 use serde::{Deserialize, Serialize};

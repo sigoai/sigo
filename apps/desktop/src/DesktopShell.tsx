@@ -19,7 +19,6 @@ import { filesWidth, setFilesWidth } from "./shell/files-width.ts";
 import {
   CARD_GAP,
   SIDEBAR_OPEN_WIDTH,
-  type CoreLostPhase,
   DEFAULT_SIDEBAR_CHROME,
   DeskMainStage,
   DeskRightRailHost,
@@ -33,7 +32,11 @@ import {
   resolveNarrowWindowLayout,
   resolveTabInset,
   resolveWorkArea,
+  resolveBarLine,
+  resolveCoreLostPhase,
   TAB_STRIP_HEIGHT,
+  TITLE_ROW_HEIGHT,
+  openSearch,
 } from "./shell/index.ts";
 import { spaceKeyInFront, spaceRefKey } from "./shell/space-ref.ts";
 import { terminalInFront } from "./shell/terminal-ref.ts";
@@ -103,15 +106,7 @@ export function DesktopShell(props: DesktopShellProps) {
     }),
   );
 
-  const corePhase = computed<CoreLostPhase>(() => {
-    const snap = props.computerSnapshot?.();
-    if (!snap || snap.transport === "plannedRestart") return "connected";
-    if (snap.transport === "reconnecting" || snap.corePhase === "reconnecting")
-      return "reconnecting";
-    if (snap.corePhase === "warning") return "warning";
-    if (snap.corePhase === "grace") return "grace";
-    return "connected";
-  });
+  const corePhase = computed(() => resolveCoreLostPhase(props.computerSnapshot?.()));
 
   /** Why there are no panes to show, or null when there are. */
   const emptyWork = computed<EmptyWorkKind | null>(() => {
@@ -159,6 +154,8 @@ export function DesktopShell(props: DesktopShellProps) {
         Boolean(props.filesRail?.().offline)),
   );
   const rightRailMode = computed(() => (railArea() ? narrowLayout().rightRailMode : "closed"));
+  const barLine = computed(() => resolveBarLine(sidebarMode() === "inline", tabsShown()));
+  effect(() => props.onBarLine?.(barLine()));
   const leadInset = computed(() => resolveLeadInset(sidebarMode() === "inline", fullScreen()));
   const stageBounds = computed<ScratchStageBounds | undefined>(() => {
     const size = shellSize();
@@ -209,11 +206,7 @@ export function DesktopShell(props: DesktopShellProps) {
   };
   useRightPanelCommands(rightPanel, handleToggleFiles);
 
-  const handleOpenSearch = () => {
-    void SigoShortcuts.openPalette("all", props.windowChrome?.().activePaneId ?? "").catch(() => {
-      // Non-fatal when shortcuts service is unavailable in standalone fixtures.
-    });
-  };
+  const handleOpenSearch = () => openSearch(props.windowChrome?.().activePaneId ?? "");
 
   const handleNewTerminalOpenChange = (open: boolean) => {
     newTerminalOpen.set(open);
@@ -224,10 +217,9 @@ export function DesktopShell(props: DesktopShellProps) {
     });
   };
 
-  const handleOpenNewTerminal = () => handleNewTerminalOpenChange(true);
-
   const chromeContext: DeskShellChromeContext = {
     fullScreen,
+    barLine,
     sidebarMode,
     rightRailMode,
     activeStageMode,
@@ -294,7 +286,7 @@ export function DesktopShell(props: DesktopShellProps) {
     tabs: () =>
       resolveTabStrip(props, {
         leadInset: () => resolveTabInset(sidebarMode() === "inline", fullScreen()),
-        onOpenNewTerminal: handleOpenNewTerminal,
+        onOpenNewTerminal: () => handleNewTerminalOpenChange(true),
         ...stripFiles,
       }),
     ...stripFiles,
@@ -331,7 +323,7 @@ export function DesktopShell(props: DesktopShellProps) {
                   machineFolds={() => chrome().machineFolds}
                   stageMode={activeStageMode}
                   computerNotice={() => hasComputerNotice(props.computerSnapshot?.())}
-                  onOpenNewTerminal={handleOpenNewTerminal}
+                  onOpenNewTerminal={() => handleNewTerminalOpenChange(true)}
                   onReveal={() => sidebarMode() === "collapsed" && handleToggleSidebar()}
                   deviceWaiting={deviceWaiting}
                   {...(props.sidebarInbox ? { inbox: props.sidebarInbox } : {})}
@@ -385,7 +377,7 @@ export function DesktopShell(props: DesktopShellProps) {
             testID="desk-tab-strip-host"
             class="absolute"
             style={{
-              top: CARD_GAP,
+              top: 0,
               right: CARD_GAP,
               left: sidebarMode() === "inline" ? SIDEBAR_OPEN_WIDTH : CARD_GAP,
               height: TAB_STRIP_HEIGHT,
@@ -400,7 +392,7 @@ export function DesktopShell(props: DesktopShellProps) {
             railArea() && !tabsShown() ? (
               <View
                 class="absolute flex-row items-center"
-                style={{ top: CARD_GAP, right: CARD_GAP, height: TAB_STRIP_HEIGHT }}
+                style={{ top: CARD_GAP, right: CARD_GAP, height: TITLE_ROW_HEIGHT }}
               >
                 <FilesViewButtons
                   view={files.view}
