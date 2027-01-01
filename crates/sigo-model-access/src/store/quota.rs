@@ -23,6 +23,18 @@ pub(crate) struct QuotaWindowState {
     pub updated_at: i64,
 }
 
+impl QuotaWindowState {
+    /// Whether the limit still holds. One whose time has come is over, also before the timer ends it.
+    pub(crate) fn is_exhausted(&self, now_ms: i64) -> bool {
+        self.status == "exhausted" && self.resets_at.is_none_or(|at| at > now_ms)
+    }
+
+    /// When the provider said that the limit ends. `None` while Sigo only guesses when to look again.
+    pub(crate) fn known_reset(&self) -> Option<i64> {
+        self.resets_at.filter(|_| self.probe_count == 0)
+    }
+}
+
 pub(crate) struct CoalescedQuotaEvent {
     pub id: String,
     pub subscription_key: String,
@@ -194,30 +206,34 @@ impl ModelAccessStore {
             .await?)
     }
 
-    /// Resets any exhausted quota windows whose `resets_at <= now_ms`. Returns count flushed.
+    /// Ends the windows whose time has come. Returns how many there were. A window whose time was a
+    /// guess keeps its count of guesses: the next turn is the probe, and when it meets the limit again
+    /// the next guess is longer.
     pub(crate) async fn flush_due_quota_windows(
         &self,
         now_ms: i64,
     ) -> Result<usize, ModelStoreError> {
-        let due_keys: Vec<String> = self
+        Ok(self
             .sqlite
-            .read_async(move |conn| {
-                let mut stmt = conn.prepare(
-                    "SELECT subscription_key FROM model_quota_windows
-                 WHERE status = 'exhausted' AND resets_at IS NOT NULL AND resets_at <= ?1",
+            .write_async(move |conn| {
+                let tx = conn.transaction()?;
+                tx.execute(
+                    "DELETE FROM model_quota_queue WHERE subscription_key IN (
+                         SELECT subscription_key FROM model_quota_windows
+                         WHERE status = 'exhausted' AND resets_at <= ?1)",
+                    params![now_ms],
                 )?;
-                let rows = stmt.query_map(params![now_ms], |r| r.get(0))?;
-                let mut keys = Vec::new();
-                for row in rows {
-                    keys.push(row?);
-                }
-                Ok(keys)
+                let ended = tx.execute(
+                    "UPDATE model_quota_windows
+                     SET status = 'ok', exhausted_at = NULL, resets_at = NULL, reason = NULL,
+                         affected_bot_ids_json = '[]', updated_at = ?1
+                     WHERE status = 'exhausted' AND resets_at <= ?1",
+                    params![now_ms],
+                )?;
+                tx.commit()?;
+                Ok(ended)
             })
-            .await?;
-        for key in &due_keys {
-            let _ = self.clear_quota_window(key, now_ms).await?;
-        }
-        Ok(due_keys.len())
+            .await?)
     }
 
     /// Computes earliest `resets_at` among exhausted windows, or `None` when none are exhausted.

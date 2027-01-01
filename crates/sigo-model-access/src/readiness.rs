@@ -9,7 +9,7 @@ use sigo_types::id::CredentialId;
 
 use super::catalog::{
     CLI_SUBSCRIPTION_KINDS, brain_adapter_for_cli_kind, get_coding_plan_setup, get_model_provider,
-    subscription_key_for_cli,
+    subscription_key_for_cli, subscription_key_for_credential,
 };
 use super::store::{StoredCredential, StoredSlotTarget};
 
@@ -96,6 +96,9 @@ fn resolve_slot_error(
             let Some(cred) = credential else {
                 return Some("credential_rejected");
             };
+            if exhausted_subscriptions.contains(&subscription_key_for_credential(&cred.id)) {
+                return Some("limit_reached");
+            }
             match cred.status.as_str() {
                 "out_of_credit" => Some("limit_reached"),
                 "invalid_key" => Some("credential_rejected"),
@@ -168,6 +171,16 @@ fn fix_for(
                 .iter()
                 .find(|c| Some(&c.id) == target.credential_id.as_ref())
         };
+        // A rate limit ends by itself. Used up credit does not.
+        if credential.is_some_and(|c| c.status != "out_of_credit") {
+            let key = credential.map(|c| subscription_key_for_credential(&c.id));
+            return Some(ModelReadinessFix::WaitForReset {
+                resets_at: quota_windows
+                    .iter()
+                    .find(|w| Some(&w.subscription_key) == key.as_ref())
+                    .and_then(QuotaWindowState::known_reset),
+            });
+        }
         let provider_def = credential.and_then(|c| get_model_provider(&c.provider));
         return Some(ModelReadinessFix::AddCredit {
             credential_id: credential
@@ -190,7 +203,7 @@ fn fix_for(
     let resets_at = quota_windows
         .iter()
         .find(|w| w.subscription_key == sub_key)
-        .and_then(|w| w.resets_at);
+        .and_then(QuotaWindowState::known_reset);
     Some(coding_plan_fix(state, coding_plan, resets_at))
 }
 
@@ -200,6 +213,7 @@ pub(crate) fn bot_model_readiness(
     discovery: &[DetectedCliAgent],
     credentials: &[StoredCredential],
     quota_windows: &[QuotaWindowState],
+    now_ms: i64,
 ) -> ModelReadiness {
     let checked_at = checked_at_of(discovery);
     let Some(target) = selection else {
@@ -214,7 +228,7 @@ pub(crate) fn bot_model_readiness(
 
     let exhausted: HashSet<String> = quota_windows
         .iter()
-        .filter(|w| w.status == "exhausted")
+        .filter(|w| w.is_exhausted(now_ms))
         .map(|w| w.subscription_key.clone())
         .collect();
 
@@ -248,6 +262,7 @@ pub(crate) fn coding_plan_readiness(
     discovery: &[DetectedCliAgent],
     credentials: &[StoredCredential],
     quota_windows: &[QuotaWindowState],
+    now_ms: i64,
 ) -> Vec<CodingPlanReadiness> {
     CLI_SUBSCRIPTION_KINDS
         .iter()
@@ -266,7 +281,13 @@ pub(crate) fn coding_plan_readiness(
             CodingPlanReadiness {
                 coding_plan: coding_plan.to_owned(),
                 display_name,
-                readiness: bot_model_readiness(Some(&brain), discovery, credentials, quota_windows),
+                readiness: bot_model_readiness(
+                    Some(&brain),
+                    discovery,
+                    credentials,
+                    quota_windows,
+                    now_ms,
+                ),
             }
         })
         .collect()

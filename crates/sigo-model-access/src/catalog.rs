@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use serde::Deserialize;
-use sigo_types::id::{CliAgentId, ModelId};
+use sigo_types::id::{CliAgentId, CredentialId, ModelId};
 
 /// The listed models of each provider, from the file that Web and Mobile read.
 static LISTED_MODELS: LazyLock<HashMap<String, Vec<ListedModel>>> = LazyLock::new(|| {
@@ -300,6 +300,11 @@ pub(crate) fn get_provider_endpoint(
 
 pub(crate) fn subscription_key_for_cli(cli_kind: &str) -> String {
     format!("cli:{cli_kind}")
+}
+
+/// The same for an API key, whose provider can limit how much it is asked.
+pub(crate) fn subscription_key_for_credential(credential: &CredentialId) -> String {
+    format!("credential:{credential}")
 }
 
 pub(crate) fn brain_adapter_for_cli_kind(cli_kind: &str) -> &'static str {
