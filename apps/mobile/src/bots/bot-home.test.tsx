@@ -18,6 +18,10 @@ import { ActivitySummaryBlock } from "./bot-chat-activity.tsx";
 import { BotHome, type BotHomeProps } from "./bot-home.tsx";
 import { useBotHome, type BotHomeController } from "./use-bot-home.ts";
 
+vi.mock("../environment/device-label.ts", () => ({
+  mobileDeviceLabel: () => ({ name: "iPhone", kind: "phone" }),
+}));
+vi.mock("expo-clipboard", () => ({ setStringAsync: vi.fn(async () => true) }));
 vi.mock("react-native", async () => (await import("../test/bot-chat.tsx")).reactNativeMock());
 vi.mock("react-native-reanimated", async () =>
   (await import("../test/reanimated.ts")).createReanimatedMock(),

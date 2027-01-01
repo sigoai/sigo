@@ -41,7 +41,12 @@ function BotReplySummaryGallery() {
           <BotUserMessage
             botName="Iris"
             reach={GALLERY_REACH}
-            delivery={{ state: "waiting", for: { kind: "room", newest: true } }}
+            delivery={{
+              state: "waiting",
+              for: { kind: "room", newest: true },
+              kept: "computer",
+              changeable: true,
+            }}
             onAction={noopGalleryAction}
             botId="bot-iris"
             item={{

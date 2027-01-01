@@ -1,7 +1,6 @@
 import { NEW_BOT_CONVERSATION, localTaskHome, workOfConversation } from "@sigo/bots/contract";
 import { asksInCard, decisionTarget, type LocalTaskCard } from "@sigo/bots/headless";
 import { formatQuotaResetTime } from "@sigo/cloud-environments/headless";
-import { withTextBack } from "@sigo/conversations/client";
 import { useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 
@@ -18,7 +17,7 @@ import { BotChatFailed, BotChatLoading } from "./bot-chat-gate.tsx";
 import { BotChatDialogs } from "./bot-chat-overlays.tsx";
 import type { BotChatWebhookUrl } from "./bot-chat-top.tsx";
 import { BotConversationsPage } from "./bot-conversations-page.tsx";
-import { useBotDraft, useBotDrafts } from "./bot-draft-storage.ts";
+import { useBotDrafts } from "./bot-draft-storage.ts";
 import { BotHomeSkeleton } from "./bot-home-card.tsx";
 import { BotHomePanel } from "./bot-home-panel.tsx";
 import { BOT_HOME_TITLES, botHomeTab } from "./bot-home-view.ts";
@@ -34,6 +33,7 @@ import { useTaskWorkPeek } from "./task-work-peek.tsx";
 import { useBotChatHandlers } from "./use-bot-chat-handlers.ts";
 import { useBotHome } from "./use-bot-home.ts";
 import { useBotPageConversation } from "./use-bot-page-conversation.ts";
+import { useBotPageField } from "./use-bot-page-field.ts";
 import { useDiscoveryRefreshOnFocus } from "./use-discovery-refresh.ts";
 import { useLivePreview } from "./use-live-preview.ts";
 
@@ -65,8 +65,8 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const now = useNow();
 
-  const { cloudEnv, avoidWake, name } = useBotComputer(environmentId);
-  const controller = useBotConversation(environmentId, botId, avoidWake);
+  const { cloudEnv, avoidWake, name, waitsFor } = useBotComputer(environmentId);
+  const controller = useBotConversation(environmentId, botId, avoidWake, waitsFor);
   const computerName = controller.offlineComputerName || name || "This computer";
   const localTasks = useBotLocalTasks(environmentId, botId, {
     ...controller.tasksReach,
@@ -110,7 +110,11 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
   // A Side conversation, or a new one, stands in the place of the Main conversation.
   const aside = open !== undefined && open.kind !== "main";
   const { items, activeTurn } = aside ? (owner.content ?? { items: [], activeTurn: null }) : view;
-  const [composerDraft, setComposerDraft] = useBotDraft(drafts, standing.draftOf);
+  const {
+    draft: composerDraft,
+    setDraft: setComposerDraft,
+    waiting,
+  } = useBotPageField(drafts, standing, computerName, composerRef);
   const lend = useBotLend(localTasks, { id: botId, name: bot?.name ?? "The Bot" });
   const pageFailure = failure ?? standing.linkFailure;
   const botFailed = !isLoading && (Boolean(pageFailure) || !bot);
@@ -296,6 +300,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
             modelReady={!view.modelReadiness || view.modelReadiness.state === "ready"}
             cards={decisionCards}
             computerName={computerName}
+            waitsFor={controller.waitsFor}
             onChangeModel={() => home.show({ page: "model" })}
             onShow={() => home.show({ page: "routines", routineId: routine.hit.routineId })}
           />
@@ -321,10 +326,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
               linked: linked?.key,
               items,
               outgoing: owner.outgoing,
-              onEditMessage(text) {
-                setComposerDraft((current) => withTextBack(current, text));
-                composerRef.current?.focus();
-              },
+              waiting,
               onRetryCard: handlers.handleRetry,
               activeTurn,
               ...standing.hindered,
@@ -366,19 +368,15 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
               block,
               modelReadiness: isQuotaExhausted ? undefined : view.modelReadiness,
               resetTimeLabel,
-              offlineQueuedCount: controller.offlineQueuedCount,
               answering: activeTurn !== null,
               stopping: owner.stop.isPending,
               updatingBot: updateBot.isPending,
-              answerPending:
-                answerDecision.isPending ||
-                replyDecision.isPending ||
-                // The first message opens the conversation, and a second one waits for it.
-                (open.kind === "new" && owner.outgoing.sending),
+              answerPending: answerDecision.isPending || replyDecision.isPending,
               answerProblem: answerProblemOf(answerDecision, asks[0]?.key),
               skills,
-              draft: composerDraft,
-              onDraftChange: setComposerDraft,
+              waiting,
+              waits: owner.outgoing.waiting.list.some((each) => each.for !== undefined),
+              waitsFor: controller.waitsFor,
               archived: standing.archived,
               changesTo,
               onChangesTo: setChangesTo,

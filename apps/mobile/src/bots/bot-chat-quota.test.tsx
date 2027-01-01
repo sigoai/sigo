@@ -162,7 +162,7 @@ const noModel: BotModelReadiness = {
 const TOPS = [
   "bot-decision-card-card-a",
   "bot-chat-quota",
-  "bot-chat-offline",
+  "bot-chat-ahead",
   "bot-chat-paused",
   "bot-chat-model-fix",
 ];
@@ -204,7 +204,7 @@ describe("BotChatScreen (IOSBotChat), when the Bot cannot work", () => {
     const noAsk = { ...everything, decisionCards: [] };
     expect(await tops({ state: everything }, { quotaExhausted: true })).toEqual(["bot-chat-quota"]);
     expect(await tops({ state: everything })).toEqual(["bot-decision-card-card-a"]);
-    expect(await tops({ state: noAsk }, { online: false })).toEqual(["bot-chat-offline"]);
+    expect(await tops({ state: noAsk }, { online: false })).toEqual(["bot-chat-ahead"]);
     expect(await tops({ state: noAsk })).toEqual(["bot-chat-paused"]);
     expect(await tops({ state: { ...noAsk, bot: sampleBot() } })).toEqual(["bot-chat-model-fix"]);
     expect(await tops({ state: { items: [reply] } })).toEqual([]);
@@ -239,9 +239,10 @@ describe("BotChatScreen (IOSBotChat), when the Bot cannot work", () => {
     expect(textOf(byTestID(root, "bot-chat-quota"))).toContain(
       "Iris goes on at 8:00 by itself, or right now on your own computer.",
     );
-    // What is written stays, and is not sent.
+    // What is written waits on the phone.
     type(root, "Later");
-    expect(canSend(root)).toBe(false);
+    expect(canSend(root)).toBe(true);
+    expect(shows(root, "bot-chat-ahead")).toBe(false);
 
     await press(root, "Load earlier messages");
     expect(loadEarlierMessages).toHaveBeenCalledOnce();
@@ -258,16 +259,14 @@ describe("BotChatScreen (IOSBotChat), when the Bot cannot work", () => {
     act(() => root.unmount());
   });
 
-  it("counts what waits for an offline computer", async () => {
-    const text = async (queuedEvents: number) => {
-      const { root } = await open({ state: { items: [reply] }, queuedEvents }, { online: false });
-      const said = textOf(byTestID(root, "bot-chat-offline"));
-      act(() => root.unmount());
-      return said;
-    };
-    expect(await text(0)).toBe("MacBook Pro is offlineIris goes on by itself when it is back.");
-    expect(await text(1)).toContain("1 event waits for it.");
-    expect(await text(3)).toContain("3 events wait for it.");
+  it("takes words while the computer is offline, and says where they wait", async () => {
+    const { root } = await open({ state: { items: [reply] } }, { online: false });
+    expect(textOf(byTestID(root, "bot-chat-ahead"))).toBe(
+      "MacBook Pro is offline. What you send waits on this iPhone.",
+    );
+    type(root, "Hello");
+    expect(canSend(root)).toBe(true);
+    act(() => root.unmount());
   });
 
   it("resumes a paused Bot, which takes no message but still an answer", async () => {

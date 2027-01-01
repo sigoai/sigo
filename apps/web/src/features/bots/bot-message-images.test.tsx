@@ -12,7 +12,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import { BotChatComposer } from "./bot-chat-composer.tsx";
 import { forgetBotWork } from "./bot-drafts.ts";
 import { BotMessageImagesArea } from "./bot-message-images.tsx";
-import { quietBottom } from "./testing/chat-bottom.ts";
+import { fieldWith, quietBottom } from "./testing/chat-bottom.ts";
 import { iris } from "./testing/iris.ts";
 
 const bot = { environmentId: iris.environmentId, botId: iris.id };
@@ -108,8 +108,7 @@ function show({
             {...quietBottom}
             asks={asks}
             canReadLive={online}
-            draft={draft}
-            onDraftChange={setDraft}
+            waiting={fieldWith(draft, { onDraftChange: setDraft })}
             images={images}
             onSend={(message) => {
               said.push(message);
