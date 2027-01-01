@@ -6,8 +6,8 @@ use crate::bindings::shortcuts::snapshot::QuickSwitchPhase;
 use crate::{InboxTargetVm, ShellError};
 use nsh_core::prelude::{JsObject, PropEnum};
 use sigo_shell_client::{
-    PaletteCommandInput, PaletteHint, PaletteHintAction, PaletteInsidePaneInput, PaletteInsideTabInput, PaletteQueryRequest,
-    PaletteQueryResult, PaletteScope, PaletteTextSpan,
+    PaletteCommandInput, PaletteHint, PaletteHintAction, PaletteInsidePaneInput,
+    PaletteInsideTabInput, PaletteQueryRequest, PaletteQueryResult, PaletteScope, PaletteTextSpan,
 };
 use sigo_types::id::{CoreId, EnvironmentId, PaletteItemId, PaneId, SpaceId, TabId, TerminalId};
 
@@ -158,103 +158,67 @@ impl From<PaletteQuery> for PaletteQueryRequest {
     }
 }
 
-#[derive(Debug, PropEnum)]
-pub(crate) enum PaletteKind {
-    Space,
-    Tab,
-    Terminal,
-    Computer,
-    Inbox,
-    Bot,
-    #[prop(rename = "bot-conversation")]
-    BotConversation,
-    Workspace,
-    Task,
-    Project,
-    Document,
-    Explainer,
-    Label,
-    Command,
-    #[prop(rename = "settings-page")]
-    SettingsPage,
-    #[prop(rename = "search-all")]
-    SearchAll,
-}
-impl TryFrom<&str> for PaletteKind {
-    type Error = ShellError;
-    fn try_from(value: &str) -> Result<Self, ShellError> {
-        match value {
-            "space" => Ok(Self::Space),
-            "tab" => Ok(Self::Tab),
-            "terminal" => Ok(Self::Terminal),
-            "computer" => Ok(Self::Computer),
-            "inbox" => Ok(Self::Inbox),
-            "bot" => Ok(Self::Bot),
-            "bot-conversation" => Ok(Self::BotConversation),
-            "workspace" => Ok(Self::Workspace),
-            "task" => Ok(Self::Task),
-            "project" => Ok(Self::Project),
-            "document" => Ok(Self::Document),
-            "explainer" => Ok(Self::Explainer),
-            "label" => Ok(Self::Label),
-            "command" => Ok(Self::Command),
-            "settings-page" => Ok(Self::SettingsPage),
-            "search-all" => Ok(Self::SearchAll),
-            _ => Err(ShellError::InvalidIntent(
-                "Refresh the palette and try again.".into(),
-            )),
+/// A closed value that the palette index publishes as text. Each text stands here once: TSX gets it,
+/// and a result row is read back from it. A text that is not listed fails the query.
+macro_rules! palette_text {
+    ($name:ident { $($text:literal => $variant:ident),+ $(,)? }) => {
+        #[derive(Debug, PropEnum)]
+        pub(crate) enum $name {
+            $(
+                #[prop(rename = $text)]
+                $variant,
+            )+
         }
-    }
+
+        impl TryFrom<&str> for $name {
+            type Error = ShellError;
+
+            fn try_from(value: &str) -> Result<Self, ShellError> {
+                match value {
+                    $($text => Ok(Self::$variant),)+
+                    _ => Err(ShellError::InvalidIntent(
+                        "Refresh the palette and try again.".into(),
+                    )),
+                }
+            }
+        }
+    };
 }
 
-#[derive(Debug, PropEnum)]
-pub(crate) enum PaletteLeadKind {
-    Space,
-    Program,
-    Bot,
-    Icon,
-    Page,
-    #[prop(rename = "label-dot")]
-    LabelDot,
-}
-impl TryFrom<&str> for PaletteLeadKind {
-    type Error = ShellError;
-    fn try_from(value: &str) -> Result<Self, ShellError> {
-        match value {
-            "space" => Ok(Self::Space),
-            "program" => Ok(Self::Program),
-            "bot" => Ok(Self::Bot),
-            "icon" => Ok(Self::Icon),
-            "page" => Ok(Self::Page),
-            "label-dot" => Ok(Self::LabelDot),
-            _ => Err(ShellError::InvalidIntent(
-                "Refresh the palette and try again.".into(),
-            )),
-        }
-    }
-}
+palette_text!(PaletteKind {
+    "space" => Space,
+    "tab" => Tab,
+    "terminal" => Terminal,
+    "computer" => Computer,
+    "inbox" => Inbox,
+    "bot" => Bot,
+    "bot-conversation" => BotConversation,
+    "workspace" => Workspace,
+    "task" => Task,
+    "project" => Project,
+    "document" => Document,
+    "explainer" => Explainer,
+    "label" => Label,
+    "command" => Command,
+    "settings-page" => SettingsPage,
+    "search-all" => SearchAll,
+});
 
-#[derive(Debug, PropEnum)]
-pub(crate) enum PaletteDot {
-    Attention,
-    Active,
-    Done,
-    Error,
-}
-impl TryFrom<&str> for PaletteDot {
-    type Error = ShellError;
-    fn try_from(value: &str) -> Result<Self, ShellError> {
-        match value {
-            "attention" => Ok(Self::Attention),
-            "active" => Ok(Self::Active),
-            "done" => Ok(Self::Done),
-            "error" => Ok(Self::Error),
-            _ => Err(ShellError::InvalidIntent(
-                "Refresh the palette and try again.".into(),
-            )),
-        }
-    }
-}
+palette_text!(PaletteLeadKind {
+    "space" => Space,
+    "program" => Program,
+    "bot" => Bot,
+    "icon" => Icon,
+    "page" => Page,
+    "label-dot" => LabelDot,
+});
+
+palette_text!(PaletteDot {
+    "attention" => Attention,
+    "active" => Active,
+    "done" => Done,
+    "error" => Error,
+});
 
 #[derive(Debug, JsObject)]
 pub(crate) struct PaletteChip {
