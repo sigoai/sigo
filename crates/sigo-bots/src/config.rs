@@ -36,6 +36,7 @@ use crate::bots_rpc::AttemptWorkPort;
 use crate::cli_sessions::CliSessionFolders;
 use crate::foreman::{AttemptTerminalsPort, Patience};
 use crate::store::BotsStore;
+use crate::turns::adapters::kept::KeepCliProcesses;
 
 pub use sigo_attempts::{ActivityLease, ActivityPort};
 
@@ -303,6 +304,8 @@ pub struct Config {
     pub pictures: Option<Arc<dyn PicturePort>>,
     /// Where Sigo deletes the session files that the turns of its Bots left. None are known without it.
     pub cli_session_folders: CliSessionFolders,
+    /// How long the process of a CLI waits for the next turn of its conversation.
+    pub keep_cli_processes: KeepCliProcesses,
     /// Carries out the effects of Attempts. `None` for real terminals in the local `herdr-core`.
     pub attempt_executor: Option<Arc<dyn AttemptExecutor>>,
     /// Reads and types in the terminals of Attempts. Without it a Bot does not see what they show.
@@ -351,6 +354,7 @@ impl Config {
             sigo_program: None,
             pictures: None,
             cli_session_folders: CliSessionFolders::default(),
+            keep_cli_processes: KeepCliProcesses::default(),
             attempt_executor: None,
             attempt_terminals: None,
             attempt_work: None,
@@ -408,6 +412,12 @@ impl Config {
     #[must_use]
     pub fn with_cli_session_folders(mut self, folders: CliSessionFolders) -> Self {
         self.cli_session_folders = folders;
+        self
+    }
+
+    #[must_use]
+    pub fn with_kept_cli_processes(mut self, keep: KeepCliProcesses) -> Self {
+        self.keep_cli_processes = keep;
         self
     }
 

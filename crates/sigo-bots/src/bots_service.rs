@@ -102,6 +102,7 @@ impl BotsServiceState {
                 .clone()
                 .unwrap_or_else(|| Arc::new(ProgramPictures::new(config.sigo_program.clone()))),
             config.cli_session_folders.clone(),
+            config.keep_cli_processes.clone(),
         );
         if let Err(error) = core.attachments.clean_up(core.now_ms()).await {
             // They only take room until the next start.
@@ -111,6 +112,8 @@ impl BotsServiceState {
         if let Err(error) = delete_left_directories(&core.state_dir) {
             tracing::warn!(%error, "The directories of earlier turns could not be deleted");
         }
+        let runtime = config.active_turns_token.clone();
+        core.kept_sessions.tend(&config.tracker, runtime);
         drop_time_limit_from_souls(&core).await;
         take_in_memories(&core).await;
         let supervisor = TurnSupervisor::new(
@@ -178,6 +181,7 @@ impl BotsServiceState {
 
     pub fn shutdown(&self) {
         self.turns.shutdown();
+        self.core.kept_sessions.shutdown();
         self.attempts_token.cancel();
     }
 
@@ -746,6 +750,7 @@ mod tests {
             Arc::new(NoActivity),
             Arc::new(ProgramPictures::new(None)),
             crate::cli_sessions::CliSessionFolders::default(),
+            crate::KeepCliProcesses::default(),
         );
         let id: BotId = "bot_fixed".parse().unwrap();
         let materials = dir.join("bots").join(id.as_str());

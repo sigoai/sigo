@@ -512,7 +512,7 @@ async fn tools_of_cli(program: &str) -> Vec<Value> {
     fs::write(
         &executable,
         r#"#!/bin/sh
-input=$(cat)
+read -r _
 curl -sS -X POST "$SIGO_MCP_URL" -H "Authorization: Bearer $SIGO_MCP_TOKEN" \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' > "$(dirname "$0")/tools"
 echo '{"type":"result","session_id":"s","result":"Listed."}'

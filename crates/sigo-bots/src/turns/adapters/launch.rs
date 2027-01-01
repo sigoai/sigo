@@ -1,4 +1,4 @@
-//! Private working directory and minimal login environment for subscription CLI turns.
+//! Private working directory, minimal login environment and guard for the processes of subscription CLIs.
 #[cfg(unix)]
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
@@ -10,11 +10,11 @@ use tokio::process::Command;
 use super::DISABLED_NATIVE_TOOLS;
 use super::mcp_bridge::{CliMcpBridge, MCP_TOKEN_ENV};
 
-/// A new private working directory for every process, including resumes. Keep the
-/// login home intact and the bridge configuration outside the working directory.
-pub(super) struct TurnDirectory(pub(super) PathBuf);
+/// A new private working directory for every process, including resumes. It goes with the process.
+/// Keep the login home intact and the bridge configuration outside the working directory.
+pub(super) struct PrivateDirectory(pub(super) PathBuf);
 
-/// What the directories of the turns of one Runtime begin with. They are not in the state directory:
+/// What the directories of the processes of one Runtime begin with. They are not in the state directory:
 /// a CLI also reads instructions from the folders above the one it works in.
 fn prefix(state_dir: &Path) -> String {
     let mut whose = sigo_platform::digest::sha256_hex(state_dir.as_os_str().as_encoded_bytes());
@@ -22,21 +22,26 @@ fn prefix(state_dir: &Path) -> String {
     format!("sigo-brain-{whose}-")
 }
 
-/// Before the first turn: a Runtime that was killed left the directories of its turns, and in them
-/// the pictures of their prompts.
+/// Before the first turn: a Runtime that was killed left the directories of its processes, and in them
+/// the pictures of their prompts, and beside them the configurations of their bridges.
 pub(crate) fn delete_left_directories(state_dir: &Path) -> std::io::Result<()> {
     let prefix = prefix(state_dir);
     for entry in std::fs::read_dir(std::env::temp_dir())? {
         let entry = entry?;
-        let is_ours = entry.file_name().to_string_lossy().starts_with(&prefix);
-        if is_ours && entry.file_type()?.is_dir() {
+        if !entry.file_name().to_string_lossy().starts_with(&prefix) {
+            continue;
+        }
+        let kind = entry.file_type()?;
+        if kind.is_dir() {
             std::fs::remove_dir_all(entry.path())?;
+        } else if kind.is_file() {
+            std::fs::remove_file(entry.path())?;
         }
     }
     Ok(())
 }
 
-impl TurnDirectory {
+impl PrivateDirectory {
     pub(super) fn create(state_dir: &Path) -> std::io::Result<Self> {
         let name = format!("{}{}", prefix(state_dir), uuid::Uuid::new_v4());
         let path = std::env::temp_dir().join(name);
@@ -46,9 +51,26 @@ impl TurnDirectory {
         builder.create(&path)?;
         Ok(Self(path))
     }
+
+    pub(super) fn bridge_config(&self) -> PathBuf {
+        self.0.with_extension("json")
+    }
+
+    /// Between two turns of one process: Claude Code leaves a copy of each picture of a prompt here.
+    pub(super) fn clear(&self) -> std::io::Result<()> {
+        for entry in std::fs::read_dir(&self.0)? {
+            let entry = entry?;
+            if entry.file_type()?.is_dir() {
+                std::fs::remove_dir_all(entry.path())?;
+            } else {
+                std::fs::remove_file(entry.path())?;
+            }
+        }
+        Ok(())
+    }
 }
 
-impl Drop for TurnDirectory {
+impl Drop for PrivateDirectory {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
@@ -98,6 +120,25 @@ pub(super) fn provider_command(
     cmd
 }
 
+/// Ends the process group `leader` when this Runtime is gone, however it went. A CLI ends by itself
+/// only once it has read that its input is closed, and one that works goes on until its answer is
+/// complete. The guard waits for the same signal and does nothing else. Drop it before the group is
+/// gone, so that it never ends another process with the same number.
+#[cfg(unix)]
+pub(super) fn guard(leader: u32) -> std::io::Result<tokio::process::Child> {
+    Command::new("/bin/sh")
+        .args(["-c", r#"read -r _; kill -9 "-$1""#, "sigo-cli-guard"])
+        .arg(leader.to_string())
+        .env_clear()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        // A signal to the group of the Runtime must not end it first.
+        .process_group(0)
+        .kill_on_drop(true)
+        .spawn()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -105,11 +146,12 @@ mod tests {
     #[test]
     fn what_a_killed_runtime_left_is_deleted_and_no_other_directory() {
         let state = std::env::temp_dir().join(format!("sigo-launch-{}", uuid::Uuid::new_v4()));
-        let left = TurnDirectory::create(&state).unwrap();
+        let left = PrivateDirectory::create(&state).unwrap();
         std::fs::write(left.0.join("att_1.png"), "picture").unwrap();
-        let of_another = TurnDirectory::create(&state.join("other")).unwrap();
+        std::fs::write(left.bridge_config(), "token").unwrap();
+        let of_another = PrivateDirectory::create(&state.join("other")).unwrap();
         delete_left_directories(&state).unwrap();
-        assert!(!left.0.exists());
+        assert!(!left.0.exists() && !left.bridge_config().exists());
         assert!(of_another.0.exists());
     }
 }

@@ -274,7 +274,7 @@ async fn open_bots_services(
     host: Arc<HostClient>,
 ) -> Result<BotsServices, RuntimeHostError> {
     let state_dir = config.state_dir.clone();
-    let state = Arc::new(BotsServiceState::open(config).await?);
+    let state = Arc::new(Box::pin(BotsServiceState::open(config)).await?);
     let revocations = Arc::new(AccessRevocationEpoch::new(&state_dir));
     let snapshots = BotSnapshotPublisher::open(
         state_dir,

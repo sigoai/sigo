@@ -77,7 +77,7 @@ pub(crate) fn build_claude_args(
     if let Some(cfg) = mcp_config_path {
         args.push("--mcp-config".to_owned());
         args.push(cfg.to_string_lossy().into_owned());
-        // Nobody can answer a permission prompt here. The bridge serves only the tools of this turn.
+        // Nobody can answer a permission prompt here. The bridge runs a tool only for its turn.
         args.push("--allowedTools".to_owned());
         args.push(format!("mcp__{MCP_SERVER_NAME}"));
     }
@@ -88,7 +88,7 @@ pub(crate) fn build_claude_args(
     args
 }
 
-/// The one line that Claude Code reads from stdin: a `stream-json` user message that holds the
+/// The line that Claude Code reads from stdin for a turn: a `stream-json` user message that holds the
 /// whole prompt, each picture where it came.
 pub(super) fn user_message(prompt: &Prompt) -> String {
     let blocks = prompt.parts().iter().map(|part| match part {
@@ -103,10 +103,21 @@ pub(super) fn user_message(prompt: &Prompt) -> String {
     format!("{message}\n")
 }
 
-/// The environment of a turn, over what the owner's login shell sets.
+/// The line that makes Claude Code end the turn it works on and wait for the next one. It answers with
+/// a `control_response` for `id`.
+pub(super) fn interrupt(id: &str) -> String {
+    let request = serde_json::json!({
+        "type": "control_request",
+        "request_id": id,
+        "request": { "subtype": "interrupt" },
+    });
+    format!("{request}\n")
+}
+
+/// The environment of a process, over what the owner's login shell sets.
 pub(super) fn set_environment(command: &mut Command, directory: &Path) {
     // Claude Code writes each picture of a prompt to its folder for temporary files and leaves it
-    // there. This one goes with the turn.
+    // there. Sigo clears this one after each turn.
     command.env("CLAUDE_CODE_TMPDIR", directory);
     // Claude Code replaces `@path` in a prompt with that file, also without any tool. A prompt holds
     // the words of other people, so they could read files of this computer.

@@ -96,6 +96,7 @@ pub use turn_machine::{
     TurnError, TurnEvent, TurnSnapshot, TurnState, TurnStatus, apply_effect, pending_intent_counts,
     reconcile_on_startup, sorted_cards, sorted_tool_calls, sorted_turns, step,
 };
+pub use turns::adapters::kept::KeepCliProcesses;
 pub use turns::adapters::{cli_sees_images, minimum_isolated_cli_version};
 pub use turns::provider::ResolvedBrainTarget;
 pub use turns::store::{DecisionCardView, DeletedSide, NotSide, OwnerChange, TurnStore};

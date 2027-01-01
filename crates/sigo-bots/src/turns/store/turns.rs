@@ -3,10 +3,11 @@ use super::machine::load_main_state;
 use super::slots::{SlotGroup, StartedBy, must_wait};
 use super::{
     BotConversationItem, BotSummary, BrainMessage, CliCursorRecord, CliCursorResolution,
-    CompactionMirrorRecord, EarlierTurn, InsertQuietTurnInput, InsertUserTurnInput,
-    InsertUserTurnOutcome, QuietTurnOutcome, StoreError, TurnMessageRecord, TurnRecord, TurnStore,
-    Value, append_turn_message_tx, compute_cli_cursor_prefix_hash, map_item_row, map_turn_row,
-    query_bot_by_id, query_compaction_mirror, query_turn_by_id, query_turn_by_op, truncate_preview,
+    CliSessionBasis, CompactionMirrorRecord, EarlierTurn, InsertQuietTurnInput,
+    InsertUserTurnInput, InsertUserTurnOutcome, QuietTurnOutcome, StoreError, TurnMessageRecord,
+    TurnRecord, TurnStore, Value, append_turn_message_tx, compute_cli_cursor_prefix_hash,
+    map_item_row, map_turn_row, query_bot_by_id, query_compaction_mirror, query_turn_by_id,
+    query_turn_by_op, truncate_preview,
 };
 use crate::attachments::{
     PicturesSeen, attach_tx, named_attachments, preview_of_names, take_along_tx,
@@ -18,7 +19,7 @@ use crate::turns::{
 use rusqlite::{Connection, OptionalExtension, params};
 use sigo_store::{row_id, row_optional_id};
 use sigo_types::id::{
-    AttachmentId, BotId, ConversationId, ConversationItemId, ModelId, OperationId, TaskId, TurnId,
+    AttachmentId, BotId, ConversationId, ConversationItemId, OperationId, TaskId, TurnId,
 };
 
 /// [`crate::turn_machine::BotDurableState::context_tainted`] of the stored conversation.
@@ -944,19 +945,17 @@ impl TurnStore {
     }
 
     /// Resolves whether a durable SQLite CLI session cursor exists for `(conversation_id, adapter,
-    /// compaction_epoch)` and matches `(model_id, system_prompt, messages[..synced_message_count])`.
+    /// compaction_epoch)` and matches `(basis, messages[..synced_message_count])`.
     /// Stale or mismatched cursors are deleted so the caller cleanly re-seeds a fresh session.
-    pub async fn resolve_cli_cursor(
+    pub(crate) async fn resolve_cli_cursor(
         &self,
         conversation: &ConversationId,
-        adapter: &str,
-        model_id: &ModelId,
         compaction_epoch: u32,
-        system_prompt: &str,
+        basis: CliSessionBasis<'_>,
         messages: &[BrainMessage],
     ) -> Result<CliCursorResolution, StoreError> {
         let Some(cursor) = self
-            .get_cli_cursor(conversation, adapter, compaction_epoch)
+            .get_cli_cursor(conversation, basis.adapter, compaction_epoch)
             .await?
         else {
             return Ok(CliCursorResolution::Seed);
@@ -965,8 +964,7 @@ impl TurnStore {
         if synced > 0
             && let Some(synced_messages) = messages.get(..synced)
         {
-            let expected =
-                compute_cli_cursor_prefix_hash(adapter, model_id, system_prompt, synced_messages);
+            let expected = compute_cli_cursor_prefix_hash(basis, synced_messages);
             if expected == cursor.prefix_hash {
                 return Ok(CliCursorResolution::Resume {
                     cli_session_id: cursor.cli_session_id,
@@ -974,8 +972,8 @@ impl TurnStore {
                 });
             }
         }
-        // Model changed, system prompt edited, or transcript rewound/diverged: purge stale cursor.
-        self.delete_cli_cursor(conversation, adapter).await?;
+        // Model or tools changed, system prompt edited, or transcript rewound/diverged: purge stale cursor.
+        self.delete_cli_cursor(conversation, basis.adapter).await?;
         Ok(CliCursorResolution::Seed)
     }
 

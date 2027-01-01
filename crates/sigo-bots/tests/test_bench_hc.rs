@@ -535,7 +535,7 @@ fn a_native_tool_discards_the_entire_cli_answer() {
                     &brain,
                     format!(
                         r#"#!/bin/sh
-cat >/dev/null
+read -r _
 echo '{{"type":"text_delta","delta":"discard this answer"}}'
 echo 'discard this answer' >&2
 echo '{event}'
