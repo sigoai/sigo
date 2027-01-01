@@ -227,7 +227,7 @@ export function useAgentsSection(
       : [];
   const sections = [...extra, ...groups];
   const shown = sections.flatMap((group) =>
-    isGroupOpen(group, folds) ? groupRows(group, folds).filter(({ helper }) => !helper) : [],
+    isGroupOpen(group, folds) ? groupRows(group, folds) : [],
   );
   const selection = useAgentSelection(shown, current);
   const [deleting, setDeleting] = useState<readonly SidebarAgent[]>();

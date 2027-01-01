@@ -8,23 +8,14 @@ import type { TabPlace } from "./core-layout.ts";
 export class CloseHistory {
   readonly #scene: LayoutScene;
   readonly #edit: (intent: LayoutIntent) => Promise<LayoutReceipt>;
-  #spaceClose: { seq: number; count: number } | undefined;
 
   constructor(scene: LayoutScene, edit: (intent: LayoutIntent) => Promise<LayoutReceipt>) {
     this.#scene = scene;
     this.#edit = edit;
   }
 
-  recordSpace(count: number) {
-    const notice = this.#scene.notice;
-    if (notice && count > 1) this.#spaceClose = { seq: notice.seq, count };
-  }
-
   undo() {
-    const tabs =
-      this.#spaceClose?.seq === this.#scene.notice?.seq
-        ? this.#spaceClose?.count
-        : this.#scene.closedSpaceLength();
+    const tabs = this.#scene.closedSpaceLength();
     return tabs === undefined ? this.#undoOne() : this.#undoSpace(tabs);
   }
 
@@ -66,7 +57,6 @@ export class CloseHistory {
       // One after the other: each tab returns to a place beside the one before.
       const last = await this.#restoreLast();
       if (!last) break;
-      if (this.#spaceClose) this.#spaceClose.count -= 1;
       // The tab that was in front closed last, so it is the first to come back.
       const place = front ? undefined : this.#showRestored(last.receipt);
       front ??= place;
@@ -76,7 +66,6 @@ export class CloseHistory {
       open += shown;
       ended += last.closed.terminalCount - shown;
     }
-    this.#spaceClose = undefined;
     this.#scene.recordSpaceRestored(open, ended);
     return front;
   }

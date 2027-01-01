@@ -189,6 +189,18 @@ test("the computer and Space menus act on the row that opened them", async ({ br
   await expect(spaceRow(page, "alpha")).toHaveCount(0);
   await page.getByRole("button", { name: "Undo close" }).click();
   await expect(spaceRow(page, "alpha")).toContainText("Release");
+
+  // The menu closes before the new Space arrives from the computer.
+  await sidebarOf(page)
+    .locator('[data-slot="computer-branch"]')
+    .getByRole("link")
+    .first()
+    .click({ button: "right" });
+  await page.getByRole("menuitem", { name: "New Space", exact: true }).click();
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(page).not.toHaveURL(/space=alpha/);
+  await expect(page).toHaveURL(/space=.+&layoutTab=/);
+  await expect(input(page)).toBeFocused();
 });
 
 test("tabs follow the changes of another client", async ({ browser }) => {

@@ -233,6 +233,53 @@ test("closing a Space restores every tab and keeps a failed undo available", asy
   expect(computer.ended).toEqual([]);
 });
 
+test("a Space with more tabs than the close history comes back whole", async () => {
+  const tabs = Array.from({ length: 21 }, (_, i) => tab("a" + i, "t" + i));
+  const { layout, tabIds, computer } = open(space("s", ...tabs));
+  await layout.closeSpace("s", NAMES);
+  expect(tabIds()).toEqual([]);
+  const notice = layout.store.getState().notice;
+  await layout.undo();
+  await vi.runAllTimersAsync();
+  expect(notice?.text).toBe("Closed sigo and its 21 terminals");
+  expect(tabIds()).toEqual(tabs.map(({ id }) => id));
+  expect(computer.ended).toEqual([]);
+});
+
+test("a failed Space close leaves every completed close undoable", async () => {
+  const { layout, computer, tabIds } = open(space("s", tab("a", "t1"), tab("b", "t2")));
+  layout.showTab({ spaceId: "s", tabId: "a" });
+  computer.meanwhile = () => {
+    computer.meanwhile = () => {
+      throw new Error("offline");
+    };
+  };
+  await expect(layout.closeSpace("s", NAMES)).rejects.toThrow("offline");
+  expect(tabIds()).toEqual(["a"]);
+  await layout.undo();
+  expect(tabIds()).toEqual(["a", "b"]);
+  await vi.runAllTimersAsync();
+  expect(computer.ended).toEqual([]);
+});
+
+test("a retry of a partial Space undo restores only the outstanding tabs", async () => {
+  const { layout, computer, tabIds } = open(space("s", tab("a", "t1"), tab("b", "t2")));
+  layout.showTab({ spaceId: "s", tabId: "a" });
+  await layout.closeSpace("s", NAMES, ["t1", "t2"]);
+  expect(layout.store.getState().notice?.text).toBe("Closed sigo and its 2 agents");
+  computer.meanwhile = () => {
+    computer.meanwhile = () => {
+      throw new Error("offline");
+    };
+  };
+  await expect(layout.undo()).rejects.toThrow("offline");
+  expect(tabIds()).toEqual(["a"]);
+  await layout.undo();
+  expect(tabIds()).toEqual(["a", "b"]);
+  await vi.runAllTimersAsync();
+  expect(computer.ended).toEqual([]);
+});
+
 test("the last tab closes its Space, and undo brings both back", async () => {
   const { layout, tabIds } = open(space("s", tab("a", "t1")), space("other", tab("b", "t2")));
   layout.showTab({ spaceId: "s", tabId: "a" });

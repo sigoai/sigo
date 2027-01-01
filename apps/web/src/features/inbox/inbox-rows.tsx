@@ -1,5 +1,5 @@
 import { formatRelativeTime, helperFoldLabel, type AgentTail } from "@sigo/commands/agent-groups";
-import type { InboxEntry, InboxHelper, TerminalReference } from "@sigo/terminals/contract";
+import type { InboxEntry, TerminalReference } from "@sigo/terminals/contract";
 import { Link } from "@tanstack/react-router";
 import { BellOff, ChevronDown, ChevronRight, Clock } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -104,7 +104,8 @@ export function AgentRows({
     row.helper ? (
       <HelperRow
         key={row.key}
-        entry={row.helper}
+        row={row}
+        depth={row.helper.depth}
         guide={nestGuideLevels(depths, index)}
         current={current}
       />
@@ -252,38 +253,48 @@ function helperInset(depth: number) {
 }
 
 function HelperRow({
-  entry,
+  row,
+  depth,
   guide,
   current,
 }: {
-  entry: InboxHelper;
+  row: SidebarAgent;
+  depth: number;
   guide: readonly boolean[];
   current: string | undefined;
 }) {
   const { mark, now } = useAccountInbox();
-  const key = rowKey(entry.reference);
+  const { selection } = useSelection();
+  const { entry, key } = row;
   const unread = !entry.mark.read;
   return (
-    <Link
-      {...terminalRouteLink(entry.reference)}
-      data-slot="inbox-helper"
-      data-terminal-id={entry.reference.terminalId}
-      aria-current={current === key ? "page" : undefined}
-      title={[entry.title, question(entry)].filter(Boolean).join("\n")}
-      onClick={() => {
-        if (unread) mark(entry, "read");
-      }}
-      style={helperInset(entry.depth)}
-      className="relative flex h-6.5 items-center gap-2 rounded-row pr-2.25 text-body text-fg-muted! no-underline! outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus aria-[current=page]:bg-fill-selected"
-    >
-      <SplitSidebarNestGuide continues={guide} />
-      <AgentMark agent={entry.agent} fallback="agent" size="sm" />
-      <UnreadTitle data-slot="inbox-title" unread={unread} className="min-w-0 flex-1">
-        {entry.title}
-      </UnreadTitle>
-      <span className={cn("flex-none", META)}>{formatRelativeTime(entry.since ?? 0, now)}</span>
-      <StatusDot status={entry.group} pingKey={key} spin />
-    </Link>
+    <EntryContextMenu row={row}>
+      <Link
+        {...terminalRouteLink(entry.reference)}
+        data-slot="inbox-helper"
+        data-selected={selection.has(key)}
+        data-terminal-id={entry.reference.terminalId}
+        aria-current={current === key ? "page" : undefined}
+        title={[entry.title, question(entry)].filter(Boolean).join("\n")}
+        onClick={(event) => {
+          if (selection.press(key, event)) return;
+          if (unread) mark(entry, "read");
+        }}
+        style={helperInset(depth)}
+        className={cn(
+          "relative flex h-6.5 items-center gap-2 rounded-row pr-2.25 text-body text-fg-muted! no-underline! outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus aria-[current=page]:bg-fill-selected",
+          selection.has(key) && "bg-fill-selected hover:bg-fill-selected",
+        )}
+      >
+        <SplitSidebarNestGuide continues={guide} />
+        <AgentMark agent={entry.agent} fallback="agent" size="sm" />
+        <UnreadTitle data-slot="inbox-title" unread={unread} className="min-w-0 flex-1">
+          {entry.title}
+        </UnreadTitle>
+        <span className={cn("flex-none", META)}>{formatRelativeTime(entry.since ?? 0, now)}</span>
+        <StatusDot status={entry.group} pingKey={key} spin />
+      </Link>
+    </EntryContextMenu>
   );
 }
 
