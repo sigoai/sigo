@@ -1,33 +1,13 @@
+import { AGENT_STATE_WORDS, type AgentMarkState } from "@sigo/commands/agent-groups";
 import { Canvas, computed, token, View, split } from "nsh";
 
 import { movesWhile, useBraille } from "./dot-motion.ts";
 
-/** What an agent does. An error is its word in `danger`, not a mark. */
-export type AgentMarkState = "needs" | "working" | "done" | "idle";
-
-export const AGENT_STATE_WORDS: Readonly<Record<AgentMarkState, string>> = {
-  needs: "Needs you",
-  working: "Working",
-  done: "Done",
-  idle: "Idle",
-};
-
-/** The state the core reports, as the mark that stands for it. */
-export function agentMarkState(state: string | null | undefined): AgentMarkState | null {
-  switch (state) {
-    case "Needs you":
-    case "Error":
-      return "needs";
-    case "In progress":
-      return "working";
-    case "Done":
-      return "done";
-    case "Idle":
-      return "idle";
-    default:
-      return null;
-  }
-}
+export {
+  AGENT_STATE_WORDS,
+  type AgentMarkState,
+  agentMarkState,
+} from "@sigo/commands/agent-groups";
 
 export interface StateMarkProps {
   readonly state: AgentMarkState;

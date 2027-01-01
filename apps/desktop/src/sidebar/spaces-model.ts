@@ -232,20 +232,4 @@ export function currentTimeMs(): number {
   return Date.now();
 }
 
-/** Unix milliseconds of `time`, which can be in Unix seconds. */
-export function toUnixMs(time: number): number {
-  return time < 10_000_000_000 ? time * 1000 : time;
-}
-
-/**
- * Formats a relative timestamp (e.g., `"Now"`, `"4m"`, `"1h"`, `"2d"`).
- * Accepts either Unix milliseconds or Unix seconds.
- */
-export function formatRelativeTime(since: number, nowMs: number): string {
-  if (!Number.isFinite(since) || since <= 0) return "";
-  const mins = Math.floor(Math.max(0, nowMs - toUnixMs(since)) / 60_000);
-  if (mins < 1) return "Now";
-  if (mins < 60) return `${mins}m`;
-  const hours = Math.floor(mins / 60);
-  return hours < 24 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
-}
+export { formatRelativeTime, toUnixMs } from "@sigo/commands/agent-groups";

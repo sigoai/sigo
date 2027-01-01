@@ -1,3 +1,4 @@
+import { type AgentMember, agentMarkState, agentState } from "@sigo/commands/agent-groups";
 import type {
   ComputerGroupSliceVm,
   InboxEntrySliceVm,
@@ -10,13 +11,12 @@ import { approvalKey, inboxTargetKey } from "../inbox/inbox-target.ts";
 import { waitingAgents } from "../inbox/needs-you.ts";
 import { isPending } from "../inbox/operation-approval.ts";
 import type { SpaceRef } from "../shell/space-ref.ts";
-import { agentMarkState } from "../ui/index.ts";
 import { isBotQuiet } from "./sidebar-bot-rows.ts";
 import {
   agentIdentity,
+  agentKey,
   type SidebarAgentTarget,
   type SidebarBotMark,
-  type SidebarRowState,
   spaceKey,
 } from "./sidebar-row.ts";
 import {
@@ -36,18 +36,13 @@ export interface SidebarAgentPlace {
   readonly bot: SidebarBotMark | null;
 }
 
-export interface SidebarAgent {
+export interface SidebarAgent extends AgentMember<SidebarAgent> {
   readonly target: SidebarAgentTarget;
   readonly title: string;
   readonly program: string;
   readonly place: SidebarAgentPlace;
-  readonly state: SidebarRowState;
   /** Its computer or its Remote machine cannot be reached. */
   readonly off: boolean;
-  readonly since: number;
-  /** It runs in a terminal that no tab shows. */
-  readonly withoutTab: boolean;
-  readonly helpers: readonly SidebarAgent[];
 }
 
 export interface SidebarAgentSources {
@@ -164,22 +159,16 @@ export function collectAgents(sources: SidebarAgentSources): readonly SidebarAge
     const helpers = (helpersOf.get(key) ?? []).map((helper) =>
       make(ofEntry(helper), { title: "", program: "" }, place, offline),
     );
-    // A helper is out of sight until its agent is open, so its agent asks for it.
-    const needs = waits !== undefined || helpers.some((helper) => helper.state === "needs");
-    const resting = entry?.attention.snoozed ? "snoozed" : (agentMarkState(entry?.state) ?? "idle");
-    // An idle agent waits for its helpers, so it works while one of them does. One that is done
-    // stays done until it is read, as in `arrange_inbox` of `sigo-inbox`.
-    const calm =
-      resting === "idle" && helpers.some((helper) => helper.state === "working")
-        ? "working"
-        : resting;
+    const state = entry?.attention.snoozed ? "snoozed" : (agentMarkState(entry?.state) ?? "idle");
     return {
+      key: agentKey(target),
+      pinned: Boolean(entry?.attention.pinned),
       target,
       title: own.given || entry?.title || own.title || waits?.name || idOf(target.target),
       program: own.program || entry?.agent || "",
       place,
       // An operation that waits on a computer out of reach still counts, and is answered there.
-      state: needs ? "needs" : off ? "idle" : calm,
+      state: agentState({ state, helpers, waits: waits !== undefined, off }),
       off,
       since: waits?.since ?? entry?.since ?? 0,
       withoutTab: entry !== null && hasNoTab(entry, place),

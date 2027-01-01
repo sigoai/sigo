@@ -1,3 +1,4 @@
+import { GROUP_BY, GROUP_BY_LABELS } from "@sigo/commands/agent-groups";
 import type { OperationApprovalSliceVm } from "sigo-native";
 
 import { mapOperationApprovalSlice } from "../inbox/index.ts";
@@ -184,16 +185,16 @@ export function groupByMenu(
   sort: SidebarSort,
   onPick: (sort: SidebarSort) => void,
 ): readonly DesktopMenuEntry[] {
-  const choice = (of: SidebarSort, label: string, icon: "states" | "grip") => ({
+  const choice = (of: SidebarSort, icon: "states" | "grip") => ({
     id: `group-by-${of}`,
-    label,
+    label: GROUP_BY_LABELS[of],
     icon,
     checked: sort === of,
     onSelect: () => onPick(of),
   });
   return [
-    { id: "group-by", label: "Group by", disabled: true },
-    choice("need", "State", "states"),
-    choice("space", "Space", "grip"),
+    { id: "group-by", label: GROUP_BY, disabled: true },
+    choice("need", "states"),
+    choice("space", "grip"),
   ];
 }

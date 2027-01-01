@@ -1,3 +1,4 @@
+import type { AgentFolds, AgentState, AgentTail } from "@sigo/commands/agent-groups";
 import type {
   ComputerGroupSliceVm,
   InboxEntrySliceVm,
@@ -11,10 +12,12 @@ import type {
 
 import { approvalKey, inboxTargetKey } from "../inbox/inbox-target.ts";
 import { type SpaceRef, spaceRefKey } from "../shell/space-ref.ts";
-import type { AgentMarkState, IconName, SpaceIcon } from "../ui/index.ts";
+import type { IconName, SpaceIcon } from "../ui/index.ts";
+
+export { tailOf } from "@sigo/commands/agent-groups";
 
 /** What stands at the end of a row: the mark of an agent, or the clock of a reminder. */
-export type SidebarRowState = AgentMarkState | "snoozed";
+export type SidebarRowState = AgentState;
 
 /** The disc of dots of a Bot. Without a tone it is gray. */
 export interface SidebarBotMark {
@@ -23,10 +26,7 @@ export interface SidebarBotMark {
 }
 
 /** What a folded level hides (rule M4). */
-export interface SidebarTail {
-  readonly needs: number;
-  readonly working: number;
-}
+export type SidebarTail = AgentTail;
 
 /**
  * What is in front, by row. It is not part of the rows: a click changes it and none of them, so
@@ -42,10 +42,7 @@ export interface SidebarFront {
 }
 
 /** What a person opened and folded. It wins over what is open by itself. */
-export interface SidebarFolds {
-  readonly unfolded: ReadonlySet<string>;
-  readonly folded: ReadonlySet<string>;
-}
+export type SidebarFolds = AgentFolds;
 
 export interface SidebarAgentTarget {
   /** The terminal of the agent, or the task that a Bot works on. */
@@ -188,17 +185,6 @@ export function entryNeedsYou(entry: InboxEntrySliceVm): boolean {
     !entry.computerOffline &&
     (entry.state === "Needs you" || entry.state === "Error")
   );
-}
-
-export function isOpen(folds: SidebarFolds, key: string, byItself: boolean): boolean {
-  return (byItself || folds.unfolded.has(key)) && !folds.folded.has(key);
-}
-
-/** The tail of a folded level, or `null` when nothing in it works or waits. */
-export function tailOf(agents: readonly { readonly state: SidebarRowState }[]): SidebarTail | null {
-  const needs = agents.filter((agent) => agent.state === "needs").length;
-  const working = agents.filter((agent) => agent.state === "working").length;
-  return needs + working > 0 ? { needs, working } : null;
 }
 
 /**

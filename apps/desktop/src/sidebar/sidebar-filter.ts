@@ -1,3 +1,4 @@
+import { foldTailLabel } from "@sigo/commands/agent-groups";
 import type { SidebarSpacesSliceVm } from "sigo-native";
 
 import { type DesktopMenuEntry, menuLabel } from "../ui/index.ts";
@@ -27,7 +28,7 @@ export function filterName({ shownEnvironmentId, computers }: SidebarSpacesSlice
 
 /** `2 need you`, or empty when nobody does. */
 export function needsLabel(count: number): string {
-  return count === 0 ? "" : `${count} ${count === 1 ? "needs" : "need"} you`;
+  return foldTailLabel(count, 0);
 }
 
 /** The agents that wait for an answer on the computers that are not listed. */
