@@ -66,6 +66,7 @@ vi.mock("./use-bot-conversation.ts", () => ({
 }));
 
 const { BotChatScreen } = await import("./bot-chat-screen.tsx");
+const { BotOutsideConversation } = await import("./bot-outside-conversation.tsx");
 const { MobileScreenStack } = await import("../mobile-stack.tsx");
 
 afterEach(() => {
@@ -164,6 +165,48 @@ describe("BotChatScreen (IOSBotChat), who this is", () => {
     const again = render(chat());
     expect(byTestID(again, "chat-field-input").props.value).toBe("Keep this bot draft");
     act(() => again.unmount());
+  });
+
+  it("gives the bar a scroll view that is not flipped, so iOS softens the text under the bar and not above the message field", () => {
+    conversation.current = botConversation({
+      state: { bot: sampleBot(), items: CREATED.slice(1) },
+      hasEarlierMessages: true,
+    });
+    const outside = (
+      <BotOutsideConversation
+        bot={sampleBot()}
+        outside={{
+          id: "outside",
+          title: "The export times out",
+          sourceLabel: "#eng (Telegram)",
+          lastActivityAt: 1000,
+          ended: false,
+          working: false,
+        }}
+        transcript={{ items: [], activeTurn: null, compactedThroughSeq: 0 }}
+        offline={false}
+        now={3000}
+        onStop={vi.fn()}
+        stopping={false}
+        notStopped={false}
+        onFresh={vi.fn()}
+      />
+    );
+    for (const page of [chat(), outside]) {
+      const root = render(page);
+      const [first, list] = root.container.queryAll(
+        ({ type }) => type === "ScrollView" || type === "FlatList",
+      );
+      expect(first?.type).toBe("ScrollView");
+      // It leaves scrolling, the status bar and the keyboard to the list in it.
+      expect(first?.props).toMatchObject({
+        scrollEnabled: false,
+        scrollsToTop: false,
+        keyboardShouldPersistTaps: "always",
+      });
+      expect(list?.props.inverted).toBe(true);
+      act(() => root.unmount());
+    }
   });
 
   it("leaves navigation out of a deleted Bot's page: the pinned native bar owns back (SIGO-664)", () => {

@@ -16,6 +16,7 @@ import { type ReactElement, type ReactNode, type RefObject } from "react";
 import { FlatList, Pressable, Text, View } from "react-native";
 
 import { mobileDeviceLabel } from "../environment/device-label.ts";
+import { InvertedListFrame } from "../page-header/inverted-list-frame.tsx";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { BotDecisionCard, Button, Icon, useColumnWidth } from "../ui/index.ts";
 import { useChatLook } from "../ui/patterns/chat-thread/useChatLook.ts";
@@ -266,10 +267,6 @@ export function BotChatTimeline({
     );
   }
 
-  // Inverted FlatList anchors index 0 at the visual bottom, so scrolling up into older history moves forward
-  // without measuring unrendered items above the viewport.
-  const reversed = items.toReversed();
-
   return (
     <BotAttachmentsProvider
       target={conversation.target}
@@ -278,60 +275,64 @@ export function BotChatTimeline({
       computerName={computerName}
       items={state.items}
     >
-      <FlatList
-        ref={list}
-        data={reversed}
-        inverted
-        keyExtractor={(item) => item.id}
-        maintainVisibleContentPosition={timeline.maintainVisibleContentPosition}
-        contentInsetAdjustmentBehavior="never"
-        scrollEventThrottle={16}
-        scrollIndicatorInsets={{ bottom: barInset }}
-        removeClippedSubviews={false}
-        initialNumToRender={12}
-        maxToRenderPerBatch={6}
-        windowSize={9}
-        onScroll={timeline.onScroll}
-        onScrollBeginDrag={timeline.onUserScrollBegin}
-        onScrollEndDrag={timeline.onUserScrollEnd}
-        onMomentumScrollBegin={timeline.onUserMomentumBegin}
-        onMomentumScrollEnd={timeline.onUserScrollEnd}
-        onLayout={timeline.onLayout}
-        keyboardShouldPersistTaps="handled"
-        ItemSeparatorComponent={BotTimelineGap}
-        contentContainerStyle={{
-          flexGrow: 1,
-          paddingTop: 24,
-          paddingBottom: 8 + barInset,
-          paddingHorizontal: side,
-        }}
-        testID="bot-chat-timeline"
-        {...(taskCards !== null &&
-          taskCards !== undefined && { ListHeaderComponent: <>{taskCards}</> })}
-        {...(hasEarlierMessages &&
-          loadEarlierMessages && {
-            ListFooterComponent: (
-              <View className="items-center pb-4">
-                <Button
-                  size="small"
-                  variant="secondary"
-                  testID="bot-load-earlier"
-                  disabled={Boolean(loadingEarlier)}
-                  onPress={() => {
-                    void loadEarlierMessages().catch(() =>
-                      onProblem(
-                        "Earlier messages did not load. Try again when the computer is back.",
-                      ),
-                    );
-                  }}
-                >
-                  {loadingEarlier ? "Loading earlier messages\u2026" : "Load earlier messages"}
-                </Button>
-              </View>
-            ),
-          })}
-        renderItem={({ item }) => renderTimelineItem(item)}
-      />
+      <InvertedListFrame>
+        <FlatList
+          ref={list}
+          // Inverted FlatList anchors index 0 at the visual bottom, so scrolling up into older history moves forward
+          // without measuring unrendered items above the viewport.
+          data={items.toReversed()}
+          inverted
+          keyExtractor={(item) => item.id}
+          maintainVisibleContentPosition={timeline.maintainVisibleContentPosition}
+          contentInsetAdjustmentBehavior="never"
+          scrollEventThrottle={16}
+          scrollIndicatorInsets={{ bottom: barInset }}
+          removeClippedSubviews={false}
+          initialNumToRender={12}
+          maxToRenderPerBatch={6}
+          windowSize={9}
+          onScroll={timeline.onScroll}
+          onScrollBeginDrag={timeline.onUserScrollBegin}
+          onScrollEndDrag={timeline.onUserScrollEnd}
+          onMomentumScrollBegin={timeline.onUserMomentumBegin}
+          onMomentumScrollEnd={timeline.onUserScrollEnd}
+          onLayout={timeline.onLayout}
+          keyboardShouldPersistTaps="handled"
+          ItemSeparatorComponent={BotTimelineGap}
+          contentContainerStyle={{
+            flexGrow: 1,
+            paddingTop: 24,
+            paddingBottom: 8 + barInset,
+            paddingHorizontal: side,
+          }}
+          testID="bot-chat-timeline"
+          {...(taskCards !== null &&
+            taskCards !== undefined && { ListHeaderComponent: <>{taskCards}</> })}
+          {...(hasEarlierMessages &&
+            loadEarlierMessages && {
+              ListFooterComponent: (
+                <View className="items-center pb-4">
+                  <Button
+                    size="small"
+                    variant="secondary"
+                    testID="bot-load-earlier"
+                    disabled={Boolean(loadingEarlier)}
+                    onPress={() => {
+                      void loadEarlierMessages().catch(() =>
+                        onProblem(
+                          "Earlier messages did not load. Try again when the computer is back.",
+                        ),
+                      );
+                    }}
+                  >
+                    {loadingEarlier ? "Loading earlier messages\u2026" : "Load earlier messages"}
+                  </Button>
+                </View>
+              ),
+            })}
+          renderItem={({ item }) => renderTimelineItem(item)}
+        />
+      </InvertedListFrame>
     </BotAttachmentsProvider>
   );
 }
