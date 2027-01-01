@@ -3,8 +3,7 @@ import { useLayoutEffect, useState } from "react";
 
 import { Button } from "../../ui/index.ts";
 import { useNow } from "../../ui/lib/clock.tsx";
-import { ApprovalBanner, WaitingForApproval } from "../devices/approval-views.tsx";
-import { useDeviceActions, useNewDevices } from "../devices/use-devices.ts";
+import { WaitingForApproval } from "../devices/approval-views.tsx";
 import { browserDeviceLabel } from "../environment/device-label.ts";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
 import type { RemoteRefusal } from "../environment/remote-refusal.ts";
@@ -45,14 +44,16 @@ function refusalCopy(reason: Exclude<RemoteRefusal, "not_in_account">): {
 /**
  * Computer route body (`/computers/$environmentId/*`):
  * Maintains the Relay Secure Channel connection, surfaces device approval / revocation / sign-out
- * screens, renders live approval banners for Trusted devices, and hosts Bots / Workspaces / Explainers.
+ * screens and hosts Bots / Workspaces / Explainers.
  * The computer's own page, one terminal or one Bot opens in the child route.
  */
 export function ComputerRouteBody() {
   const { client, environmentId, service } = useEnvironmentContext();
   const search = useSearch({ strict: false });
   const covered = Boolean(search.explainers || search.workspaces);
-  const restored = useLocation({ select: ({ state }) => state.restored === true });
+  const silent = useLocation({
+    select: ({ state }) => state.restored === true || state.silent === true,
+  });
   const { inboxes } = useAccountInbox();
   const refused = inboxes.find(({ computer }) => computer.id === environmentId)?.refused;
   useRestoredFallback(!covered && refused === "approval" ? "gone" : undefined);
@@ -61,8 +62,8 @@ export function ComputerRouteBody() {
   useLayoutEffect(() => {
     if (covered) return;
     // Returning to a remembered address can use an existing key, but never enroll a device.
-    return restored ? client.retainCalls?.() : client.retainRoute?.();
-  }, [client, covered, restored]);
+    return silent ? client.retainCalls?.() : client.retainRoute?.();
+  }, [client, covered, silent]);
   const { environment: envQuery, authorize, logout } = useEnvironment("terminals", !covered);
 
   const [cancelledFor, setCancelledFor] = useState<string>();
@@ -74,10 +75,7 @@ export function ComputerRouteBody() {
     state?.kind === "directory" &&
     !envQuery.isError &&
     envQuery.offlineSnapshotAt === undefined;
-  const newDevices = useNewDevices(connected);
-  const deviceActions = useDeviceActions();
-  const approvals = connected ? (newDevices.data?.approvals ?? []) : [];
-  const now = useNow(approvals.length > 0 || state?.kind === "approval");
+  const now = useNow(state?.kind === "approval");
 
   if (search.explainers) {
     return (
@@ -185,20 +183,6 @@ export function ComputerRouteBody() {
       data-connected={connected ? "true" : "false"}
       className="relative col-span-full row-span-full flex min-h-0 min-w-0 flex-col bg-surface-ground"
     >
-      {approvals.length > 0 && (
-        <div className="flex flex-none flex-col gap-1 border-b border-line-hair bg-surface-card px-3 py-1">
-          {approvals.map((request) => (
-            <ApprovalBanner
-              key={request.deviceId}
-              request={request}
-              now={now}
-              pending={deviceActions.approve.isPending || deviceActions.deny.isPending}
-              onApprove={(request) => deviceActions.approve.mutate(request)}
-              onDeny={(request) => deviceActions.deny.mutate(request)}
-            />
-          ))}
-        </div>
-      )}
       <div className="relative flex min-h-0 flex-1 flex-col">
         <Outlet />
       </div>

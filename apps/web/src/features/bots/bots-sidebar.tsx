@@ -259,7 +259,7 @@ export function BotsSidebarContent({
       </>
     );
 
-  if (bots.length === 0 && status === "locked")
+  if (bots.length === 0 && status === "locked" && !onNewBot)
     return (
       <>
         {notices}

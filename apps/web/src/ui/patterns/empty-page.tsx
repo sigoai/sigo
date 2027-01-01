@@ -39,25 +39,10 @@ function EmptyPage({
     >
       {/* In a low window the picture gives way, so the button stays on the page. */}
       {art && (
-        <svg
-          viewBox={art === "mark" ? "-15 -15 54 54" : "0 0 24 24"}
-          aria-hidden="true"
-          className={cn(
-            "min-h-0",
-            art === "mark" ? "-mt-27 -mb-32 size-120 max-w-full" : "mb-5 size-46",
-          )}
-        >
-          {(["light", "dark"] as const).map((background) => (
-            <g
-              key={background}
-              className={background === "light" ? "in-[.dark]:hidden" : "not-in-[.dark]:hidden"}
-            >
-              {emptyArtDots(art, background).map(({ x, y, r, fill, opacity }) => (
-                <circle key={`${x} ${y}`} cx={x} cy={y} r={r} fill={fill} fillOpacity={opacity} />
-              ))}
-            </g>
-          ))}
-        </svg>
+        <EmptyArt
+          shape={art}
+          className={art === "mark" ? "-mt-27 -mb-32 size-120 min-h-0 max-w-full" : "mb-5 min-h-0"}
+        />
       )}
       <h2 className="relative m-0 text-title-lg font-semibold tracking-[-0.01em] text-balance text-fg">
         {title}
@@ -72,6 +57,27 @@ function EmptyPage({
         <div className="relative mt-4.5 flex flex-wrap justify-center gap-2">{children}</div>
       )}
     </section>
+  );
+}
+
+export function EmptyArt({ shape, className }: { shape: EmptyArtShape; className?: string }) {
+  return (
+    <svg
+      viewBox={shape === "mark" ? "-15 -15 54 54" : "0 0 24 24"}
+      aria-hidden="true"
+      className={cn("size-46", className)}
+    >
+      {(["light", "dark"] as const).map((background) => (
+        <g
+          key={background}
+          className={background === "light" ? "in-[.dark]:hidden" : "not-in-[.dark]:hidden"}
+        >
+          {emptyArtDots(shape, background).map(({ x, y, r, fill, opacity }) => (
+            <circle key={`${x} ${y}`} cx={x} cy={y} r={r} fill={fill} fillOpacity={opacity} />
+          ))}
+        </g>
+      ))}
+    </svg>
   );
 }
 

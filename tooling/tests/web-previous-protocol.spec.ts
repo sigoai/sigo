@@ -118,9 +118,11 @@ test("a trusted browser approves another one by its code, and signing out says w
   await expect(shown).toBeVisible({ timeout: 15_000 });
   const code = (await shown.textContent())?.trim() ?? "";
   expect(devices().pending.map((request) => request.code)).toEqual([code]);
-  const banner = connected(page).getByRole("status").filter({ hasText: code });
-  await banner.getByRole("button", { name: "Approve", exact: true }).click({ timeout: 15_000 });
+  const incoming = page.getByRole("dialog", { name: /wants to connect to / });
+  await expect(incoming).toContainText(code, { timeout: 15_000 });
+  await incoming.getByRole("button", { name: "Approve", exact: true }).click();
   await expect(connected(second)).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("button", { name: "Done", exact: true }).click();
   expect(devices().devices).toHaveLength(2);
 
   await signOutFromSidebar(second);

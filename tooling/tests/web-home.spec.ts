@@ -24,6 +24,9 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+// A page may still be loading files when its test is over.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
+
 test.describe("Without JavaScript", () => {
   test.use({ javaScriptEnabled: false });
   test("Official home has static copy", async ({ page }) => {
@@ -68,7 +71,10 @@ for (const [visitor, userAgent, width, primary, secondary, note] of [
         await page.keyboard.press("Tab");
         await expect(link).toBeFocused();
       }
-      expect(scripts).toEqual([site + "home/entry.js"]);
+      expect(scripts).toEqual([
+        site + "appearance-boot.js",
+        expect.stringMatching(/\/home\/entry-[0-9a-f]{10}\.js$/),
+      ]);
       await page.locator(".wh-side .wh-btn-soft:visible").click();
       const anchor = visitor === "mac" ? "#get" : visitor === "other" ? "#computers" : "#how";
       await expect(page.locator(anchor)).toBeInViewport();
@@ -106,13 +112,13 @@ test("The ordinary and Desktop builds exclude the official home", () => {
     const root = new URL("../../apps/web/" + dir + "/", import.meta.url);
     if (dir === "dist-desktop" && !existsSync(root)) continue;
     expect(existsSync(new URL("home", root))).toBe(false);
-    expect(readFileSync(new URL("index.html", root), "utf8")).not.toContain("home/entry.js");
+    expect(readFileSync(new URL("index.html", root), "utf8")).not.toContain("/home/entry");
   }
 });
 for (const signedIn of [true, false]) {
   test(
     signedIn
-      ? "The account session opens My computers without a home flash"
+      ? "The account session opens first use without a home flash"
       : "Expired credentials return to sign-in once",
     async ({ page }) => {
       await page.addInitScript(() => {
@@ -139,10 +145,18 @@ for (const signedIn of [true, false]) {
       await page.route("**/v1/account/environments", (route) =>
         route.fulfill({ json: { quota: 3, environments: [] } }),
       );
+      await page.route("**/v1/workspaces", (route) => route.fulfill({ json: [] }));
       await page.goto(site);
-      if (signedIn)
-        await expect(page.getByText("My computers", { exact: true }).first()).toBeVisible();
-      else {
+      if (signedIn) {
+        await expect(page.getByRole("heading", { name: "Put your agents to work" })).toBeVisible();
+        await expect(page.getByRole("link", { name: "Get Sigo for Mac" })).toHaveAttribute(
+          "href",
+          "https://sigo.sh/download/mac",
+        );
+        await expect(page.getByText("sigo computer link --device-code")).toBeVisible();
+        const sidebar = page.getByRole("complementary", { name: "Sidebar" });
+        await expect(sidebar.getByRole("button", { name: /New Bot|New Space/ })).toHaveCount(0);
+      } else {
         await expect(page).toHaveURL(/\/login/);
         expect(
           await page.evaluate(() => localStorage.getItem("sigo-account:https://api.sigo.sh")),
@@ -154,6 +168,48 @@ for (const signedIn of [true, false]) {
     },
   );
 }
+test("A browser keeps the files of the site, and never the page or the release probe", async ({
+  request,
+}) => {
+  const origin = await host.ready;
+  const page = await (await request.get(origin)).text();
+  const files = [
+    ...page.matchAll(
+      /(?:href|src)="(\/(?:assets|home)\/[^"]+\.(?:js|css)|\/appearance-boot\.js)"/g,
+    ),
+  ];
+  expect(files.length).toBeGreaterThan(20);
+  const caching = async (path: string) =>
+    (await request.get(origin + path)).headers()["cache-control"];
+  for (const path of new Set(files.map(([, path]) => path ?? "")))
+    expect(await caching(path), path).toBe("public, max-age=60, stale-while-revalidate=31536000");
+  expect(await caching("/")).toBe("public, max-age=0, must-revalidate");
+  expect(await caching("/version.json")).toBe("no-store");
+});
+
+test("The workbench opens in its own color while its files are on their way", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.addInitScript(() =>
+    localStorage.setItem("sigo:appearance", JSON.stringify({ theme: "dark" })),
+  );
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  for (const late of ["**/home/home-*.css", "**/assets/*.css"])
+    await page.route(late, async (route) => {
+      await held;
+      await route.fallback();
+    });
+  const ground = () =>
+    page.evaluate(() => getComputedStyle(document.documentElement).backgroundColor);
+  await page.goto(site + "?workspaces=a", { waitUntil: "commit" });
+  await expect.poll(ground).toBe("rgb(11, 11, 14)");
+  release();
+  await expect(page.locator("#root")).toBeAttached();
+  expect(await ground()).toBe("rgb(11, 11, 14)");
+});
+
 test("Deep links, account routes and Desktop keep the SPA shell", async ({ page }) => {
   for (const path of [
     "?workspaces=a",

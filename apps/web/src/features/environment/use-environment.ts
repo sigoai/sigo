@@ -240,23 +240,30 @@ export function environmentQuery(
   });
 }
 
-/** Reconnect and disconnect actions for this computer: mutation state belongs to the initiating page and resets when switching computers. */
-export function useEnvironmentActions(view: "terminals" | "devices") {
+/** Retry only after an explicit reconnect, including a new request following a refusal. */
+export function useEnvironmentReconnect(computer: EnvironmentClient) {
   const client = useQueryClient();
   const router = useRouter();
-  const { client: computer } = useEnvironmentContext();
   const identity = environmentKey(computer.target);
-  const queryKey = environmentViewKey(identity, view);
-  const authorize = useMutation({
+  return useMutation({
     mutationFn: () => reconnectRemoteEnvironment(computer),
     onSuccess: async (authorized) => {
       clearEnvironmentSignedOut(authorized);
       await router.invalidate();
       client.removeQueries({ queryKey: environmentViewKey(identity, "terminals") });
       await reconnectEnvironmentProjection(authorized, { force: true });
-      await client.invalidateQueries({ queryKey });
+      // Sign-out also caches a disconnected device list, even when Settings is closed.
+      await client.invalidateQueries({ queryKey: environmentViewKey(identity, "devices") });
     },
   });
+}
+
+/** Reconnect and disconnect actions for this computer: mutation state belongs to the initiating page and resets when switching computers. */
+function useEnvironmentActions() {
+  const client = useQueryClient();
+  const { client: computer } = useEnvironmentContext();
+  const identity = environmentKey(computer.target);
+  const authorize = useEnvironmentReconnect(computer);
   const logout = useMutation({
     mutationFn: async () => {
       try {
@@ -282,5 +289,5 @@ export function useEnvironmentActions(view: "terminals" | "devices") {
 }
 
 export function useEnvironment(view: "terminals" | "devices", enabled = true) {
-  return { environment: useEnvironmentQuery(view, enabled), ...useEnvironmentActions(view) };
+  return { environment: useEnvironmentQuery(view, enabled), ...useEnvironmentActions() };
 }

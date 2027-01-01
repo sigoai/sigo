@@ -10,7 +10,6 @@ import {
   SettingsRow,
   Switch,
 } from "../../ui/index.ts";
-import { DeviceIcon, KIND_LABELS, NOTICE_CLASS } from "./device-views.tsx";
 
 // "Ask before a new device connects": request notices and the toggle on a Trusted device (showRequest branch and
 // bottom switch of DeskDevices), plus the pending-approval screen on the new device (Web counterpart of IOSStateApproval).
@@ -66,40 +65,6 @@ export function ApprovalRequests({
           />
         </div>
       ))}
-    </div>
-  );
-}
-
-/** Single "X requests access" notice (DeskDevices showRequest): bare device icon in `status-attention`, monospace verification code. */
-export function ApprovalBanner({
-  request,
-  now,
-  pending,
-  onApprove,
-  onDeny,
-}: {
-  request: PendingApproval;
-  now: number;
-  pending: boolean;
-  onApprove: (request: PendingApproval) => void;
-  onDeny: (request: PendingApproval) => void;
-}) {
-  const name = request.name ?? "Unnamed device";
-  const kind = request.kind ? KIND_LABELS[request.kind].toLowerCase() : "device";
-  return (
-    <div role="status" className={NOTICE_CLASS}>
-      <span className="flex flex-none text-status-attention">
-        <DeviceIcon kind={request.kind} />
-      </span>
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="font-semibold text-fg">{name} requests access</span>
-        <span className="text-label text-fg-subtle">
-          Check the code on the {kind}:{" "}
-          <span className="font-mono tracking-wider text-fg">{request.code}</span> · expires in{" "}
-          {minutesLeft(request.expiresAt, now)} min
-        </span>
-      </span>
-      <ApprovalButtons request={request} pending={pending} onApprove={onApprove} onDeny={onDeny} />
     </div>
   );
 }
@@ -249,7 +214,7 @@ export function WaitingForApproval({
       <ol className="m-0 flex list-none flex-col gap-2 p-0 text-body">
         <li className="flex gap-2">
           <span className="text-fg-muted">1</span>
-          <span>Sigo there shows "{deviceName} requests access" with a code.</span>
+          <span>Sigo there shows "{deviceName} wants to connect" with a code.</span>
         </li>
         <li className="flex gap-2">
           <span className="text-fg-muted">2</span>

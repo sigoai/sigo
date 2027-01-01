@@ -89,6 +89,13 @@ test("账号设备经代签 grant 接入一次，之后凭设备钥读取隔离 
     await page.getByRole("button", { name: "Reconnect" }).click();
     await expect(connectedSurface).toBeVisible({ timeout: 15_000 });
     expect(grants).toBe(1);
+
+    // Reopening Devices immediately must read the new session, even while the old result is fresh.
+    await openSettings(page);
+    await settings.getByRole("link", { name: "Devices" }).click();
+    await settings.getByRole("listitem").getByRole("button").click();
+    await expect(settings.getByText("This browser", { exact: true })).toBeVisible();
+    await expect(settings.getByText(/^Signed out of /)).toHaveCount(0);
   } finally {
     await cleanUp(
       () => other?.close(),
