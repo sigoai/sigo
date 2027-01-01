@@ -1,6 +1,7 @@
 import { fenced } from "@sigo/collab/room";
 import type { CollabAdmissionResult, CollabRoomIdentity } from "@sigo/collab/room";
 import {
+  parseCollabRoomId,
   COLLAB_ATTACHMENT_SWEEP_INTERVAL_MS,
   extractWorkspaceAttachmentIds,
   formatCollabRoomObjectName,
@@ -144,6 +145,10 @@ export abstract class WorkspaceStoreWithBodies extends WorkspaceStoreWithExplain
     readonly generation?: number | undefined;
   }): Promise<void> {
     await this.ensureMigrated();
+    const parsed = parseCollabRoomId(input.roomId);
+    if (!parsed || parsed.entityType !== input.entityType || parsed.entityId !== input.entityId) {
+      throw new Error("Invalid collaboration room.");
+    }
     this.kernel.registerRoom(input);
   }
 
@@ -259,6 +264,7 @@ export abstract class WorkspaceStoreWithBodies extends WorkspaceStoreWithExplain
   ) {
     await this.ensureReady(workspaceId);
     const applied = await this.kernel.applyEntityBodySnapshot(input);
+    if (!applied) return { applied, anchors: [] };
     const attachmentIds =
       input.attachmentIds ?? extractWorkspaceAttachmentIds(input.markdown, workspaceId);
     this.attachmentRefs.syncEntityAttachmentRefs({

@@ -445,7 +445,6 @@ export {
   extractWorkspaceAttachmentIds,
   formatCollabRoomObjectName,
   formatDocumentBodyRoomId,
-  formatProjectBriefRoomId,
   formatTaskDescriptionRoomId,
   getCollabSizeStatus,
   isInlineAttachmentType,

@@ -19,7 +19,7 @@ import {
 // Project row reads and change/event emission shared by the Project mutations and lifecycle hooks.
 
 export const projectColumns = `
-  id, short_id AS shortId, name, summary, icon, color, brief_markdown AS briefMarkdown,
+  id, short_id AS shortId, name, summary, icon, color,
   status, lead_account_id AS leadAccountId, target_date AS targetDate, repositories,
   created_by AS createdBy, created_at AS createdAt, updated_at AS updatedAt,
   started_at AS startedAt, closed_at AS closedAt, deleted_at AS deletedAt,

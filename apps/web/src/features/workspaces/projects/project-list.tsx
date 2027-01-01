@@ -110,7 +110,7 @@ export function ProjectList({
       <EmptyPage
         art="folder"
         title="What are you working toward?"
-        detail="A Project gathers the Tasks for one goal, with a brief Bots read first."
+        detail="A Project brings together the outcomes and Tasks for one goal."
       >
         {onNew && (
           <Button type="button" variant="primary" onClick={onNew} data-new-project>

@@ -1,11 +1,12 @@
-import { taskRowSchema } from "@sigo/tasks/contract";
+import { taskRowSchema, taskContextSchema } from "@sigo/tasks/contract";
 import {
   PROJECTS_COLLECTION,
   PROJECT_EVENTS_COLLECTION,
   projectMutationResultSchema,
   projectEventSchema,
+  workspaceProjectSchema,
 } from "@sigo/workspaces/contract";
-import type { SyncContractStep } from "@sigo/workspaces/server";
+import { WorkspaceStoreError, type SyncContractStep } from "@sigo/workspaces/server";
 import { z } from "zod";
 
 import { taskExample } from "./workspace-sync-step-v7.ts";
@@ -82,7 +83,6 @@ const { project } = projectMutationResultSchema.parse({
     summary: "",
     icon: null,
     color: "tile-1",
-    briefMarkdown: "",
     status: "planned",
     leadAccountId: "ada",
     targetDate: null,
@@ -97,13 +97,41 @@ const { project } = projectMutationResultSchema.parse({
     deletedByName: null,
   },
 });
-function projectMutation(payload: { id: string; name?: string; status?: "backlog" }) {
+function olderProject(raw: unknown) {
+  return { ...workspaceProjectSchema.parse(raw), briefMarkdown: "" };
+}
+
+function olderContext(raw: unknown) {
+  const context = taskContextSchema.parse(raw);
+  return {
+    ...context,
+    task: olderTask(context.task),
+    project: context.project && { ...context.project, briefMarkdown: "" },
+  };
+}
+
+function projectMutation(payload: {
+  id: string;
+  name?: string;
+  status?: "backlog";
+  briefMarkdown?: "";
+}) {
   return {
     toNewer: (input: unknown) => {
-      const parsed = z.looseObject({ status: z.literal("backlog") }).safeParse(input);
-      return parsed.success ? { ...parsed.data, status: "planned" } : input;
+      const parsed = z.looseObject({ briefMarkdown: z.string().optional() }).safeParse(input);
+      if (!parsed.success) return input;
+      const { briefMarkdown, ...fields } = parsed.data;
+      if (briefMarkdown) {
+        throw new WorkspaceStoreError(
+          "INVALID_MUTATION",
+          "Update Sigo and save the Project brief as a Document.",
+        );
+      }
+      return fields.status === "backlog" ? { ...fields, status: "planned" } : fields;
     },
-    resultToOlder: (result: unknown) => result,
+    resultToOlder: (result: unknown) => ({
+      project: olderProject(projectMutationResultSchema.parse(result).project),
+    }),
     examples: [{ payload, result: { project } }] as const,
   };
 }
@@ -114,7 +142,7 @@ export const PROJECT_OUTCOMES_STEP: SyncContractStep = {
   collections: {
     tasks: { toOlder: olderTask, examples: [task] },
     // Every current Project status is also valid in v8.
-    [PROJECTS_COLLECTION]: { toOlder: (row) => row, examples: [project] },
+    [PROJECTS_COLLECTION]: { toOlder: olderProject, examples: [project] },
     [PROJECT_EVENTS_COLLECTION]: {
       toOlder: (raw) => {
         const row = projectEventSchema.parse(raw);
@@ -130,13 +158,13 @@ export const PROJECT_OUTCOMES_STEP: SyncContractStep = {
   },
   queries: {
     "tasks.getContext": {
-      resultToOlder: olderResult,
+      resultToOlder: olderContext,
       examples: [
         {
           task,
           status: null,
           commentThreads: [],
-          project: null,
+          project: { id: event.projectId, defaultRepository: null },
           contentTrust: "untrusted",
           unread: null,
         },
@@ -147,6 +175,7 @@ export const PROJECT_OUTCOMES_STEP: SyncContractStep = {
     "projects.create": projectMutation({
       id: event.projectId,
       name: "Payments",
+      briefMarkdown: "",
       status: "backlog",
     }),
     "projects.update": projectMutation({ id: event.projectId, status: "backlog" }),

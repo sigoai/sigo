@@ -103,7 +103,6 @@ test("Documents mention picker, live mention chips, deleted states, Backlinks, a
         name: "Safari checkout",
         summary: "Safari checkout rollout",
         status: "in_progress",
-        briefMarkdown: "Brief:",
       },
     });
     const project = workspaceProjectSchema.parse(

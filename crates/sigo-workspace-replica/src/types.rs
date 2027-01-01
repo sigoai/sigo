@@ -907,7 +907,6 @@ impl From<TaskRow> for TaskListRow {
 #[serde(rename_all = "camelCase")]
 pub struct TaskProjectContext {
     pub id: ProjectId,
-    pub brief_markdown: String,
     pub default_repository: Option<String>,
 }
 
@@ -915,8 +914,6 @@ pub struct TaskProjectContext {
 #[serde(rename_all = "camelCase")]
 pub struct StoredProjectProjection {
     pub id: ProjectId,
-    #[serde(default)]
-    pub brief_markdown: String,
     #[serde(default)]
     pub repositories: Vec<String>,
     #[serde(default)]
@@ -930,7 +927,6 @@ impl StoredProjectProjection {
         }
         Some(TaskProjectContext {
             id: self.id,
-            brief_markdown: self.brief_markdown,
             default_repository: self.repositories.into_iter().next(),
         })
     }

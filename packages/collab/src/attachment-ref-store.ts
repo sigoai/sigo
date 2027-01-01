@@ -162,7 +162,7 @@ export class CollabAttachmentRefStore {
 
   /**
    * Weekly mark-and-sweep (ADR-0069): collects every attachment ID referenced by live bodies
-   * (`document_contents`, `tasks`, `projects`, `collab_attachment_entity_refs`) and retained
+   * (`document_contents`, `tasks`, `collab_attachment_entity_refs`) and retained
    * `collab_revisions` (inline + R2 overflow). Newly uploaded attachments within the upload grace
    * period are never marked unreferenced; attachments unreferenced for >= 30 days are deleted from R2.
    */
@@ -364,7 +364,7 @@ export class CollabAttachmentRefStore {
       executor
         .all(
           `SELECT name FROM sqlite_master
-           WHERE type = 'table' AND name IN ('document_contents', 'tasks', 'projects', 'collab_revisions')`,
+           WHERE type = 'table' AND name IN ('document_contents', 'tasks', 'collab_revisions')`,
         )
         .map((raw) => tableNameRowSchema.parse(raw).name),
     );
@@ -383,14 +383,6 @@ export class CollabAttachmentRefStore {
         addFromText(markdownRowSchema.parse(raw).markdown);
       }
     }
-    if (existingTables.has("projects")) {
-      for (const raw of executor.all(
-        "SELECT brief_markdown AS markdown FROM projects WHERE brief_markdown LIKE '%/attachments/%'",
-      )) {
-        addFromText(markdownRowSchema.parse(raw).markdown);
-      }
-    }
-
     if (existingTables.has("collab_revisions")) {
       for (const raw of executor.all(
         "SELECT body_json FROM collab_revisions WHERE body_json IS NOT NULL AND body_json LIKE '%/attachments/%'",

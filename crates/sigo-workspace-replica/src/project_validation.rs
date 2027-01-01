@@ -10,7 +10,7 @@ use url::Url;
 use crate::comments::is_agent_name;
 use crate::mutations::ReplicaValidationError;
 use crate::projects::{
-    CREATE_PROJECT_MUTATION, DELETE_PROJECT_MUTATION, MAX_PROJECT_BRIEF_BYTES,
+    CREATE_PROJECT_MUTATION, DELETE_PROJECT_MUTATION,
     MAX_PROJECT_REPOSITORIES, PROJECT_RESTORE_WINDOW_MS, ProjectStatus, ProjectUpdateFields,
     RESTORE_PROJECT_MUTATION, UPDATE_PROJECT_MUTATION, WorkspaceProject,
 };
@@ -341,7 +341,6 @@ pub fn normalize_create_project_payload(payload: &Value) -> Result<Value, Replic
                 | "leadAccountId"
                 | "targetDate"
                 | "repositories"
-                | "briefMarkdown"
         ) {
             return Err(ReplicaValidationError::UnexpectedField(key.clone()));
         }
@@ -363,16 +362,6 @@ pub fn normalize_create_project_payload(payload: &Value) -> Result<Value, Replic
     out.insert("name".to_owned(), Value::String(name));
 
     normalize_optional_project_fields(obj, &mut out)?;
-
-    if let Some(brief_val) = obj.get("briefMarkdown") {
-        let brief = brief_val.as_str().ok_or(ReplicaValidationError::Rule(
-            "briefMarkdown must be a string",
-        ))?;
-        if brief.len() > MAX_PROJECT_BRIEF_BYTES {
-            return Err(ReplicaValidationError::Rule("briefMarkdown exceeds 512 KB"));
-        }
-        out.insert("briefMarkdown".to_owned(), Value::String(brief.to_owned()));
-    }
 
     if let Some(via) = project_agent(obj)? {
         out.insert("via".to_owned(), via.clone());
@@ -583,11 +572,6 @@ pub fn create_workspace_project_from_payload(
         .and_then(Value::as_str)
         .unwrap_or("tile-1")
         .to_owned();
-    let brief_markdown = obj
-        .get("briefMarkdown")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_owned();
     let status = obj
         .get("status")
         .and_then(Value::as_str)
@@ -620,7 +604,6 @@ pub fn create_workspace_project_from_payload(
         summary,
         icon,
         color,
-        brief_markdown,
         status,
         lead_account_id,
         target_date,

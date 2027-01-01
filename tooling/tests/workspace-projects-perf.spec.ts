@@ -105,7 +105,7 @@ async function seed(fixture: ProjectAcceptance) {
       payload: {
         id: index === 0 ? projectId : crypto.randomUUID(),
         name: index === 0 ? projectName : `Seed project ${index}`,
-        ...(index === 0 && { briefMarkdown: searchToken }),
+        ...(index === 0 && { summary: searchToken }),
         status: index % 2 === 0 ? "planned" : "paused",
       },
     });

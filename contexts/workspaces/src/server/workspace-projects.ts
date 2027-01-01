@@ -22,7 +22,11 @@ import {
 } from "../project-outcome-contract.ts";
 import { PROJECTS_SYNC_CONTRACT } from "../project-sync-contract.ts";
 import { clearProjectLead, purgeExpiredProjects } from "./workspace-project-lifecycle.ts";
-import { publishPlannedProjects } from "./workspace-project-migration.ts";
+import {
+  publishPlannedProjects,
+  moveProjectBodies,
+  type ImportDocument,
+} from "./workspace-project-migration.ts";
 import {
   handleCreateProject,
   handleProjectLifecycle,
@@ -30,9 +34,7 @@ import {
 } from "./workspace-project-mutations.ts";
 import { addOutcome, changeOutcome, readProjectOutcomes } from "./workspace-project-outcomes.ts";
 import {
-  emitProject,
   projectColumns,
-  readProject,
   readProjectEvents,
   readProjects,
   readStoredProject,
@@ -48,7 +50,9 @@ export {
 } from "./workspace-project-rows.ts";
 export { persistProjectUpdate, startProjectForTask } from "./workspace-project-mutations.ts";
 
-export function createProjectsWorkspaceModule(): WorkspaceContentModule {
+export function createProjectsWorkspaceModule(
+  importDocument?: ImportDocument,
+): WorkspaceContentModule {
   return {
     name: "projects",
     syncContract: PROJECTS_SYNC_CONTRACT,
@@ -202,6 +206,11 @@ export function createProjectsWorkspaceModule(): WorkspaceContentModule {
           name: "add_outcome_note",
           sql: "ALTER TABLE project_outcomes ADD COLUMN note TEXT",
         },
+        {
+          version: 10,
+          name: "move_project_bodies_to_documents",
+          sql: (tx) => moveProjectBodies(tx, importDocument),
+        },
       ],
     },
     mutations: {
@@ -231,32 +240,6 @@ export function createProjectsWorkspaceModule(): WorkspaceContentModule {
       { collection: PROJECTS_COLLECTION, items: readProjects(tx) },
       { collection: PROJECT_OUTCOMES_COLLECTION, items: readProjectOutcomes(tx) },
       { collection: PROJECT_EVENTS_COLLECTION, items: readProjectEvents(tx) },
-    ],
-    bodyAdapters: [
-      {
-        entityType: "project",
-        getBodyState(tx, id, kind) {
-          const project = kind === "brief" ? readProject(tx, id) : null;
-          return {
-            exists: project !== null,
-            deleted: project !== null && project.deletedAt !== null,
-            seedMarkdown: project?.briefMarkdown || null,
-          };
-        },
-        applyBodyMarkdownSnapshot(ctx, { entityId, bodyKind, markdown }) {
-          if (bodyKind !== "brief") return;
-          const project = readProject(ctx.tx, entityId);
-          if (!project || project.deletedAt !== null || project.briefMarkdown === markdown) return;
-          const updated = { ...project, briefMarkdown: markdown, updatedAt: ctx.now };
-          ctx.tx.run(
-            "UPDATE projects SET brief_markdown = ?, updated_at = ? WHERE id = ?",
-            updated.briefMarkdown,
-            updated.updatedAt,
-            updated.id,
-          );
-          emitProject(ctx, updated);
-        },
-      },
     ],
     onAlarm: purgeExpiredProjects,
     hooks: {

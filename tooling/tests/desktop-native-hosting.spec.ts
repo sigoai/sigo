@@ -753,7 +753,7 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
                 const tx = db.transaction("updates", "readwrite");
                 tx.objectStore("updates").put(
                   new Uint8Array([1, 0, 6, 1, 83, 73, 71, 79]),
-                  "project-brief-state",
+                  "document-body-state",
                 );
                 tx.oncomplete = () => { db.close(); resolve(undefined); };
                 tx.onerror = () => reject(tx.error);
@@ -808,7 +808,7 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
               req.onsuccess = () => {
                 const db = req.result;
                 const tx = db.transaction("updates", "readonly");
-                const getReq = tx.objectStore("updates").get("project-brief-state");
+                const getReq = tx.objectStore("updates").get("document-body-state");
                 getReq.onsuccess = () => {
                   const arr = getReq.result ? Array.from(getReq.result) : [];
                   db.close();

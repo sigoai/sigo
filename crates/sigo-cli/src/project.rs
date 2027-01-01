@@ -522,13 +522,6 @@ pub async fn run_view(
         .await;
     }
 
-    let brief = project
-        .brief_markdown
-        .split('\n')
-        .map(sanitize_display)
-        .collect::<Vec<_>>()
-        .join("\n");
-
     let mut lines = Vec::new();
     lines.push(project_line(project));
     lines.push(workspace_role_text(&result.workspace).to_owned());
@@ -576,9 +569,6 @@ pub async fn run_view(
         if let Some(note) = &outcome.note {
             lines.push(format!("  {}", sanitize_display(note)));
         }
-    }
-    if !brief.is_empty() {
-        lines.push(format!("\n{brief}\n"));
     }
     lines.push(cache_text(result.cache));
 

@@ -1,4 +1,8 @@
-import { parseCollabRoomId, extractWorkspaceAttachmentIds } from "@sigo/collab/schema";
+import {
+  parseCollabRoomId,
+  extractWorkspaceAttachmentIds,
+  formatDocumentBodyRoomId,
+} from "@sigo/collab/schema";
 import { writeEntityAttachmentRefs } from "@sigo/collab/server";
 import {
   readDocumentCommentAnchors,
@@ -100,30 +104,41 @@ export async function rebuildStore(
       throw new Error("Candidate already imported");
     return { ...candidate, ...previous };
   }
-  await importTables(ctx.storage, migrations, point.tables, read);
   const sql = ctx.storage.sql;
+  const rooms = new Map(point.rooms.map((r) => [r.roomId, r]));
+  if (rooms.size !== point.rooms.length) throw new Error("Duplicate recovery room");
+  const { previousDocumentIds, prepare } = recoveryProjectBodies(
+    sql,
+    rooms,
+    env.COLLAB_ROOM,
+    bindingId,
+    frozen,
+    read,
+  );
+  await importTables(ctx.storage, migrations, point.tables, read, undefined, prepare);
   if (
     sql.exec("SELECT value FROM ws_meta WHERE key='workspace_id'").one().value !== point.workspaceId
   )
     throw new Error("Invalid Workspace identity");
   const inventory = sql
     .exec(`SELECT 'task-description:'||id room,description_markdown seed FROM tasks
- UNION ALL SELECT 'project-brief:'||id,brief_markdown FROM projects
- UNION ALL SELECT 'document-body:'||id,'' FROM documents`)
+ UNION ALL SELECT 'document-body:'||d.id,coalesce(c.markdown,'') FROM documents d LEFT JOIN document_contents c ON document_id=d.id`)
     .toArray();
-  const rooms = new Map(point.rooms.map((r) => [r.roomId, r]));
+  for (const row of sql.exec("SELECT id FROM documents").toArray()) {
+    const id = z.string().parse(row.id);
+    if (previousDocumentIds.has(id)) continue;
+    const roomId = formatDocumentBodyRoomId(id);
+    rooms.set(roomId, { roomId, state: "uninitialized" });
+  }
   const registry = new Map(
     sql
       .exec("SELECT * FROM ws_rooms")
       .toArray()
       .map((r) => [r.room_id, r]),
   );
-  if (inventory.length !== rooms.size || rooms.size !== point.rooms.length)
-    throw new Error("Missing recovery room");
+  if (inventory.length !== rooms.size) throw new Error("Missing recovery room");
   sql.exec("DELETE FROM document_backlinks");
-  sql.exec(
-    "DELETE FROM collab_attachment_entity_refs WHERE entity_type IN ('task','project','document')",
-  );
+  sql.exec("DELETE FROM collab_attachment_entity_refs WHERE entity_type IN ('task','document')");
   for (const row of inventory) {
     const roomId = z.string().parse(row.room);
     const parsed = parseCollabRoomId(roomId);
@@ -158,8 +173,6 @@ export async function rebuildStore(
       mentions = body.mentions;
       if (entityType === "task")
         sql.exec("UPDATE tasks SET description_markdown=? WHERE id=?", markdown, entityId);
-      if (entityType === "project")
-        sql.exec("UPDATE projects SET brief_markdown=? WHERE id=?", markdown, entityId);
       if (entityType === "document") {
         sql.exec(
           "UPDATE documents SET title=? WHERE id=?",
@@ -236,4 +249,61 @@ export async function rebuildStore(
   };
   await ctx.storage.put("verified-candidate", result);
   return { ...candidate, ...result };
+}
+
+/** A point keeps the original room inventory until the Project migration creates the Documents. */
+function recoveryProjectBodies(
+  sql: SqlStorage,
+  rooms: Map<string, RebuildPoint["rooms"][number]>,
+  collab: NonNullable<WorkspaceStoreBindings["COLLAB_ROOM"]>,
+  bindingId: string,
+  frozen: WorkspaceRoute,
+  read: ReadPage,
+) {
+  const previousDocumentIds = new Set<string>();
+  const prepare = async () => {
+    for (const row of sql.exec("SELECT id FROM documents").toArray()) {
+      previousDocumentIds.add(z.string().parse(row.id));
+    }
+    if (
+      !sql.exec("SELECT 1 FROM pragma_table_info('projects') WHERE name='brief_markdown'").toArray()
+        .length
+    )
+      return;
+    for (const row of sql.exec("SELECT id FROM projects").toArray()) {
+      const projectId = z.uuid().parse(row.id);
+      const roomId = "project-brief:" + projectId;
+      const room = rooms.get(roomId);
+      const entry = sql.exec("SELECT * FROM ws_rooms WHERE room_id=?", roomId).toArray()[0];
+      if (!room) throw new Error("Missing recovery room");
+      rooms.delete(roomId);
+      if (room.state === "uninitialized") {
+        if (entry) throw new Error("Missing registered room");
+        continue;
+      }
+      if (
+        !entry ||
+        entry.entity_type !== "project" ||
+        entry.entity_id !== projectId ||
+        entry.generation !== room.generation ||
+        entry.is_open !== Number(room.state === "open")
+      )
+        throw new Error("Inconsistent recovery room");
+      // Read the pinned Yjs state before the migration consumes the stored body. The recovery
+      // scratch room is isolated from both the original binding and the new Document.
+      const scratch = formatDocumentBodyRoomId(crypto.randomUUID());
+      const body = await collab
+        .getByName(bindingId + "/" + scratch)
+        .importRecoveryRoom(
+          frozen,
+          { ...room, roomId: scratch },
+          (name, offset) => read(name, offset, roomId),
+          [],
+          true,
+        );
+      sql.exec("UPDATE projects SET brief_markdown=? WHERE id=?", body.markdown, projectId);
+      sql.exec("DELETE FROM ws_rooms WHERE room_id=?", roomId);
+    }
+  };
+  return { previousDocumentIds, prepare };
 }

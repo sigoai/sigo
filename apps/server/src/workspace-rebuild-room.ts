@@ -113,6 +113,7 @@ export abstract class RecoverableCollabRoom extends BaseCollabRoom<CollabRoomBin
     room: RebuildRoom,
     read: ReadPage,
     anchors: { id: string; anchor: DocumentCommentPosition }[],
+    temporary = false,
   ) {
     const candidate = await candidateFor(this.roomEnv.WORKSPACE_GRANTS, frozen);
     if (this.ctx.id.name !== candidate.bindingId + "/" + room.roomId)
@@ -131,7 +132,12 @@ export abstract class RecoverableCollabRoom extends BaseCollabRoom<CollabRoomBin
         },
       );
       if (route?.bindingId !== candidate.bindingId) throw new Error("Room import revoked");
-      return await rebuildRoom(this.ctx.storage, this.collabStorage, room, read, anchors);
+      const result = await rebuildRoom(this.ctx.storage, this.collabStorage, room, read, anchors);
+      if (temporary) {
+        await this.ctx.storage.deleteAll();
+        this.collabStorage.resetMigrationFlag();
+      }
+      return result;
     } finally {
       this.importing = false;
     }

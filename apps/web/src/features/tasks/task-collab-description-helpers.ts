@@ -2,7 +2,6 @@ import type { CollabAwarenessUser, CollabDocumentSession } from "@sigo/collab/cl
 import type { Editor } from "@tiptap/core";
 
 export interface CollabTiptapSurfaceProps {
-  readonly isBrief: boolean;
   readonly onConvertSelection?:
     | ((selection: readonly import("@sigo/collab/schema").SelectedDescriptionEntry[]) => void)
     | undefined;
@@ -22,13 +21,11 @@ export interface CollabTiptapSurfaceProps {
   readonly focusRestoreKey?: string | undefined;
 }
 
-export function sizeLimitWarningFor(isBrief: boolean): string {
-  const label = isBrief ? "Brief" : "Description";
-  return `${label} reached the 512 KB limit. Remove some content before adding more.`;
+export function sizeLimitWarningFor(): string {
+  return `Description reached the 512 KB limit. Remove some content before adding more.`;
 }
 
-export function taskDescriptionPlaceholder(isBrief: boolean, readOnly: boolean): string {
-  if (isBrief) return "Write a brief... type / for blocks";
+export function taskDescriptionPlaceholder(readOnly: boolean): string {
   return readOnly
     ? "No description yet."
     : "Add description... type / for blocks or - [ ] for a checklist";

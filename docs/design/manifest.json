@@ -13218,7 +13218,7 @@
             "state": "mention",
             "platform": "desktop"
           },
-          "what": "Mention picker renders People, Tasks, Documents, and Projects groups with live filtering, keyboard navigation, and live inline chips across Documents, Task descriptions, and Project briefs; surrounding Document header omits M2 History and Comments controls",
+          "what": "Mention picker renders People, Tasks, Documents, and Projects groups with live filtering, keyboard navigation, and live inline chips across Documents and Task descriptions; surrounding Document header omits M2 History and Comments controls",
           "reason": "History and Comments land in M2.",
           "ticket": "SIGO-799"
         }
@@ -13242,7 +13242,7 @@
             "state": "mention",
             "platform": "web"
           },
-          "what": "Mention picker renders People, Tasks, Documents, and Projects groups with live filtering, keyboard navigation, and live inline chips across Documents, Task descriptions, and Project briefs; surrounding Document header omits M2 History and Comments controls",
+          "what": "Mention picker renders People, Tasks, Documents, and Projects groups with live filtering, keyboard navigation, and live inline chips across Documents and Task descriptions; surrounding Document header omits M2 History and Comments controls",
           "reason": "History and Comments land in M2.",
           "ticket": "SIGO-799"
         }
@@ -13266,9 +13266,9 @@
             "state": "backlinks",
             "platform": "desktop"
           },
-          "what": "Backlinks section lists live mentioning Documents, Tasks, and Projects with excerpts, kind labels, click navigation, and immediate soft-delete filtering; surrounding Document header omits M2 History and Comments controls",
-          "reason": "History and Comments land in M2.",
-          "ticket": "SIGO-799"
+          "what": "Backlinks show Documents and Tasks with excerpts, kind labels, click navigation, and immediate soft-delete filtering. The board shows a Project row",
+          "reason": "Project text moved to Documents, which now appear as the source of those mentions (ADR-0131).",
+          "ticket": "SIGO-1621"
         }
       ]
     },
@@ -13290,9 +13290,9 @@
             "state": "backlinks",
             "platform": "web"
           },
-          "what": "Backlinks section lists live mentioning Documents, Tasks, and Projects with excerpts, kind labels, click navigation, and immediate soft-delete filtering; surrounding Document header omits M2 History and Comments controls",
-          "reason": "History and Comments land in M2.",
-          "ticket": "SIGO-799"
+          "what": "Backlinks show Documents and Tasks with excerpts, kind labels, click navigation, and immediate soft-delete filtering. The board shows a Project row",
+          "reason": "Project text moved to Documents, which now appear as the source of those mentions (ADR-0131).",
+          "ticket": "SIGO-1621"
         }
       ]
     },

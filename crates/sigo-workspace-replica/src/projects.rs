@@ -20,7 +20,6 @@ pub const RESTORE_PROJECT_MUTATION: &str = "projects.restore";
 
 /// 30 days in milliseconds (matches `PROJECT_RESTORE_WINDOW_MS`).
 pub const PROJECT_RESTORE_WINDOW_MS: i64 = 30 * 24 * 60 * 60 * 1000;
-pub const MAX_PROJECT_BRIEF_BYTES: usize = 512 * 1024;
 pub const MAX_PROJECT_REPOSITORIES: usize = 20;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -98,8 +97,6 @@ pub struct WorkspaceProject {
     pub icon: Option<String>,
     #[serde(default = "default_project_color")]
     pub color: String,
-    #[serde(default)]
-    pub brief_markdown: String,
     pub status: ProjectStatus,
     pub lead_account_id: Option<AccountId>,
     pub target_date: Option<String>,
@@ -135,7 +132,6 @@ impl WorkspaceProject {
         }
         Some(TaskProjectContext {
             id: self.id,
-            brief_markdown: self.brief_markdown,
             default_repository: self.repositories.into_iter().next(),
         })
     }
@@ -225,7 +221,6 @@ pub fn update_workspace_project(
             .color
             .clone()
             .unwrap_or_else(|| project.color.clone()),
-        brief_markdown: project.brief_markdown.clone(),
         status,
         lead_account_id: match &fields.lead_account_id {
             Some(v) => v.clone(),

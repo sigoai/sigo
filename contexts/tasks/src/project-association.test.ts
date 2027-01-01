@@ -91,7 +91,11 @@ it.each([6, 7])(
         type: DELETE_PROJECT_MUTATION,
         payload: { id: deletedId },
       });
-      // Recreate the earlier Project shape, including retained v9 deltas and a v8 receipt.
+      // Restore the old schema as well as its migration markers.
+      store.exec(`
+        ALTER TABLE project_outcomes DROP COLUMN note;
+        ALTER TABLE projects ADD COLUMN brief_markdown TEXT NOT NULL DEFAULT '';
+      `);
       store.run(
         "DELETE FROM schema_migrations WHERE namespace = 'projects' AND version > ?",
         version,

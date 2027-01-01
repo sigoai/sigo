@@ -26,7 +26,6 @@ export interface TaskRichDescriptionInputProps {
   readonly value: string;
   readonly onChange: (markdown: string) => void;
   readonly placeholder?: string | undefined;
-  readonly label?: "Description" | "Brief" | undefined;
   readonly autoFocus?: boolean | undefined;
   readonly workspaceId?: string | undefined;
   readonly serviceOrigin?: string | undefined;
@@ -39,7 +38,6 @@ export function TaskRichDescriptionInput({
   value,
   onChange,
   placeholder = "Add description... use - [ ] for what done looks like",
-  label = "Description",
   autoFocus = false,
   workspaceId,
   serviceOrigin = "",
@@ -141,8 +139,8 @@ export function TaskRichDescriptionInput({
       attributes: {
         role: "textbox",
         "aria-multiline": "true",
-        "aria-label": label,
-        "data-slot": label === "Brief" ? "new-project-brief-editor" : "new-task-description-editor",
+        "aria-label": "Description",
+        "data-slot": "new-task-description-editor",
       },
       handleKeyDown(_view, event) {
         if (mentionHandleRef.current?.handleKeyDown(event, editorRef.current)) {
@@ -200,7 +198,7 @@ export function TaskRichDescriptionInput({
       {slash.menuProps && <TaskSlashMenu {...slash.menuProps} position={{ top: 28, left: 0 }} />}
 
       <WorkspaceMentionPickerBridge
-        includeExplainers={label === "Description"}
+        includeExplainers
         editor={editor}
         containerRef={containerRef}
         readOnly={false}

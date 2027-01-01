@@ -74,11 +74,6 @@ const projectIconSchema = z
 const projectTargetDateSchema = z.iso.date();
 const projectTimeSchema: z.ZodNumber = z.number().int().nonnegative();
 const projectAccountIdSchema: z.ZodString = z.string().min(1).max(128);
-const projectBriefMarkdownSchema = z
-  .string()
-  .max(512 * 1024)
-  .refine((value) => new TextEncoder().encode(value).byteLength <= 512 * 1024);
-
 function projectShortId(id: string): string {
   return (id.slice(0, 8) + id.slice(9, 13)).toLowerCase();
 }
@@ -131,7 +126,6 @@ export type WorkspaceProject = {
   summary: string;
   icon: string | null;
   color: WorkspaceColor;
-  briefMarkdown: string;
   status: ProjectStatus;
   leadAccountId: string | null;
   targetDate: string | null;
@@ -154,7 +148,7 @@ type OptionalFields<T> = { [Key in keyof T]?: T[Key] | undefined };
 
 export type CreateProjectInput = ProjectAttribution &
   Pick<WorkspaceProject, "id" | "name"> &
-  OptionalFields<Omit<ProjectPatch, "name"> & Pick<WorkspaceProject, "briefMarkdown">>;
+  OptionalFields<Omit<ProjectPatch, "name">>;
 export type UpdateProjectInput = ProjectAttribution &
   Pick<WorkspaceProject, "id"> &
   OptionalFields<ProjectPatch>;
@@ -171,7 +165,6 @@ export function createWorkspaceProject(
     summary: input.summary ?? "",
     icon: input.icon ?? null,
     color: input.color ?? "tile-1",
-    briefMarkdown: input.briefMarkdown ?? "",
     status: input.status ?? "planned",
     leadAccountId: input.leadAccountId === undefined ? actorId : input.leadAccountId,
     targetDate: input.targetDate ?? null,
@@ -228,7 +221,6 @@ const projectRecordSchema = z.strictObject({
   shortId: projectShortIdSchema,
   name: projectNameSchema,
   ...projectFields,
-  briefMarkdown: z.string(),
   repositories: z.array(canonicalProjectRepositorySchema).max(20),
   createdBy: projectAccountIdSchema.nullable(),
   createdAt: projectTimeSchema,
@@ -249,7 +241,6 @@ export const workspaceProjectSchema: z.ZodType<WorkspaceProject> = projectRecord
   .extend({
     shortId: projectShortIdSchema.optional(),
     color: projectFields.color.default("tile-1"),
-    briefMarkdown: projectRecordSchema.shape.briefMarkdown.default(""),
     createdBy: projectRecordSchema.shape.createdBy.default(null),
     startedAt: projectRecordSchema.shape.startedAt.default(null),
     closedAt: projectRecordSchema.shape.closedAt.default(null),
@@ -305,7 +296,7 @@ export const createProjectInputSchema: z.ZodType<CreateProjectInput> = z.strictO
   id: z.uuid(),
   name: projectNameSchema,
   ...projectAttribution,
-  ...z.object({ ...projectFields, briefMarkdown: projectBriefMarkdownSchema }).partial().shape,
+  ...z.object(projectFields).partial().shape,
 });
 
 export const updateProjectInputSchema: z.ZodType<UpdateProjectInput> = z

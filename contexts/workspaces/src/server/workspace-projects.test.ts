@@ -149,7 +149,6 @@ it("syncs Project property history exactly once per mutation", async () => {
         name: "Payments",
         status: "planned",
         color: "tile-3",
-        briefMarkdown: "# Reconcile payments",
         leadAccountId: lead.accountId,
         targetDate: "2027-01-15",
         repositories: ["git@github.com:acme/pay.git"],
@@ -163,7 +162,6 @@ it("syncs Project property history exactly once per mutation", async () => {
         status: "planned",
         color: "tile-3",
         createdBy: owner.accountId,
-        briefMarkdown: "# Reconcile payments",
         startedAt: null,
         closedAt: null,
       },
@@ -410,7 +408,7 @@ it("syncs a Project tombstone, rejects edits, and restores it once for the lead 
   }
 });
 
-it("rejects a brief whose encoded room state exceeds the collaboration limit", async () => {
+it("rejects a removed Project field on creation", async () => {
   const store = openNodeSqliteStore(":memory:");
   try {
     const kernel = new WorkspaceStoreKernel({
@@ -422,17 +420,17 @@ it("rejects a brief whose encoded room state exceeds the collaboration limit", a
     await expect(
       kernel.executeMutation({
         accountId: owner.accountId,
-        mutationId: "oversized-brief",
+        mutationId: "removed-field",
         type: "projects.create",
         payload: {
           id: projectId,
-          name: "Oversized brief",
-          briefMarkdown: "x".repeat(512 * 1024),
+          name: "Payments",
+          briefMarkdown: "Notes",
         },
       }),
     ).rejects.toMatchObject({
       code: "INVALID_MUTATION",
-      message: "Project brief exceeds the 512 KB collaboration limit.",
+      message: "Invalid Project fields.",
     });
   } finally {
     store.close();

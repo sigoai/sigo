@@ -108,7 +108,6 @@ it("opens at the mention, reads only the shown boundary and retries the same rep
       task: { ...result.task, assignee: { ...result.task.assignee, badge: "new" } },
       project: {
         id: "a2502c1a-7653-45c2-a600-bfead39f6f02",
-        briefMarkdown: "",
         defaultRepository: null,
         color: "blue",
       },

@@ -771,7 +771,6 @@ async fn project_optimistic_lifecycle_progress_and_task_auto_start() {
             "summary": "Core settlement",
             "icon": null,
             "color": "tile-4",
-            "briefMarkdown": "# Brief",
             "status": "planned",
             "leadAccountId": "acct_1",
             "targetDate": null,

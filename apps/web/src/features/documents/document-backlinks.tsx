@@ -8,10 +8,6 @@ import {
   type TaskStatusColor,
 } from "@sigo/tasks/contract";
 import { useWorkspaceTasks, useWorkspaceTaskStatuses } from "@sigo/tasks/headless";
-import {
-  projectsCollectionDescriptor,
-  useWorkspaceSyncCollection,
-} from "@sigo/workspaces/headless";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
@@ -51,8 +47,6 @@ function kindLabel(sourceType: DocumentBacklinkItem["sourceType"]): string {
   switch (sourceType) {
     case "task":
       return "Task";
-    case "project":
-      return "Project";
     case "document":
       return "Document";
   }
@@ -79,7 +73,6 @@ function DocumentBacklinksLoaded({
   const docsQuery = useWorkspaceDocuments(ctx.session);
   const tasksQuery = useWorkspaceTasks(ctx.session);
   const statusesQuery = useWorkspaceTaskStatuses(ctx.session);
-  const projectsQuery = useWorkspaceSyncCollection(ctx.session, projectsCollectionDescriptor);
 
   const query = useQuery({
     queryKey: queryKeys.service(
@@ -111,23 +104,16 @@ function DocumentBacklinksLoaded({
   const docById = new Map(docsQuery.items.map((doc) => [doc.id, doc]));
   const taskById = new Map(tasksQuery.items.map((task) => [task.id, task]));
   const statusById = new Map(statusesQuery.items.map((status) => [status.id, status]));
-  const projectById = new Map(projectsQuery.items.map((project) => [project.id, project]));
 
   // Combine authoritative server rows with optimistic local replica visibility so soft-deleting
-  // a mentioning Document, Task, or Project hides it with zero latency.
+  // a mentioning Document or Task hides it with zero latency.
   const visibleItems = rawItems.filter((item) => {
     if (item.sourceType === "document") {
       if (!docsQuery.isReady) return true;
       const doc = docById.get(item.sourceId);
       return doc !== undefined && doc.deletedAt === null;
     }
-    if (item.sourceType === "task") {
-      if (!tasksQuery.isReady) return true;
-      return taskById.has(item.sourceId);
-    }
-    if (!projectsQuery.isReady) return true;
-    const project = projectById.get(item.sourceId);
-    return project !== undefined && project.deletedAt === null;
+    return !tasksQuery.isReady || taskById.has(item.sourceId);
   });
 
   if (visibleItems.length === 0) return null;
@@ -151,9 +137,6 @@ function DocumentBacklinksLoaded({
           const liveStatus = liveTask
             ? resolveTaskStatus(liveTask.statusId, statusById)
             : undefined;
-          const liveProject =
-            item.sourceType === "project" ? projectById.get(item.sourceId) : undefined;
-
           const displayTitle =
             item.sourceType === "task"
               ? liveTask
@@ -163,22 +146,13 @@ function DocumentBacklinksLoaded({
                 : item.taskKey
                   ? `${item.taskKey} ${item.title}`
                   : item.title
-              : item.sourceType === "project"
-                ? (liveProject?.name ?? item.title)
-                : displayDocumentTitle(liveDoc?.title ?? item.title);
+              : displayDocumentTitle(liveDoc?.title ?? item.title);
 
           function handleOpen() {
             if (!navigation) return;
             if (item.sourceType === "task") {
               const key = liveTask?.identifier ?? item.taskKey;
               if (key) navigation.openTask(key);
-              return;
-            }
-            if (item.sourceType === "project") {
-              const target =
-                liveProject ??
-                (item.shortId ? { shortId: item.shortId, name: item.title } : undefined);
-              if (target) navigation.openProject(target);
               return;
             }
             const target =
@@ -207,21 +181,6 @@ function DocumentBacklinksLoaded({
                   statuses={statusesQuery.items}
                   className="size-4"
                 />
-              ) : item.sourceType === "project" ? (
-                <svg
-                  width="16"
-                  height="16"
-                  viewBox="0 0 16 16"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.4"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                  className="flex-none text-fg-muted"
-                >
-                  <path d="M2.5 3.5h4l1.5 1.5h5.5v7.5h-11z" />
-                </svg>
               ) : (
                 <DocumentIcon
                   icon={liveDoc?.icon ?? item.icon}

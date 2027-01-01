@@ -1,5 +1,3 @@
-import { markdownFitsCollabStateLimit } from "@sigo/collab/schema";
-
 import {
   canManageProject,
   createProjectInputSchema,
@@ -56,12 +54,6 @@ export function handleCreateProject(
   if (!input.success) throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid Project fields.");
   if (isRestrictedProjectCreation(input.data)) requirePerson(input.data.via);
   const project = createWorkspaceProject(input.data, ctx.actorAccountId, ctx.now);
-  if (project.briefMarkdown && !markdownFitsCollabStateLimit(project.briefMarkdown)) {
-    throw new WorkspaceStoreError(
-      "INVALID_MUTATION",
-      "Project brief exceeds the 512 KB collaboration limit.",
-    );
-  }
   assertValidLead(ctx, project.leadAccountId);
   if (ctx.hasPendingEntityPurge("project", project.id)) {
     throw new WorkspaceStoreError("CONFLICT", "That Project ID is still being purged.");
@@ -72,16 +64,15 @@ export function handleCreateProject(
     throw new WorkspaceStoreError("CONFLICT", "A Project already uses that ID prefix.");
   ctx.tx.run(
     `INSERT INTO projects (
-      id, short_id, name, summary, icon, color, brief_markdown, status, lead_account_id,
+      id, short_id, name, summary, icon, color, status, lead_account_id,
       target_date, repositories, created_by, created_at, updated_at, started_at, closed_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     project.id,
     project.shortId,
     project.name,
     project.summary,
     project.icon,
     project.color,
-    project.briefMarkdown,
     project.status,
     project.leadAccountId,
     project.targetDate,
@@ -100,7 +91,7 @@ export function handleCreateProject(
 /** Saves a Project's mutable state and publishes the row in the caller's transaction. */
 export function persistProjectUpdate(ctx: ProjectWriteContext, project: WorkspaceProject): void {
   ctx.tx.run(
-    `UPDATE projects SET name = ?, summary = ?, icon = ?, color = ?, brief_markdown = ?,
+    `UPDATE projects SET name = ?, summary = ?, icon = ?, color = ?,
       status = ?, lead_account_id = ?, target_date = ?, repositories = ?, updated_at = ?,
       started_at = ?, closed_at = ?
       WHERE id = ?`,
@@ -108,7 +99,6 @@ export function persistProjectUpdate(ctx: ProjectWriteContext, project: Workspac
     project.summary,
     project.icon,
     project.color,
-    project.briefMarkdown,
     project.status,
     project.leadAccountId,
     project.targetDate,

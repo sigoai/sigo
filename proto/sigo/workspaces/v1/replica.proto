@@ -200,7 +200,7 @@ message TaskCommentThreadEntry {
 
 message TaskProjectContextEntry {
   string id = 1;
-  string brief_markdown = 2;
+  reserved 2;
   bool has_default_repository = 3;
   string default_repository = 4;
 }
@@ -466,7 +466,7 @@ message ProjectEntry {
   bool has_icon = 5;
   string icon = 6;
   string color = 7;
-  string brief_markdown = 8;
+  reserved 8;
   string status = 9;
   bool has_lead_account_id = 10;
   string lead_account_id = 11;

@@ -8,7 +8,7 @@ import { normalizeCollabMentionKind, PRIVATE_EXPLAINER_LABEL } from "./mention-e
 
 // Dedicated top-level Yjs `title` fragment helpers for collaborative Document titles (ADR-0069).
 // Kept separate from `default` so the ProseMirror body schema remains a single shared singleton
-// across Documents, Task descriptions, and Project briefs.
+// across Documents and Task descriptions.
 
 /** Top-level Yjs XmlFragment name storing a Document's collaborative title (ADR-0069). */
 export const COLLAB_TITLE_FRAGMENT_NAME: string = "title";

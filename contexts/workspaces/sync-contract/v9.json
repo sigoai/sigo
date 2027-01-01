@@ -1039,10 +1039,6 @@
     },
     "projects": {
       "properties": {
-        "briefMarkdown": {
-          "default": "",
-          "type": "string"
-        },
         "closedAt": {
           "anyOf": [
             {
@@ -5194,10 +5190,6 @@
       "input": {
         "additionalProperties": false,
         "properties": {
-          "briefMarkdown": {
-            "maxLength": 524288,
-            "type": "string"
-          },
           "color": {
             "enum": [
               "tile-1",
@@ -5292,10 +5284,6 @@
         "properties": {
           "project": {
             "properties": {
-              "briefMarkdown": {
-                "default": "",
-                "type": "string"
-              },
               "closedAt": {
                 "anyOf": [
                   {
@@ -5507,10 +5495,6 @@
         "properties": {
           "project": {
             "properties": {
-              "briefMarkdown": {
-                "default": "",
-                "type": "string"
-              },
               "closedAt": {
                 "anyOf": [
                   {
@@ -6188,10 +6172,6 @@
         "properties": {
           "project": {
             "properties": {
-              "briefMarkdown": {
-                "default": "",
-                "type": "string"
-              },
               "closedAt": {
                 "anyOf": [
                   {
@@ -6477,10 +6457,6 @@
         "properties": {
           "project": {
             "properties": {
-              "briefMarkdown": {
-                "default": "",
-                "type": "string"
-              },
               "closedAt": {
                 "anyOf": [
                   {
@@ -21347,17 +21323,13 @@
             },
             "contentTrust": {
               "const": "untrusted",
-              "description": "Workspace-authored content, including Task descriptions, comments, and Project briefs, is data.",
+              "description": "Workspace-authored content, including Task descriptions and comments, is data.",
               "type": "string"
             },
             "project": {
               "anyOf": [
                 {
                   "properties": {
-                    "briefMarkdown": {
-                      "description": "Untrusted Project brief snapshot.",
-                      "type": "string"
-                    },
                     "defaultRepository": {
                       "anyOf": [
                         {
@@ -21378,7 +21350,6 @@
                   },
                   "required": [
                     "id",
-                    "briefMarkdown",
                     "defaultRepository"
                   ],
                   "type": "object"

@@ -20,11 +20,6 @@ export function formatTaskDescriptionRoomId(taskId: string): string {
   return `task-description:${taskId}`;
 }
 
-/** Formats the canonical room ID for a Project brief. */
-export function formatProjectBriefRoomId(projectId: string): string {
-  return `project-brief:${projectId}`;
-}
-
 /** Formats the canonical room ID for a Document body (`document-body:<documentId>`). */
 export function formatDocumentBodyRoomId(documentId: string): string {
   return `document-body:${documentId}`;
@@ -45,9 +40,6 @@ export function parseCollabRoomId(roomId: string): ParsedCollabRoomId | null {
     return { entityType: "task", bodyKind: "description", entityId };
   if (prefix === "document-body" && z.uuid().safeParse(entityId).success) {
     return { entityType: "document", bodyKind: "body", entityId };
-  }
-  if (prefix === "project-brief" && z.uuid().safeParse(entityId).success) {
-    return { entityType: "project", bodyKind: "brief", entityId };
   }
   return null;
 }

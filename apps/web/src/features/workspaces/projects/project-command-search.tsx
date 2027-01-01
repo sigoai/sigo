@@ -41,8 +41,7 @@ function useProjectSearchPalette(query: string | null): ProjectSearchPalette | n
   const matches = projects
     .filter((project) => {
       if (!isActiveProject(project)) return false;
-      const searchable =
-        `${project.name} ${project.summary} ${project.briefMarkdown}`.toLocaleLowerCase();
+      const searchable = `${project.name} ${project.summary}`.toLocaleLowerCase();
       return terms.every((term) => searchable.includes(term));
     })
     .sort((a, b) => b.updatedAt - a.updatedAt || a.name.localeCompare(b.name));

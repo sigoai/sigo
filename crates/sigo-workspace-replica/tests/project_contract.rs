@@ -212,7 +212,6 @@ fn proto_roundtrip_preserves_all_project_fields() {
             "status": "in_progress",
             "targetDate": "2027-01-14",
             "repositories": ["git@github.com:acme/pay.git"],
-            "briefMarkdown": "# Brief"
         }),
         Some(&"acct_1".parse().unwrap()),
         1000,

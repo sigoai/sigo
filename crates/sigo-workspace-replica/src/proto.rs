@@ -398,7 +398,6 @@ fn comment_from_proto(
 pub fn project_context_to_proto(ctx: &TaskProjectContext) -> TaskProjectContextEntry {
     TaskProjectContextEntry {
         id: ctx.id.to_string(),
-        brief_markdown: ctx.brief_markdown.clone(),
         has_default_repository: ctx.default_repository.is_some(),
         default_repository: ctx.default_repository.clone().unwrap_or_default(),
     }
@@ -409,7 +408,6 @@ pub fn project_context_from_proto(
 ) -> Result<TaskProjectContext, IdError> {
     Ok(TaskProjectContext {
         id: entry.id.parse()?,
-        brief_markdown: entry.brief_markdown,
         default_repository: entry
             .has_default_repository
             .then_some(entry.default_repository),
@@ -657,7 +655,6 @@ pub fn project_to_proto(project: &WorkspaceProject) -> ProjectEntry {
         has_icon: project.icon.is_some(),
         icon: project.icon.clone().unwrap_or_default(),
         color: project.color.clone(),
-        brief_markdown: project.brief_markdown.clone(),
         status: project.status.as_str().to_owned(),
         has_lead_account_id: project.lead_account_id.is_some(),
         lead_account_id: project
@@ -710,7 +707,6 @@ pub fn project_from_proto(entry: ProjectEntry) -> Result<WorkspaceProject, IdErr
         } else {
             entry.color
         },
-        brief_markdown: entry.brief_markdown,
         status: ProjectStatus::parse(&entry.status).unwrap_or(ProjectStatus::Planned),
         lead_account_id: entry
             .has_lead_account_id

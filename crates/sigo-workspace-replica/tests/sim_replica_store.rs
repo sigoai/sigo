@@ -111,7 +111,6 @@ fn project_value(id: &str, name: &str, deleted: bool) -> Value {
         "summary": "Simulation project",
         "icon": null,
         "color": "tile-2",
-        "briefMarkdown": "# Brief",
         "status": "planned",
         "leadAccountId": "acct-owner",
         "targetDate": null,
@@ -747,7 +746,6 @@ async fn assert_reads(store: &WorkspaceReplicaStore, model: &Model) {
                             .filter(|project| project.deleted_at.is_none())
                             .map(|project| TaskProjectContext {
                                 id: project.id.clone(),
-                                brief_markdown: project.brief_markdown.clone(),
                                 default_repository: project.repositories.first().cloned(),
                             })
                     });

@@ -165,22 +165,46 @@ describe("Workspace sync contract version", () => {
         .parse(await response.json()).json;
       return json;
     };
+    const legacy = await target.fetch(`${workspaceSyncRpcBasePath(workspaceId)}/mutate`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        "x-sigo-recovery-generation": "1",
+        [WORKSPACE_SYNC_CONTRACT_HEADER]: "8",
+      },
+      body: JSON.stringify({
+        json: {
+          mutationId: crypto.randomUUID(),
+          type: "projects.create",
+          payload: { id: projectId, name: "Payments", briefMarkdown: "Retain these notes" },
+          recoveryGeneration: 1,
+        },
+      }),
+    });
+    expect(legacy.status).toBe(400);
+    expect(await legacy.text()).toContain("Update Sigo");
     const created = await mutate(8, "projects.create", {
+      briefMarkdown: "",
       id: projectId,
       name: "Payments",
       status: "backlog",
     });
-    expect(created.result).toMatchObject({ project: { id: projectId, status: "planned" } });
+    expect(created.result).toMatchObject({
+      project: { id: projectId, status: "planned", briefMarkdown: "" },
+    });
     await mutate(8, "projects.update", { id: projectId, status: "in_progress" });
     const updated = await mutate(8, "projects.update", { id: projectId, status: "backlog" });
-    expect(updated.result).toMatchObject({ project: { id: projectId, status: "planned" } });
+    expect(updated.result).toMatchObject({
+      project: { id: projectId, status: "planned", briefMarkdown: "" },
+    });
     const planned = await pull(target, workspaceId, token, "8", created.seq);
     expect(await planned.json()).toMatchObject({
       json: {
         changes: expect.arrayContaining([
           expect.objectContaining({
             collection: "projects",
-            payload: expect.objectContaining({ status: "planned" }),
+            payload: expect.objectContaining({ status: "planned", briefMarkdown: "" }),
           }),
         ]),
       },
@@ -197,7 +221,9 @@ describe("Workspace sync contract version", () => {
         collections: expect.arrayContaining([
           {
             collection: "projects",
-            items: [expect.objectContaining({ id: projectId, status: "planned" })],
+            items: [
+              expect.objectContaining({ id: projectId, status: "planned", briefMarkdown: "" }),
+            ],
           },
           {
             collection: "project_events",
@@ -235,6 +261,26 @@ describe("Workspace sync contract version", () => {
         ?.payload;
     expect(await task(older)).toEqual(expect.not.objectContaining({ outcomeId }));
     expect(await task(current)).toMatchObject({ id, title: "Verify", projectId, outcomeId });
+    const query = async (version: number) => {
+      const response = await target.fetch(`${workspaceSyncRpcBasePath(workspaceId)}/query`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+          "x-sigo-recovery-generation": "1",
+          [WORKSPACE_SYNC_CONTRACT_HEADER]: String(version),
+        },
+        body: JSON.stringify({
+          json: { type: "tasks.getContext", payload: { taskId: id }, recoveryGeneration: 1 },
+        }),
+      });
+      expect(response.status).toBe(200);
+      return z
+        .object({ json: z.object({ result: z.object({ project: z.unknown() }) }) })
+        .parse(await response.json()).json.result.project;
+    };
+    expect(await query(8)).toEqual({ id: projectId, defaultRepository: null, briefMarkdown: "" });
+    expect(await query(CURRENT)).toEqual({ id: projectId, defaultRepository: null });
   });
 
   it("lets browsers send the version header across origins", async () => {
