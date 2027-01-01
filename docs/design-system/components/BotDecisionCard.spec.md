@@ -13,7 +13,7 @@ In code the board is several components, on Web and on the phone: `BotDecisionCa
 - One surface, nothing boxed inside it but the action or the program's own words: Desktop `surface-float`, `radius-panel`, `elevation-composer`, padding 18 / 22 / 16, at most 680px; iOS `surface-card`, radius 26, padding 16 / 18 / 18.
 - Header, 12 / 16: `Guardrail` or `Failed`, then the Task it belongs to, and since when. In a chat, who asks is already on the screen; away from it the Bot's mark and name come first (rule A1).
 - Title: the question or the result, 18 / 26 (iOS 20 / 26) 600. One sentence under it, `fg-muted`.
-- Guardrail: the command word for word on `surface-terminal`, then the known facts. Text over 12 lines or 600 characters is cut with a mark, and `Approve` waits until `Show full text` was pressed.
+- Guardrail: the command word for word on `surface-terminal`, then the known facts. A long text scrolls between the title and the buttons, and `Approve` waits until its end was on the screen (`38 more lines` goes there).
 - Failure: what failed as a question, what was tried and what was not touched, the words of Git, the agent or the model as they are, then the next steps. The first step is filled, a step that ends in `…` opens a field in the card, and `Cancel Task…` asks once in the card.
 - Computer offline: a quiet block above the buttons, and no button works.
 - Buttons at the left, the filled one first; `Open terminal` or `Later` as plain text at the right. iOS: full-width 50pt capsules in the same order.

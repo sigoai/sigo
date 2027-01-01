@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desktop · Task work peek</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+button,input,textarea{font:inherit;letter-spacing:inherit}
+.page{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-ground);color:var(--fg);font-family:var(--font-sans);font-size:13px;line-height:20px;-webkit-font-smoothing:antialiased}
+.behind{position:absolute;inset:0;display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr);isolation:isolate}
+.btn{height:32px;flex:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 14px;border:0;border-radius:var(--radius-capsule);background:var(--fill-regular);color:var(--fg);line-height:18px;font-weight:500;white-space:nowrap}
+.btn.small{height:28px;padding:0 12px;font-size:12px}
+.btn.primary{background:var(--fill-primary);color:var(--fg-on-primary)}
+.btn.danger{background:var(--danger);color:var(--fg-on-danger)}
+.btn.plain{background:transparent;color:var(--fg-muted)}
+.btn.plain:hover{background:var(--fill-hover);color:var(--fg)}
+.btn.waiting{background:var(--fill-regular);color:var(--fg-disabled)}
+.btn .key{font-size:12px;font-weight:400;opacity:.6}
+@keyframes turn{to{transform:rotate(360deg)}}
+.spin{flex:none;animation:turn 1s linear infinite}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+.ib{width:28px;height:28px;flex:none;display:grid;place-items:center;padding:0;border:0;border-radius:var(--radius-row);background:transparent;color:var(--fg-muted)}
+.ib:hover{background:var(--fill-hover);color:var(--fg)}
+.sheet{position:absolute;z-index:3;box-sizing:border-box;display:flex;flex-direction:column;border:1px solid var(--line-overlay);border-radius:var(--radius-card);background:var(--surface-pane);box-shadow:var(--elevation-overlay);overflow:hidden}
+.head{height:44px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px 0 16px}
+.head h2{margin:0;flex:none;font-size:13px;line-height:20px;font-weight:500;white-space:nowrap}
+.place{color:var(--fg-subtle);white-space:nowrap}
+.stream{width:100%;max-width:720px;box-sizing:border-box;margin:0 auto;padding:20px 20px 40px;display:flex;flex-direction:column;gap:16px;font-size:14px;line-height:21px}
+.stream p{margin:0;text-wrap:pretty}
+.mine{align-self:flex-end;max-width:78%;box-sizing:border-box;padding:10px 16px;border-radius:var(--radius-bubble);background:var(--fill-regular)}
+.when{align-self:center;font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.bar{display:block;height:8px;border-radius:var(--radius-capsule);background:var(--fill-regular)}
+.none{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:0 20px;box-sizing:border-box;text-align:center}
+.none b{font-size:17px;line-height:24px;font-weight:600}
+.none span{color:var(--fg-muted)}
+</style>
+</helmet>
+<!-- What an agent did on a Task, after its terminal is closed. It is read from what the agent wrote down on the computer: nothing starts, and closing it leaves nothing behind.
+     The place and the size of the Terminal peek, the look of a chat, and no message field, because nobody is there to answer -->
+<div class="{{themeClass}} page">
+  <div class="behind">
+    <dc-import name="DeskShell" theme="{{theme}}" bot-selected="Iris" hint-size="100%,900px"></dc-import>
+  </div>
+  <section role="dialog" aria-modal="false" aria-label="What Claude Code did: Fix Safari pay click" class="sheet" style="top: 7px; right: 7px; bottom: 7px; left: 263px">
+    <header class="head">
+      <dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="claude" size="16" hint-size="16px,16px"></dc-import>
+      <h2>Fix Safari pay click</h2>
+      <span class="place">What Claude Code did</span>
+      <span style="flex: 1"></span>
+      <span role="status" class="place">{{status}}</span>
+      <button type="button" class="ib" aria-label="Close" title="Close Esc"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M18 6 6 18M6 6l12 12"></path></svg></button>
+    </header>
+    <div style="flex: 1; min-height: 0; overflow: hidden">
+      <sc-if value="{{work}}" hint-placeholder-val="{{ true }}"><div class="stream">
+        <time class="when">Today, 14:02</time>
+        <div class="mine">Fix the pay button on the checkout page. It does not respond to clicks in Safari.</div>
+        <p>I will reproduce the click in Safari 17 first, then look at how the pay window opens.</p>
+        <dc-import name="ChatToolRow" theme="{{theme}}" kind="group" bare="{{ true }}" words="Read 6 files, ran 2 commands" hint-size="100%,20px"></dc-import>
+        <p>Safari blocks the window because it opens after a network request, not in the click itself. I open it in the click and load the page into it afterwards.</p>
+        <dc-import name="ChatToolRow" theme="{{theme}}" kind="edit" bare="{{ true }}" expanded="{{open}}" hint-size="100%,20px"></dc-import>
+        <dc-import name="ChatToolRow" theme="{{theme}}" kind="command" bare="{{ true }}" expanded="{{open}}" hint-size="100%,20px"></dc-import>
+        <p>The pay window now opens in the click in Safari 16 and 17, and only once. Chrome and Firefox behave as before.</p>
+        <span class="when">Finished 14:31</span>
+      </div></sc-if>
+      <sc-if value="{{loading}}" hint-placeholder-val="{{ false }}"><div role="status" aria-label="Loading what Claude Code did" class="stream" style="gap: 22px"><span style="align-self: flex-end; width: 46%; height: 42px; border-radius: var(--radius-bubble); background: var(--fill-faint)"></span><span class="bar" style="width: 88%"></span><span class="bar" style="width: 61%"></span><span class="bar" style="width: 44%"></span><span class="bar" style="width: 84%"></span></div></sc-if>
+      <sc-if value="{{none}}" hint-placeholder-val="{{ false }}"><div role="status" class="none"><b>{{none.title}}</b><span>{{none.text}}</span><sc-if value="{{none.button}}" hint-placeholder-val="{{ false }}"><button type="button" class="btn" style="margin-top: 12px">{{none.button}}</button></sc-if></div></sc-if>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"peek":{"editor":"enum","options":["done","opened","loading","gone","offline"],"default":"done"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    // done = as it opens; opened = two steps show what they printed or changed; loading = after 300ms; gone = the agent removed what it wrote down; offline = the computer that has it cannot be reached
+    const state = this.props.peek ?? 'done';
+    return {
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
+      work: state === 'done' || state === 'opened', open: state === 'opened', loading: state === 'loading',
+      status: 'Finished 12 minutes ago',
+      none: { gone: { title: 'The details are no longer on MacBook Pro', text: 'Claude Code removes them after a while. The result is still on the Task.', button: '' }, offline: { title: 'MacBook Pro is offline', text: 'What Claude Code did is kept there. Wake or turn on the computer, then try again.', button: 'Try again' } }[state] ?? null
+    };
+  }
+}
+</script>
+</body>
+</html>

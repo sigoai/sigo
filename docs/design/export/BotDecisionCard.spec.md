@@ -3,7 +3,7 @@
 # Component · BotDecisionCard bot decision card (BotDecisionCard)
 
 - Source: [BotDecisionCard.dc.html](../BotDecisionCard.dc.html)
-- Source hash: `sha256:14c44a7dcde6867e`
+- Source hash: `sha256:9be13dd74b8489db`
 - Page title: Component · Bot decision card
 - Group: Shared components
 - Preview size: 680 × 1000
@@ -744,13 +744,9 @@ Only semantic elements, control flow (if / each) and component references are ke
     - if `{{card.codeHead}}`
       - p “{{card.codeHead}}”
     - if `{{card.code}}`
-      - pre aria-label=“{{card.codeLabel}}”
-        - “{{card.code}}”
-        - if `{{cut}}` “{{cut}}”
-    - if `{{taskCut}}`
-      - p “{{cut}}”
-    - if `{{cut}}`
-      - button type=“button” “Show full text”
+      - pre aria-label=“{{card.codeLabel}}” “{{card.code}}”
+    - if `{{readOnBelow}}`
+      - button aria-label=“{{readOnBelow}}. Go to the end” type=“button” “{{readOnBelow}} ↓”
     - if `{{card.facts}}`
       - p “{{card.facts}}”
     - if `{{card.message}}`
@@ -783,8 +779,6 @@ Only semantic elements, control flow (if / each) and component references are ke
       - p role=“status” “{{waits}}”
     - if `{{problem}}`
       - p role=“status” “{{problem}}”
-    - if `{{cut}}`
-      - p “{{waitsFor}}”
     - if `{{effect}}`
       - p “{{effect}}”
     - if `{{hasFoot}}`
@@ -795,6 +789,10 @@ Only semantic elements, control flow (if / each) and component references are ke
               - button type=“button”
                 - “{{b.text}}”
                 - if `{{b.key}}` “{{b.key}}”
+        - if `{{readOn}}`
+          - button type=“button”
+            - “{{readOn}}”
+            - svg
         - if `{{quiet}}`
           - each `{{quiet}}` as `q`
             - button type=“button” “{{q}}”
@@ -817,7 +815,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “in”
 - “It is done when”
 - “Files for the agent”
-- “Show full text”
+- “{{readOnBelow}}. Go to the end”
+- “{{readOnBelow}} ↓”
 - “Your message”
 - “Connect {{v.name}}”
 - “Connect”
@@ -939,6 +938,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “UPDATE orders SET region = 'eu-”
 - “' WHERE shard =”
 - “Keep the button where it is and show how far the download is. Merchants with fewer than 1,000 payouts should not notice a change. The month report is made at night and is not part of this.”
+- “The button shows how far the download is”
+- “A small export takes no longer than today”
+- “A download that broke off can be started again”
 - “Removed by you”
 - “Tell Iris”
 - “You told Iris what to try”
@@ -978,11 +980,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Iris approved”
 - “Options”
 - “Actions”
-- “Cut here.”
-- “more characters”
-- “Cut here. 640 more characters and 3 checks”
-- “Show the full text to start it.”
-- “Show the full text to approve.”
 - “Not signed in. Nothing was changed.”
 - “Not sent. The Cloud computer did not reply.”
 - “Waiting for”

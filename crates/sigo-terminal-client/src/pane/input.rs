@@ -140,13 +140,14 @@ impl TerminalPane {
         }
         let len = data.len();
         let actions = core.machine.transition(TerminalEvent::UserInput { data });
-        self.publish_view_model_locked(core);
-        if !self.dispatch_locked(core, actions) {
-            return false;
+        let accepted = self.dispatch_locked(core, actions);
+        if accepted {
+            self.input_bytes.fetch_add(len as u64, Ordering::Relaxed);
+            self.pending_key_echo.store(true, Ordering::Release);
         }
-        self.input_bytes.fetch_add(len as u64, Ordering::Relaxed);
-        self.pending_key_echo.store(true, Ordering::Release);
-        true
+        // Published last, so that the view model counts this input.
+        self.publish_view_model_locked(core);
+        accepted
     }
 
     /// Submits one buffered ordinary-text record directly to a live, held lease. This

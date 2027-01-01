@@ -91,6 +91,12 @@ function AgentRequestGallery() {
           }}
         />
       </GalleryState>
+      <GalleryState title="A long action, from Needs you">
+        <Request
+          request={{ ...REQUESTS.agentGuardrail, command: LONG_COMMAND }}
+          place={NEEDS_YOU}
+        />
+      </GalleryState>
       <GalleryState title="From Needs you">
         <Request request={REQUESTS.agentQuestion} place={NEEDS_YOU} />
       </GalleryState>

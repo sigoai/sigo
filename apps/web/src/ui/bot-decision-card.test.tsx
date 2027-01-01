@@ -1,8 +1,9 @@
 import type { BotAttachment, BotDecisionCardView } from "@sigo/bots/contract";
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 
 import { BotDecisionCard, type BotDecisionCardProps } from "./bot-decision-card.tsx";
+import { giveTextRoom, scrollTextTo } from "./testing/text-room.ts";
 
 function Card(props: Partial<BotDecisionCardProps> & Pick<BotDecisionCardProps, "card">) {
   return (
@@ -50,7 +51,10 @@ const longGuardrail: BotDecisionCardView = {
 };
 
 describe("BotDecisionCard", () => {
-  test("a proposal explains its origin and waits for full text before Start", () => {
+  beforeEach(() => giveTextRoom({ shown: 200, whole: 200 }));
+
+  test("a proposal explains its origin and waits for its end before Start", () => {
+    giveTextRoom({ shown: 200, whole: 400 });
     const onAnswer = vi.fn();
     const onOpenOutside = vi.fn();
     const card: BotDecisionCardView = {
@@ -91,8 +95,8 @@ describe("BotDecisionCard", () => {
     expect(screen.getByText("Keep the same totals")).toBeVisible();
     const start = screen.getByRole("button", { name: "Start" });
     expect(start).toBeDisabled();
-    expect(screen.getByText("Cut here. 1 more character")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Show full text" }));
+    expect(screen.getByText("x".repeat(601))).toBeVisible();
+    scrollTextTo(200);
     expect(start).toBeEnabled();
     fireEvent.keyDown(start, { key: "Enter" });
     expect(onAnswer).not.toHaveBeenCalled();
@@ -190,28 +194,42 @@ describe("BotDecisionCard", () => {
     expect(screen.queryByRole("button", { name: "Open Settings" })).toBeNull();
   });
 
-  test("a Guardrail with a long action cannot be approved before the full text was shown", () => {
+  test("a Guardrail with a long action cannot be approved before its end was on the screen", () => {
+    giveTextRoom({ shown: 200, whole: 960 });
     const onAnswer = vi.fn();
     const { rerender } = render(<Card card={longGuardrail} onAnswer={onAnswer} />);
     const card = screen.getByRole("region", { name: /Needs your approval/ });
 
-    expect(screen.queryByText(/rm -rf/)).toBeNull();
-    expect(screen.getByText("Cut here. 220 more characters")).toBeTruthy();
-    expect(button(/Approve/).disabled).toBe(true);
+    expect(screen.getByText(longCommand)).toBeTruthy();
+    expect(button(/Approve/)).toBeDisabled();
+    expect(button(/Approve/)).toHaveAccessibleDescription("38 more lines");
+    expect(button("Decline")).toBeEnabled();
     fireEvent.keyDown(card, { key: "Enter", metaKey: true });
     expect(onAnswer).not.toHaveBeenCalled();
 
-    fireEvent.click(button("Show full text"));
-    expect(screen.getByText(longCommand)).toBeTruthy();
-    expect(document.activeElement).toBe(screen.getByRole("group", { name: "What it will do" }));
+    scrollTextTo(740);
+    expect(button("1 more line")).toBeVisible();
+    expect(button(/Approve/)).toBeDisabled();
+    scrollTextTo(760);
+    expect(button(/Approve/)).toBeEnabled();
+    // It was read, also after a look back.
+    scrollTextTo(0);
+    expect(button(/Approve/)).toBeEnabled();
 
     // Another version can hold other text.
     rerender(<Card card={{ ...longGuardrail, version: 2 }} onAnswer={onAnswer} />);
-    expect(button(/Approve/).disabled).toBe(true);
-
-    fireEvent.click(button("Show full text"));
-    fireEvent.click(button(/Approve/));
+    expect(button(/Approve/)).toBeDisabled();
+    fireEvent.click(button("38 more lines"));
+    scrollTextTo(760);
+    expect(document.activeElement).toBe(card);
+    fireEvent.keyDown(card, { key: "Enter", metaKey: true });
     expect(onAnswer).toHaveBeenCalledExactlyOnceWith({ decision: "approve", fullTextOpened: true });
+  });
+
+  test("a text that was not drawn counts as not read", () => {
+    giveTextRoom({ shown: 0, whole: 0 });
+    render(<Card card={baseGuardrail} />);
+    expect(button(/Approve/)).toBeDisabled();
   });
 
   test("Cmd+Enter on the Approve button answers once", () => {
@@ -230,7 +248,6 @@ describe("BotDecisionCard", () => {
     render(<Card card={card} onAnswer={onAnswer} />);
     expect(button(/Approve/).disabled).toBe(true);
     expect(screen.getByText(/may be cut/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Show full text" })).toBeNull();
     fireEvent.click(button("Decline"));
     expect(onAnswer).toHaveBeenCalledExactlyOnceWith({ decision: "reject" });
   });

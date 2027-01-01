@@ -226,6 +226,22 @@
 .chat-scroll {
   scrollbar-gutter: stable both-edges;
 }
+/* The text of a decision card between its title and its buttons: an edge fades while there is more past it. */
+.card-reading:is([data-above], [data-below]) {
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    black var(--card-reading-above, 0px),
+    black calc(100% - var(--card-reading-below, 0px)),
+    transparent
+  );
+}
+.card-reading[data-above] {
+  --card-reading-above: 24px;
+}
+.card-reading[data-below] {
+  --card-reading-below: 24px;
+}
 /* Title-bar tab strip (decision 0084). Tabs shrink toward 120px (never below their own width) before the strip
    scrolls; browsers without calc-size() keep tabs whole and scroll sooner. There is no scrollbar: an edge fades
    while tabs hide past it (attributes set by useStripEdges), and revealing a tab keeps it clear of the fades. */

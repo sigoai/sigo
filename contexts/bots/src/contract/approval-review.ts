@@ -1,6 +1,6 @@
 import type { ApprovalField, GuardrailDecisionPayload } from "./decision-payloads.ts";
 
-/** A longer value starts closed on the card, and Approve waits until it was opened. */
+/** In a list of many values a longer one starts closed, and the approval waits until it was opened. */
 const MAX_SHOWN_CHARACTERS = 600;
 const MAX_SHOWN_LINES = 12;
 
@@ -54,11 +54,11 @@ export function approvalCause(
   };
 }
 
-/** What a guardrail card shows of its action, and whether approving it is allowed yet. */
-export function reviewApproval(
-  payload: GuardrailDecisionPayload,
-  fullTextOpened: boolean,
-): ApprovalReview {
+/**
+ * What a guardrail card shows of its action, whole, and whether this device can approve it. That its end was on the
+ * screen is up to `useTextReading`.
+ */
+export function reviewApproval(payload: GuardrailDecisionPayload): ApprovalReview {
   if (payload.fields === undefined) {
     const fields = [{ label: "Pending action", text: payload.actionCommand, hidden: 0 }];
     if (payload.fullTextRequired === true) {
@@ -76,10 +76,18 @@ export function reviewApproval(
           reason: "This text may be cut. Update Sigo on the Bot's computer to approve it here.",
         };
   }
-  return reviewFields(payload.fields, fullTextOpened);
+  return wholeFields(payload.fields);
 }
 
-/** The same review for values that do not come with a guardrail card. */
+/** Values that stand whole in a text that scrolls. */
+export function wholeFields(values: readonly ApprovalField[]): ApprovalReview {
+  return {
+    fields: values.map(({ label, value }) => ({ label, text: value, hidden: 0 })),
+    state: "ready",
+  };
+}
+
+/** Values in a page or a form, where each long one is cut until it was opened. */
 export function reviewFields(
   values: readonly ApprovalField[],
   fullTextOpened: boolean,

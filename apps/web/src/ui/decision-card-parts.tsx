@@ -51,7 +51,7 @@ export function DecisionCardSurface({
       // The parts below read it: a bare card is quieter.
       data-bare={place === "bottom" || undefined}
       className={cn(
-        "group/card box-border flex w-full flex-col text-body leading-5 text-fg outline-none",
+        "group/card box-border flex w-full flex-col text-body leading-5 text-fg outline-none has-data-[slot=card-reading]:min-h-0",
         place === "bottom"
           ? "min-w-0 px-4.5 pt-4 pb-3.5 focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-inset"
           : "max-w-170 rounded-panel bg-surface-popover px-5.5 pt-4.5 pb-4 focus:ring-2 focus:ring-line-focus",
