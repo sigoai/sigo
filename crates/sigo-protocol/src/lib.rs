@@ -299,7 +299,7 @@ pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[12];
 ///   can be undone and that were, and `UndoBotMemoryChange` takes one back (ADR-0133).
 /// - 14: A message of the owner's device names the `operationId` that sent it, so that the device
 ///   shows one message for both its own copy and the one that arrived (ADR-0133).
-pub const BOT_CONVERSATION_PROTOCOL_VERSION: u32 = 14;
+pub const BOT_CONVERSATION_PROTOCOL_VERSION: u32 = 15;
 
 /// Negotiates `Hello` protocol version and feature intersection between client and daemon.
 pub fn negotiate_hello(

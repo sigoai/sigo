@@ -130,6 +130,12 @@ pub struct BotDocument {
     pub undone_changes: Vec<String>,
 }
 
+/// The part of a reply that holds what the Bot said. Every reader of a reply takes this kind alone.
+pub(crate) const REPLY_TEXT: &str = "text";
+/// Text that was shown and does not count, because the program ran a tool that it may not use. It is
+/// for the eyes of the owner: no model reads it, and no search finds it.
+pub(crate) const REPLY_WITHDRAWN: &str = "withdrawn";
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BotReplyPart {

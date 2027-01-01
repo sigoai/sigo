@@ -137,6 +137,8 @@ impl TurnStore {
                 let tx = conn.transaction()?;
                 let mut report = StartupRecoveryReport::default();
                 complete_old_approval_cards(&tx, now_ms)?;
+                // Before the state is read, so that what follows stands below the text.
+                super::shown_text::keep_all_tx(&tx, now_ms)?;
 
                 let conversation_ids: Vec<ConversationId> = {
                     let mut stmt = tx.prepare(

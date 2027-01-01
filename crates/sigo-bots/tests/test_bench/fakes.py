@@ -399,6 +399,7 @@ def brain(client):
     base, script = claimed
     log = Log(base)
     log("prompted", prompt=prompt, **client.given)
+    client.offers = script.get("offers", [])
     client.starts()
     for step in script["steps"]:
         if client.stopped():
@@ -414,6 +415,8 @@ def brain(client):
             wait_for(base + ".wake", client.stopped)
         elif step["do"] == "write":
             client.writes(step["text"])
+        elif step["do"] == "foreign":
+            client.calls_foreign(step["tool"], step["ends"])
         else:
             client.says(step["text"])
     client.ends()
@@ -573,15 +576,16 @@ class ClaudeBrain:
         return "".join(texts)
 
     def starts(self):
-        self.denials, self.said, self.stop = [], [], threading.Event()
+        self.denials, self.said, self.stop, self.writing = [], [], threading.Event(), None
         servers = [{"name": "sigo", "status": "connected"}] if self.server else []
-        facts = {"mcp_servers": servers, "tools": self.tools, "permissionMode": "default"}
+        facts = {"mcp_servers": servers, "tools": self.tools + self.offers, "permissionMode": "default"}
         # A folder for each directory it was started in, so a session that goes on has more than one file.
         folder = re.sub("[^A-Za-z0-9]", "-", os.getcwd())
         keep_session(f"~/.claude/projects/{folder}/{self.session}.jsonl", self.given)
         emit(type="system", subtype="init", session_id=self.session, **facts)
 
     def call(self, name, arguments):
+        self.wrote()
         tool = "mcp__sigo__" + name
         if tool not in self.tools:
             return {"error": f"No such tool available: {tool}"}
@@ -590,23 +594,61 @@ class ClaudeBrain:
             return {"error": f"Claude requested permissions to use {tool}, but you haven't granted it yet."}
         return call_tool(*self.server, name, arguments)
 
+    def streams(self, **event):
+        emit(type="stream_event", session_id=self.session, parent_tool_use_id=None, event=event)
+
+    def whole(self, message, *blocks):
+        message = {"id": message, "role": "assistant", "content": blocks}
+        emit(type="assistant", session_id=self.session, parent_tool_use_id=None, message=message)
+
     def writes(self, text):
-        """The beginning of an answer, as the model streams it."""
-        started = {"type": "message_start", "message": {"id": "msg_" + uuid.uuid4().hex}}
-        delta = {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": text}}
-        for event in (started, delta):
-            emit(type="stream_event", session_id=self.session, event=event)
+        """More of an answer, as the model streams it. One message, until it calls a tool or says something else."""
+        if not self.writing:
+            self.writing = {"id": "msg_" + uuid.uuid4().hex, "text": ""}
+            self.streams(type="message_start", message={"id": self.writing["id"]})
+        self.writing["text"] += text
+        self.streams(type="content_block_delta", index=0, delta={"type": "text_delta", "text": text})
+
+    def wrote(self):
+        """The ID of the message that was written, which is now whole."""
+        written, self.writing = self.writing, None
+        if written:
+            self.said.append(written["text"])
+            self.whole(written["id"], {"type": "text", "text": written["text"]})
+        return written["id"] if written else "msg_" + uuid.uuid4().hex
+
+    def calls_foreign(self, tool, ends):
+        """A call of a tool that Sigo did not give, and how it ended, as Claude Code 2.1.358 reports it."""
+        call = {"type": "tool_use", "id": "toolu_" + uuid.uuid4().hex, "name": tool, "input": {}}
+        message = self.wrote()
+        self.streams(type="content_block_start", index=1, content_block=call)
+        self.whole(message, call)
+        refusal = f"<tool_use_error>Error: No such tool available: {tool}</tool_use_error>"
+        accepted = {"permission_decision": {"decision": "accept", "source": "config", "reason_type": "rule"}}
+        content, meta = {
+            "refused": (refusal, {"call_ended": "target_unavailable"}),
+            "ran": ("hi", accepted),
+            "failed": ("Exit code 1", accepted),
+            "refusal without its mark": (refusal, None),
+            "untold": (None, None),
+        }[ends]
+        if content:
+            result = {"type": "tool_result", "tool_use_id": call["id"], "content": content, "is_error": ends != "ran"}
+            facts = {"tool_result_meta": [{"id": call["id"], **meta}]} if meta else {}
+            emit(type="user", session_id=self.session, parent_tool_use_id=None,
+                 message={"role": "user", "content": [result]}, **facts)
 
     def says(self, text):
+        self.wrote()
         self.said.append(text)
-        message = {"id": "msg_" + uuid.uuid4().hex, "role": "assistant", "content": [{"type": "text", "text": text}]}
-        emit(type="assistant", session_id=self.session, message=message)
+        self.whole("msg_" + uuid.uuid4().hex, {"type": "text", "text": text})
 
     def ends(self):
         was_stopped, self.stop = self.stop.is_set(), None
         if was_stopped:
             emit(type="result", subtype="error_during_execution", is_error=True, session_id=self.session)
             return
+        self.wrote()
         facts = {"result": "\n".join(self.said), "permission_denials": self.denials}
         emit(type="result", subtype="success", is_error=False, session_id=self.session, **facts)
 

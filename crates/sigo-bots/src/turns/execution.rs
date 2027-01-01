@@ -816,6 +816,11 @@ impl TurnEngine {
                 // Current turn messages come from `bot_turn_messages` (preserving untrusted fences!).
                 continue;
             }
+            if item.turn_id.as_ref() == Some(turn_id) && item.kind == "assistant_message" {
+                // What this turn said before it waited is in the session of the CLI. Here it would
+                // stand above the message that it answers, and the session would not fit any more.
+                continue;
+            }
             match item.kind.as_str() {
                 "user_message" => messages.push(history_message(item, kind)),
                 "assistant_message" => {

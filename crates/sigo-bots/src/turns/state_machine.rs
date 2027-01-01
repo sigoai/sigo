@@ -1,5 +1,7 @@
 mod parked;
 mod summary;
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use crate::attachments::PicturesSeen;
 use sigo_types::sync::MutexExt;
 
@@ -439,6 +441,7 @@ impl TurnEngine {
                     )
                     .await;
                 }
+                self.keep_shown_text(&bot_id, &turn_id).await;
                 self.release_active_turn_for_park(&bot_id, &turn_id).await;
                 return;
             }
@@ -496,6 +499,11 @@ impl TurnEngine {
                     if tool_calls.is_empty() {
                         let admission = self.admission(conversation).lock_owned().await;
                         let Some(answers) = self.answers_what_it_saw(&turn).await else {
+                            // The owner may have read this answer. An API model answers again
+                            // from the start, so its first answer gives way to that one.
+                            if matches!(target, ResolvedBrainTarget::SubscriptionCli { .. }) {
+                                self.keep_shown_text(&bot_id, &turn_id).await;
+                            }
                             final_reply.clear();
                             continue;
                         };
@@ -541,6 +549,7 @@ impl TurnEngine {
                         }
                         Ok(StepCalls::Parked) => {
                             // Parked on human DecisionCard: clear live streaming state & drop lease!
+                            self.keep_shown_text(&bot_id, &turn_id).await;
                             self.release_active_turn_for_park(&bot_id, &turn_id).await;
                             return;
                         }
@@ -833,22 +842,17 @@ impl TurnEngine {
         loop {
             // Slow consumers apply backpressure to provider reads. Never discard text
             // deltas or tool events, and drain the receiver before finishing the step.
-            let (ev_tx, mut ev_rx) = mpsc::channel::<ProviderStreamEvent>(64);
-            let engine_for_stream = self.clone();
-            let bot_for_stream = bot_id.clone();
-            let turn_for_stream = turn_id.clone();
+            let (ev_tx, ev_rx) = mpsc::channel::<ProviderStreamEvent>(64);
+            let (engine, bot, turn_of_step) = (self.clone(), bot_id.clone(), turn_id.clone());
             let shows_text = is_in_conversation(turn, kind);
+            let was_read = Arc::new(AtomicBool::new(false));
+            let reads = Arc::clone(&was_read);
             let stream_task = self
                 .supervisor
                 .spawn_task(Box::pin(async move {
-                    while let Some(evt) = ev_rx.recv().await {
-                        if !shows_text && matches!(evt, ProviderStreamEvent::TextDelta(_)) {
-                            continue;
-                        }
-                        engine_for_stream
-                            .apply_provider_stream_event(&bot_for_stream, &turn_for_stream, evt)
-                            .await;
-                    }
+                    engine
+                        .show_progress(&bot, &turn_of_step, shows_text, ev_rx, &reads)
+                        .await;
                 }))
                 .await;
 
@@ -877,8 +881,10 @@ impl TurnEngine {
             }
 
             // If a resumed delta session failed because the provider's CLI session is missing
-            // or invalid, purge the stale SQLite cursor and retry once in fresh seed mode.
+            // or invalid, purge the stale SQLite cursor and retry once in fresh seed mode. Not after
+            // the owner read a part of an answer: the new session would write another one below it.
             if request.mode_delta
+                && !was_read.load(Ordering::Relaxed)
                 && !retried_after_resume_error
                 && let ProviderStepOutcome::Failed(ref failure) = step_outcome
                 && !failure.is_quota_exhausted
@@ -903,6 +909,58 @@ impl TurnEngine {
                     .insert(conversation.clone(), (epoch, *usage));
             }
             return step_outcome;
+        }
+    }
+
+    /// Passes on what a step says, until it is over. Text is saved before a device gets it, in pieces
+    /// of what came within [`TEXT_PAUSE`]. Clients pace it themselves.
+    async fn show_progress(
+        &self,
+        bot_id: &BotId,
+        turn_id: &TurnId,
+        shows_text: bool,
+        mut events: mpsc::Receiver<ProviderStreamEvent>,
+        was_read: &AtomicBool,
+    ) {
+        let mut next_text = tokio::time::Instant::now();
+        let mut read_ahead = None;
+        loop {
+            let event = match read_ahead.take() {
+                Some(event) => event,
+                None => match events.recv().await {
+                    Some(event) => event,
+                    None => return,
+                },
+            };
+            let ProviderStreamEvent::TextDelta(mut text) = event else {
+                self.apply_provider_stream_event(bot_id, turn_id, event)
+                    .await;
+                continue;
+            };
+            if !shows_text {
+                continue;
+            }
+            // The first words do not wait.
+            while let Ok(Some(event)) = tokio::time::timeout_at(next_text, events.recv()).await {
+                match event {
+                    ProviderStreamEvent::TextDelta(more) => text.push_str(&more),
+                    event => {
+                        read_ahead = Some(event);
+                        break;
+                    }
+                }
+            }
+            next_text = tokio::time::Instant::now() + TEXT_PAUSE;
+            was_read.store(true, Ordering::Relaxed);
+            let saved = self
+                .core
+                .turn_store
+                .append_shown_text(turn_id, text.clone());
+            if let Err(error) = saved.await {
+                tracing::warn!(turn = %turn_id, %error, "Shown text would not survive a crash");
+            }
+            self.apply_provider_stream_event(bot_id, turn_id, ProviderStreamEvent::TextDelta(text))
+                .await;
         }
     }
 
@@ -976,6 +1034,9 @@ impl TurnEngine {
         Ok(ToolCallFlow::Continue)
     }
 }
+
+/// At most this often a turn saves and sends its text.
+const TEXT_PAUSE: std::time::Duration = std::time::Duration::from_millis(100);
 
 /// The Coding plan session that the last step leaves behind.
 fn finished_session<'a>(

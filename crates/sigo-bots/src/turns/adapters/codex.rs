@@ -28,6 +28,9 @@ const EXEC_SETTINGS: [&str; 2] = [
 
 const MAX_SETTING_BYTES: usize = 64 * 1024;
 
+/// A call that Codex refused does not look different from one that ran in the events that are read here.
+pub(super) const SHOWS_TEXT_AS_WRITTEN: bool = false;
+
 pub(super) fn unexpected_tool(event: &Value, allowed: &HashSet<&str>) -> bool {
     if !matches!(
         event["type"].as_str(),

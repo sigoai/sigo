@@ -821,7 +821,7 @@ async fn a_bundle_of_another_version_is_refused_and_says_which_computer_to_updat
     let target = Computer::new(&"env-target".parse().unwrap()).await;
     let bot = source.create_bot().await;
     let mut bundle = source.bundle(&bot).await;
-    assert_eq!(bundle["version"], 16);
+    assert_eq!(bundle["version"], 17);
     for (version, says) in [
         (
             15,
@@ -2039,7 +2039,7 @@ async fn a_move_keeps_side_conversations_and_the_offline_snapshot_shows_them() {
         .unwrap();
 
     let bundle = source.bundle(&bot).await;
-    assert_eq!(bundle["version"], 16);
+    assert_eq!(bundle["version"], 17);
     let sides = bundle["core"]["sideConversations"].as_array().unwrap();
     assert_eq!(sides.len(), 2);
     let week = sides.iter().find(|side| side["id"] == "side_week").unwrap();
@@ -2231,7 +2231,7 @@ async fn a_bundle_and_a_snapshot_carry_the_archive_and_never_a_deleted_conversat
     // The bundle has the same shape as before: an archived conversation says when, and a deleted
     // one is in no part of it.
     let bundle = source.bundle(&bot).await;
-    assert_eq!(bundle["version"], 16);
+    assert_eq!(bundle["version"], 17);
     let mut sides: Vec<(&str, &Value)> = bundle["core"]["sideConversations"]
         .as_array()
         .unwrap()

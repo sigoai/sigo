@@ -18,10 +18,11 @@ use crate::ConversationKind;
 use crate::presets::truncate_preview;
 
 pub(super) const NAME_CONVERSATION: &str = "bot_name_conversation";
-/// A coding plan shows the owner only what it writes after its last call. A model that names the
-/// conversation before it answers takes the answer for given and adds one line to it.
-const ANSWER_NEXT: &str = "The owner has seen no answer yet: write the whole answer now, with every \
-    source and link that belongs to it.";
+/// A model that names the conversation before it answers takes the answer for given and adds one line
+/// to it. One that answered before would write the answer again.
+const ANSWER_NEXT: &str = "The owner reads all that you write in this turn. If you have not \
+    answered yet, write the whole answer now, with every source and link that belongs to it. If \
+    you have, end your turn and repeat nothing.";
 
 fn name_tool() -> BrainToolSpec {
     BrainToolSpec {

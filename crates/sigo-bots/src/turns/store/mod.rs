@@ -11,6 +11,7 @@ mod reading;
 mod recovery;
 mod routine;
 mod searching;
+mod shown_text;
 mod side;
 mod side_changes;
 mod slots;

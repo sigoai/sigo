@@ -463,10 +463,15 @@ fn side_upgrade_keeps_the_one_main_of_every_bot_and_rejects_drift() {
         ],
     ]
     .concat();
-    let before: Vec<_> = tables
+    let mut before: Vec<_> = tables
         .iter()
         .map(|(name, order)| rows(db, &format!("SELECT * FROM {name} ORDER BY {order}")))
         .collect();
+    // No turn from before has text that it showed and did not keep.
+    let turns = tables.iter().position(|(name, _)| *name == "bot_turns");
+    for turn in &mut before[turns.unwrap()] {
+        turn.push(Value::Text(String::new()));
+    }
     let kept = rows(db, conversations);
     let turn_order = rows(db, "SELECT id FROM bot_turns ORDER BY rowid");
 
