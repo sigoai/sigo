@@ -450,22 +450,17 @@ impl TurnEngine {
                     )
                     .await;
                 }
-                self.keep_shown_text(&bot_id, &turn_id).await;
-                self.release_active_turn_for_park(&bot_id, &turn_id).await;
+                self.park_on_decision(&bot_id, &turn_id).await;
                 return;
             }
 
-            if self
-                .interrupted_inference(&initial_turn, &step_outcome)
-                .await
-            {
-                self.release_active_turn_for_park(&bot_id, &turn_id).await;
-                return;
-            }
-
-            if !rejected_tool
+            let runs_again = !rejected_tool
                 && turn_token.is_cancelled()
-                && resumes_after_shutdown(&initial_turn, kind, &step_outcome)
+                && resumes_after_shutdown(&initial_turn, kind, &step_outcome);
+            if runs_again
+                || self
+                    .interrupted_inference(&initial_turn, &step_outcome)
+                    .await
             {
                 self.release_active_turn_for_park(&bot_id, &turn_id).await;
                 return;
@@ -509,11 +504,7 @@ impl TurnEngine {
                     if tool_calls.is_empty() {
                         let admission = self.admission(conversation).lock_owned().await;
                         let Some(answers) = self.answers_what_it_saw(&turn).await else {
-                            // The owner may have read this answer. An API model answers again
-                            // from the start, so its first answer gives way to that one.
-                            if matches!(target, ResolvedBrainTarget::SubscriptionCli { .. }) {
-                                self.keep_shown_text(&bot_id, &turn_id).await;
-                            }
+                            self.keep_overtaken_answer(&target, &bot_id, &turn_id).await;
                             final_reply.clear();
                             continue;
                         };
@@ -558,9 +549,7 @@ impl TurnEngine {
                             return;
                         }
                         Ok(StepCalls::Parked) => {
-                            // Parked on human DecisionCard: clear live streaming state & drop lease!
-                            self.keep_shown_text(&bot_id, &turn_id).await;
-                            self.release_active_turn_for_park(&bot_id, &turn_id).await;
+                            self.park_on_decision(&bot_id, &turn_id).await;
                             return;
                         }
                         Err(err) => {
@@ -905,58 +894,6 @@ impl TurnEngine {
         }
     }
 
-    /// Passes on what a step says, until it is over. Text is saved before a device gets it, in pieces
-    /// of what came within [`TEXT_PAUSE`]. Clients pace it themselves.
-    async fn show_progress(
-        &self,
-        bot_id: &BotId,
-        turn_id: &TurnId,
-        shows_text: bool,
-        mut events: mpsc::Receiver<ProviderStreamEvent>,
-        was_read: &AtomicBool,
-    ) {
-        let mut next_text = tokio::time::Instant::now();
-        let mut read_ahead = None;
-        loop {
-            let event = match read_ahead.take() {
-                Some(event) => event,
-                None => match events.recv().await {
-                    Some(event) => event,
-                    None => return,
-                },
-            };
-            let ProviderStreamEvent::TextDelta(mut text) = event else {
-                self.apply_provider_stream_event(bot_id, turn_id, event)
-                    .await;
-                continue;
-            };
-            if !shows_text {
-                continue;
-            }
-            // The first words do not wait.
-            while let Ok(Some(event)) = tokio::time::timeout_at(next_text, events.recv()).await {
-                match event {
-                    ProviderStreamEvent::TextDelta(more) => text.push_str(&more),
-                    event => {
-                        read_ahead = Some(event);
-                        break;
-                    }
-                }
-            }
-            next_text = tokio::time::Instant::now() + TEXT_PAUSE;
-            was_read.store(true, Ordering::Relaxed);
-            let saved = self
-                .core
-                .turn_store
-                .append_shown_text(turn_id, text.clone());
-            if let Err(error) = saved.await {
-                tracing::warn!(turn = %turn_id, %error, "Shown text would not survive a crash");
-            }
-            self.apply_provider_stream_event(bot_id, turn_id, ProviderStreamEvent::TextDelta(text))
-                .await;
-        }
-    }
-
     /// Evaluates the capability gate for a built-in tool, then runs it behind its write-ahead
     /// record or parks the turn on a Decision card.
     pub(super) async fn handle_tool_call(
@@ -1038,8 +975,6 @@ async fn stopped(
         _ = cancelled.wait_for(|stop| *stop) => {}
     }
 }
-/// At most this often a turn saves and sends its text.
-const TEXT_PAUSE: std::time::Duration = std::time::Duration::from_millis(100);
 
 /// The Coding plan session that the last step leaves behind.
 fn finished_session<'a>(

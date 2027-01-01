@@ -561,38 +561,6 @@ impl TurnEngine {
             .await;
     }
 
-    /// Moves what the turn showed into the conversation, for a turn that goes on with another text. The
-    /// owner reads on without a gap, and nothing that they read is replaced.
-    pub(super) async fn keep_shown_text(&self, bot_id: &BotId, turn_id: &TurnId) {
-        let kept = self
-            .core
-            .turn_store
-            .keep_shown_text(bot_id, turn_id, self.core.now_ms())
-            .await;
-        match kept {
-            Ok(Some(item)) => {
-                let rev = self.next_revision();
-                self.emit_event(
-                    "conversation_item",
-                    rev,
-                    Some(bot_id),
-                    &serde_json::json!({
-                        "kind": "conversation_item",
-                        "revision": rev,
-                        "botId": bot_id,
-                        "item": bot_item_to_json(&item),
-                    }),
-                );
-                self.supervisor.reset_reply(bot_id, turn_id).await;
-                self.emit_conversation_updated(bot_id, &item.conversation_id)
-                    .await;
-            }
-            Ok(None) => {}
-            // It is still in its turn, and the next start keeps it.
-            Err(error) => tracing::warn!(turn = %turn_id, %error, "Shown text was not kept"),
-        }
-    }
-
     pub(super) async fn release_active_turn_for_park(&self, bot_id: &BotId, turn_id: &TurnId) {
         let done = self.supervisor.take_parked(bot_id, turn_id).await;
         if let Ok(Some(bot)) = self.core.bot_store.get_bot(bot_id).await
