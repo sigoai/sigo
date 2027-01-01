@@ -94,6 +94,7 @@ The isolation rules hold for each turn of a process:
 
 Seen with Claude Code 2.1.358 on 2027-01-01, with the arguments of Sigo:
 
+- From the message of the owner to the first text, with all that Sigo does before it: 0.89 s at the median in a kept process (12 turns, 0.76 to 1.22 s), 2.14 s in a new process that resumed the session (4 turns), on a computer with 12 cores and a load average of 28 to 47. `crates/sigo-bots/tests/first_words.rs` measures it again.
 - A session that was killed right after the `result` event could be resumed with everything in it, so Sigo does not wait for the exit, which took up to 15 s.
 - `usage` in `result` is the one of the turn, not of the process.
 - An interrupt that is sent before the `init` event of a turn is confirmed, and the turn runs on. So Sigo sends it after `init`. It also waits for the confirmation, or the next turn would read it.
