@@ -31,6 +31,7 @@ function BotRoutinePage({
   target,
   conversation,
   draftTarget,
+  waitsFor,
   bot,
   computer,
   now,
@@ -49,6 +50,7 @@ function BotRoutinePage({
   readonly target: BotActionTarget;
   readonly conversation: BotConversationActions["liveConversation"];
   readonly draftTarget: BotDraftTarget;
+  readonly waitsFor: BotConversationActions["waitsFor"];
   readonly bot: BotSummary;
   readonly computer: string;
   readonly now: number;
@@ -109,6 +111,7 @@ function BotRoutinePage({
             onAnswer={onAnswer}
             problem={problem}
             draftTarget={draftTarget}
+            waitsFor={waitsFor}
             onChangeModel={onModel}
             onShow={() =>
               show({
@@ -209,6 +212,7 @@ export function useBotRoutinePages({
         online={live}
         target={conv.target}
         draftTarget={draftTarget}
+        waitsFor={conv.waitsFor}
         conversation={conv.liveConversation}
         bot={bot}
         computer={environmentName}

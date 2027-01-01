@@ -14,7 +14,7 @@ import {
   type BotConversationContent,
   type BotConversationStore,
 } from "../client.ts";
-import type { StopBotTurnResponse } from "../contract.ts";
+import type { MessageWait, StopBotTurnResponse } from "../contract.ts";
 import { mainConversationSummary } from "../contract/conversation-list-schemas.ts";
 import {
   applyBotWrite,
@@ -74,6 +74,7 @@ export function useOwnerConversation(
   { id, source }: OwnerConversationPlace,
   {
     online,
+    waitsFor,
     newOperationId,
     reading = true,
     main,
@@ -81,6 +82,8 @@ export function useOwnerConversation(
     onOpened,
   }: {
     readonly online: boolean;
+    /** What keeps a message on this device while the computer is not online. The computer, when left out. */
+    readonly waitsFor?: MessageWait | undefined;
     readonly newOperationId: () => string;
     /** Whether the owner looks at this conversation now. */
     readonly reading?: boolean;
@@ -116,10 +119,11 @@ export function useOwnerConversation(
   const refresh = () => {
     if (source === "own") void cache.invalidateQueries({ queryKey: key });
   };
-  const outgoing = useOutgoingMessages(target, botId, conversation, {
+  const outgoing = useOutgoingMessages(target, botId, {
     id,
     opens: source === "new",
     online,
+    waitsFor,
     content,
     newOperationId,
     onOpened,

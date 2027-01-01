@@ -5,6 +5,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 
 import { BotChatTimeline } from "../bots/bot-chat-timeline.tsx";
+import { fieldWith } from "../bots/testing/chat-bottom.ts";
 import { homeTasks } from "../bots/testing/home-tasks.ts";
 import { iris } from "../bots/testing/iris.ts";
 
@@ -36,7 +37,7 @@ test("Main links just the report first line in time order, skipping quiet hits",
   render(
     <BotChatTimeline
       outgoing={noOutgoing}
-      onEditMessage={vi.fn()}
+      waiting={fieldWith("")}
       onRetryCard={vi.fn()}
       onOpenTask={() => undefined}
       timelineRef={{ current: null }}

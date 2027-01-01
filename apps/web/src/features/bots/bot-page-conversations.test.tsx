@@ -221,7 +221,6 @@ test("two messages in a row stay in their order while the first one arrives", as
   const first = computer.hold("SendBotMessage");
   await send("One");
   await send("Two");
-  const order = () => bubbles().map((each) => each.textContent);
   expect(order()).toEqual(["One", "Two"]);
   // They go one after the other.
   expect(computer.asked("SendBotMessage")).toHaveLength(1);
@@ -267,85 +266,175 @@ test("a message whose answer was lost is found on the computer, and is there onc
   expect(operations(computer)).toHaveLength(1);
 });
 
-test("without an answer nobody can change the message before the computer says that it is not there", async () => {
-  const { computer } = openPage({ conversation: refunds.id });
-  await waitFor(async () => expect(await title()).toHaveTextContent("Refunds"));
-  computer.failing.set("SendBotMessage", new Error("Away"));
-  const release = computer.hold("GetBotConversation");
-  await send("When is it paid back?");
-  await waitFor(() => expect(line()).toBe("Not sent. This computer did not reply.Try again"));
-  await act(async () => release());
-  await waitFor(() =>
-    expect(line()).toBe("Not sent. This computer did not reply.Try againEditCancel"),
-  );
-  await write("And when?");
-  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-  expect(await field()).toHaveValue("When is it paid back?\nAnd when?");
-  expect(bubbles()).toHaveLength(0);
-  expect(localStorage.getItem(OUTGOING)).toBeNull();
-});
-
-test("a message that did not go is there after a reload, in the conversation it was written in", async () => {
-  const kept = {
-    operationId: "web_kept",
-    conversationId: refunds.id,
-    opensConversation: false,
-    text: "When is it paid back?",
-    attachments: [],
-    afterSeq: 0,
-    progress: { state: "not_sent", why: "refused" },
-  };
-  localStorage.setItem(OUTGOING, JSON.stringify([kept]));
-  const { computer } = openPage({ conversation: coupons.id });
-  await waitFor(async () => expect(await title()).toHaveTextContent("Coupons"));
-  expect(bubbles()).toHaveLength(0);
-  await openRow("Refunds");
-  await waitFor(() => expect(bubble("When is it paid back?")).toBeDefined());
-  expect(line()).toBe("Not sent. This computer could not save it.Try againEditCancel");
-  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-  await waitFor(() => expect(localStorage.getItem(OUTGOING)).toBeNull());
-  expect(operations(computer)).toEqual(["web_kept"]);
-  expect(bubbles()).toHaveLength(1);
-});
-
-test("a page that was closed while it sent finds out whether the message arrived", async () => {
-  const sending = (operationId: string, since: number) => ({
-    operationId,
-    conversationId: refunds.id,
-    opensConversation: false,
-    text: operationId,
-    attachments: [],
-    afterSeq: 0,
-    progress: { state: "sending", since },
-  });
+const WAITS = "Waits for this computer. Kept in this browser and sent while Sigo is open.";
+/** What this browser kept from before, in the conversation about refunds. */
+const keep = (...messages: readonly (readonly [id: string, over?: object])[]) =>
   localStorage.setItem(
     OUTGOING,
-    JSON.stringify([sending("arrived", Date.now() - 60_000), sending("lost", Date.now() - 60_000)]),
+    JSON.stringify(
+      messages.map(([operationId, over]) =>
+        Object.assign(
+          {
+            operationId,
+            conversationId: refunds.id,
+            opensConversation: false,
+            text: operationId,
+            attachments: [],
+            afterSeq: 0,
+            wantedAt: Date.now() - 60_000,
+            progress: { state: "waiting" },
+          },
+          over,
+        ),
+      ),
+    ),
   );
+const order = () => bubbles().map((each) => each.textContent);
+const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+const atRefunds = async () =>
+  waitFor(async () => expect(await title()).toHaveTextContent("Refunds"));
+
+test("a message that got no answer waits, can be changed in its place, and goes by itself", async () => {
+  const { computer } = openPage({ conversation: refunds.id });
+  await atRefunds();
+  computer.failing.set("SendBotMessage", new Error("Away"));
+  computer.failing.set("GetBotConversation", new Error("Away"));
+  await send("One");
+  await send("Two");
+  // The first may have arrived, so only the second can be changed.
+  await waitFor(() => expect(line()).toBe(`${WAITS}EditCancel`));
+  expect(screen.getAllByRole("button", { name: "Edit" })).toHaveLength(1);
+  await write("Half a thought");
+  press("Edit");
+  await waitFor(async () => expect(await field()).toHaveValue("Two"));
+  expect(screen.getByText("Editing your message")).toBeVisible();
+  // The computer is back: the first one goes, and not the one that is changed.
+  const before = computer.asked("SendBotMessage").length;
+  computer.failing.clear();
+  await waitFor(() => expect(computer.asked("SendBotMessage")).toHaveLength(before + 1));
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 200)));
+  expect(computer.asked("SendBotMessage")).toHaveLength(before + 1);
+  await send("Two, but shorter");
+  await waitFor(() => expect(localStorage.getItem(OUTGOING)).toBeNull());
+  expect(order()).toEqual(["One", "Two, but shorter"]);
+  // The words that stood in the field are back.
+  expect(await field()).toHaveValue("Half a thought");
+  expect(line()).toBeUndefined();
+}, 30_000);
+
+test("a canceled message can be taken back until the next one is sent", async () => {
+  keep(["One", { progress: { state: "not_sent", why: "refused" } }]);
+  const { computer } = openPage({ conversation: refunds.id });
+  await atRefunds();
+  await waitFor(() => expect(order()).toEqual(["One"]));
+  press("Cancel");
+  await waitFor(() => expect(line()).toBe("CanceledUndo"));
+  expect(bubbles()).toHaveLength(0);
+  press("Undo");
+  await waitFor(() => expect(localStorage.getItem(OUTGOING)).toBeNull());
+  expect(order()).toEqual(["One"]);
+  expect(operations(computer)).toEqual(["One"]);
+});
+
+test("what was canceled is gone once its owner goes on", async () => {
+  keep(["One", { progress: { state: "not_sent", why: "refused" } }]);
+  const { computer } = openPage({ conversation: refunds.id });
+  await atRefunds();
+  await waitFor(() => expect(order()).toEqual(["One"]));
+  press("Cancel");
+  await waitFor(() => expect(line()).toBe("CanceledUndo"));
+  await send("Two");
+  await waitFor(() => expect(localStorage.getItem(OUTGOING)).toBeNull());
+  expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  expect(computer.asked("SendBotMessage").map(({ text }) => text)).toEqual(["Two"]);
+});
+
+test("messages from before a reload go by themselves, in their order and under their numbers", async () => {
+  keep(["one"], ["two"]);
+  const { computer } = openPage({ conversation: coupons.id });
+  await waitFor(async () => expect(await title()).toHaveTextContent("Coupons"));
+  // Also while another conversation of the Bot is open.
+  await waitFor(() => expect(localStorage.getItem(OUTGOING)).toBeNull());
+  expect(bubbles()).toHaveLength(0);
+  expect(operations(computer)).toEqual(["one", "two"]);
+});
+
+test("a page that was closed while it sent finds out what arrived, and sends only the rest", async () => {
+  const sending = { progress: { state: "sending", since: Date.now() - 60_000 } };
+  keep(["arrived", sending], ["lost", sending]);
   const { computer } = openPage(
     { conversation: refunds.id },
     { before: (each) => void each.wrote(refunds.id, "arrived", "turn-0", "arrived") },
   );
-  await waitFor(() =>
-    expect(line()).toBe("Not sent. This computer did not reply.Try againEditCancel"),
-  );
-  expect(bubbles().map((each) => each.textContent)).toEqual(["arrived", "lost"]);
-  expect(operations(computer)).toEqual([]);
+  await waitFor(() => expect(localStorage.getItem(OUTGOING)).toBeNull());
+  await waitFor(() => expect(order()).toEqual(["arrived", "lost"]));
+  expect(operations(computer)).toEqual(["lost"]);
 });
 
-test("a first message that did not go keeps its page, and goes again into one conversation", async () => {
+test("messages older than six hours ask once before they go", async () => {
+  const old = { wantedAt: Date.now() - 7.5 * 3_600_000 };
+  keep(["one", old], ["two", old], ["three"]);
+  const { computer } = openPage({ conversation: refunds.id });
+  await atRefunds();
+  const question = await screen.findByRole("status", {
+    name: "Do you still need these 2 answered?",
+  });
+  expect(question).toHaveTextContent(
+    "Your messages waited up to 7 hours for this computer, which is back now.",
+  );
+  expect(line()).toBeUndefined();
+  expect(operations(computer)).toEqual([]);
+  press("Answer them");
+  await waitFor(() => expect(operations(computer)).toEqual(["one", "two", "three"]));
+});
+
+test("new words take the place of an old message", async () => {
+  keep(["one", { wantedAt: Date.now() - 7 * 3_600_000 }], ["two"]);
+  const { computer } = openPage({ conversation: refunds.id });
+  await atRefunds();
+  await screen.findByRole("status", { name: "Do you still need this answered?" });
+  await send("Only the summary");
+  await waitFor(() => expect(localStorage.getItem(OUTGOING)).toBeNull());
+  expect(computer.asked("SendBotMessage").map(({ text }) => text)).toEqual([
+    "Only the summary",
+    "two",
+  ]);
+  expect(operations(computer)).toEqual(["one", "two"]);
+});
+
+test("a browser without room says that it does not keep the message", async () => {
+  const { computer } = openPage({ conversation: refunds.id });
+  await atRefunds();
+  computer.failing.set("SendBotMessage", new Error("Away"));
+  const write = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+    throw new DOMException("", "QuotaExceededError");
+  });
+  await send("When is it paid back?");
+  await waitFor(() =>
+    expect(line()).toMatch(
+      /^Waits for this computer\. There is no room to keep it in this browser, so leave Sigo open\./,
+    ),
+  );
+  write.mockRestore();
+});
+
+test("a new conversation that waits keeps its page, and its messages end in one conversation", async () => {
   const page = openPage({ conversation: "new" });
   await waitFor(async () => expect(await title()).toHaveTextContent("New conversation"));
   page.computer.losing.add("SendBotMessage");
   page.computer.failing.set("GetBotConversation", new Error("Away"));
   await send("Plan the launch");
-  await waitFor(() => expect(line()).toBe("Not sent. This computer did not reply.Try again"));
+  await send("And the budget");
+  await waitFor(() => expect(line()).toBe(`${WAITS}EditCancel`));
+  expect(order()).toEqual(["Plan the launch", "And the budget"]);
   page.computer.losing.clear();
   page.computer.failing.clear();
-  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   await waitFor(() => expect(page.conversation()).toMatch(/^side_/));
-  await waitFor(() => expect(bubbles()).toHaveLength(1));
+  await waitFor(() => expect(order()).toEqual(["Plan the launch", "And the budget"]));
   expect(page.computer.titles().filter((name) => name === "Plan the launch")).toHaveLength(1);
+  expect(
+    page.computer.asked("SendBotMessage").map((input) => input["opensConversation"] ?? false),
+  ).toEqual([true, false]);
 });
 
 test("a turn without an answer is told under its message and not in a card", async () => {

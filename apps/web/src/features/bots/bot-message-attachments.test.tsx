@@ -11,6 +11,7 @@ import { downloadFile } from "../../ui/lib/download-file.ts";
 import { BotChatTimeline } from "./bot-chat-timeline.tsx";
 import { BotReplyBody } from "./bot-reply-body.tsx";
 import { BotUserMessage } from "./bot-user-message.tsx";
+import { fieldWith } from "./testing/chat-bottom.ts";
 import { iris } from "./testing/iris.ts";
 
 vi.mock(import("../../ui/lib/download-file.ts"), () => ({ downloadFile: vi.fn() }));
@@ -376,7 +377,7 @@ test("a model that cannot see is said once, under the last picture, until the Bo
     <QueryClientProvider client={queries}>
       <BotChatTimeline
         outgoing={noOutgoing}
-        onEditMessage={vi.fn()}
+        waiting={fieldWith("")}
         onRetryCard={vi.fn()}
         onOpenTask={() => undefined}
         timelineRef={{ current: null }}

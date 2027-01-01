@@ -65,9 +65,9 @@ export function isAttachmentGone(error: unknown): boolean {
   return isDaemonRpcError(error) && error.domainCode === DOMAIN_CODES.ATTACHMENT_NOT_FOUND;
 }
 
-/** Why a message did not go. Without an answer of the computer nobody knows yet whether it arrived. */
-export function notSentReason(error: unknown): NotSentReason {
-  if (!isDaemonRpcError(error)) return "no_reply";
+/** Why the computer refused a message. Undefined without its answer: then nobody knows yet whether it arrived. */
+export function notSentReason(error: unknown): NotSentReason | undefined {
+  if (!isDaemonRpcError(error)) return undefined;
   switch (error.domainCode) {
     case DOMAIN_CODES.BOT_PAUSED:
       return "bot_paused";
@@ -76,6 +76,7 @@ export function notSentReason(error: unknown): NotSentReason {
     case DOMAIN_CODES.ATTACHMENT_NOT_FOUND:
       return "files_gone";
     case DOMAIN_CODES.BOT_NOT_FOUND:
+      return "bot_gone";
     case DOMAIN_CODES.BOT_CONVERSATION_NOT_FOUND:
       return "conversation_gone";
   }
@@ -84,7 +85,7 @@ export function notSentReason(error: unknown): NotSentReason {
     case StatusCode.DEADLINE_EXCEEDED:
     case StatusCode.CANCELLED:
     case StatusCode.UNSPECIFIED:
-      return "no_reply";
+      return undefined;
     default:
       return "refused";
   }

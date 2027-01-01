@@ -1,11 +1,10 @@
-import { outgoingDelivery } from "@sigo/bots/contract";
-import { messageAct, type OwnerConversation } from "@sigo/bots/headless";
-import { withTextBack } from "@sigo/conversations/client";
-import { useState } from "react";
+import { messageAct, useWaitingMessages, type OwnerConversation } from "@sigo/bots/headless";
+import { useRef, useState } from "react";
 
-import { MessageComposer } from "../../ui/index.ts";
+import { MessageComposer, toast } from "../../ui/index.ts";
 import type { AttachmentReach } from "./bot-message-attachments.tsx";
 import { BotUserMessage } from "./bot-user-message.tsx";
+import { aboutEditing, INSTEAD_OF_OLD, StillWantedNotice } from "./bot-waiting-field.tsx";
 
 /** The message field of the Task: what is written here is about it, and only the owner and the Bot read it. */
 export function TellAboutTask({
@@ -18,9 +17,19 @@ export function TellAboutTask({
   readonly said: OwnerConversation;
 }) {
   const [draft, setDraft] = useState("");
+  const input = useRef<HTMLTextAreaElement>(null);
+  const waiting = useWaitingMessages(outgoing.waiting, {
+    conversation: "task",
+    computerName: reach.computerName,
+    draft,
+    onDraftChange: setDraft,
+    onWrite: () => input.current?.focus(),
+    onProblem: (text) => toast.error(text),
+  });
+  const { question } = waiting;
   const act = messageAct({
     outgoing,
-    onEdit: (text) => setDraft((current) => withTextBack(current, text)),
+    waiting: waiting.act,
     // The page of the Task shows no turn without an answer.
     onRetryCard: () => undefined,
     onChangeModel: () => undefined,
@@ -29,12 +38,18 @@ export function TellAboutTask({
   return (
     <div className="mb-4 flex flex-col gap-1.5">
       <MessageComposer
+        inputRef={input}
         name={bot.name}
-        placeholder={`Message ${bot.name} about this Task`}
-        value={draft}
-        onValueChange={setDraft}
-        sendDisabled={!reach.online}
-        onSend={(text) => void outgoing.say({ text })}
+        top={question && <StillWantedNotice question={question} />}
+        about={aboutEditing(waiting)}
+        placeholder={question ? INSTEAD_OF_OLD : `Message ${bot.name} about this Task`}
+        value={waiting.draft}
+        onValueChange={waiting.onDraftChange}
+        onSend={(text) => {
+          const how = { asked: question !== undefined, withFiles: false };
+          if (waiting.take(text, how)) return "waits";
+          void outgoing.say({ text });
+        }}
         onStop={turn && reach.online ? () => stop.mutate(turn.turnId) : undefined}
         stopping={stop.isPending}
       />
@@ -42,7 +57,8 @@ export function TellAboutTask({
         <BotUserMessage
           key={message.operationId}
           item={message}
-          delivery={outgoingDelivery(message)}
+          delivery={outgoing.deliveryOf(message)}
+          shows={waiting.shows(message.operationId)}
           onAction={(action) => act.outgoing(message, action)}
           botId={bot.id}
           botName={bot.name}
