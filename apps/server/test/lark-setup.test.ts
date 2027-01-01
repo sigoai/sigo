@@ -251,6 +251,7 @@ test("Only a successful Owner sign-in and explicit company confirmation activate
   expect(await (await settings(owner)).json()).toEqual({
     callback: "https://sigo.example.test/api/auth/callback/lark",
     app: { appId: credentials.appId, company: "Acme" },
+    address: "payments",
   });
   expect((await settings(owner, "PUT", { attempt, company: "Another" })).status).toBe(409);
 });
@@ -358,6 +359,7 @@ test("The same identity can confirm several Workspaces but cannot link to anothe
   expect(await (await settings(owner)).json()).toEqual({
     callback: "https://sigo.example.test/api/auth/callback/lark",
     app: { company: "Acme", appId: "cli_example" },
+    address: "payments",
   });
 });
 
@@ -730,7 +732,7 @@ test("A pending choice expires and a cancelled authorization can be retried", as
   expect((await signIn(token, browser)).get("lark")).toBe("choice");
 });
 
-test("The Service limits login starts and callbacks independently", async () => {
+test("The Service limits login starts without stopping people who come back from Lark", async () => {
   await setup();
   const headers = {
     origin: service.webOrigin,
@@ -745,6 +747,6 @@ test("The Service limits login starts and callbacks independently", async () => 
     });
     const callback = await service.fetch("/api/auth/callback/lark", { headers });
     expect(login.status).toBe(n < 30 ? 404 : 429);
-    expect(callback.status).toBe(n < 30 ? 400 : 429);
+    expect(callback.status).toBe(400);
   }
 });

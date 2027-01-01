@@ -1,9 +1,13 @@
 //! Background sources for Desktop workbench projections.
 
+mod workspaces;
+
+pub use workspaces::{SessionError, SessionSource};
+
 use crate::computers::{ComputerStatus, ComputersSnapshot, connected};
 use crate::{
     ComputerMetadataInput, FRAME_COALESCE_INTERVAL_MS, PaneRuntimeInput, SidebarChrome,
-    SidebarChromeController, SidebarSpacesSlice, SidebarWorkspaceItemSlice, WorkbenchProjection,
+    SidebarChromeController, SidebarSpacesSlice, WorkbenchProjection,
 };
 use sigo_environment_client::{
     ConnectedCoreHandle, EnvironmentClient, WindowDemand, WindowWorkGate,
@@ -44,13 +48,11 @@ pub struct ShellInput {
 pub trait ShellSource: Send {
     fn current(&mut self) -> ShellInput;
     fn changed(&mut self) -> BoxFuture<'_, bool>;
-    fn workspace_session(
-        &self,
-    ) -> BoxFuture<'_, Option<(sigo_service_client::ServiceOrigin, SecretString)>>;
 }
 
 pub struct ProjectionSources {
     pub shell: Box<dyn ShellSource>,
+    pub session: Box<dyn SessionSource>,
     pub computers: watch::Receiver<ComputersSnapshot>,
     pub scene: watch::Receiver<Option<LayoutSceneView>>,
     pub front: watch::Receiver<Option<ConnectedCoreHandle>>,
@@ -130,6 +132,7 @@ impl ProjectionDriver {
     pub async fn run(self, sources: ProjectionSources, shutdown: CancellationToken) {
         let ProjectionSources {
             mut shell,
+            session: source,
             mut computers,
             mut scene,
             mut front,
@@ -138,10 +141,12 @@ impl ProjectionDriver {
         } = sources;
         let mut gate = WindowWorkGate::new(&window, &shutdown, "projection");
         while gate.enter().await {
+            let (signed_in, mut account) = watch::channel(false);
             let (sessions, mut session) = watch::channel(None);
             let work = async {
                 tokio::join!(
-                    self.follow_shell(shell.as_mut(), &sessions),
+                    self.follow_shell(shell.as_mut(), &signed_in, &sessions),
+                    self.follow_workspaces(source.as_ref(), &mut account, &sessions),
                     self.follow_mentions(&mut session),
                     self.follow_computers(&mut computers),
                     self.follow_layout(&mut scene, &mut front),
@@ -160,9 +165,10 @@ impl ProjectionDriver {
     async fn follow_shell(
         &self,
         source: &mut dyn ShellSource,
+        signed_in: &watch::Sender<bool>,
         sessions: &watch::Sender<Option<AccountSession>>,
     ) {
-        let mut last_signed_in = false;
+        let mut last_signed_in = None;
         loop {
             let input = source.current();
             self.projection.set_shell_flags(
@@ -170,48 +176,15 @@ impl ProjectionDriver {
                 input.signed_in,
                 input.reduced_motion,
             );
-            if input.signed_in && !last_signed_in {
-                let session = match source.workspace_session().await {
-                    Some((origin, bearer)) => ServiceClient::new(origin)
-                        .ok()
-                        .map(|client| (client, bearer)),
-                    None => None,
-                };
-                sessions.send_replace(session.clone());
-                if let Some((client, bearer)) = session
-                    && let Ok(workspaces) = client.list_workspaces(bearer.expose_secret()).await
-                {
-                    let mut entries: Vec<_> = workspaces
-                        .into_iter()
-                        .map(|workspace| SidebarWorkspaceItemSlice {
-                            route: format!("/?workspaces={}", workspace.id),
-                            workspace_id: workspace.id,
-                            name: workspace.name,
-                            shared: workspace.member_count > 1,
-                        })
-                        .collect();
-                    // A paused Member can still open the verification page, even when
-                    // this is the only Workspace on the Account.
-                    if let Ok(paused) = client.paused_workspaces(bearer.expose_secret()).await {
-                        for item in paused {
-                            if !entries.iter().any(|entry| entry.workspace_id == item.id) {
-                                entries.push(SidebarWorkspaceItemSlice {
-                                    route: format!("/?workspaces={}", item.id),
-                                    workspace_id: item.id,
-                                    name: item.name,
-                                    shared: true,
-                                });
-                            }
-                        }
-                    }
-                    self.projection.set_workspaces(entries);
+            if last_signed_in != Some(input.signed_in) {
+                if !input.signed_in {
+                    sessions.send_replace(None);
+                    self.projection.set_workspaces(None);
+                    self.projection.reset_web_bridge_summaries();
                 }
-            } else if !input.signed_in && last_signed_in {
-                sessions.send_replace(None);
-                self.projection.set_workspaces(Vec::new());
-                self.projection.reset_web_bridge_summaries();
+                signed_in.send_replace(input.signed_in);
             }
-            last_signed_in = input.signed_in;
+            last_signed_in = Some(input.signed_in);
             let now = now_unix_ms();
             for pane in input.panes {
                 self.projection.push_pane_title(&pane.id, pane.title, now);
@@ -424,7 +397,19 @@ mod tests {
 
     struct Source {
         updates: watch::Receiver<bool>,
-        session_requests: Arc<AtomicUsize>,
+    }
+
+    /// Counts the sessions that are asked for, and never has one.
+    struct NoSession(Arc<AtomicUsize>);
+
+    impl SessionSource for NoSession {
+        fn session(
+            &self,
+        ) -> BoxFuture<'_, Result<(sigo_service_client::ServiceOrigin, SecretString), SessionError>>
+        {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            Box::pin(async { Err("no session".into()) })
+        }
     }
 
     impl ShellSource for Source {
@@ -439,13 +424,6 @@ mod tests {
 
         fn changed(&mut self) -> BoxFuture<'_, bool> {
             Box::pin(async { self.updates.changed().await.is_ok() })
-        }
-
-        fn workspace_session(
-            &self,
-        ) -> BoxFuture<'_, Option<(sigo_service_client::ServiceOrigin, SecretString)>> {
-            self.session_requests.fetch_add(1, Ordering::Relaxed);
-            Box::pin(async { None })
         }
     }
 
@@ -463,10 +441,8 @@ mod tests {
         let (_front, front) = watch::channel(None);
         let (_environment, environment) = watch::channel(None);
         let sources = ProjectionSources {
-            shell: Box::new(Source {
-                updates,
-                session_requests: Arc::clone(&requests),
-            }),
+            shell: Box::new(Source { updates }),
+            session: Box::new(NoSession(Arc::clone(&requests))),
             computers,
             scene,
             front,
@@ -492,6 +468,7 @@ mod tests {
         assert!(!chrome.borrow_and_update_clone().signed_in);
         account.send_replace(true);
         chrome.changed().await.unwrap();
+        tokio::task::yield_now().await;
         assert_eq!(requests.load(Ordering::Relaxed), 2);
         shutdown.cancel();
         actor.await.unwrap();

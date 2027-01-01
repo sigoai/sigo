@@ -19,8 +19,8 @@ import {
   type TaskStatusRow,
   type UpdateTaskInput,
 } from "../contract.ts";
-import { askForReview } from "./task-delivery-records.ts";
 import { applyTaskLabelDiff, type TaskLabelWriteOptions } from "./task-label-assignments.ts";
+import { askForReview, askForReviewsBelow } from "./task-review.ts";
 import {
   resolveTaskStatusForTaskWrite,
   taskStatusLookup,
@@ -363,7 +363,9 @@ function writeTask(
     taskWriteVia(ctx),
   );
   // The review follows the Task: to its new Assignee, and away from it while it is closed.
-  if (ownerChanged || nextStatusId !== existing.status_id) askForReview(ctx, updated);
+  const isMoved = ownerChanged || nextStatusId !== existing.status_id;
+  if (isMoved) askForReview(ctx, updated);
+  if (isMoved || options?.work !== undefined || options?.isReview) askForReviewsBelow(ctx, task.id);
   if (nextProjectId !== previousProjectId) {
     emitTaskDescendants(ctx, task.id, nextProjectId);
   }

@@ -9,6 +9,8 @@ date: 2027-01-01
 
 > 2027-01-01, decided by the owner after connecting an iPhone and an iPad. Boards: [`DeskDeviceRequest`](../DeskDeviceRequest.dc.html) (new), [`DeskShell`](../DeskShell.dc.html), [`DeskSettingsNav`](../DeskSettingsNav.dc.html), [`DeskDevices`](../DeskDevices.dc.html), [`DeskAddPhone`](../DeskAddPhone.dc.html), [`DeskAccount`](../DeskAccount.dc.html), [`IOSStateEmpty`](../IOSStateEmpty.dc.html), [`IOSPair`](../IOSPair.dc.html), [`IOSStateApproval`](../IOSStateApproval.dc.html).
 
+> Amended by [0272](./0272-the-browser-has-the-desktop-window.md) (2027-01-01): the browser has the same foot, without `Add phone…` in the menu. The dialog opens there too, and names the computer.
+
 ## Background
 
 - **Nobody saw where to approve.** The phone showed a code and the word Approve. The computer showed a red dot of 6px on a gear.
@@ -53,7 +55,7 @@ A person who adds a phone looks from one screen to the other. The two screens no
 
 ## Not covered
 
-- **The browser** keeps its account row at the foot and its notice for a waiting device.
+- Nothing. The browser was left open here and is settled by [0272](./0272-the-browser-has-the-desktop-window.md).
 
 ## Superseded old decisions
 

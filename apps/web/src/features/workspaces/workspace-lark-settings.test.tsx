@@ -53,7 +53,6 @@ test("Desktop opens the Workspace's Lark settings in a browser and refreshes on 
   rerender(view({ callback, app: { company: "Acme", appId: "cli_example" }, address: "acme-pay" }));
   expect(screen.getByText("Acme")).toBeVisible();
   expect(screen.getByText("cli_example")).toBeVisible();
-  expect(screen.getByText("acme-pay")).toBeVisible();
   expect(screen.getAllByRole("button")).toHaveLength(1);
   expect(props.transport.fetch).not.toHaveBeenCalled();
   cleanup();

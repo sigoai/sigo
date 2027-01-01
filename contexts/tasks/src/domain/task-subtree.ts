@@ -34,7 +34,7 @@ function liveSubtree(
 }
 
 /** Returns the selected Tasks and their live descendants as seen in the local replica. */
-export function taskDeletionRows(rows: Iterable<TaskRow>, ...roots: TaskRow[]): TaskRow[] {
+export function selectTaskSubtree(rows: Iterable<TaskRow>, ...roots: TaskRow[]): TaskRow[] {
   return liveSubtree(indexLiveTaskChildren(rows), roots);
 }
 

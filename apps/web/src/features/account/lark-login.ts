@@ -8,6 +8,7 @@ import {
 } from "@sigo/accounts/contract";
 import {
   workspaceIdSchema,
+  larkAddressSchema,
   larkDecisionResultSchema,
   type LarkTarget,
 } from "@sigo/workspaces/contract";
@@ -18,9 +19,11 @@ import { rememberLarkAddress, rememberedAddressSchema } from "./lark-address.ts"
 import { leaveApp, pageOrigin } from "./page-location.ts";
 import { signOut } from "./sign-out.ts";
 
+export type LarkProblemCode = "expired" | "unavailable" | "sign_in_again" | "limited" | "failed";
+
 export class LarkProblem extends Error {
-  readonly code: string;
-  constructor(code: "expired" | "unavailable" | "sign_in_again" | "limited" | "failed") {
+  readonly code: LarkProblemCode;
+  constructor(code: LarkProblemCode) {
     super(code);
     this.code = code;
   }
@@ -34,6 +37,8 @@ const flow = z.object({
   result: z.union([result, z.object({ lark: z.literal("expired") })]).optional(),
   linkAttempt: larkProofSchema.optional(),
   existingLark: z.boolean().optional(),
+  /** Someone signed in went to Lark to link it to their Account. */
+  linking: z.boolean().optional(),
 });
 export type LarkResult = z.infer<typeof result> | { lark: "expired" };
 
@@ -70,7 +75,7 @@ async function post(service: URL, path: string, body: object, bearer?: string) {
     throw new LarkProblem(
       response.status === 404 && "address" in body
         ? "unavailable"
-        : response.status === 403
+        : response.status === 401 || response.status === 403
           ? "sign_in_again"
           : response.status === 409
             ? "expired"
@@ -84,6 +89,12 @@ async function post(service: URL, path: string, body: object, bearer?: string) {
 export async function availableLark(service: URL, token: string) {
   const response = await post(service, LARK_LOGIN_PATH, { token });
   return z.object({ available: z.boolean() }).parse(response).available;
+}
+
+/** What a sign-in link leads to. Only a signed-in person learns which Workspace it is. */
+export async function findLark(service: URL, address: string) {
+  const bearer = readAccountBearerToken(service);
+  return larkAddressSchema.parse(await post(service, LARK_LOGIN_PATH, { address }, bearer));
 }
 
 function randomProof() {
@@ -119,7 +130,10 @@ export async function launchLark(service: URL, target: LarkTarget, path: string,
           name: z.object({ name: z.string() }).parse(response).name,
         })
       : undefined;
-  sessionStorage.setItem(key(service), JSON.stringify({ browser, path, address }));
+  sessionStorage.setItem(
+    key(service),
+    JSON.stringify({ browser, path, address, linking: !!bearer }),
+  );
   return url.href;
 }
 
@@ -167,6 +181,18 @@ export function larkAddressFlow(service: URL, path?: string) {
   return (saved?.address || saved?.mobile) && saved.result
     ? { ...saved.address, mobile: saved.mobile, result: saved.result }
     : undefined;
+}
+
+/** Whether the person already asked to link what Lark answered to the Account they have open. */
+export function askedToLinkLark(service: URL, path: string) {
+  const saved = read(service);
+  return saved?.path === path && !!saved.linking && saved.result?.lark === "choice";
+}
+
+/** The Workspace name of a sign-in that left for Lark from this page and has not come back. */
+export function unfinishedLark(service: URL, path: string) {
+  const saved = read(service);
+  return saved?.path === path && !saved.result ? saved.address?.name : undefined;
 }
 
 export async function linkWithExistingLark(service: URL, address: string) {

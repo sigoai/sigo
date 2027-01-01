@@ -9,6 +9,8 @@ date: 2026-12-10
 
 > 2026-12-10 (SIGO-553). Boards: `DeskDevices` (`removal` and `link` axes) and `WebEnvironments` (`removal` axis).
 
+> Amended by [0272](./0272-the-browser-has-the-desktop-window.md) (2027-01-01): `My computers` goes, and the browser removes a computer on its own page in Settings.
+
 ## Background
 
 A computer whose local `~/.sigo` was rebuilt never comes back online under its old identity, yet its record keeps a slot on the account. The API could already remove a link (`DELETE /v1/account/environments/:id` with an `If-Match` link generation), but only the computer itself could read that generation, so a lost computer could never be removed. When Desktop sign-in hit `environment_taken`, it said "already linked to another account" even when the same account held an old record of this computer under a different key.

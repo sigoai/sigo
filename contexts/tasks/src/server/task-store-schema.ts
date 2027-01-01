@@ -103,7 +103,9 @@ const storedEventRowSchema = z.object({
 /** Only here: the state of a Task's result is never stored a second time. */
 export function taskDeliverySql(taskIdColumn: "tasks.id" | "t.id"): string {
   return `(SELECT json_object('revision', d.revision,
-             'state', coalesce(json_extract(d.decision_json, '$.kind'), 'open'))
+             'state', coalesce(json_extract(d.decision_json, '$.kind'), 'open'),
+             'unmet', (SELECT count(*) FROM json_each(d.report_json, '$.findings') f
+                       WHERE json_extract(f.value, '$.finding') != 'met'))
            FROM task_deliveries d WHERE d.task_id = ${taskIdColumn}
            ORDER BY d.revision DESC LIMIT 1) AS delivery_json`;
 }

@@ -1,5 +1,6 @@
 import { and, eq, exists, isNull, sql } from "drizzle-orm";
 
+import { workspaceAddressFrom } from "../contract/workspace-address.ts";
 import { larkAvailable } from "./lark-admission.ts";
 import { workspaceAddresses, workspaceLarkApps } from "./lark-schema.ts";
 import { workspaces } from "./schema.ts";
@@ -47,6 +48,24 @@ export async function claimWorkspaceAddress(
       .returning({ id: workspaces.id }),
   ]);
   return saved.length === 1;
+}
+
+/** Gives a Workspace without an address the first free one that its names lead to. */
+export async function nameWorkspaceAddress(
+  db: WorkspacesDatabase,
+  id: string,
+  owner: string,
+  company: string,
+): Promise<void> {
+  const [row] = await db
+    .select({ address: workspaces.address, name: workspaces.name })
+    .from(workspaces)
+    .where(eq(workspaces.id, id));
+  if (!row || row.address) return;
+  for (const name of [row.name, company]) {
+    const address = workspaceAddressFrom(name);
+    if (address && (await claimWorkspaceAddress(db, id, owner, address))) return;
+  }
 }
 
 export async function larkAddressTarget(

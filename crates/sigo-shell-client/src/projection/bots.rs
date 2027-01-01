@@ -128,10 +128,11 @@ pub(super) fn project_sidebar_bots(
     let workspaces = if state.signed_in {
         state.workspaces.clone()
     } else {
-        Vec::new()
+        None
     };
     let palette_workspaces: Vec<PaletteWorkspaceItem> = workspaces
         .iter()
+        .flatten()
         .map(|w| PaletteWorkspaceItem {
             workspace_id: w.workspace_id.clone(),
             name: w.name.clone(),
@@ -208,19 +209,19 @@ mod bots_projection_tests {
                 since: 0,
             }],
         );
-        proj.set_workspaces(vec![SidebarWorkspaceItemSlice {
+        proj.set_workspaces(Some(vec![SidebarWorkspaceItemSlice {
             workspace_id: "ws-1".parse().unwrap(),
             name: "Payments".into(),
             shared: true,
             route: "/?workspaces=ws-1".into(),
-        }]);
+        }]));
 
         // Signed out: Bots, Workspaces, and Bot Inbox entries stay hidden.
         let out = proj.sidebar_bots();
         assert!(!out.signed_in);
         assert_eq!(out.active_bots, Vec::<SidebarBotItemSlice>::new());
         assert_eq!(out.paused_bots, Vec::<SidebarBotItemSlice>::new());
-        assert_eq!(out.workspaces.len(), 0);
+        assert_eq!(out.workspaces, None);
         assert!(!out.explainer_entry_visible);
         assert_eq!(proj.sidebar_inbox().entries, Vec::<InboxEntrySlice>::new());
 
@@ -232,7 +233,7 @@ mod bots_projection_tests {
         assert_eq!(signed.paused_bots.len(), 1);
         assert_eq!(signed.paused_bots[0].bot_id.as_str(), "bot-2");
         assert!(signed.active_bots[1].quota_exhausted);
-        assert_eq!(signed.workspaces.len(), 1);
+        assert_eq!(signed.workspaces.map(|listed| listed.len()), Some(1));
         assert!(!signed.explainer_entry_visible);
 
         // The sidebar row, the palette entry, and New Bot open routes the Web surface parses.

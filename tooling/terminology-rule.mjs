@@ -76,7 +76,7 @@ const WORKSPACE_HOME = [
 const WORKSPACE_CONSUMERS = [
   // Lark sign-in resolves a Workspace address, then opens the Workspace after authentication.
   /^contexts\/accounts\/src\/infrastructure\/lark-(?:login|mobile)\.ts$/,
-  /^apps\/web\/src\/features\/account\/(?:lark-address|lark-login|sign-in-page)\.tsx?$/,
+  /^apps\/web\/src\/features\/account\/(?:lark-address|lark-link-page|lark-login|sign-in-page)\.tsx?$/,
   /^apps\/web\/src\/features\/settings\/sign-in-methods\.tsx$/,
   // Explainer sharing relates Account-owned pages to one Workspace (ADR-0075).
   /^contexts\/terminals\/src\/(?:operation-approval|client\/proto-inbox-codec)\.ts$/,

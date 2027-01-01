@@ -20,6 +20,10 @@ A device that waits for approval, in the middle of the main window (`DeskDeviceR
 ## States
 
 - `state`: waiting / connecting / connected
+- `platform`: desktop / web
+- `computer`: mac / server
+
+Only `platform=desktop` is this component. In a browser the dialog names the computer that is asked (decision 0272).
 
 A device that was put aside stays away, also with a new code, until it stops asking for a minute. It then waits in Settings, under Devices. The dialog waits while Add phone is open, because that page shows the request, and while another dialog is open.
 
@@ -28,6 +32,8 @@ A device that was put aside stays away, also with a new code, until it stops ask
 | Board prop | Component prop  | Notes                                    |
 | ---------- | --------------- | ---------------------------------------- |
 | `state`    | component state | From `requests` and the answer           |
+| `platform` | Not used        | Always `desktop`                         |
+| `computer` | Not used        | Desktop asks for the computer it runs on |
 | -          | `requests`      | `deviceRequests()` of `device-approvals` |
 | -          | `held`          | Something else has the window            |
 | -          | `source`        | Approve and deny; the tests replace it   |

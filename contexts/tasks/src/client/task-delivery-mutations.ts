@@ -4,6 +4,7 @@ import { uuidv7 } from "@sigo/workspaces/contract";
 import {
   DECIDE_TASK_DELIVERY_MUTATION,
   TASK_DELIVERIES_COLLECTION,
+  TASK_DELIVERY_INCLUDES_LIMIT,
   TASKS_COLLECTION,
   findTaskStatusByRole,
   taskDeliveryResultSchema,
@@ -11,11 +12,16 @@ import {
   type TaskDeliveryDecision,
   type TaskDeliveryResult,
   type TaskDeliveryRow,
+  type TaskRow,
   type TaskStatusRow,
 } from "../contract.ts";
 
 export type TaskReviewAnswer =
-  | { readonly decision: "accepted" }
+  | {
+      readonly decision: "accepted";
+      /** What the person saw below the Task and accepts with it. */
+      readonly includes?: readonly Pick<TaskRow, "id" | "delivery">[] | undefined;
+    }
   | { readonly decision: "changes_requested"; readonly feedback: string };
 
 /**
@@ -41,7 +47,20 @@ export function decideTaskDeliveryOptimistically(
 ): { readonly mutationId: string; readonly confirmed: Promise<TaskDeliveryResult> } {
   const now = Date.now();
   const mutationId = uuidv7(now);
-  const payload: DecideTaskDeliveryInput = { taskId, revision, ...answer };
+  const included = (answer.decision === "accepted" ? (answer.includes ?? []) : [])
+    .flatMap(({ id: below, delivery }) =>
+      delivery ? [{ taskId: below, revision: delivery.revision }] : [],
+    )
+    .slice(0, TASK_DELIVERY_INCLUDES_LIMIT);
+  const payload: DecideTaskDeliveryInput =
+    answer.decision === "accepted"
+      ? {
+          taskId,
+          revision,
+          decision: "accepted",
+          ...(included.length > 0 && { includes: included }),
+        }
+      : { taskId, revision, ...answer };
   const by = { ...actor, at: now };
   const decision: TaskDeliveryDecision =
     answer.decision === "accepted"
@@ -55,18 +74,18 @@ export function decideTaskDeliveryOptimistically(
       type: DECIDE_TASK_DELIVERY_MUTATION,
       payload,
       optimistic: [
-        {
+        ...[{ taskId, revision }, ...included].map((decided) => ({
           collection: TASKS_COLLECTION,
-          op: "patch",
-          id: taskId,
+          op: "patch" as const,
+          id: decided.taskId,
           patch: {
-            delivery: { revision, state: answer.decision },
+            delivery: { revision: decided.revision, state: answer.decision },
             ...(status && { statusId: status.id }),
             // Closing a Task ends the work on it.
             ...(answer.decision === "accepted" && { work: undefined }),
             updatedAt: now,
           },
-        },
+        })),
         { collection: TASK_DELIVERIES_COLLECTION, op: "patch", id, patch: { decision } },
       ],
     })

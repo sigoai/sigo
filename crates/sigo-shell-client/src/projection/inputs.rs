@@ -111,8 +111,9 @@ impl WorkbenchProjection {
         }
     }
 
-    /// Replaces the Workspaces summary list sourced from `sigo-service-client`.
-    pub fn set_workspaces(&self, workspaces: Vec<SidebarWorkspaceItemSlice>) {
+    /// Replaces the Workspaces summary list sourced from `sigo-service-client`. `None` says that
+    /// the Service has not answered.
+    pub fn set_workspaces(&self, workspaces: Option<Vec<SidebarWorkspaceItemSlice>>) {
         {
             let mut state = self.lock_state();
             state.workspaces = workspaces;

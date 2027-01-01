@@ -915,7 +915,17 @@
         "component": "apps/desktop/src/sidebar/DeskSidebar.tsx#DeskSidebar"
       },
       "fixture": "desktop-native:apps/desktop/src/shell/DeskShell.fixture.tsx",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "bots": "localOffline",
+            "platform": "desktop"
+          },
+          "what": "An offline computer that is in use is folded",
+          "reason": "Design Decision 0272 keeps it open, and it is not built yet."
+        }
+      ]
     },
     {
       "board": "DeskShell",
@@ -1102,14 +1112,14 @@
             "platform": "web"
           },
           "what": "The foot of the sidebar is the account with its menu, Explainers and Workspaces, not Tasks and Settings",
-          "reason": "Decisions 0239 and 0268 change Desktop first. In the browser Add phone is on the computer, and Explainers has no other entry."
+          "reason": "Design Decision 0272 settles it and is not built yet. The foot becomes the one of Desktop: the person, then Tasks and Settings."
         },
         {
           "state": {
             "platform": "web"
           },
           "what": "The sidebar section is called Inbox where the board has Agents. It also holds what Workspaces, new devices and operations ask, and a computer that is away keeps its last agents under its own name",
-          "reason": "The browser has no terminal sidebar of its own computer: everything that waits on any computer comes together in one place.",
+          "reason": "Design Decision 0272 settles it and is not built yet. Until then everything that waits on any computer comes together in this section.",
           "ticket": "SIGO-1281"
         },
         {
@@ -1124,8 +1134,8 @@
           "state": {
             "platform": "web"
           },
-          "what": "The address / opens a first-use page with the computers and a place for the Inbox, and the logo in the sidebar leads to it",
-          "reason": "The board has no page without an open Space. A new browser has no last location to return to.",
+          "what": "The address / opens My computers, and the logo in the sidebar leads to it",
+          "reason": "Design Decision 0272 settles it and is not built yet. It has no home page: first use is the board WebFirstUse.",
           "ticket": "SIGO-1276"
         },
         {
@@ -1149,7 +1159,7 @@
             "platform": "web"
           },
           "what": "The marks of Spaces take turns, whatever a person picked in Desktop",
-          "reason": "Desktop keeps the picked color and shape on that Mac only (sigo.space-icons), so no other client can read them.",
+          "reason": "Desktop keeps the picked color and shape on that Mac only (sigo.space-icons). ADR-0134 gives them to the computer of the Space and is not built yet.",
           "ticket": "SIGO-1276"
         },
         {
@@ -1174,8 +1184,66 @@
           },
           "what": "The Bots section shows a placeholder row while its computers answer, and Could not load your Bots with Try again when they do not, and Open a computer to see its Bots when this browser cannot open what the computer saved",
           "reason": "The board draws known Bots only. An empty section must mean that there are no Bots, not that they did not load."
+        },
+        {
+          "state": {
+            "platform": "web"
+          },
+          "what": "Spaces has no filter by computer, and a computer that did not answer in the last seven days is not listed",
+          "reason": "Design Decision 0272 settles it and is not built yet."
         }
       ]
+    },
+    {
+      "board": "DeskShell",
+      "state": {
+        "reach": "online|offline|notApproved|noneApproved|allOffline",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskShell",
+      "state": {
+        "computers": "other|all",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskShell",
+      "state": {
+        "width": "narrow",
+        "sidebarOver": "true|false",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskShell",
+      "state": {
+        "accountMenu": "true|false",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskShell",
+      "state": {
+        "deviceWaiting": "true|false",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "MainUndoClose",
@@ -2420,6 +2488,15 @@
       "status": "implemented"
     },
     {
+      "board": "WebFirstUse",
+      "state": {
+        "state": "noComputer|choose|waiting|declined|expired"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "DeskAddPhone",
       "state": {
         "state": "waiting|approval|connected|problem"
@@ -2466,7 +2543,8 @@
     {
       "board": "DeskDeviceRequest",
       "state": {
-        "state": "waiting|connecting|connected"
+        "state": "waiting|connecting|connected",
+        "platform": "desktop"
       },
       "platform": "desktop",
       "target": {
@@ -2474,6 +2552,17 @@
       },
       "fixture": "desktop-native:apps/desktop/src/account/DeskDeviceRequest.fixture.tsx",
       "status": "partial"
+    },
+    {
+      "board": "DeskDeviceRequest",
+      "state": {
+        "state": "waiting|connecting|connected",
+        "platform": "web",
+        "computer": "mac|server"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskAccount",
@@ -2512,7 +2601,7 @@
             "platform": "desktop",
             "account": "signedIn"
           },
-          "what": "Account includes a Sign-in methods row.",
+          "what": "Sign-in methods opens in the system browser instead of a page here",
           "reason": "Desktop opens sign-in settings in the system browser.",
           "ticket": "SIGO-1565"
         }
@@ -2537,7 +2626,7 @@
             "platform": "desktop",
             "account": "signedIn"
           },
-          "what": "Account includes a Sign-in methods row.",
+          "what": "Sign-in methods opens in the system browser instead of a page here",
           "reason": "Desktop opens sign-in settings in the system browser.",
           "ticket": "SIGO-1565"
         }
@@ -2603,7 +2692,17 @@
         "component": "apps/web/src/features/devices/desktop-devices.tsx#DesktopDevices"
       },
       "fixture": "manual:verify-web",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "web",
+            "account": "signedIn"
+          },
+          "what": "Delete account is at the bottom of My computers",
+          "reason": "Design Decision 0272 moves it to the menu of this page, as on Desktop, and it is not built yet."
+        }
+      ]
     },
     {
       "board": "DeskAccount",
@@ -2735,7 +2834,17 @@
         "component": "apps/web/src/features/devices/desktop-devices.tsx#DesktopDevices"
       },
       "fixture": "manual:verify-web",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "web",
+            "requireApproval": "true|false"
+          },
+          "what": "The devices, requests and policy of the computer in front share one page with the list of computers",
+          "reason": "Design Decision 0272 gives each computer a page of its own, and it is not built yet."
+        }
+      ]
     },
     {
       "board": "DeskDevices",
@@ -2813,6 +2922,16 @@
       "state": {
         "platform": "web",
         "view": "devices|offline|linkTyped|linkWrong"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskDevices",
+      "state": {
+        "platform": "web",
+        "view": "computer|computerOffline|waiting"
       },
       "platform": "web",
       "target": {},
@@ -2910,7 +3029,7 @@
             "view": "empty|results"
           },
           "what": "The search field has no choice of computers, and no row searches the others",
-          "reason": "The browser runs on none of the computers and its sidebar has no filter, so a search covers all of them (decision 0212)."
+          "reason": "The sidebar of the browser has no filter yet. Design Decision 0272 adds it, starting at all computers."
         }
       ]
     },
@@ -20748,9 +20867,31 @@
           "state": {
             "state": "empty|copied|filling|checking|badId|badSecret|callback|disabled|unpublished|waiting|cancelled|expired|failed|offline|company|approval|connected|joiningOff|replace|rejected|saved|selfHosted"
           },
-          "what": "Desktop shows the redirect URL during setup or the company, Workspace address and App ID for a connected app. Open in browser takes the Owner to Lark settings for changes",
+          "what": "Desktop shows the redirect URL during setup or the company and App ID for a connected app. Open in browser takes the Owner to Lark settings for changes",
           "reason": "Desktop uses an app JWT to read settings. Changes require the Owner's signed-in browser session.",
           "ticket": "SIGO-1565"
+        }
+      ]
+    },
+    {
+      "board": "DeskLarkSetup",
+      "state": {
+        "platform": "desktop",
+        "state": "linkCopied|noLink"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-lark-settings.tsx#WorkspaceLarkSettings"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-desktop",
+      "exceptions": [
+        {
+          "state": {
+            "state": "linkCopied|noLink"
+          },
+          "what": "Desktop shows the company and App ID. Open in browser takes the Owner to the sign-in link",
+          "reason": "Desktop uses an app JWT to read settings. Changes require the Owner's signed-in browser session."
         }
       ]
     },
@@ -20779,7 +20920,7 @@
           "state": {
             "state": "connected|joiningOff|saved"
           },
-          "what": "The connected group includes address editing and verification alongside the company and app details",
+          "what": "The connected group includes the sign-in link and verification alongside the company and app details",
           "reason": "Automatic joining and app changes have their own delivery tickets.",
           "ticket": "SIGO-1563"
         },
@@ -20790,6 +20931,28 @@
           "what": "The settings frame uses the shared Workspace dialog, inset groups and capsule inputs. Desktop uses its embedded Web settings surface",
           "reason": "The existing Workspace settings shell and controls follow decisions 0056 and 0143.",
           "ticket": "SIGO-1559"
+        }
+      ]
+    },
+    {
+      "board": "DeskLarkSetup",
+      "state": {
+        "platform": "web",
+        "state": "linkCopied|noLink"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspace-lark-settings.tsx#WorkspaceLarkSettings"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-lark-link.spec.ts#A sign-in link takes a colleague through Lark into the Workspace",
+      "exceptions": [
+        {
+          "state": {
+            "state": "linkCopied|noLink"
+          },
+          "what": "The settings frame uses the shared Workspace dialog, inset groups and capsule inputs",
+          "reason": "The existing Workspace settings shell and controls follow decisions 0056 and 0143."
         }
       ]
     },
@@ -20938,6 +21101,39 @@
       ]
     },
     {
+      "board": "WebLarkLogin",
+      "state": {
+        "state": "returning|longName"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/account/sign-in-page.tsx#SignInPage"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-lark-link.spec.ts#A sign-in link takes a colleague through Lark into the Workspace",
+      "exceptions": [
+        {
+          "state": {
+            "state": "returning|longName"
+          },
+          "what": "Continue with Lark appears in the shared Web sign-in card",
+          "reason": "The WebPair page keeps provider history, server selection and account notices together."
+        }
+      ]
+    },
+    {
+      "board": "WebLarkLogin",
+      "state": {
+        "state": "opening|unfinished|signedIn"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/account/lark-link-page.tsx#LarkLinkPage"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-lark-link.spec.ts#A sign-in link takes a colleague through Lark into the Workspace"
+    },
+    {
       "board": "WebLarkNarrow",
       "state": {
         "state": "login|link|cancelled|address|remembered|checking|unknown|unavailable|limited|offline|mismatch|failed|expired|choice|suggest|existing|conflict|desktop|approve|cli"
@@ -20982,6 +21178,39 @@
           "ticket": "SIGO-1563"
         }
       ]
+    },
+    {
+      "board": "WebLarkNarrow",
+      "state": {
+        "state": "returning|longName"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/account/sign-in-page.tsx#SignInPage"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-lark-address.spec.ts#Sign in with a Workspace name and remember it on this Service",
+      "exceptions": [
+        {
+          "state": {
+            "state": "returning|longName"
+          },
+          "what": "Continue with Lark appears in the shared Web sign-in card",
+          "reason": "The WebPair page keeps provider history, server selection and account notices together."
+        }
+      ]
+    },
+    {
+      "board": "WebLarkNarrow",
+      "state": {
+        "state": "opening|unfinished|signedIn"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/account/lark-link-page.tsx#LarkLinkPage"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-lark-address.spec.ts#Sign in with a Workspace name and remember it on this Service"
     },
     {
       "board": "IOSLarkLogin",
@@ -21407,7 +21636,7 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "review|review-writing|review-changes|review-working|review-superseded|review-newer|review-offline|review-teammate|review-unassigned|review-accepted",
+        "state": "review|review-writing|review-changes|review-working|review-superseded|review-newer|review-offline|review-teammate|review-unassigned|review-accepted|review-above|review-above-ready|review-includes",
         "platform": "desktop",
         "width": "wide"
       },
@@ -21456,7 +21685,7 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "review|review-writing|review-changes|review-working|review-superseded|review-newer|review-offline|review-teammate|review-unassigned|review-accepted",
+        "state": "review|review-writing|review-changes|review-working|review-superseded|review-newer|review-offline|review-teammate|review-unassigned|review-accepted|review-above|review-above-ready|review-includes",
         "platform": "web",
         "width": "wide"
       },

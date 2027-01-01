@@ -135,6 +135,7 @@ export {
 export { liveOwnedWorkspaceExists } from "./infrastructure/transfer-shared.ts";
 export {
   claimWorkspaceAddress,
+  nameWorkspaceAddress,
   larkAddressTarget,
   workspaceAddress,
 } from "./infrastructure/workspace-address.ts";

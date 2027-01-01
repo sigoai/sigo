@@ -24,11 +24,12 @@ Your computers, and the phones and browsers that can open this one (`DeskDevices
 - `view=notInAccount`: another Sigo has the place. This computer is then not in the list, nor in its count. When the other one left the account too, the sentence says so and `Use this one` takes the free place without a question.
 - `view=updateBy`: a computer that has not reported its origin shows `Update Sigo by <date>` in place of its state. The date is a setting of the Service (`SIGO_COMPUTER_UPDATE_BY`); without it the state shows as usual. A computer that waits for approval or refused keeps its own message.
 - `view=newDevice`: a device that connected and nobody has confirmed yet.
+- `view=computer`, `view=computerOffline` and `view=waiting`: only the browser (`platform=web`), where each computer opens a page of its own (decision 0272).
 - `view=revoked`: one row for each revoked device, with `Restore`.
 
 ## States
 
-- `view`: devices / offline / menu / linkComputer / linkTyped / linkWrong / revoked / development / updateBy / listedTwice / notInAccount / newDevice
+- `view`: devices / offline / menu / linkComputer / linkTyped / linkWrong / revoked / development / updateBy / listedTwice / notInAccount / newDevice / computer / computerOffline / waiting
 - `requireApproval`: true / false
 - `removal`: none / menu / confirm / removing / failed / linkChanged / pending / revokeDevice
 - `replace`: none / ask / replacing / failed

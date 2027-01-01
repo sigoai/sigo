@@ -138,6 +138,10 @@ An interactive program session owned and kept alive by core. Closing a pane show
 The local workbench: a unit of tabs on a single core, private to its environment and never shared. A space records its initial directory and auto-names itself from its first terminal's current Git checkout or directory unless given an explicit name; clearing an explicit name restores auto-naming. Sidebar spaces are grouped by computer (regardless of how many cores run on that computer), with linked-worktree spaces nested under their repository's primary checkout space when present. A Space is herdr-core's own unit and is unrelated to a Workspace ([ADR-0056](./docs/adr/0056-workspace-space-document-terminology.md)).
 _Avoid_: Project (a Workspace goal that groups Tasks), workspace (Herdr App's UI name for a Space)
 
+**Space icon**:
+The color and shape that tell one Space from another. The Environment of the Space assigns it when the Space is made and keeps what a person picks, so it is the same on every client ([ADR-0134](./docs/adr/0134-the-computer-owns-the-space-icon.md), not implemented yet).
+_Avoid_: Space mark, Space avatar
+
 **Tab**:
 A set of panes split into rows or columns inside a space. Explicitly named tabs show that name; unnamed tabs (or tabs named after a bare program) follow their primary pane—the first pane running an agent, or else the first pane—showing its live agent title when informative, otherwise its program name or `Terminal`.
 
@@ -326,7 +330,7 @@ A named product operation the user can invoke on its own, registered once and re
 _Avoid_: Action (as a separate concept from Command), shortcut (for the action itself)
 
 **Computer filter**:
-The one Computer whose Spaces, agents and Bots the Desktop sidebar lists, and where Search starts, or all of them. It follows the Space in front and hides nothing that waits for an answer: its button says so. A Machine target belongs to its host Computer. User-facing copy names the button `Filter by computer`.
+The one Computer whose Spaces, agents and Bots the sidebar lists, and where Search starts, or all of them. On Desktop it starts at the Computer that Desktop runs on. On Web it starts at all Computers, because a browser sits at none of them ([Design Decision 0272](./docs/design/decisions/0272-the-browser-has-the-desktop-window.md), not implemented yet). It follows the Space in front and hides nothing that waits for an answer: its button says so. A Machine target belongs to its host Computer. User-facing copy names the button `Filter by computer`.
 _Avoid_: Computer switcher, active computer, scope (which is a Scope of the Command palette)
 
 **Command palette**:
@@ -404,8 +408,12 @@ A Workspace's rule that its Members prove, through a Lark app its Owner set up, 
 _Avoid_: SSO (in UI), organization login, Lark as a **Chat app** (which a person connects to their own Bot)
 
 **Workspace address**:
-The name that finds one Workspace on a service, such as `acme`, unique across that service and changeable by its Owner. A person types it to reach a Workspace they have no link to. Distinct from the **Workspace key**, which prefixes Task numbers and is unique only among one Owner's Workspaces ([ADR-0128](./docs/adr/0128-lark-verification-guards-a-workspace.md), not implemented yet).
-_Avoid_: Workspace key, slug (in UI), domain
+The last part of a Workspace's **Sign-in link**, such as `acme`, unique across that service and changeable by its Owner. Connecting Lark makes it from the Workspace name. Web never says "address": it asks for the Workspace name and shows the whole link. Distinct from the **Workspace key**, which prefixes Task numbers and is unique only among one Owner's Workspaces ([ADR-0128](./docs/adr/0128-lark-verification-guards-a-workspace.md)).
+_Avoid_: Workspace address (in Web UI), Workspace key, slug (in UI), domain
+
+**Sign-in link**:
+The link that signs colleagues in to one Workspace with Lark, such as `sigo.sh/lark/acme`. It gives no access by itself, unlike an Invite link: Lark verification and automatic joining decide who enters.
+_Avoid_: Workspace address (in Web UI), login URL, Invite link
 
 **Ownership transfer**:
 The Owner's offer to make one existing Member the Owner. The Workspace keeps its plan, and the recipient of a paid Workspace confirms a payment method before accepting; the previous Owner then stays as a Member.
@@ -568,7 +576,7 @@ Delivery evidence deliberately copied out of an environment into a delivery revi
 _Avoid_: Shared logs, artifacts (as the whole package)
 
 **Review request**:
-A request for one named person to decide on one delivery revision: a Workspace member on a **Workspace Task**, the computer's owner on a **Local Task**. A Bot never decides one. It is never stored with a name: whoever is behind the **Assignee** now is asked, the member or the owner of the Bot, so it follows a new Assignee, and nobody is asked while the Task is unassigned or closed. It appears in that person's `Inbox` under `Needs you` and in the Task timeline ([Design Decision 0069](./docs/design/decisions/0069-workspaces-entry-in-sidebar-footer.md)), and has at most one **review decision**: `Accept` or `Request changes` (with required feedback). Accepting does not merge: a Bot may then land the result (**Landing**), and the merge waits for a person.
+A request for one named person to decide on one delivery revision: a Workspace member on a **Workspace Task**, the computer's owner on a **Local Task**. A Bot never decides one. It is never stored with a name: whoever is behind the **Assignee** now is asked, the member or the owner of the Bot, so it follows a new Assignee, and nobody is asked while the Task is unassigned or closed. It appears in that person's `Inbox` under `Needs you` and in the Task timeline ([Design Decision 0069](./docs/design/decisions/0069-workspaces-entry-in-sidebar-footer.md)), and has at most one **review decision**: `Accept` or `Request changes` (with required feedback). Accepting does not merge: a Bot may then land the result (**Landing**), and the merge waits for a person. A result below a Task of the same person that an agent works on, or that waits for its own review, is not asked about: it is reviewed with that Task, and `Accept` there includes it ([ADR-0132](./docs/adr/0132-sigo-is-built-with-sigo-tasks.md#amended-2027-01-01-one-round-of-work-is-reviewed-once)).
 _Avoid_: Approval, approve merge, sign-off
 
 **Landing**:

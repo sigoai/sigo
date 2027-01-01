@@ -9,6 +9,8 @@ date: 2026-12-30
 
 > 2026-12-30, asked for by the owner and confirmed on comparison pages the same day. Desktop.
 
+> Amended by [0272](./0272-the-browser-has-the-desktop-window.md) (2027-01-01): this holds in the browser too.
+
 ## Background
 
 - **`Needs you 0` and `Working 0` took two rows to say nothing.** They stayed so that the list would not jump.
@@ -40,7 +42,7 @@ A dashed ring in the place of a face already means that nobody is there yet (`Un
 
 ## Not covered
 
-- The Web sidebar, and the lines of empty `Spaces` and `Agents`.
+- The lines of empty `Spaces` and `Agents`.
 
 ## Corresponding check rules
 

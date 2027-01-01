@@ -418,7 +418,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
             actions.selectPage("workspaces");
             return;
           }
-          const first = props.bots?.().workspaces[0]?.route;
+          const first = props.bots?.().workspaces?.[0]?.route;
           actions.openPage("workspaces", first ?? "/?workspaces=open", "Workspaces");
         }}
       />

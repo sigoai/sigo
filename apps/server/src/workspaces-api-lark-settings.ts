@@ -12,6 +12,7 @@ import {
 import { workspaceLarkApps as bindings, workspaces } from "@sigo/workspaces/schema";
 import {
   claimWorkspaceAddress,
+  nameWorkspaceAddress,
   workspaceAddress,
   liveOwnedWorkspaceExists,
   type LarkPort,
@@ -57,6 +58,14 @@ export function larkSettings(
     } catch (error) {
       console.error("Automatic joining did not turn on", error);
       return false;
+    }
+  };
+  // The app is connected by now. Without a name the Owner sets up the sign-in link by hand.
+  const nameLink = async (id: string, company: string) => {
+    try {
+      await nameWorkspaceAddress(db, id, owner, company);
+    } catch (error) {
+      console.error("The sign-in link has no name", error);
     }
   };
   return {
@@ -141,6 +150,7 @@ export function larkSettings(
           ),
       );
       if (error) return { error, status: 409 };
+      await nameLink(target, company);
       return { saved: true, ...(autoJoin && { autoJoin: await openToCompany(target) }) };
     },
     async address({ id, address }) {

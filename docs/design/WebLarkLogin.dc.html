@@ -24,7 +24,7 @@ body{margin:0}
 .one h1,.one p{text-wrap:balance}
 .one p{margin:6px 0 0;font-size:14px;line-height:21px;color:var(--fg-muted)}
 .stack{display:flex;flex-direction:column;gap:8px;margin-top:28px}
-.stack .btn{position:relative;height:40px;gap:10px;font-size:14px}
+.stack .btn{position:relative;min-height:40px;height:auto;padding-block:8px;gap:10px;font-size:14px}
 .end{flex:none;display:flex;justify-content:center;padding:0 0 16px}
 
 .btn{height:32px;flex:none;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 14px;border:0;border-radius:var(--radius-capsule);background:var(--fill-regular);color:var(--fg);font:inherit;line-height:18px;font-weight:500;text-decoration:none;white-space:nowrap}
@@ -45,19 +45,27 @@ body{margin:0}
 .face{width:36px;height:36px;display:grid;place-items:center;border-radius:var(--radius-capsule);background:var(--fill-strong);font-size:14px;font-weight:600}
 .who b{display:block;font-weight:600}
 .who span span{color:var(--fg-muted)}
+.one .target{margin:12px 0 -4px;font-size:13px;line-height:20px}
+.stack>sc-if{display:contents}
 .one .problem{margin-top:24px;font-size:13px;line-height:20px;color:var(--danger)}
 .problem + .stack{margin-top:12px}
 .one .address{text-align:left;display:flex;flex-direction:column;gap:6px;margin-top:24px}
-.address label{color:var(--fg-muted);font-size:12px;line-height:16px;font-weight:500}
-.address input{height:36px;box-sizing:border-box;border:0;border-radius:var(--radius-row);padding:0 12px;background:var(--fill-faint);color:var(--fg);font:inherit;box-shadow:inset 0 0 0 2px var(--line-focus)}
+.address .field{height:40px;box-sizing:border-box;display:flex;align-items:center;border-radius:var(--radius-row);padding:0 12px;background:var(--fill-faint);box-shadow:inset 0 0 0 2px var(--line-focus);font-size:14px}
+.field span{flex:none;color:var(--fg)}
+.field input{flex:1;min-width:0;padding:0;border:0;outline:0;background:none;color:var(--fg);font:inherit}
+.field input::placeholder{color:var(--fg-subtle)}
 .one .address .problem{margin:0}
 .one .stack button[aria-disabled=true]{background:var(--fill-regular);color:var(--fg-disabled)}
 .one .stack .btn{white-space:normal}
-@media(max-width:420px){.one{padding:20px 12px 40px}.stack .btn{min-height:48px;height:auto}.one .address input{font-size:16px}}
+@media(max-width:420px){.last{position:static}.one{padding:20px 12px 40px}.stack .btn{min-height:48px;height:auto}.one .address .field{height:48px;font-size:16px}}
 </style>
 </helmet>
 <!-- The browser handles the same choice for Web, Desktop, Mobile and CLI. The initiating client gets the result through its usual handoff.
      A link supplies Payments. Otherwise the last address on this server is prefilled. Cancellation goes back to the same entry, with the address intact.
+     A sign-in link (sigo.sh/lark/acme) goes to Lark by itself, once. Coming back without finishing stops on a page that waits for a press.
+     Someone already signed in goes straight to the Workspace, or sees signedIn when this account is not a Member yet.
+     The address field is the end of that same link. People know the Workspace name, so the page never says address. What they type becomes the link form as they type: Payments Team is payments-team.
+     Pasting the whole link keeps only its end. The host is the one of this site.
      Only Create account creates one. Existing accounts link after a fresh sign-in. A conflict never merges accounts. -->
 <div class="{{themeClass}} page"><main class="card">
   <header class="top"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7.05 5.25 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M9.65 5.25 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M12.25 5.25 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M14.85 5.25 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M5.75 7.5 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M8.35 7.5 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M13.55 7.5 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M16.15 7.5 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M7.05 9.75 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M8.35 12 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M10.95 12 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M13.55 12 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M14.85 14.25 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M5.75 16.5 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M8.35 16.5 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M13.55 16.5 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M16.15 16.5 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M7.05 18.75 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M9.65 18.75 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M12.25 18.75 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M14.85 18.75 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M21.75 12 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M21.24 15.24 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M19.74 18.17 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M17.42 20.49 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M14.49 21.99 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M11.25 22.5 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M8.01 21.99 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M5.08 20.49 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M2.76 18.17 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M1.26 15.24 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M0.75 12 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M1.26 8.76 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M2.76 5.83 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M5.08 3.51 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M8.01 2.01 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M11.25 1.5 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M14.49 2.01 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M17.42 3.51 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M19.74 5.83 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M21.24 8.76 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z"></path></svg>Sigo</header>
@@ -67,45 +75,58 @@ body{margin:0}
     <p>{{body}}</p>
     <sc-if value="{{address}}" hint-placeholder-val="{{ false }}">
       <div class="address">
-        <label for="workspace">Workspace address</label>
-        <input id="workspace" value="{{value}}" aria-invalid="{{invalid}}" aria-describedby="{{description}}">
+        <span class="field"><span id="workspace-link">sigo.sh/lark/</span><input id="workspace" value="{{value}}" aria-label="Workspace name" placeholder="workspace-name" aria-invalid="{{invalid}}" aria-describedby="workspace-link {{description}}"></span>
         <sc-if value="{{fieldError}}" hint-placeholder-val="{{ false }}"><p class="problem" id="address-error" role="alert">{{fieldError}}</p></sc-if>
       </div>
     </sc-if>
     <sc-if value="{{problem}}" hint-placeholder-val="{{ false }}"><p class="problem" role="alert">{{problem}}</p></sc-if>
     <div class="stack">
+      <sc-if value="{{known}}" hint-placeholder-val="{{ false }}">
+        <button type="button" class="btn"><img src="{{larkMark}}" alt="" width="18" height="18">Continue with Lark<span class="last">Last used</span></button>
+      </sc-if>
+      <sc-if value="{{larkFirst}}" hint-placeholder-val="{{ false }}"><button type="button" class="btn" aria-disabled="{{disabled}}"><img src="{{larkMark}}" alt="" width="18" height="18">{{larkFirst}}</button></sc-if>
       <sc-if value="{{primary}}" hint-placeholder-val="{{ true }}"><button type="button" class="btn primary" aria-disabled="{{disabled}}">{{primary}}</button></sc-if>
       <sc-if value="{{providers}}" hint-placeholder-val="{{ false }}">
 
         <button type="button" class="btn {{github}}"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"></path></svg>Continue with GitHub</button>
-        <button type="button" class="btn">Continue with Google</button>
+        <button type="button" class="btn"><img src="{{googleMark}}" alt="" width="16" height="16">Continue with Google</button>
 
       </sc-if>
+      <sc-if value="{{larkLast}}" hint-placeholder-val="{{ false }}"><button type="button" class="btn"><img src="{{larkMark}}" alt="" width="18" height="18">Continue with Lark</button></sc-if>
       <sc-if value="{{other}}" hint-placeholder-val="{{ false }}"><button type="button" class="btn">{{other}}</button></sc-if>
+      <sc-if value="{{known}}" hint-placeholder-val="{{ false }}"><p class="target">Lark signs you in to {{known}}.</p><button type="button" class="btn plain">Use another Workspace</button></sc-if>
       <sc-if value="{{back}}" hint-placeholder-val="{{ false }}"><button type="button" class="btn plain">{{back}}</button></sc-if>
     </div>
   </div>
   <sc-if value="{{server}}" hint-placeholder-val="{{ false }}"><footer class="end"><button type="button" class="btn plain">Use your own server</button></footer></sc-if>
 </main></div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"state":{"editor":"enum","options":["login","link","cancelled","address","remembered","checking","unknown","unavailable","limited","offline","mismatch","failed","expired","choice","suggest","existing","conflict","desktop","approve","cli"],"default":"login"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"state":{"editor":"enum","options":["login","link","cancelled","address","remembered","checking","unknown","unavailable","limited","offline","mismatch","failed","expired","choice","suggest","existing","conflict","desktop","approve","cli","returning","longName","opening","unfinished","signedIn"],"default":"login"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light';
     const state = this.props.state ?? 'login';
     const is = (...names) => names.includes(state);
 
+    // The marks of other companies keep their own colors, as in MarkIcon.
+    const larkMark = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjI2IDAgNjcwIDY3MCI+PHBhdGggZmlsbD0iIzAwRDZCOSIgZD0iTTE1MyA4Mkg0MjJRNDM4IDgyIDQ0OSA5NkM0ODIgMTM4IDUwNyAxODUgNTE3IDIzNEw0MzQgMjg0IDM3MyAzNDRDMzE1IDI0MCAyNDIgMTU3IDE1MCA5MlExNDMgODQgMTUzIDgyWiI+PC9wYXRoPjxwYXRoIGZpbGw9IiMxMzNDOUEiIGQ9Ik0yOTIgNDAyQzMyMiAzODcgMzUwIDM2NiAzNzMgMzQ0TDQzNCAyODRDNDk3IDIyMiA1OTAgMjA2IDY3NCAyNDZDNjU3IDI2MyA2NDMgMjgyIDYzMyAzMDNMNTk3IDM3NEM1NjUgNDQwIDUwMCA0NzAgNDMwIDQ1MkMzODAgNDM5IDMzNSA0MjEgMjkyIDQwMloiPjwvcGF0aD48cGF0aCBmaWxsPSIjMzM3MEZGIiBkPSJNNDggMjM0UTUxIDIyNiA1OCAyMzJDMTU1IDMzMyAyODUgNDE0IDQzMCA0NTJDNTAwIDQ3MCA1NjUgNDQwIDU5NyAzNzRDNDkwIDU5MCAyNTAgNjQwIDYzIDUxOFE0OCA1MDcgNDggNDkwWiI+PC9wYXRoPjwvc3ZnPg==';
+    const googleMark = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxNiIgaGVpZ2h0PSIxNiIgdmlld0JveD0iMCAwIDI0IDI0Ij48cGF0aCBmaWxsPSIjNDI4NUY0IiBkPSJNMjMuNDkgMTIuMjdjMC0uNzktLjA3LTEuNTQtLjE5LTIuMjdIMTJ2NC41MWg2LjQ3Yy0uMjkgMS40OC0xLjE0IDIuNzMtMi40IDMuNTh2M2gzLjg2YzIuMjYtMi4wOSAzLjU2LTUuMTcgMy41Ni04LjgyeiI+PC9wYXRoPjxwYXRoIGZpbGw9IiMzNEE4NTMiIGQ9Ik0xMiAyNGMzLjI0IDAgNS45NS0xLjA4IDcuOTMtMi45MWwtMy44Ni0zYy0xLjA4LjcyLTIuNDUgMS4xNi00LjA3IDEuMTYtMy4xMyAwLTUuNzgtMi4xMS02LjczLTQuOTZIMS4yOXYzLjA5QzMuMjYgMjEuMyA3LjMxIDI0IDEyIDI0eiI+PC9wYXRoPjxwYXRoIGZpbGw9IiNGQkJDMDUiIGQ9Ik01LjI3IDE0LjI5Yy0uMjUtLjcyLS4zOC0xLjQ5LS4zOC0yLjI5cy4xNC0xLjU3LjM4LTIuMjlWNi42MkgxLjI5Qy40NyA4LjI0IDAgMTAuMDYgMCAxMnMuNDcgMy43NiAxLjI5IDUuMzhsMy45OC0zLjA5eiI+PC9wYXRoPjxwYXRoIGZpbGw9IiNFQTQzMzUiIGQ9Ik0xMiA0Ljc1YzEuNzcgMCAzLjM1LjYxIDQuNiAxLjhsMy40Mi0zLjQyQzE3Ljk1IDEuMTkgMTUuMjQgMCAxMiAwIDcuMzEgMCAzLjI2IDIuNyAxLjI5IDYuNjJsMy45OCAzLjA5Yy45NS0yLjg1IDMuNi00Ljk2IDYuNzMtNC45NnoiPjwvcGF0aD48L3N2Zz4=';
     const lark = 'Continue with Lark';
-    const enter = { title: 'Sign in with Lark', body: 'Ask your Workspace Owner for the address.', primary: lark, back: 'Back' };
+    const enter = { title: 'Sign in with Lark', body: 'Enter your Workspace name or paste its sign-in link.', primary: lark, back: 'Back' };
     const link = { title: 'Join Payments?', body: 'Leen invited you to join as a Member. Sign in to continue.', primary: lark, back: 'Other ways to sign in' };
     const page = {
       login: { title: 'Sign in to Sigo', body: 'See your computers and Bots from any browser.', other: lark },
+      returning: { title: 'Sign in to Sigo', body: 'See your computers and Bots from any browser.', known: 'Payments' },
+      longName: { title: 'Sign in to Sigo', body: 'See your computers and Bots from any browser.', known: 'Payments and Settlement Operations for Asia Pacific' },
+      opening: { title: 'Sign in with Lark', body: 'Use your company account in Lark.', primary: 'Opening Lark…', back: 'Other ways to sign in' },
+      unfinished: { title: 'Sign in to Payments', body: 'Sign-in is not finished. Continue in Lark or choose another way.', primary: lark, back: 'Other ways to sign in' },
+      signedIn: { title: 'Continue to Payments', body: 'You are signed in as acme-zio. Continue with Lark to link your company account to it.', primary: lark, back: 'Use another account' },
       link,
       cancelled: { ...link, problem: 'You cancelled sign-in. Try again or choose another way.' },
       address: enter,
-      remembered: { ...enter, body: 'You last signed in to Payments. Use the same address or enter another.' },
-      checking: { ...enter, primary: 'Checking address…' },
-      unknown: { ...enter, fieldError: 'No Workspace has this address. Check the spelling or ask the Owner.' },
+      remembered: { ...enter, body: 'You last signed in to Payments. Continue or enter another Workspace.' },
+      checking: { ...enter, primary: 'Checking…' },
+      unknown: { ...enter, fieldError: 'Sigo could not find this Workspace. Check the name or ask the Owner for the sign-in link.' },
       unavailable: { ...enter, fieldError: 'This Workspace has no Lark sign-in. Ask the Owner to set it up or use another method.' },
       limited: { ...enter, fieldError: 'Too many attempts. Wait a minute and try again.' },
       offline: { ...enter, fieldError: 'You are offline. Reconnect and try again.' },
@@ -120,14 +141,18 @@ class Component extends DCLogic {
       approve: { title: 'Sign in on MacBook Pro?', body: 'Sign in as acme-zio with Lark. If you did not ask for this, close this page.', primary: 'Sign in MacBook Pro', back: 'Use another account' },
       cli: { title: 'Sign in to Sigo CLI', body: 'Continue in your browser to approve sign-in on MacBook Pro.', other: lark }
     }[state];
+    // Lark has its own mark and the quiet fill of every other company's sign-in, never the black one.
+    const larkFirst = [lark, 'Opening Lark…', 'Checking…'].includes(page.primary) ? page.primary : '';
+    const larkLast = page.other === lark;
     const address = is('address', 'remembered', 'checking', 'unknown', 'unavailable', 'limited', 'offline');
     return {
-      primary: '', back: '', other: '', fieldError: '', problem: '',
-      themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', ...page,
+      primary: '', back: '', other: '', known: '', fieldError: '', problem: '',
+      themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', ...page, larkFirst, larkLast, larkMark, googleMark,
+      ...(larkFirst && { primary: '' }), ...(larkLast && { other: '' }),
       github: is('login', 'desktop', 'cli') ? 'primary' : '',
-      providers: is('login', 'existing', 'desktop', 'cli'), server: is('login'), address,
+      providers: is('login', 'returning', 'longName', 'existing', 'desktop', 'cli'), server: is('login', 'returning', 'longName'), address,
       value: is('address') ? '' : is('unknown') ? 'acm' : 'acme',
-      disabled: String(is('address', 'checking', 'limited', 'offline')), invalid: String(!!page.fieldError),
+      disabled: String(is('opening', 'address', 'checking', 'limited', 'offline')), invalid: String(!!page.fieldError),
       description: page.fieldError ? 'address-error' : ''
     };
   }
