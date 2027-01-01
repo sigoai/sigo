@@ -5659,7 +5659,7 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/shell/sidebar/inbox-section.tsx#useInboxSection"
+        "component": "apps/web/src/features/shell/sidebar/inbox-section.tsx#useAgentsSection"
       },
       "fixture": "e2e:tooling/tests/web-inbox.spec.ts#marks made in one browser show in another, and a row opens its terminal",
       "status": "partial"
@@ -16588,7 +16588,7 @@
         "component": "apps/web/src/features/workspaces/waiting-card.tsx#WaitingCard"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-waiting-mentions.spec.ts#a mention lights Workspaces and waits in a card, until its Task is opened or answered",
+      "fixture": "e2e:tooling/tests/workspace-waiting-mentions.spec.ts#a mention lights Tasks and waits in a card, until its Task is opened or answered",
       "exceptions": [
         {
           "state": {
@@ -16621,7 +16621,7 @@
         "component": "apps/web/src/features/workspaces/waiting-card.tsx#WaitingCard"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-waiting-mentions.spec.ts#an assignment lights Workspaces and waits in one card until opened or withdrawn",
+      "fixture": "e2e:tooling/tests/workspace-waiting-mentions.spec.ts#an assignment lights Tasks and waits in one card until opened or withdrawn",
       "exceptions": [
         {
           "state": {

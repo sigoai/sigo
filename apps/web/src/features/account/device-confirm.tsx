@@ -1,5 +1,5 @@
 import { formatUserCode } from "@sigo/accounts/contract";
-import { useDeviceReviewDecision } from "@sigo/accounts/headless";
+import { useDeviceReviewDecision, useRefreshAccountEnvironments } from "@sigo/accounts/headless";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { getRouteApi, Link } from "@tanstack/react-router";
 
@@ -17,12 +17,19 @@ import { selectedService } from "./service-choice.ts";
 // Confirmation page for `sigo computer link --device-code` (route `/device?user_code=`): user verifies the code shown in the terminal and approves or denies.
 // Shares the narrow column layout from WebPair and the account header.
 
-function Finished({ title, children }: { title: string; children: string }) {
+function Finished({ service, title, children }: { service: URL; title: string; children: string }) {
+  // The CLI can finish linking after approval, while the quota check still holds the old list.
+  const refresh = useRefreshAccountEnvironments(service.origin);
   return (
     <div className="flex flex-col gap-4 text-center">
       <h1 className="m-0 text-headline font-semibold">{title}</h1>
       <p className="m-0 text-body-lg">{children}</p>
-      <Link className="text-body" to="/" search={{ settings: "devices" }}>
+      <Link
+        className="text-body"
+        to="/"
+        search={{ settings: "devices" }}
+        onClick={() => void refresh()}
+      >
         Open Devices
       </Link>
     </div>
@@ -61,15 +68,20 @@ function Confirmation({
 
   if (decision.isSuccess)
     return decision.variables === "approve" ? (
-      <Finished title="Confirmed">
+      <Finished service={service} title="Confirmed">
         Return to your terminal. sigo computer link --device-code will finish automatically.
       </Finished>
     ) : (
-      <Finished title="Denied">This computer will not be linked to your account.</Finished>
+      <Finished service={service} title="Denied">
+        This computer will not be linked to your account.
+      </Finished>
     );
   if (review.data?.status !== "pending")
     return (
-      <Finished title={review.data ? "Device code already used" : "Device code expired"}>
+      <Finished
+        service={service}
+        title={review.data ? "Device code already used" : "Device code expired"}
+      >
         {review.data
           ? "This device code has already been confirmed or denied."
           : "This device code has expired or is invalid. Run sigo computer link --device-code again on your computer."}
@@ -146,7 +158,7 @@ function DeviceConfirmPage({
         {userCode ? (
           <Confirmation service={service} userCode={userCode} accountName={accountName} />
         ) : (
-          <Finished title="Device code expired">
+          <Finished service={service} title="Device code expired">
             This device code has expired or is invalid. Run sigo computer link --device-code again
             on your computer.
           </Finished>

@@ -105,7 +105,8 @@ test("signing in via GitHub then confirming the device code links the computer a
 
   await page.getByRole("link", { name: "Open Devices" }).click();
   await expect(page.getByRole("heading", { name: "Devices" })).toBeVisible();
-  const list = page.getByRole("list", { name: "Computers" });
+  // The isolated CLI state directory identifies this as a development instance.
+  const list = page.getByRole("list", { name: "Development" });
   await expect(list.getByRole("listitem")).toHaveCount(1);
   await expect(list.getByRole("listitem")).toContainText("Studio");
   await expect(list.getByRole("listitem")).toContainText("Offline");
@@ -131,7 +132,7 @@ test("reaching the computer quota warns on confirmation and CLI reports it was n
   const cli = startLogin(site.service.origin);
   await openConfirmation(page, cli);
 
-  await expect(page.getByText("1 of 1")).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText("Computer limit reached (1 / 1)");
   await page.getByRole("button", { name: "Confirm sign-in" }).click();
   const result = await cli.exit;
   expect(result.code, result.output).toBe(1);

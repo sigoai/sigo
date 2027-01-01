@@ -163,6 +163,7 @@ test.describe("S4 browser fake-bridge Environment carrier", () => {
                     bot: {
                       id: botId,
                       ownerConversationId: botId,
+                      ownerConversationScope: "main",
                       environmentId,
                       name: botName,
                       preset: "blank",
@@ -174,6 +175,19 @@ test.describe("S4 browser fake-bridge Environment carrier", () => {
                       memoryUpdatedBy: "user",
                       autonomyLevel: "answer_for_me",
                     },
+                  }),
+                },
+              },
+            });
+          } else if (header.method === BotsService.method.getBotConversation.path) {
+            await deliver({
+              requestId: "",
+              payload: {
+                case: "carrierStreamData",
+                value: {
+                  streamId,
+                  data: encodeMessageFrame(BotsService.method.getBotConversation.output, {
+                    items: [],
                   }),
                 },
               },
