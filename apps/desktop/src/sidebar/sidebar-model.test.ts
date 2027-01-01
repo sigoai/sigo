@@ -617,6 +617,29 @@ test("sidebar agents: an idle agent works while a helper of it works, and a fini
   ]);
 });
 
+test("sidebar agents: the one that changed last is first in its state, and Spaces keep their order", () => {
+  const spaces = makeSpaces({
+    "space-1": [terminal("t1"), terminal("t2")],
+    "space-3": [terminal("t3"), terminal("t4")],
+  });
+  const inbox = inboxOf([
+    entry("t1", "Idle", { since: 2_000_000_000_000 }),
+    entry("t2", "In progress", { since: 1_000_000_000_000 }),
+    entry("t3", "Idle", { since: 3_000_000_000_000 }),
+    entry("t4", "In progress", { since: 4_000_000_000_000 }),
+    entry("left-1", "Idle", { since: 1_000_000_000_000 }),
+    entry("left-2", "Idle", { since: 2_000_000_000_000 }),
+  ]);
+  const names = (sort: "need" | "space") =>
+    groups(spaces, inbox, { sort }).map(({ label, families }) => [
+      label,
+      families.map(({ row }) => row.name),
+    ]);
+  const left = ["Without a tab", ["left-2", "left-1"]];
+  expect(names("need")).toEqual([["Working", ["t4", "t2"]], ["Idle", ["t3", "t1"]], left]);
+  expect(names("space")).toEqual([["sigo", ["t1", "t2"]], ["web", ["t3", "t4"]], left]);
+});
+
 test("sidebar agents: an operation to approve needs you, once and while it is pending", () => {
   const spaces = makeSpaces({ "space-3": [terminal("t1")] });
   const entries = [entry("t1", "In progress")];

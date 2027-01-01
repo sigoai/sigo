@@ -4,7 +4,8 @@ const openSidebar = async () => {
   const app = await open("./DeskSidebar.fixture.tsx", {
     platform: "macos",
     width: 264,
-    height: 900,
+    // The bar of the selection covers no row.
+    height: 980,
   });
   await app.waitFor("id:sidebar-agents");
   return app;
@@ -44,12 +45,12 @@ test("sidebar selection: an agent keeps its time under the pointer and is delete
 
 test("sidebar selection: several agents are deleted after one question", async () => {
   const app = await openSidebar();
-  await app.press(agent("t1"));
-  await app.waitFor("label:Last action: openTarget local:core:t1");
+  await app.press(agent("slow"));
+  await app.waitFor("label:Last action: openTarget local:core:slow");
   await clickWith(app, "shift", METRICS);
   // A helper in view is one of them. The ones of Bots between them stay out of it.
   await app.waitFor("6 selected");
-  expect(app.shows("label:Last action: openTarget local:core:t1")).toBe(true);
+  expect(app.shows("label:Last action: openTarget local:core:slow")).toBe(true);
   // The Space in front still says where you are.
   expect(app.accessibility(SPACE)?.selected).toBe(true);
   await clickWith(app, "cmd", agent("slow"));

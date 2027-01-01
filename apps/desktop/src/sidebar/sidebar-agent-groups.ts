@@ -13,7 +13,7 @@ import {
   type SidebarTail,
   tailOf,
 } from "./sidebar-row.ts";
-import { formatRelativeTime } from "./spaces-model.ts";
+import { formatRelativeTime, toUnixMs } from "./spaces-model.ts";
 
 export type SidebarSort = "need" | "space";
 
@@ -103,6 +103,11 @@ function isLeftOver(agent: SidebarAgent, nowMs: number): boolean {
   return agent.state === "idle" || (agent.state === "done" && nowMs - agent.since > DAY_MS);
 }
 
+/** The one that changed last comes first. Equal ones stay in the order of their places. */
+function newestFirst(agents: readonly SidebarAgent[]): readonly SidebarAgent[] {
+  return agents.toSorted((a, b) => toUnixMs(b.since) - toUnixMs(a.since));
+}
+
 function familyOf(
   agent: SidebarAgent,
   options: SidebarAgentsOptions,
@@ -160,7 +165,7 @@ export function buildAgentGroups(
           group(
             `group:${state}`,
             label,
-            loose.filter((agent) => agent.state === state),
+            newestFirst(loose.filter((agent) => agent.state === state)),
             state,
           ),
         )
@@ -171,6 +176,6 @@ export function buildAgentGroups(
             loose.filter((agent) => agent.place.key === key),
           ),
         )),
-    ...group(WITHOUT_TAB_GROUP, "Without a tab", leftOver, "idle"),
+    ...group(WITHOUT_TAB_GROUP, "Without a tab", newestFirst(leftOver), "idle"),
   ];
 }

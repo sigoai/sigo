@@ -665,9 +665,11 @@ class Component extends DCLogic {
     const parked = ['SIGO-19 mobile forms', 'SIGO-20 mobile overlays', 'SIGO-21 mobile display', 'SIGO-22 completeness'].map((name, i) => [name, { agent: 'claude', at: 'sigo', kind: 'idle', time: i + 2 + 'd' }]).filter(([, o]) => lists(o.at));
     const agentNeeds = listed.filter(([name, o]) => o.kind === 'needs' && !snoozed.has(name)).length;
     const loose = listed.filter(([name]) => !pins.has(name));
+    // By state the one that changed last is first (decision 0271); by Space agents stay in the order of their tabs
+    const minutes = ([, o]) => parseInt(o.time ?? '0', 10) * ({ h: 60, d: 1440 }[(o.time ?? '').slice(-1)] ?? 1), newest = (list) => [...list].sort((a, b) => minutes(a) - minutes(b));
     const stateOf = ([name, o]) => snoozed.has(name) ? 'Snoozed' : { needs: 'Needs you', done: 'Done', work: 'Working' }[o.kind] ?? 'Idle';
     const places = [...computers.flatMap(([, , spaces]) => spaces), ...bots.map((b) => b.name)];
-    const agentGroups = (agentSort === 'space' ? places.map((at) => [at, loose.filter(([, o]) => o.at === at)]) : ['Needs you', 'Done', 'Working', 'Snoozed', 'Idle'].map((state) => [state, loose.filter((t) => stateOf(t) === state)]));
+    const agentGroups = (agentSort === 'space' ? places.map((at) => [at, loose.filter(([, o]) => o.at === at)]) : ['Needs you', 'Done', 'Working', 'Snoozed', 'Idle'].map((state) => [state, newest(loose.filter((t) => stateOf(t) === state))]));
     const list = 'flex: none; display: flex; flex-direction: column; gap: 1px; margin-top: 12px;';
     const head = 'flex: none; display: flex; align-items: center; padding: 0 4px 0 9px; font-size: 12px; line-height: 16px; height: ';
     // The name of a section stands 6px over what it holds and 18px under the section before; inside a section, a computer and its Spaces or a state and its agents, rows are 1px apart (decision 0254)
@@ -697,7 +699,7 @@ class Component extends DCLogic {
       : { thumb: tabsMode === 'many' || tabsMode === 'list' ? 132 : 0, style: 'flex: 1 1 0; min-height: 40%;' + box, listStyle: 'flex: 1; ' + scroll + fade(24), groups: [
         // The button opens a menu, Group by, with State and Space (DeskSidebarMenus); its icon is the one of the choice
         group('Agents', [], { total: String(listed.length), note: agentSort === 'space' && agentNeeds ? agentNeeds + (agentNeeds === 1 ? ' needs you' : ' need you') : '', addLabel: agentSort === 'space' ? 'Group by: Space' : 'Group by: State', addIcon: agentSort === 'space' ? icons.dots : icons.states, addPopup: 'menu', style: list.replace('12px', '0') }),
-        ...[['Pinned', pinnedTasks], ...agentGroups, ['Without a tab', parked]].filter(([label, members]) => members.length).map(stateGroup)
+        ...[['Pinned', pinnedTasks], ...agentGroups, ['Without a tab', newest(parked)]].filter(([label, members]) => members.length).map(stateGroup)
       ] }
     ];
     const iconBtn = 'position: relative; width: 28px; height: 28px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg-subtle);';
