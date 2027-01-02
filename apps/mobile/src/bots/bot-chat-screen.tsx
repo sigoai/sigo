@@ -1,6 +1,6 @@
 // A Bot's chat on the phone and the iPad (IOSBotChat board, decisions 0050, 0053 and 0225): the conversation, one card at
 // the bottom with what waits and the message field, and Tasks, About and Settings behind `⋯`.
-import { GONE_CONVERSATION_NOTICE, localTaskHome, workOfConversation } from "@sigo/bots/contract";
+import { localTaskHome, workOfConversation } from "@sigo/bots/contract";
 import {
   asksInCard,
   decisionTarget,
@@ -296,7 +296,7 @@ export function BotChatScreen({
           />
         )}
 
-        <BotChatNotice text={conversationGone ? GONE_CONVERSATION_NOTICE : linked?.notice} />
+        <BotChatNotice wordsBack={conv.wordsBack} gone={conversationGone} link={linked?.notice} />
         {!page.unknown && (
           <BotChatComposer
             botName={name}

@@ -1,5 +1,6 @@
 import {
   GONE_CONVERSATION_NOTICE,
+  UNSENT_WORDS_BACK_NOTICE,
   NEW_BOT_CONVERSATION,
   WAITING_BOT_CONVERSATION,
   botConversationListView,
@@ -14,6 +15,7 @@ import {
   waitingConversations,
   type LocalTaskCards,
 } from "@sigo/bots/headless";
+import { withTextBack } from "@sigo/conversations/client";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { usePersonLooks } from "../../ui/lib/person-looks.ts";
@@ -44,7 +46,7 @@ export function useBotPageConversation(
   decision: string | undefined,
   controller: ReturnType<typeof useBotConversation>,
   address: BotConversationAddress,
-  drafts: Pick<BotPageDrafts, "move">,
+  drafts: Pick<BotPageDrafts, "move" | "write">,
   /** What the Local Tasks of the Bot ask. Each asks where the owner asked for it. */
   tasks: Pick<LocalTaskCards, "cards" | "loading">,
 ) {
@@ -106,6 +108,7 @@ export function useBotPageConversation(
   // The link of a card names no conversation, so the card's own stands here before the address says so.
   const requested = named ?? (decision ? cardSide : undefined);
   const looks = usePersonLooks();
+  const [goneNotice, setGoneNotice] = useState<string>();
   const standing = useOpenConversation(controller.target, botId, controller, requested, {
     online,
     waitsFor: controller.waitsFor,
@@ -114,6 +117,10 @@ export function useBotPageConversation(
     newOperationId,
     newUuid: () => crypto.randomUUID(),
     moveDraft: drafts.move,
+    giveBack(words) {
+      drafts.write(undefined, (current) => withTextBack(current, words));
+      setGoneNotice(UNSENT_WORDS_BACK_NOTICE);
+    },
     onOpened: (id) => address.go(id, "replace"),
   });
   const { open, owner, list, working } = standing;
@@ -124,7 +131,6 @@ export function useBotPageConversation(
   });
   // What was typed in a conversation goes with it, also when another device deleted it.
   useForgetDeletedBotDrafts(environmentId, botId, standing.kept);
-  const [goneNotice, setGoneNotice] = useState<string>();
   useLeaveGoneConversation(open, changes.deleted, (byOwner) => {
     if (!byOwner) setGoneNotice(GONE_CONVERSATION_NOTICE);
     address.go(undefined, "replace");

@@ -67,6 +67,7 @@ export function useOpenConversation(
     newOperationId,
     newUuid,
     moveDraft,
+    giveBack,
     onOpened,
   }: {
     readonly online: boolean;
@@ -78,6 +79,8 @@ export function useOpenConversation(
     readonly newUuid: () => string;
     /** What was typed since the first message left belongs to the conversation that it opened. */
     readonly moveDraft: (from: string, to: string) => void;
+    /** Another device deleted a conversation that these words never reached. They belong in the field of Main. */
+    readonly giveBack: (words: string) => void;
     /** The new conversation has this ID now. Not called when the owner went elsewhere meanwhile. */
     readonly onOpened: (conversationId: string) => void;
   },
@@ -139,7 +142,7 @@ export function useOpenConversation(
     streaming && conversationList.length
       ? [...conversationList.map(({ id }) => id), ...(requested === undefined ? [] : [requested])]
       : undefined;
-  useForgetOutgoing(target, botId, kept);
+  useForgetOutgoing(target, botId, kept, giveBack);
   return {
     open,
     owner,
@@ -149,20 +152,26 @@ export function useOpenConversation(
   };
 }
 
-/** A Side conversation that was deleted takes the words with it that never reached it. */
+/** What never reached a Side conversation that was deleted goes back to its owner, who may still want to say it. */
 function useForgetOutgoing(
   target: BotActionTarget,
   botId: string,
   kept: readonly string[] | undefined,
+  giveBack: (words: string) => void,
 ): void {
   const ids = kept?.join("\n");
   const forget = useEffectEvent((there: ReadonlySet<string>) => {
     const outgoing = target.outgoing(botId);
-    for (const { operationId, conversationId, opensConversation } of outgoing.store.getState()
-      .messages)
-      // The conversation of a Task or of a Routine is in no list.
-      if (conversationId.startsWith("side_") && !opensConversation && !there.has(conversationId))
-        outgoing.remove(operationId);
+    const lost = outgoing.store.getState().messages.filter(
+      ({ conversationId, opensConversation }) =>
+        // The conversation of a Task or of a Routine is in no list.
+        conversationId.startsWith("side_") && !opensConversation && !there.has(conversationId),
+    );
+    for (const { operationId } of lost) outgoing.remove(operationId);
+    const words = lost.flatMap(({ text, progress }) =>
+      text && progress.state !== "canceled" ? [text] : [],
+    );
+    if (words.length > 0) giveBack(words.join("\n"));
   });
   useEffect(() => {
     if (ids !== undefined) forget(new Set(ids.split("\n")));

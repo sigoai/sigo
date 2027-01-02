@@ -563,6 +563,22 @@ it("shows Main with a word about it when the open conversation is deleted on ano
   expect(textOf(app.top().container)).toContain("The conversation in this link no longer exists.");
 });
 
+it("puts what never reached a deleted conversation into the field of Main", async () => {
+  const computer = createBotComputer(bot, [refunds]);
+  const app = await phone(computer);
+  await app.pressBar(app.item("Conversations"));
+  await app.tap("bot-conversation-row-side_refunds");
+  computer.failing.set("SendBotMessage", new Error("Away"));
+  const input = () => byTestID(app.top(), "chat-field-input");
+  act(() => input().props.onChangeText("Refund the second order"));
+  await app.tap("chat-field-send");
+  act(() => computer.remove("side_refunds"));
+  await settle();
+  expect(app.kinds()).toEqual(["bot"]);
+  expect(textOf(app.top().container)).toContain("Your words are in the field below.");
+  expect(input().props.value).toBe("Refund the second order");
+});
+
 it("shows a card in its own conversation, and a link to it opens that conversation without reading Main", async () => {
   const unreadMain = { ...bot, lastMessageSeq: 5, readSeq: 4, unread: true };
   const computer = createBotComputer(
