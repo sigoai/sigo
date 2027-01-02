@@ -11,12 +11,13 @@ import {
 } from "@sigo/tasks/contract";
 import type { WorkspaceProject } from "@sigo/workspaces/contract";
 import { Link } from "@tanstack/react-router";
+import { useLinkProps } from "@tanstack/react-router";
 import { memo } from "react";
 
 import { cn } from "../../ui/index.ts";
 import { DocumentIcon } from "../documents/document-icons.tsx";
 import { displayDocumentTitle } from "../documents/document-tree-model.ts";
-import { documentLink } from "../workspaces/workspaces-links.ts";
+import { documentLink, taskLink } from "../workspaces/workspaces-links.ts";
 import { TaskMoveMenuItems } from "./task-board-card-move-menu.tsx";
 import { ListDragRow, ListGroupDragNote, ListRowPlace } from "./task-list-drag-feedback.tsx";
 import { TaskListGroupHeader } from "./task-list-group-header.tsx";
@@ -104,6 +105,8 @@ export function TaskListItemRow({
 }) {
   const { rowState, display, actions, selection, shared, move, moves } = view;
   const { task, depth } = item;
+  const { workspace } = useWorkspaceTasksSession();
+  const { href } = useLinkProps(taskLink(workspace.address, task.identifier ?? task.id));
   const occurrence = taskOccurrence(item);
   const active = useIsActiveTaskRow(rowState, display.resolveActive, occurrence);
   const picker = useTaskRowPicker(rowState, occurrence);
@@ -117,6 +120,7 @@ export function TaskListItemRow({
 
   return (
     <TaskListRow
+      href={href}
       task={task}
       hierarchy={{
         depth,
