@@ -155,7 +155,7 @@ describe("AccountApi", () => {
         "Content-Type": "application/json",
         Authorization: `Bearer ${owner.sessionToken}`,
       },
-      body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
+      body: JSON.stringify({ name: "Payments", key: "PAY", address: "payments", color: "tile-1" }),
     });
     assert.equal(created.status, 201);
     const workspace = (await created.json()) as { id: string };

@@ -115,8 +115,7 @@ body{margin:0}
 </style>
 </helmet>
 <!-- Only the Owner sees Lark. The callback uses this server's API origin. No app takes effect until the Owner signs in and confirms the company.
-     Connecting makes the sign-in link from the Workspace name, or the company name when that is taken. noLink is the rare case where neither works.
-     The page shows one thing, the link. Its end is the Workspace address in the code, a word people never see. Earlier links keep working after a change.
+     The sign-in link ends in the current Workspace address. Earlier links keep working after a change in General.
      The homepage URL is the sign-in link with Lark's two parameters that open it in the system browser.
      The secret is masked while typed, cleared on save and never returned. A failed replacement leaves the old secret in use. -->
 
@@ -153,11 +152,8 @@ body{margin:0}
             <div class="set-row"><span class="set-text">App Secret</span><button type="button" class="set-btn">Replace App Secret…</button></div>
           </section>
           <section class="set-group" aria-label="Sign-in">
-            <sc-if value="{{hasLink}}" hint-placeholder-val="{{ true }}">
-              <div class="set-row two"><span class="set-text">Sign-in link<span class="set-sub callback set-mono">{{link}}</span></span><button type="button" class="set-btn">Change…</button><button type="button" class="set-btn">{{linkCopy}}</button></div>
+              <div class="set-row two"><span class="set-text">Sign-in link<span class="set-sub callback set-mono">{{link}}</span></span><button type="button" class="set-btn">{{linkCopy}}</button></div>
               <div class="set-row two"><span class="set-text">Lark Workplace<span class="set-sub">Paste this URL as the Web app homepage in Lark and publish a new version. Colleagues can then open Sigo from Workplace.</span></span><button type="button" class="set-btn">Copy homepage URL</button></div>
-            </sc-if>
-            <sc-if value="{{noLink}}" hint-placeholder-val="{{ false }}"><div class="set-row two"><span class="set-text">Sign-in link<span class="set-sub">Choose a short name for the link your colleagues will use.</span></span><button type="button" class="set-btn">Set up link…</button></div></sc-if>
           </section>
           <sc-if value="{{joiningOff}}" hint-placeholder-val="{{ false }}"><p role="alert">Acme is connected, but automatic joining did not turn on. Check Lark verification below.</p></sc-if>
           <section class="set-group" aria-label="Access">
@@ -215,7 +211,7 @@ body{margin:0}
   </section>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["empty","copied","filling","checking","badId","badSecret","callback","disabled","unpublished","waiting","cancelled","expired","failed","offline","company","approval","connected","joiningOff","replace","rejected","saved","selfHosted","linkCopied","noLink"],"default":"empty"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["empty","copied","filling","checking","badId","badSecret","callback","disabled","unpublished","waiting","cancelled","expired","failed","offline","company","approval","connected","joiningOff","replace","rejected","saved","selfHosted","linkCopied"],"default":"empty"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light';
@@ -228,7 +224,7 @@ class Component extends DCLogic {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform,
       isWeb, isDesktop: !isWeb, modal: String(isWeb), sceneKind: isWeb ? 'web' : ''
     };
-    const connected = is('connected', 'saved', 'joiningOff', 'linkCopied', 'noLink');
+    const connected = is('connected', 'saved', 'joiningOff', 'linkCopied');
     const waiting = is('waiting', 'cancelled', 'expired');
     const confirm = is('company', 'approval');
     const replace = is('replace', 'rejected');
@@ -247,8 +243,7 @@ class Component extends DCLogic {
     const secretError = is('badSecret', 'rejected') ? 'Lark rejected this App Secret. Copy the current one from Lark and try again.' : '';
     return {
       ...frame, connected, waiting, confirm, replace, form, saved: is('saved'),
-      noLink: is('noLink'), hasLink: !is('noLink'),
-      link: 'https://sigo.sh/lark/acme', linkCopy: is('linkCopied') ? 'Copied' : 'Copy link', joiningOff: is('joiningOff'),
+      link: 'https://sigo.sh/lark/payments', linkCopy: is('linkCopied') ? 'Copied' : 'Copy link', joiningOff: is('joiningOff'),
       autoJoin: String(is('company')),
       joining: is('company')
         ? 'Anyone at Acme can join as a Member without approval. Members already here have 7 days to verify in Lark. On a paid plan, each Member is billed.'

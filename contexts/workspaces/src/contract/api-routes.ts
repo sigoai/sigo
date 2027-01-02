@@ -75,6 +75,10 @@ import {
   workspaceOwnershipTransferSchema,
 } from "./transfer.ts";
 import {
+  addressAvailabilitySchema,
+  addressInputSchema,
+  resolvedAddressSchema,
+  resolveAddressInputSchema,
   createWorkspaceInputSchema,
   deleteWorkspaceInputSchema,
   deletedWorkspaceListSchema,
@@ -94,6 +98,14 @@ const base = oc.errors(workspaceErrors);
 /** The Workspace oRPC contract; the server implements it and clients derive typed calls and React Query options from it. */
 export const workspacesContract: WorkspacesContract = {
   lark: larkContract,
+  address: base
+    .route({ method: "GET", path: "/workspaces/address" })
+    .input(addressInputSchema)
+    .output(addressAvailabilitySchema),
+  resolveAddress: base
+    .route({ method: "GET", path: "/workspaces/resolve-address" })
+    .input(resolveAddressInputSchema)
+    .output(resolvedAddressSchema),
   create: base
     .route({ method: "POST", path: "/workspaces", successStatus: 201 })
     .input(createWorkspaceInputSchema)

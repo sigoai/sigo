@@ -51,16 +51,18 @@ body{margin:0}
 .dlg-toast button.x{width:28px;justify-content:center;padding:0;color:var(--fg-muted)}
 </style>
 </helmet>
-<!-- New Workspace: a name is all it needs. Sigo picks a free key and a color; both change later in its settings (rules D7 and D8) -->
+<!-- New Workspace: a name is all it needs. Sigo suggests a key, a URL and a color. All three can change later in settings (rules D7 and D8) -->
 <div class="{{themeClass}} dlg-scene">
   <div class="dlg-behind" aria-hidden="true"><dc-import name="DeskTaskList" theme="{{theme}}" platform="{{platform}}" state="all" hint-size="100%,900px"></dc-import></div>
   <div class="dlg-scrim" aria-hidden="true"></div>
   <sc-if value="{{form}}" hint-placeholder-val="{{ true }}"><form class="dlg" role="dialog" aria-modal="true" aria-labelledby="new-title" aria-describedby="new-body">
     <h2 id="new-title">New Workspace</h2>
-    <p id="new-body">Only you see it until you invite people.</p>
-    <div class="dlg-field"><label for="new-name">Name</label><div class="{{inputCls}}"><sc-if value="{{name}}" hint-placeholder-val="{{ false }}"><span id="new-name" role="textbox">{{name}}</span></sc-if><sc-if value="{{typing}}" hint-placeholder-val="{{ true }}"><span class="dlg-caret" aria-hidden="true"></span></sc-if><sc-if value="{{blank}}" hint-placeholder-val="{{ true }}"><span class="ph">Mobile app</span></sc-if></div><span class="dlg-help">{{hint}}</span></div>
+    <div class="dlg-field"><label for="new-name">Name</label><div class="{{inputCls}}"><sc-if value="{{name}}" hint-placeholder-val="{{ false }}"><span id="new-name" role="textbox">{{name}}</span></sc-if><sc-if value="{{typing}}" hint-placeholder-val="{{ true }}"><span class="dlg-caret" aria-hidden="true"></span></sc-if><sc-if value="{{blank}}" hint-placeholder-val="{{ true }}"><span class="ph">Mobile app</span></sc-if></div></div>
+    <div class="dlg-field"><label for="new-key">Workspace key</label><div class="dlg-input"><span id="new-key" role="textbox">{{key}}</span><sc-if value="{{named}}" hint-placeholder-val="{{ true }}"><span class="ph" style="margin-left: 16px">Tasks: MA-1, MA-2</span></sc-if></div><span class="dlg-help">2-5 letters, A-Z. Unique among your Workspaces. You can change it later.</span></div>
+    <div class="dlg-field"><label for="new-url">Workspace URL</label><div class="{{urlCls}}"><span class="ph">https://sigo.sh/</span><span id="new-url" role="textbox">{{address}}</span></div><span class="{{helpCls}}" role="status">{{urlHint}}</span></div>
+    <div class="dlg-field"><span class="lab">Color</span><div role="radiogroup" aria-label="Color" class="dlg-choice"><sc-for list="{{colors}}" as="c" hint-placeholder-count="4"><button type="button" role="radio" aria-label="{{c.name}}" aria-checked="{{c.on}}"><span style="{{c.style}}"></span></button></sc-for></div></div>
     <sc-if value="{{problem}}" hint-placeholder-val="{{ false }}"><p role="alert" style="color: var(--danger); margin-top: 18px">{{problem}}</p></sc-if>
-    <div class="dlg-actions"><button type="button" class="dlg-btn">Cancel</button><button type="submit" class="dlg-btn main" style="min-width: 178px" aria-disabled="{{blankText}}"><sc-if value="{{busy}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6" opacity=".25"></circle><path d="M8 2a6 6 0 0 1 6 6"></path></svg>Creating…</sc-if><sc-if value="{{idle}}" hint-placeholder-val="{{ true }}">Create Workspace<kbd aria-hidden="true">⌘⏎</kbd></sc-if></button></div>
+    <div class="dlg-actions"><span id="new-body" class="dlg-help">Only you until you invite people</span><button type="button" class="dlg-btn">Cancel</button><button type="submit" class="dlg-btn main" style="min-width: 178px" aria-disabled="{{blankText}}"><sc-if value="{{busy}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6" opacity=".25"></circle><path d="M8 2a6 6 0 0 1 6 6"></path></svg>Creating…</sc-if><sc-if value="{{idle}}" hint-placeholder-val="{{ true }}">Create Workspace<kbd aria-hidden="true">⌘⏎</kbd></sc-if></button></div>
   </form></sc-if>
   <sc-if value="{{limit}}" hint-placeholder-val="{{ false }}"><div class="dlg ask" role="alertdialog" aria-modal="true" aria-labelledby="limit-title" aria-describedby="limit-body">
     <h2 id="limit-title">Free includes one Workspace</h2>
@@ -69,15 +71,20 @@ body{margin:0}
   </div></sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["blank","named","creating","failed","limit"],"default":"blank"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["blank","named","checking","suggested","taken","creating","failed","limit"],"default":"blank"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light';
     const state = this.props.state ?? 'blank';
     const is = (...names) => names.includes(state);
     const blank = is('blank'), busy = is('creating');
-    return { theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
-      form: !is('limit'), hint: blank ? 'You can change it later' : 'Its Tasks are numbered MA-1, MA-2 and so on', limit: is('limit'), blank, blankText: String(blank), name: blank ? '' : 'Mobile app', typing: !busy, busy, idle: !busy, inputCls: 'dlg-input ' + (busy ? 'off' : 'focus'),
+    const taken = is('taken'), checking = is('checking');
+    const colors = [1, 2, 3, 4].map(n => ({ name: 'Color ' + n, on: String(n === 1), style: 'display:block;width:14px;height:14px;border-radius:var(--radius-tile);background:var(--tile-' + n + ')' }));
+    return { colors, named: !blank, key: blank ? 'KEY' : 'MA', address: blank ? '' : is('suggested') ? 'mobile-app-2' : 'mobile-app',
+      urlCls: 'dlg-input ' + (taken || checking ? 'focus' : ''), helpCls: 'dlg-help ' + (taken ? 'bad' : ''),
+      urlHint: blank ? 'Use 2 to 63 letters, digits or hyphens.' : checking ? 'Checking availability...' : taken ? 'Already taken. Use mobile-app-2' : 'Available',
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
+      form: !is('limit'), limit: is('limit'), blank, blankText: String(blank || taken || checking), name: blank ? '' : 'Mobile app', typing: !busy && !taken && !checking, busy, idle: !busy, inputCls: 'dlg-input ' + (busy || taken || checking ? 'off' : 'focus'),
       problem: is('failed') ? 'Not created. Sigo could not be reached. Try again in a moment.' : '' };
   }
 }

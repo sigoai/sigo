@@ -34,7 +34,12 @@ async function create(svc: TestService, account: TestAccount, key: string) {
   const response = await svc.fetch("/v1/workspaces", {
     method: "POST",
     headers: headers(account.sessionToken),
-    body: JSON.stringify({ name: `Workspace ${key}`, key, color: "tile-1" }),
+    body: JSON.stringify({
+      name: `Workspace ${key}`,
+      key,
+      address: "workspace-" + crypto.randomUUID(),
+      color: "tile-1",
+    }),
   });
   assert.equal(response.status, 201, key);
   return json(response);

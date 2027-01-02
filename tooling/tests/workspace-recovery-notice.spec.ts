@@ -20,7 +20,7 @@ test("a frozen Workspace shows the full three-day recovery window and keeps its 
           Authorization: "Bearer " + owner.sessionToken,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ name, key, color: "tile-1" }),
+        body: JSON.stringify({ name, key, address: key.toLowerCase(), color: "tile-1" }),
       });
       return workspaceSchema.parse(await result.json()).id;
     }

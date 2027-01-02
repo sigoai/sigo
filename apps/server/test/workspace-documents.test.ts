@@ -37,7 +37,7 @@ it("merges detached edits, rejects conflicts and restores Document history acros
     const created = await service.fetch("/v1/workspaces", {
       method: "POST",
       headers: auth,
-      body: JSON.stringify({ name: "Handbook", key: "HAN", color: "tile-1" }),
+      body: JSON.stringify({ name: "Handbook", key: "HAN", address: "handbook", color: "tile-1" }),
     });
     expect(created.status).toBe(201);
     const workspace = z.object({ id: z.string() }).parse(await created.json());

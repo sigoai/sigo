@@ -257,12 +257,7 @@ function BrowserLarkSettings(props: Props) {
           </Button>
         </SettingsRow>
       </SettingsGroup>
-      <LarkLinkSettings
-        transport={props.transport}
-        id={props.id}
-        address={props.settings.address}
-        refresh={props.refresh}
-      />
+      <LarkLinkSettings transport={props.transport} address={props.settings.address} />
       {joiningOff && (
         <p role="alert" className="text-body">
           {app.company} is connected, but automatic joining did not turn on. Check Lark verification

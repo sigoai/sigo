@@ -24,12 +24,12 @@ export async function ownerChangesNameScenario(
       const owner = await createTestAccount(await service.d1(), { name: "Zio" });
       const created = await deps.api(service, owner.sessionToken, "/v1/workspaces", {
         method: "POST",
-        body: { name: "Payments", key: "PAY", color: "tile-1" },
+        body: { name: "Payments", key: "PAY", address: "payments", color: "tile-1" },
       });
       const workspace = (await created.json()) as { id: string };
       await deps.api(service, owner.sessionToken, "/v1/workspaces", {
         method: "POST",
-        body: { name: "Platform", key: "PLT", color: "tile-2" },
+        body: { name: "Platform", key: "PLT", address: "platform", color: "tile-2" },
       });
       const current = async () =>
         (await (
@@ -99,7 +99,13 @@ export async function ownerChangesNameScenario(
         `/v1/workspaces/${workspace.id}`,
         {
           method: "PUT",
-          body: { name: "Changed elsewhere", key: "PMT", color: "tile-3", version: latest.version },
+          body: {
+            name: "Changed elsewhere",
+            key: "PMT",
+            address: "changed-elsewhere",
+            color: "tile-3",
+            version: latest.version,
+          },
         },
       );
       expect(elsewhere.status).toBe(200);
@@ -143,7 +149,7 @@ export async function ownerChangesRolesScenario(
     const sam = await createTestAccount(d1, { name: "Sam", email: "sam@studio.dev" });
     const created = await deps.api(service, owner.sessionToken, "/v1/workspaces", {
       method: "POST",
-      body: { name: "Payments", key: "PAY", color: "tile-1" },
+      body: { name: "Payments", key: "PAY", address: "payments", color: "tile-1" },
     });
     const workspace = (await created.json()) as { id: string };
     await addWorkspaceMember(d1, workspace.id, mei, {
@@ -304,7 +310,7 @@ export async function ownerInvitesByEmailScenario(
     const other = await createTestAccount(d1, { name: "Alex", email: "alex@gmail.com" });
     const created = await deps.api(service, owner.sessionToken, "/v1/workspaces", {
       method: "POST",
-      body: { name: "Payments", key: "PAY", color: "tile-1" },
+      body: { name: "Payments", key: "PAY", address: "payments", color: "tile-1" },
     });
     expect(created.ok).toBe(true);
     const { id: workspaceId } = (await created.json()) as { id: string };

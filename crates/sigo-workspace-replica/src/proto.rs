@@ -42,6 +42,7 @@ pub fn workspace_role_from_str(raw: &str) -> WorkspaceRole {
 pub fn workspace_to_proto(ws: &Workspace) -> WorkspaceEntry {
     WorkspaceEntry {
         id: ws.id.to_string(),
+        address: ws.address.clone(),
         name: ws.name.clone(),
         key: ws.key.clone(),
         color: ws.color.clone(),
@@ -58,6 +59,7 @@ pub fn workspace_to_proto(ws: &Workspace) -> WorkspaceEntry {
 pub fn workspace_from_proto(entry: WorkspaceEntry) -> Result<Workspace, IdError> {
     Ok(Workspace {
         id: entry.id.parse()?,
+        address: entry.address,
         name: entry.name,
         key: entry.key,
         color: entry.color,

@@ -18,11 +18,12 @@ import { recoveryPrefix } from "./workspace-recovery-floor.ts";
 
 // Per-Workspace New Task draft & Workspace summary metadata persistence on this device (Decision 0124, SIGO-653, SIGO-656).
 // Stored in browser `localStorage` under `sigo:new-task-draft:v1:*`, `sigo:workspace-sync-index:v1:*`, and
-// `sigo:workspaces-cache:v1:*`; erased on sign-out, account switch, or member removal via `webAccess`.
+// `sigo:workspaces-cache:v2:*`; erased on sign-out, account switch, or member removal via `webAccess`.
 
 export const NEW_TASK_DRAFT_STORAGE_PREFIX = "sigo:new-task-draft:v1:";
 export const WORKSPACE_SYNC_REGISTRY_PREFIX = "sigo:workspace-sync-index:v1:";
-export const WORKSPACES_CACHE_STORAGE_PREFIX = "sigo:workspaces-cache:v1:";
+const OLD_WORKSPACES_CACHE_PREFIX = "sigo:workspaces-cache:v1:";
+export const WORKSPACES_CACHE_STORAGE_PREFIX = "sigo:workspaces-cache:v2:";
 export const PENDING_NEW_TASK_COLLAB_STORAGE_PREFIX = "sigo:pending-new-task-collab:v1:";
 
 const TASK_LABEL_RECENT_PREFIX = "sigo:task-label-recent:v1:";
@@ -223,6 +224,7 @@ export function writeCachedWorkspaces(
   workspaces: readonly Workspace[],
 ): void {
   try {
+    localStorage.removeItem(OLD_WORKSPACES_CACHE_PREFIX + encodeURIComponent(serviceOrigin));
     localStorage.setItem(workspacesCacheKey(serviceOrigin), JSON.stringify(workspaces));
   } catch {
     // Quota exceeded or storage disabled: in-memory query still works.
@@ -245,6 +247,7 @@ export function removeCachedWorkspace(serviceOrigin: string, workspaceId: string
 /** Clears cached Workspace summaries for `serviceOrigin` on sign-out or Service switch. */
 export function clearCachedWorkspaces(serviceOrigin: string): void {
   try {
+    localStorage.removeItem(OLD_WORKSPACES_CACHE_PREFIX + encodeURIComponent(serviceOrigin));
     localStorage.removeItem(workspacesCacheKey(serviceOrigin));
   } catch {
     // Storage unavailable.

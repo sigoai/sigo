@@ -52,7 +52,7 @@ export async function withProjectCli(
         Authorization: `Bearer ${account.sessionToken}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
+      body: JSON.stringify({ name: "Payments", key: "PAY", address: "payments", color: "tile-1" }),
     });
     expect(response.status).toBe(201);
     const env = cliEnvironment(

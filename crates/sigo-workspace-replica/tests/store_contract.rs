@@ -36,6 +36,7 @@ fn temp_state_dir(prefix: &str) -> PathBuf {
 fn sample_workspace(id: &str, key: &str, name: &str, role: WorkspaceRole) -> Workspace {
     Workspace {
         id: id.parse().unwrap(),
+        address: None,
         name: name.to_owned(),
         key: key.to_owned(),
         color: "tile-1".to_owned(),
@@ -1123,6 +1124,7 @@ async fn documents_v4_metadata_only_soft_delete_and_offline_create_projection() 
     };
     let ws = Workspace {
         id: "019b0000-0000-7000-8000-000000000001".parse().unwrap(),
+        address: None,
         name: "Payments".to_owned(),
         key: "PAY".to_owned(),
         color: "tile-1".to_owned(),
@@ -1261,6 +1263,7 @@ async fn subtasks_move_optimistic_tree() {
     };
     let ws = Workspace {
         id: "019b0000-0000-7000-8000-000000000002".parse().unwrap(),
+        address: None,
         name: "Payments".to_owned(),
         key: "PAY".to_owned(),
         color: "tile-1".to_owned(),

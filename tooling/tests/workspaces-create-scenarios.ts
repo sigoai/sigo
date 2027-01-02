@@ -28,7 +28,7 @@ export async function createsWorkspaceScenario({ page }: { page: Page }) {
         Authorization: `Bearer ${account.sessionToken}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
+      body: JSON.stringify({ name: "Payments", key: "PAY", address: "payments", color: "tile-1" }),
     });
     expect(seeded.status).toBe(201);
 
@@ -64,14 +64,32 @@ export async function createsWorkspaceScenario({ page }: { page: Page }) {
       "true",
     );
 
+    const url = dialog.getByRole("textbox", { name: "Workspace URL" });
+    await name.fill("Payments");
+    await expect(url).toHaveValue("payments-2");
+    await name.fill("Payments Team");
+    await expect(url).toHaveValue("payments-team");
+    await expect(dialog.getByText("Available", { exact: true })).toBeVisible();
+    await name.fill("支付");
+    await key.fill("ZF");
+    await expect(url).toHaveValue("zf");
     await name.fill("Mobile app");
+    await key.fill("MA");
+    await expect(url).toHaveValue("mobile-app");
     await expect(key).toHaveValue("MA");
-    await expect(dialog.getByText("Suggested from the name")).toBeVisible();
+    await expect(dialog.getByText("Available", { exact: true })).toBeVisible();
     if (reviewOut) {
       mkdirSync(reviewOut, { recursive: true });
       await page.screenshot({ path: join(reviewOut, "new-workspace-suggested.png") });
     }
 
+    await url.fill("payments");
+    await expect(dialog.getByRole("button", { name: "Use payments-2" })).toBeVisible();
+    await expect(create).toBeDisabled();
+    await dialog.getByRole("button", { name: "Use payments-2" }).click();
+    await expect(url).toHaveValue("payments-2");
+    await url.fill("mobile-team");
+    await expect(dialog.getByText("Available", { exact: true })).toBeVisible();
     await key.fill("mobile");
     await expect(key).toHaveValue("MOBILE");
     await expect(dialog.getByRole("alert")).toHaveText("Use 2–5 letters, A–Z.");
@@ -108,7 +126,13 @@ export async function createsWorkspaceScenario({ page }: { page: Page }) {
     const workspaces: unknown = await listed.json();
     expect(workspaces).toEqual([
       expect.objectContaining({ key: "PAY", role: "owner" }),
-      expect.objectContaining({ key: "MOB", name: "Mobile app", color: "tile-3", role: "owner" }),
+      expect.objectContaining({
+        key: "MOB",
+        name: "Mobile app",
+        address: "mobile-team",
+        color: "tile-3",
+        role: "owner",
+      }),
     ]);
   } finally {
     await localEnv?.dispose();

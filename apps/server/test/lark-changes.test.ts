@@ -75,10 +75,9 @@ async function workspace() {
   const db = await service.d1();
   const owner = await createTestAccount(db);
   const member = await createTestAccount(db);
-  await seedWorkspaces(db, owner, [{ id, name: "Payments", key: "PAY" }]);
+  await seedWorkspaces(db, owner, [{ id, name: "Payments", key: "PAY", address }]);
   await addWorkspaceMember(db, id, member);
   await connect(owner, id);
-  await request(owner, settings + "/address", "PUT", { address });
   const enabled = await request(owner, verification, "PUT", { pending: [member.accountId] });
   const { deadline } = z.object({ deadline: z.int() }).parse(await enabled.json());
   const { connection } = z
@@ -275,7 +274,6 @@ test("Removing one binding leaves another Workspace using the same app available
   const second = crypto.randomUUID();
   await seedWorkspaces(await service.d1(), owner, [{ id: second, name: "Books", key: "BKS" }]);
   await connect(owner, second);
-  await request(owner, "/v1/workspaces/" + second + "/lark/address", "PUT", { address: "books" });
   expect(await (await request(owner, changes)).json()).toMatchObject({ atRisk: 0 });
   const removed = await request(owner, changes, "POST", {
     action: "remove",
@@ -301,7 +299,7 @@ test("Deleting a Workspace reserves its address and removes unusable sign-in met
   await seedWorkspaces(db, owner, [{ id: second, name: "Books", key: "BKS" }]);
   expect((await request(owner, path, "DELETE", { version: 1 })).status).toBe(200);
   expect(
-    (await request(owner, "/v1/workspaces/" + second + "/lark/address", "PUT", { address })).status,
+    (await request(owner, "/v1/workspaces/" + second, "PUT", { address, version: 1 })).status,
   ).toBe(409);
   expect((await request(owner, "/v1/lark/login", "POST", { address, browser })).status).toBe(404);
 });

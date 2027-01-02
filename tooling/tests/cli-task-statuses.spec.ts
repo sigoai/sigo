@@ -65,7 +65,7 @@ test("compiled CLI resolves Task status roles, merges, and suggestions", async (
     const created = await service.fetch("/v1/workspaces", {
       method: "POST",
       headers,
-      body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
+      body: JSON.stringify({ name: "Payments", key: "PAY", address: "payments", color: "tile-1" }),
     });
     expect(created.status).toBe(201);
     const { id } = workspaceSchema.parse(await created.json());

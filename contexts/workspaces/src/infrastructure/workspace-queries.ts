@@ -12,6 +12,7 @@ import {
   roleRefusal,
   type WorkspaceRoleRefusal,
 } from "../domain/workspace-roles.ts";
+import { workspaceAddresses } from "./lark-schema.ts";
 import { workspaceKeyAliases, workspaceMemberships, workspaces } from "./schema.ts";
 
 // Shared D1 reads and SQL fragments for the Workspace store modules: the Workspace view, key and limit predicates, and the
@@ -66,6 +67,7 @@ export type WorkspaceRefusal =
         | "owner_role_immutable"
         | "invalid_reassign_target";
     }
+  | { readonly ok: false; readonly reason: "address_taken"; readonly suggestion: string }
   | { readonly ok: false; readonly reason: "version_conflict"; readonly latest: Workspace };
 
 /** Members of the Workspace in the current row, the Owner included. */
@@ -77,6 +79,11 @@ function workspaceView(db: WorkspacesDatabase, accountId: string) {
     .select({
       id: workspaces.id,
       name: workspaces.name,
+      address: workspaces.address,
+      formerAddresses: sql<string>`(select json_group_array(address) from ${workspaceAddresses}
+        where workspace_id = ${workspaces.id} and address <> ${workspaces.address})`.mapWith(
+        JSON.parse,
+      ),
       key: workspaces.key,
       color: workspaces.color,
       version: workspaces.version,

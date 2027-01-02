@@ -33,6 +33,8 @@ const WORKSPACE: Workspace = {
   id: "ws-mentions",
   name: "Payments",
   key: "PAY",
+  address: "pay",
+  formerAddresses: [],
   color: "tile-1",
   role: "owner",
   memberCount: 2,

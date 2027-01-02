@@ -207,7 +207,12 @@ test.describe("Workspace Documents offline availability by reasons (SIGO-800)", 
           Authorization: `Bearer ${leen.sessionToken}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ name: "Offline Docs", key: "OFF", color: "tile-1" }),
+        body: JSON.stringify({
+          name: "Offline Docs",
+          key: "OFF",
+          address: "offline-docs",
+          color: "tile-1",
+        }),
       });
       expect(createdWs.status).toBe(201);
       const workspace = workspaceSchema.parse(await createdWs.json());
