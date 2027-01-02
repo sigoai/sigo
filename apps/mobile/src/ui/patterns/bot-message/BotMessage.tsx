@@ -8,6 +8,7 @@ import { useMobilePlatform } from "../../../platform/theme/themeState.ts";
 import { useColumnWidth } from "../../foundation/columnWidth.ts";
 import { useCopy } from "../../infra/use-copy/useCopy.ts";
 import { ActionMenu } from "../action-menu/ActionMenu.tsx";
+import { useLanding } from "../chat-thread/BubbleFlight.tsx";
 import { useChatLook } from "../chat-thread/useChatLook.ts";
 
 /** The words have a full target to press, and the room around them is not seen. */
@@ -26,13 +27,17 @@ const MENU = [
 const NO_ACTIONS: readonly MessageAction[] = [];
 
 export function BotMessage({
+  id,
   look: { filled, line, change = NO_ACTIONS, editing, canceled },
   onAction,
   testID,
   children,
 }: {
+  /** The flight that ends here (decision 0279). */
+  readonly id?: string | undefined;
   readonly look: MessageLook;
-  readonly onAction: (action: MessageAction) => void;
+  /** Left out where the look has nothing to press. */
+  readonly onAction?: ((action: MessageAction) => void) | undefined;
   /** Of the bubble. */
   readonly testID?: string | undefined;
   /** The words. Without any, only the line stands here. */
@@ -44,14 +49,16 @@ export function BotMessage({
   const maxWidth = Math.round((useColumnWidth() - 40) * 0.8);
   const inMenu = change.length > 0;
   const [size, setSize] = useState({ width: 0, height: 0 });
+  const { place, inTheAir } = useLanding(id, filled);
   const bubble = (
     <View
+      ref={place}
       testID={testID}
       onLayout={inMenu ? ({ nativeEvent: { layout } }) => setSize(layout) : undefined}
       // The menu over it has its words.
       accessibilityElementsHidden={inMenu}
       importantForAccessibility={inMenu ? "no-hide-descendants" : "auto"}
-      style={{ maxWidth }}
+      style={{ maxWidth, ...(inTheAir && { opacity: 0 }) }}
       className={`rounded-[22px] border px-[15px] py-[9px] ${
         filled ? "border-transparent bg-fill-primary" : "border-line-control"
       } ${editing ? "opacity-45" : ""}`}
@@ -78,7 +85,7 @@ export function BotMessage({
               <ActionMenu
                 title={children}
                 actions={MENU.filter(({ key }) => key === "copy" || change.includes(key))}
-                onAction={(key) => (key === "copy" ? copy(children) : onAction(key))}
+                onAction={(key) => (key === "copy" ? copy(children) : onAction?.(key))}
                 testID="bot-message-menu"
                 accessibilityLabel={line ? children : `Waits. ${children}`}
               >
@@ -106,7 +113,7 @@ export function BotMessage({
                   key={action}
                   testID={`bot-message-${action}`}
                   accessibilityRole="button"
-                  onPress={() => onAction(action)}
+                  onPress={() => onAction?.(action)}
                   className={`min-w-[44px] items-center justify-center px-[8px] active:opacity-70 ${height}`}
                 >
                   <Text

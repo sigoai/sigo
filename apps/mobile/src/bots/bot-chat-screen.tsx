@@ -4,18 +4,19 @@ import { localTaskHome, workOfConversation } from "@sigo/bots/contract";
 import {
   asksInCard,
   decisionTarget,
-  isTaskAsk,
   useLiveReplyKept,
-  type LocalTaskCard,
-  type ReviewChangesRef,
   useTurnProgress,
+  type ReviewChangesRef,
 } from "@sigo/bots/headless";
 import { botComputerName } from "@sigo/model-access/headless";
 import { useRef, useState } from "react";
 import { View, type FlatList, type TextInputInstance } from "react-native";
 
 import { botDrafts } from "../terminal-drafts.ts";
+import { softTap, useTapWhenItWaits } from "../ui/foundation/softTap.ts";
+import { BubbleSky, useBubbleAir } from "../ui/patterns/chat-thread/BubbleFlight.tsx";
 import { AfterAnswer } from "../ui/patterns/chat-thread/ChatNextStep.tsx";
+import { saidWords } from "./answer-on-its-way.ts";
 import { BotChatComposer } from "./bot-chat-composer.tsx";
 import { BotChatHome } from "./bot-chat-home.tsx";
 import { BotChatFailure, BotChatLoading } from "./bot-chat-loading.tsx";
@@ -25,7 +26,7 @@ import { BotChatTimeline } from "./bot-chat-timeline.tsx";
 import { botBlock } from "./bot-chat-top.tsx";
 import { BotFirstPage, BotNewConversationPage } from "./bot-first-page.tsx";
 import { BotLendCards, useBotLend } from "./bot-lend-cards.tsx";
-import { BotLocalTaskCards, type LocalTaskCardsHandle } from "./bot-local-task-cards.tsx";
+import { BotLocalTaskCards } from "./bot-local-task-cards.tsx";
 import { useCodingPlanSignIn } from "./bot-model-section.tsx";
 import { useBotRoutinePages, type RoutineView } from "./bot-routine-page.tsx";
 import { botTimelineItems, type BotTimelineItem } from "./bot-timeline-items.ts";
@@ -41,6 +42,7 @@ import { useDiscoveryRefreshOnForeground } from "./use-discovery-refresh.ts";
 import { useFreshStartNotice } from "./use-fresh-start-notice.ts";
 import { useLivePreview } from "./use-live-preview.ts";
 import { useReplyAnnouncements } from "./use-reply-announcements.ts";
+import { useWaitingResult } from "./use-waiting-result.ts";
 
 export function BotChatScreen({
   service,
@@ -74,13 +76,12 @@ export function BotChatScreen({
   const draftOf = { serviceOrigin: service.origin, environmentId, botId };
   /** The Task that the person went to, so what it asks comes first. */
   const [taskId, setTaskId] = useShownTask(shownTask);
-  const [changesTo, setChangesTo] = useState<LocalTaskCard>();
   const [changes, setChanges] = useState<ReviewChangesRef>();
   const [outsideId, setOutsideId] = useState(initialOutside);
   const [answered, setAnswered] = useState(false);
   const input = useRef<TextInputInstance>(null);
   const list = useRef<FlatList<BotTimelineItem>>(null);
-  const results = useRef<LocalTaskCardsHandle>(null);
+  const air = useBubbleAir(list);
   const timeline = useBotTimelineScroll(list);
 
   const target = { service, environmentId, botId };
@@ -109,7 +110,10 @@ export function BotChatScreen({
     onWrite: () => input.current?.focus(),
     onProblem: (text) => say(text),
   });
-  const handlers = useBotChatHandlers(conv, setDraft, pictures);
+  const handlers = useBotChatHandlers(conv, setDraft, pictures, (id, text) => {
+    // From further up the list jumps to its end, and nothing knows yet where the bubble comes to rest.
+    if (timeline.atLatest) air.fromField(id, text, input);
+  });
   const { problem, setProblem, answerCard, replyCard, send, stop } = handlers;
   const say = (text: string | null) => setProblem(text === null ? null : { text });
   const livePreview = useLivePreview({ conversation: conv, setNotice: say });
@@ -120,9 +124,11 @@ export function BotChatScreen({
   const progress = useTurnProgress(conv.liveConversation, activeTurn?.turnId);
   const tasks: typeof localTasks = {
     ...localTasks,
-    answer: (...given) => {
+    answer: (card, answer) => {
       setAnswered(true);
-      return localTasks.answer(...given);
+      // An accepted result taps when the computer has it.
+      if (answer.kind !== "accept") softTap();
+      return localTasks.answer(card, answer);
     },
   };
   const freshNotice = useFreshStartNotice(bot);
@@ -189,8 +195,6 @@ export function BotChatScreen({
     undoMemory: handlers.undoMemory,
     problem,
   });
-  if (conv.failure) return <BotChatFailure failure={conv.failure} onRetry={conv.retry} />;
-
   const cardsById = new Map(decisionCards.map((card) => [card.id, card]));
   const lent = new Set(localTasks.tasks?.flatMap((task) => (task.lent ? [task.id] : [])));
   const taskHome = localTaskHome(localTasks.tasks ?? [], {
@@ -209,12 +213,16 @@ export function BotChatScreen({
   // Each Local Task is shown where the owner asked for it.
   const sideId = conv.open?.kind === "side" ? conv.open.id : undefined;
   const here = workOfConversation(aside ? sideId : bot?.ownerConversationId, localTasks, state);
-  const asks = asksInCard(conv.cards, here.cards, {
-    answering: activeTurn !== null,
-    taskId,
-    linked: linked?.key,
-  });
+  const goneTo = { taskId, linked: linked?.key };
+  const { asks, result, settled, showNewer } = useWaitingResult(
+    here.cards,
+    asksInCard(conv.cards, here.cards, { answering: activeTurn !== null, ...goneTo }),
+    { ...goneTo, asked: waiting.question !== undefined },
+  );
+  const waits = asks.length > 0 || result?.open === true || waiting.question !== undefined;
+  useTapWhenItWaits(waits, active && live && bot !== null && localTasks.tasks !== undefined);
   const wrote = conv.outgoing.messages.length > 0;
+  if (conv.failure) return <BotChatFailure failure={conv.failure} onRetry={conv.retry} />;
   const problemOfAsk = asks[0]?.from === "bot" && problem?.cardId === asks[0].card.id;
 
   function write(words?: string) {
@@ -227,16 +235,12 @@ export function BotChatScreen({
     home.open({ page: "task", taskId: id });
   }
 
-  function showTask(id: string) {
-    if (aside && !here.taskIds.has(id)) return routes.showTask(id);
-    setTaskId(id);
-    if (!localTasks.cards.some((card) => card.task.id === id && isTaskAsk(card)))
-      results.current?.showTask(id);
-  }
+  const showTask = (id: string) =>
+    aside && !here.taskIds.has(id) ? routes.showTask(id) : setTaskId(id);
 
   return (
     <View className="flex-1 flex-row bg-surface-canvas" testID="bot-chat-screen">
-      <View className="flex-1">
+      <BubbleSky air={air}>
         {!bot || conv.loadingConversation ? (
           <BotChatLoading waitingFor={environmentName} onRetry={conv.retry} />
         ) : conv.open?.kind === "new" && !wrote ? (
@@ -245,7 +249,7 @@ export function BotChatScreen({
           <BotFirstPage bot={bot} onPick={write} />
         ) : (
           <BotChatTimeline
-            scroll={{ list, timeline, barInset: page.barInset }}
+            scroll={{ list, timeline, barInset: page.barInset, onLayout: air.follow }}
             conversation={conv}
             computerName={environmentName}
             items={botTimelineItems(
@@ -274,22 +278,16 @@ export function BotChatScreen({
               <>
                 {!aside && <BotLendCards lend={lend} onOpenTerminal={onOpenTerminal} />}
                 <BotLocalTaskCards
-                  ref={results}
                   botName={bot.name}
-                  linked={linked?.key}
-                  show={shownTask}
+                  settled={settled}
                   rows={[...taskHome.now, ...taskHome.notStarted].filter(
                     ({ id }) => here.taskIds.has(id) && !lent.has(id),
                   )}
-                  tasks={{ ...tasks, cards: here.cards }}
+                  tasks={tasks}
                   onOpenTask={openTask}
+                  onOpenChanges={setChanges}
                   onOpenPreview={(preview) => void livePreview.open(preview)}
                   onOpenOutside={setOutsideId}
-                  onRequestChanges={(card) => {
-                    setChangesTo(card);
-                    write();
-                  }}
-                  onShowCard={(fromEnd) => timeline.scrollToFooter(fromEnd, page.barInset)}
                 />
               </>
             }
@@ -304,6 +302,7 @@ export function BotChatScreen({
               bot && {
                 bot,
                 target: conv.target,
+                result,
                 proposal: aside ? undefined : lend.proposal,
                 askProblem: problemOfAsk ? problem.text : undefined,
                 busy: conv.answeringCardId !== null,
@@ -320,12 +319,18 @@ export function BotChatScreen({
                 hasTerminal: localTasks.hasTerminal,
                 onAnswer: (card, answer) => {
                   setAnswered(true);
+                  softTap();
+                  if (timeline.atLatest) air.fromTouch(card.id, saidWords(card, answer));
                   void answerCard(card, answer);
                 },
                 onOpenTerminal: (terminal, title) =>
                   onOpenTerminal({ environmentId, ...terminal }, title),
                 ...page.ways,
                 onOpenOutside: setOutsideId,
+                onOpenChanges: setChanges,
+                onOpenPreview: (preview) => void livePreview.open(preview),
+                onRequestChanges: () => write(),
+                onShowNewer: showNewer,
                 onSignIn: codingPlanSignIn.start,
                 onResume: () =>
                   void conv
@@ -343,15 +348,15 @@ export function BotChatScreen({
             waitsFor={conv.waitsFor}
             pictures={pictures}
             target={conv.target}
-            changesTo={changesTo}
-            onChangesTo={setChangesTo}
             onSend={(words) => {
               setAnswered(false);
+              softTap();
               if (!timeline.atLatest) timeline.jumpToLatest();
               void send(words);
             }}
             onReplyCard={(cardId, words) => {
               setAnswered(true);
+              softTap();
               void replyCard(cardId, words);
             }}
             onStop={activeTurn !== null || conv.stopping ? () => void stop() : undefined}
@@ -361,11 +366,7 @@ export function BotChatScreen({
             problem={problemOfAsk ? undefined : problem?.text}
             archived={page.archived}
             freshNotice={aside ? null : freshNotice.notice}
-            after={
-              answered && asks.length === 0 ? (
-                <AfterAnswer next={next} onHome={onHome} />
-              ) : undefined
-            }
+            after={answered && !waits ? <AfterAnswer next={next} onHome={onHome} /> : undefined}
             onJump={
               timeline.atLatest || (!wrote && (nobodyWroteYet || conv.open?.kind === "new"))
                 ? undefined
@@ -373,7 +374,7 @@ export function BotChatScreen({
             }
           />
         )}
-      </View>
+      </BubbleSky>
 
       {bot && (
         <BotChatHome

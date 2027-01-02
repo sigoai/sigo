@@ -56,6 +56,18 @@ pub fn choose_reference<T: Clone + AsRef<str>>(
     options: &[PickerOption<T>],
     next: &str,
 ) -> Result<T, CliError> {
+    choose_reference_by(subject, options, next, |query| {
+        filter_options(options, query)
+    })
+}
+
+/// Like `choose_reference`, for a kind that has its own rule for what a query finds.
+pub fn choose_reference_by<'a, T: Clone>(
+    subject: &str,
+    options: &'a [PickerOption<T>],
+    next: &str,
+    filter: impl Fn(&str) -> Vec<&'a PickerOption<T>>,
+) -> Result<T, CliError> {
     if options.is_empty() {
         return Err(CliError::new(
             ErrorCode::Usage,
@@ -80,7 +92,7 @@ pub fn choose_reference<T: Clone + AsRef<str>>(
     let mut selected_idx: usize = 0;
 
     let render = |stderr: &mut std::io::Stderr, query: &str, selected_idx: usize| {
-        let matches = filter_options(options, query);
+        let matches = filter(query);
         let _ = write!(stderr, "\r\nSelect a {subject}: {query}\r\n");
         for (idx, opt) in matches.iter().take(10).enumerate() {
             let marker = if idx == selected_idx { ">" } else { " " };
@@ -107,7 +119,7 @@ pub fn choose_reference<T: Clone + AsRef<str>>(
             }
             Ok(_) => match buf[0] {
                 b'\r' | b'\n' => {
-                    let matches = filter_options(options, &query);
+                    let matches = filter(&query);
                     if let Some(chosen) = matches.get(selected_idx).or_else(|| matches.first()) {
                         let _ = write!(stderr, "\r\n");
                         let _ = stderr.flush();
@@ -130,7 +142,7 @@ pub fn choose_reference<T: Clone + AsRef<str>>(
                     let mut seq = [0u8; 2];
                     if stdin.read(&mut seq[0..1]).ok() == Some(1) && seq[0] == b'[' {
                         if stdin.read(&mut seq[1..2]).ok() == Some(1) {
-                            let count = filter_options(options, &query).len();
+                            let count = filter(&query).len();
                             if count > 0 {
                                 if seq[1] == b'A' {
                                     selected_idx = selected_idx.saturating_sub(1);

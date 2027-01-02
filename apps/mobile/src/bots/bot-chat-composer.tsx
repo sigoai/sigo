@@ -12,7 +12,6 @@ import {
   useBotReply,
   type BotActionTarget,
   type BotAsk,
-  type LocalTaskCard,
   type LocalTaskCards,
   type WaitingMessagesView,
 } from "@sigo/bots/headless";
@@ -23,6 +22,7 @@ import { useKeyboardState } from "react-native-keyboard-controller";
 import { formatRecordingElapsed, type useVoiceDictation } from "../dictation/voice-dictation.ts";
 import { Wave } from "../dictation/wave.tsx";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
+import { softTap } from "../ui/foundation/softTap.ts";
 import { Icon } from "../ui/index.ts";
 import { ChatBottomCard, JumpToLatest } from "../ui/patterns/chat-thread/ChatBottomCard.tsx";
 import { ChatField, ChatFieldAttach } from "../ui/patterns/chat-thread/ChatField.tsx";
@@ -30,7 +30,7 @@ import { useChatLook } from "../ui/patterns/chat-thread/useChatLook.ts";
 import { botChatTop, type BotChatTopProps } from "./bot-chat-top.tsx";
 import { BotPictureTray } from "./bot-picture-tray.tsx";
 import { BotSight } from "./bot-sight.tsx";
-import { EditingMessage, FieldAbout, INSTEAD_OF_OLD } from "./bot-waiting-field.tsx";
+import { EditingMessage, INSTEAD_OF_OLD } from "./bot-waiting-field.tsx";
 import { keepingDevice } from "./keeping-device.ts";
 import { picturesProblem, type BotPictures } from "./use-bot-pictures.ts";
 import { useMicHold } from "./use-mic-hold.ts";
@@ -55,9 +55,6 @@ export interface BotChatComposerProps {
   readonly waitsFor: MessageWait;
   readonly pictures: BotPictures;
   readonly target: BotActionTarget;
-  /** The result whose `Request changes…` was pressed: the next words are for it. */
-  readonly changesTo: LocalTaskCard | undefined;
-  readonly onChangesTo: (card: LocalTaskCard | undefined) => void;
   /** Sends the words with the pictures, and empties the field when they go. */
   readonly onSend: (words: string) => void;
   readonly onReplyCard: (cardId: string, words: string) => void;
@@ -77,7 +74,7 @@ export interface BotChatComposerProps {
   readonly after: ReactNode;
 }
 
-const NO_ANSWER = () => undefined;
+const NOTHING = () => undefined;
 
 export function BotChatComposer({
   botName,
@@ -90,8 +87,6 @@ export function BotChatComposer({
   waitsFor,
   pictures,
   target,
-  changesTo: resultToChange,
-  onChangesTo,
   onSend,
   onReplyCard,
   onStop,
@@ -108,23 +103,27 @@ export function BotChatComposer({
   const { draft, onDraftChange, editing } = messages;
   const words = draft.trim();
   // A message that is changed has the field to itself.
-  const changesTo = editing ? undefined : resultToChange;
-  const ask = !top || top.block === "quota" || changesTo || editing ? undefined : asks[0];
-  const question = ask || top?.proposal || changesTo ? undefined : messages.question;
+  const isFree = top !== undefined && top.block !== "quota" && !editing;
+  const ask = isFree ? asks[0] : undefined;
+  const result = isFree && !ask ? top.result : undefined;
+  const question = ask || result || top?.proposal ? undefined : messages.question;
+  const away = !top?.live || top.block === "quota" || top.block === "offline";
+  // What is written while a result waits says what should change about it (decision 0279). That needs the computer, and a
+  // message does not.
+  const changesTo = result?.kind === "review" && result.open && !away ? result : undefined;
   const reply = useBotReply({
     ask,
     tasks,
     changesTo,
-    onChangesTo,
+    onChangesTo: NOTHING,
     draft,
     onDraftChange,
     onSend,
     onReplyCard,
-    onAnswerCard: top?.onAnswer ?? NO_ANSWER,
+    onAnswerCard: top?.onAnswer ?? NOTHING,
   });
   const { answers, ticked } = reply;
   const proposing = ask?.from === "bot" && ask.card.kind === "new_bot" && !top?.proposal;
-  const away = !top?.live || top.block === "quota" || top.block === "offline";
   // Words wait on this phone while the computer is away. An answer and a file need it. Without a model, or while the
   // Bot is paused, a message waits on the computer.
   const held = !editing && (!top || (away ? answers || pictures.some : top.busy));
@@ -158,11 +157,21 @@ export function BotChatComposer({
           files: pictures.some,
         })
       : undefined;
+  const upper = editing ? (
+    <EditingMessage onClear={messages.stopEditing} />
+  ) : (
+    top &&
+    botChatTop(
+      { ...top, ask, result, question, ...(limit && { modelReadiness: undefined }) },
+      reply,
+      { typing, changing: changesTo !== undefined },
+    )
+  );
 
   function send() {
     voice.clearTranscribedHint();
     const how = { asked: question !== undefined, withFiles: pictures.some };
-    if (!answers && messages.take(words, how)) return;
+    if (!answers && messages.take(words, how)) return softTap();
     // A message leaves the field by itself: its words wait there for its pictures.
     if (answers) onDraftChange("");
     reply.send(words);
@@ -185,25 +194,12 @@ export function BotChatComposer({
           )}
         </>
       }
-      light={ask !== undefined && !noted}
-      upper={
-        editing ? (
-          <EditingMessage onClear={messages.stopEditing} />
-        ) : changesTo ? (
-          <FieldAbout
-            text={`Changes to ${changesTo.task.title}`}
-            clear="Do not request changes"
-            testID="bot-chat-changes-to"
-            onClear={() => onChangesTo(undefined)}
-          />
-        ) : (
-          top &&
-          botChatTop(
-            { ...top, ask, question, ...(limit && { modelReadiness: undefined }) },
-            reply,
-            typing,
-          )
-        )
+      light={(ask !== undefined || (result !== undefined && !(changesTo && typing))) && !noted}
+      upper={upper}
+      upperId={
+        editing
+          ? "editing"
+          : (ask?.key ?? result?.key ?? (question && "question") ?? (upper ? "state" : undefined))
       }
       problem={problem}
     >
@@ -249,7 +245,7 @@ export function BotChatComposer({
           if (text === "") voice.clearTranscribedHint();
         }}
         placeholder={
-          proposing
+          proposing || (changesTo && !typing)
             ? "Or say what to change"
             : (reply.placeholder ??
               (question && INSTEAD_OF_OLD) ??

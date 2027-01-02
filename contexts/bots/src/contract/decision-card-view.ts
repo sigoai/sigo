@@ -87,18 +87,24 @@ export function decisionCardLine(
       result: chosen(card),
       note: card.origin ? `\u2068${card.origin.sourceLabel}\u2069 \u00b7 ${when}` : when,
     };
-  if (card.kind === "question" && card.answer?.source.kind === "chat_account")
-    return {
-      result: chosen(card),
-      note: `Answered via \u2068${card.answer.source.label}\u2069 \u00b7 ${when}`,
-    };
-  const by = card.answeredBy?.trim();
-  const elsewhere =
-    by && by !== "You" && by.toLowerCase() !== currentDeviceLabel.trim().toLowerCase();
+  const where = answeredWhere(card, currentDeviceLabel);
   return {
     result: chosen(card),
-    note: elsewhere ? `Answered on ${by} \u00b7 ${when}` : when,
+    note: where === undefined ? when : `${where} \u00b7 ${when}`,
   };
+}
+
+/** In which chat app or on which other device a card was answered. Undefined for this device. */
+export function answeredWhere(
+  card: BotDecisionCardView,
+  currentDeviceLabel: string,
+): string | undefined {
+  if (card.kind === "question" && card.answer?.source.kind === "chat_account")
+    return `Answered via \u2068${card.answer.source.label}\u2069`;
+  const by = card.answeredBy?.trim();
+  return by && by !== "You" && by.toLowerCase() !== currentDeviceLabel.trim().toLowerCase()
+    ? `Answered on ${by}`
+    : undefined;
 }
 
 function chosen(card: Exclude<BotDecisionCardView, { kind: "new_bot" }>): string {

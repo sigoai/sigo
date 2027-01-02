@@ -6,6 +6,7 @@
 //! translation.
 
 mod bridge;
+mod bridge_palette;
 mod bridge_types;
 mod client;
 mod confirm_dialog;
@@ -24,7 +25,6 @@ pub use crate::bridge::{
 };
 pub use crate::bridge_types::{
     BridgeDensityPreference, BridgeIncoming, BridgeOutgoing, BridgeOwnerAccessAction,
-    BridgePaletteSearchItemKind, BridgePaletteSearchLabel, BridgePaletteSearchResultItem,
     BridgePreferences, BridgeRightPanel, BridgeSensitiveErrorCode, BridgeThemePreference,
     BridgeUpdatePhase,
 };

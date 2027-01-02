@@ -421,7 +421,11 @@ describe("BotChatScreen (IOSBotChat), what the Bot asks", () => {
     });
     type(root, "Only on the Mac");
     await press(root, "Send");
-    expect(replyCard).toHaveBeenCalledExactlyOnceWith("card-q", "Only on the Mac");
+    expect(replyCard).toHaveBeenCalledExactlyOnceWith(
+      "card-q",
+      "Only on the Mac",
+      expect.any(String),
+    );
     expect(textOf(byTestID(root, "bot-decision-card-card-q"))).toContain(REPLY_NOT_SENT);
     expect(byTestID(root, "chat-field-input").props.value).toBe("Only on the Mac");
     act(() => root.unmount());
@@ -470,7 +474,10 @@ describe("BotChatScreen (IOSBotChat), a Bot proposal", () => {
     expect(byTestID(root, "chat-field-input").props.placeholder).toBe("Or say what to change");
     type(root, "Only on Mondays");
     await press(root, "Send");
-    expect(conversation.current.outgoing.say).toHaveBeenCalledWith({ text: "Only on Mondays" });
+    expect(conversation.current.outgoing.say).toHaveBeenCalledWith(
+      { text: "Only on Mondays" },
+      expect.any(String),
+    );
     expect(conversation.current.answerCard).not.toHaveBeenCalled();
     await press(root, "Show full text");
     expect(textOf(root.container)).toContain(responsibility);

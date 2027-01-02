@@ -2,6 +2,8 @@
 import { createInterface } from "node:readline";
 import { Readable } from "node:stream";
 
+const SESSION_ID = "claude-e2e";
+
 function print(value: unknown) {
   process.stdout.write(`${JSON.stringify(value)}\n`);
 }
@@ -18,13 +20,19 @@ async function main(origin: string, args: readonly string[]) {
   if (!args.includes("--include-partial-messages")) {
     throw new Error("Claude was started without partial messages");
   }
-  for await (const _chunk of process.stdin) {
-    // Drain the prompt before answering, as the real CLI does.
+  // One process takes all turns of a session, and it can start before the first message comes.
+  for await (const line of createInterface({ input: process.stdin, crlfDelay: Infinity })) {
+    const message = JSON.parse(line) as { type?: unknown };
+    if (message.type !== "user") continue;
+    print({ ...message, session_id: SESSION_ID, isReplay: true });
+    await answer(origin);
   }
+}
 
+async function answer(origin: string) {
   const response = await fetch(new URL("/reply", origin));
   if (!response.ok || !response.body) throw new Error("Missing scripted Claude reply");
-  const session_id = "claude-e2e";
+  const session_id = SESSION_ID;
   const id = "msg_e2e";
   const stream = (event: unknown) => print({ type: "stream_event", session_id, event });
   stream({ type: "message_start", message: { id } });

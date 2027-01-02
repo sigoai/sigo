@@ -1,17 +1,24 @@
 import { createBotConversationStore } from "@sigo/bots/client";
 import { localTaskHome, type LocalTask } from "@sigo/bots/contract";
-import { botQueryKeys, useLocalTaskCards, type LivePreviewTarget } from "@sigo/bots/headless";
+import {
+  botQueryKeys,
+  useLocalTaskCards,
+  type LivePreviewTarget,
+  type ReviewChangesRef,
+} from "@sigo/bots/headless";
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act, createRef, type ReactNode } from "react";
+import { act, useState, type ReactNode } from "react";
 import { expect, it, vi } from "vitest";
 
 import { localTask, sampleBot } from "../test/bot-chat.tsx";
 import { press, render, textOf } from "../test/chat-harness.ts";
 import { noLocalTasks } from "../test/no-local-tasks.ts";
-import { BotLocalTaskCards, type LocalTaskCardsHandle } from "./bot-local-task-cards.tsx";
+import { BotLocalTaskCards, previewOf } from "./bot-local-task-cards.tsx";
+import { LocalTaskCard, LocalTaskChangesPage } from "./local-task-card.tsx";
 import { LocalTaskView } from "./local-task-view.tsx";
+import { useWaitingResult } from "./use-waiting-result.ts";
 
 vi.mock("../environment/device-label.ts", () => ({
   mobileDeviceLabel: () => ({ name: "iPhone", kind: "phone" }),
@@ -90,14 +97,12 @@ function showCards(
   {
     live = false,
     offline = false,
-    linked,
     onTask = false,
-  }: { live?: boolean; offline?: boolean; linked?: string; onTask?: boolean } = {},
+  }: { live?: boolean; offline?: boolean; onTask?: boolean } = {},
 ) {
   const sent: unknown[] = [];
   const previews: LivePreviewTarget[] = [];
-  const calls = { onOpenTask: vi.fn(), onRequestChanges: vi.fn(), onShowCard: vi.fn() };
-  const handle = createRef<LocalTaskCardsHandle>();
+  const onOpenTask = vi.fn();
   const target = {
     ...noLocalTasks().target,
     rpc: createFakeRpcClient(({ method, input }) => {
@@ -117,6 +122,12 @@ function showCards(
       { live, offline, computer: { kind: "own", name: "Studio" }, now: 62_000 },
       () => "click",
     );
+    const { result, settled } = useWaitingResult(local.cards, [], {
+      taskId: undefined,
+      linked: undefined,
+      asked: false,
+    });
+    const [changes, setChanges] = useState<ReviewChangesRef>();
     const [first] = tasks;
     if (onTask && first)
       return (
@@ -141,16 +152,35 @@ function showCards(
         />
       );
     return (
-      <BotLocalTaskCards
-        ref={handle}
-        botName="Iris"
-        linked={linked}
-        rows={[...now, ...notStarted]}
-        tasks={{ ...local, target }}
-        onOpenPreview={(preview) => previews.push(preview)}
-        onOpenOutside={vi.fn()}
-        {...calls}
-      />
+      <>
+        <BotLocalTaskCards
+          botName="Iris"
+          settled={settled}
+          rows={[...now, ...notStarted]}
+          tasks={local}
+          onOpenTask={onOpenTask}
+          onOpenChanges={setChanges}
+          onOpenPreview={(preview) => previews.push(preview)}
+          onOpenOutside={vi.fn()}
+        />
+        {result && (
+          <LocalTaskCard
+            card={result}
+            botName="Iris"
+            place={{ kind: "bottom" }}
+            onAnswer={(answer) => void local.answer(result, answer)}
+            onOpenChanges={setChanges}
+            onOpenPreview={previewOf(result, (preview) => previews.push(preview))}
+          />
+        )}
+        {changes && (
+          <LocalTaskChangesPage
+            target={target}
+            changes={changes}
+            onClose={() => setChanges(undefined)}
+          />
+        )}
+      </>
     );
   }
   const root = render(
@@ -160,10 +190,9 @@ function showCards(
   );
   const { container } = root;
   return {
-    ...calls,
+    onOpenTask,
     sent,
     previews,
-    handle,
     container,
     /** The controls with this name. */
     controls: (name: string) =>
@@ -187,7 +216,8 @@ function showCards(
 
 it("shows a result with what was found, and accepts it", async () => {
   const card = showCards([review]);
-  expect(card.text()).toContain("Safari works");
+  // What was met is one line that opens.
+  expect(card.text()).toContain("1 checked");
   await card.press("Accept");
   expect(card.sent).toEqual([
     { method: "AcceptDelivery", taskId: "t1", revision: 1, operationId: "click" },
@@ -203,16 +233,6 @@ it("opens the changes as a page of their own", async () => {
   const [bar] = card.container.queryAll(({ type }) => type === "PageStack");
   act(() => bar?.props["header"].left[0].onPress());
   expect(card.container.queryAll(({ type }) => type === "ScreenModal")).toHaveLength(0);
-});
-
-it("reveals the result that a link leads to, once its place is known", () => {
-  const card = showCards([review], { linked: "t1:r1" });
-  const [all, one] = card.container.queryAll(({ props }) => props["onLayout"] !== undefined);
-  expect(card.onShowCard).not.toHaveBeenCalled();
-  act(() => one?.props["onLayout"]({ nativeEvent: { layout: { y: 120 } } }));
-  act(() => all?.props["onLayout"]({ nativeEvent: { layout: { height: 500 } } }));
-  expect(card.onShowCard).toHaveBeenCalledExactlyOnceWith(380);
-  expect(one?.props["className"]).toContain("border-accent");
 });
 
 it("opens the preview from a checklist item that nobody could verify", async () => {
@@ -234,24 +254,6 @@ it("has one row for each Task that goes on, which opens it", async () => {
   const card = showCards([localTask("work"), review]);
   await card.press("Task work. Codex is working on it");
   expect(card.onOpenTask).toHaveBeenCalledExactlyOnceWith("work");
-});
-
-it("scrolls to the result of a Task that its page names", () => {
-  const card = showCards([review]);
-  const [all, one] = card.container.queryAll(({ props }) => props["onLayout"] !== undefined);
-  act(() => all?.props["onLayout"]({ nativeEvent: { layout: { height: 500 } } }));
-  act(() => one?.props["onLayout"]({ nativeEvent: { layout: { y: 120 } } }));
-  card.handle.current?.showTask("t1");
-  expect(card.onShowCard).toHaveBeenCalledExactlyOnceWith(380);
-});
-
-it("leaves the words about what should change to the message field", async () => {
-  const card = showCards([review]);
-  await card.press("Request changes\u2026");
-  expect(card.onRequestChanges).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ kind: "review", task: review }),
-  );
-  expect(card.sent).toEqual([]);
 });
 
 it("takes no answer while the computer is offline", () => {

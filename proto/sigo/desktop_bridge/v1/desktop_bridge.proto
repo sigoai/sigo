@@ -261,7 +261,7 @@ message ToggleRightPanel {
   string tab_id = 1;
 }
 
-// Asks the page in front to open `Find in view`, or to go back to its field (decision 0279).
+// Asks the page in front to open `Find in view`, or to go back to its field (decision 0281).
 message FindInView {}
 
 // Opens the native Command palette on every Computer and Workspace with `query` already typed.

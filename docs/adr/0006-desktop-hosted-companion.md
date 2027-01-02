@@ -4,6 +4,8 @@ status: accepted
 
 # Desktop-Hosted Companion Shares One Implementation with the CLI
 
+> [ADR-0137](./0137-sigo-sets-up-the-default-core.md) (2027-01-02) replaces the local scan in the order of core selection with the default core, which Sigo installs and starts by itself.
+
 > [ADR-0062](./0062-os-managed-host-daemon.md) supersedes the process model, including Desktop hosting and quit behavior. The OS owns the Host daemon lifecycle, and [ADR-0063](./0063-sigo-cli.md) defines the new CLI entry point and sign-in flow. [ADR-0014](./0014-one-environment-service-per-computer.md) superseded the direct core connection and established one Environment service. The core selection and state directory exclusivity decisions still apply.
 
 The design calls for the desktop app to bundle Companion and run it in the background, while headless servers sign in via `sigo login`. HERD-41 already hosted Companion inside an Electron utility process so it stays online after windows close and stops cleanly on quit. This ADR defines the remaining operational boundaries: which process runs Companion on a computer, who owns process lifecycles, how background availability survives reboot, and how desktop and CLI share one implementation.

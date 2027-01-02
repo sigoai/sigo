@@ -42,6 +42,22 @@ export const motionDurations = {
   composerResize: D.base,
   /** Chat's "New messages" button fading in and out above the composer. */
   jumpToLatest: D.moderate,
+  /** A message or an answer on its way to its place in the conversation (decision 0279). */
+  bubbleFlight: D.slow,
+  /** The card at the bottom of a chat opening from the message field and folding back into it. */
+  unfold: D.slow,
+  /** The first words of a reply coming out of the line that said what the Bot does. */
+  bubbleGrow: D.slow,
+  /** The light over what waits, coming on from its middle. */
+  lightOpen: D.surface,
+  /** New words in the place of others, such as what a Bot does now. */
+  words: D.moderate,
+  /** A row on its way to another group of its list. */
+  rowSlide: D.slow,
+  /** A button getting smaller under the finger, and back. */
+  press: D.instant,
+  /** How long the tick of an accepted result stays before its card folds. */
+  acceptedHold: 620,
   /** Global drawer fade in/out under "Reduce Motion" (ADR-0286 section 5: fade 200ms without translation). */
   drawerFade: D.base,
 } as const;
@@ -55,6 +71,8 @@ export const motionEasings = {
   toggle: cubicBezier(...E.emphasized),
   /** Global drawer fade under "Reduce Motion": element changes state in place. */
   drawerFade: cubicBezier(...E.standard),
+  /** Whatever comes to rest in a chat or a list: fast out, soft settle. */
+  settle: cubicBezier(...E.emphasized),
   /** Skeleton pulse curve (from Tailwind `animate-pulse`). */
   skeletonPulse: cubicBezier(...E.pulse),
   /** The light in `WorkingText` keeps one speed. */
@@ -67,4 +85,6 @@ export const motionEasings = {
 export const motionWorkletEasings = {
   /** Composer pill height: settles softly into the new line count, like the keyboard it rides on. */
   composerResize: Easing.bezier(...E.emphasized),
+  /** A bubble or a row that comes to rest. */
+  settle: Easing.bezier(...E.emphasized),
 } as const;

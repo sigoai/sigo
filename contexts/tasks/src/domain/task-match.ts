@@ -5,27 +5,23 @@ import {
   locateWords,
   splitWords,
   type TextRange,
+  wordsMissingFrom,
 } from "@sigo/commands";
 
 import type { TaskRow } from "../contract/tasks.ts";
 
-// The one rule for finding a Task by text (Design Decision 0279, ADR-0065). Every word of the query must
+// The one rule for finding a Task by text (Design Decision 0281, ADR-0065). Every word of the query must
 // appear, in any order, in the number, the title and the names of the labels taken together. A Task that
 // needs its description for that is in the second circle and counted apart. The Command palette asks the same
 // of a Task's title and labels, with the same words (`wordMatch` in `@sigo/commands`).
 // `contexts/tasks/fixtures/match-tasks.json` holds the cases that this and `TaskQuery` of
 // `sigo-workspace-replica` both pass.
 
-interface TaskQueryWord {
-  readonly folded: string;
-  /** Finds the word in a plain text (see `isPlainText`) as it was written. */
-  readonly pattern: RegExp;
-  readonly hasDot: boolean;
-}
-
-/** The words of a query. There is always at least one. */
+/** The words of a query, folded. There is always at least one. */
 export interface TaskQuery {
-  readonly words: readonly TaskQueryWord[];
+  readonly words: readonly string[];
+  /** For each word, what finds it in a plain text (see `isPlainText`) as it was written. */
+  readonly patterns: ReadonlyMap<string, RegExp>;
 }
 
 export type MatchableTask = Pick<TaskRow, "identifier" | "number" | "title"> & {
@@ -59,13 +55,7 @@ const ELLIPSIS = "...";
 export function parseTaskQuery(text: string): TaskQuery | null {
   const words = splitWords(text);
   if (words.length === 0) return null;
-  return {
-    words: words.map((folded) => ({
-      folded,
-      pattern: wordPattern(folded),
-      hasDot: folded.includes("."),
-    })),
-  };
+  return { words, patterns: new Map(words.map((word) => [word, wordPattern(word)])) };
 }
 
 const ELLIPSIS_CHARACTER = "\u2026";
@@ -79,8 +69,8 @@ function wordPattern(folded: string): RegExp {
 }
 
 interface FoldedTask {
-  readonly identifier: string;
-  readonly title: string;
+  /** The title and the number. */
+  readonly texts: readonly string[];
   hasPlainDescription?: boolean;
   /** Only for a description that could not be searched as it is. */
   description?: string;
@@ -93,7 +83,7 @@ const foldedTasks = new WeakMap<MatchableTask, FoldedTask>();
 function foldedTask(task: MatchableTask): FoldedTask {
   let folded = foldedTasks.get(task);
   if (folded === undefined) {
-    folded = { identifier: foldText(identifierOf(task)), title: foldText(task.title) };
+    folded = { texts: [foldText(task.title), foldText(identifierOf(task))] };
     foldedTasks.set(task, folded);
   }
   return folded;
@@ -116,29 +106,26 @@ export function wordsMissingFromTask(
   query: TaskQuery,
   task: MatchableTask,
   foldedLabelNames: readonly string[],
-): readonly TaskQueryWord[] {
-  const { identifier, title } = foldedTask(task);
-  return query.words.filter(
-    ({ folded }) =>
-      !title.includes(folded) &&
-      !identifier.includes(folded) &&
-      !foldedLabelNames.some((name) => name.includes(folded)),
-  );
+): readonly string[] {
+  return wordsMissingFrom(query.words, foldedTask(task).texts, foldedLabelNames);
 }
 
+/** Whether the description holds these words of the query. */
 export function taskDescriptionHasWords(
+  query: TaskQuery,
   task: MatchableTask,
-  words: readonly TaskQueryWord[],
+  words: readonly string[],
 ): boolean {
   const source = task.descriptionMarkdown;
   if (!source) return false;
   const folded = foldedTask(task);
   const plain = (folded.hasPlainDescription ??= isPlainText(source));
-  return words.every((word) =>
-    plain && !(word.hasDot && source.includes(ELLIPSIS_CHARACTER))
-      ? word.pattern.test(source)
-      : (folded.description ??= foldText(source)).includes(word.folded),
-  );
+  return words.every((word) => {
+    const pattern = query.patterns.get(word);
+    return pattern && plain && !(word.includes(".") && source.includes(ELLIPSIS_CHARACTER))
+      ? pattern.test(source)
+      : (folded.description ??= foldText(source)).includes(word);
+  });
 }
 
 /** Where the query matches a Task with these labels, or null when it does not. */
@@ -152,8 +139,8 @@ export function matchTask(
     task,
     labels.map(({ name }) => foldText(name)),
   );
-  if (missing.length > 0 && !taskDescriptionHasWords(task, missing)) return null;
-  const words = query.words.map(({ folded }) => folded);
+  if (missing.length > 0 && !taskDescriptionHasWords(query, task, missing)) return null;
+  const { words } = query;
   return {
     identifier: locateWords(words, identifierOf(task)),
     title: locateWords(words, task.title),
@@ -166,16 +153,9 @@ export function matchTask(
 }
 
 /** The part of a description around the first word that only it has. */
-function describeMatch(
-  words: readonly string[],
-  missing: readonly TaskQueryWord[],
-  source: string,
-) {
+function describeMatch(words: readonly string[], missing: readonly string[], source: string) {
   const folded = foldText(source);
-  const hits = missing.map((word) => ({
-    at: folded.indexOf(word.folded),
-    length: word.folded.length,
-  }));
+  const hits = missing.map((word) => ({ at: folded.indexOf(word), length: word.length }));
   const hit = hits.reduce((first, next) => (next.at < first.at ? next : first));
   const { starts, ends } = alignFolded(source);
   // Move whole characters at a time, so that the cut never splits one.

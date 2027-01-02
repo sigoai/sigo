@@ -52,4 +52,5 @@ What a Bot does now, text that is not a plain finished answer, and what it did w
 | `state`    | `words`, `since` of `BotNowLine` | The computer writes the words; `since` is when the step began |
 | `platform` | -                                | Separate Web and Mobile components                            |
 | `width`    | -                                | Board only: shows how the line wraps                          |
+| `who`      | `avatar` of `BotNowLine`         | Phone only: the mark that moves beside the line (0279)        |
 | `bare`     | -                                | Board only: the conversation has the ground and the margins   |

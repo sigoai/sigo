@@ -17,16 +17,23 @@ import { CardSmallButton } from "./cardParts.tsx";
 
 export function ReviewChecklist({
   items,
+  foldsMet = false,
   onOpenPreview,
 }: {
   readonly items: readonly ChecklistItemView[];
+  /** What is met is one line with its tick, which a press opens (decision 0279). */
+  readonly foldsMet?: boolean | undefined;
   readonly onOpenPreview: (() => void) | undefined;
 }) {
   const colors = useThemeColors();
   const [unfolded, setUnfolded] = useState(false);
   if (items.length === 0)
     return <Text className="mt-4 text-callout text-fg-muted">{NO_CHECKLIST}</Text>;
-  const { shown, folded } = checklistView(items);
+  const view = checklistView(items);
+  const met = items.filter(({ verdict }) => verdict === "met");
+  const { shown, folded } = foldsMet
+    ? { shown: view.shown.filter(({ verdict }) => verdict !== "met"), folded: met }
+    : view;
   return (
     <View accessibilityLabel="What you asked for" className="mt-2.5">
       {[...shown, ...(unfolded ? folded : [])].map((item) => (
@@ -37,10 +44,13 @@ export function ReviewChecklist({
           accessibilityRole="button"
           accessibilityState={{ expanded: false }}
           onPress={() => setUnfolded(true)}
-          className="ml-[30px] min-h-[44px] flex-row items-center gap-1.5 self-start active:opacity-70"
+          className={`${foldsMet ? "gap-3" : "ml-[30px] gap-1.5"} min-h-[44px] flex-row items-center self-start active:opacity-70`}
         >
+          {foldsMet && <VerdictMark verdict="met" size={18} />}
           <Text className="text-callout text-fg-muted">
-            {`${folded.length} more ${folded.length === 1 ? "is" : "are"} met`}
+            {foldsMet
+              ? `${met.length > 1 && met.length === items.length ? "All " : ""}${met.length} checked`
+              : `${folded.length} more ${folded.length === 1 ? "is" : "are"} met`}
           </Text>
           <Icon accessible={false} name="chevron-forward" size={12} color={colors.fgSubtle} />
         </Pressable>

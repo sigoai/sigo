@@ -36,9 +36,9 @@ export interface OutgoingConversation {
   readonly sending: boolean;
   /**
    * Never rejects. The message stands in `messages` before this returns, and the outcome is the one of the first try:
-   * after `not_sent` it waits or says why.
+   * after `not_sent` it waits or says why. With an `operationId` the caller knows its row.
    */
-  readonly say: (message: BotMessageInput) => Promise<MessageOutcome>;
+  readonly say: (message: BotMessageInput, operationId?: string) => Promise<MessageOutcome>;
   /** Sends one again that the computer refused, as the same message. */
   readonly sendAgain: (operationId: string) => void;
 }
@@ -120,9 +120,8 @@ export function useOutgoingMessages(
       }),
     waiting,
     sending: mine.some(({ progress }) => progress.state === "sending"),
-    async say({ text, attachments = [] }) {
+    async say({ text, attachments = [] }, operationId = newOperationId()) {
       if (id === undefined) throw new Error("Open the Bot conversation first.");
-      const operationId = newOperationId();
       outgoing.add({
         operationId,
         conversationId: id,

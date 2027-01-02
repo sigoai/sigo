@@ -2,7 +2,7 @@ use super::{
     AccountStatus, LayoutShellIntent, PreviewRequest, RuntimeSpawner, ShellError,
     WebSurfaceController, WebSurfacePresentation, deliver_b64,
 };
-use sigo_account_client::{BridgeOutgoing, BridgePaletteSearchResultItem, BridgePreferences};
+use sigo_account_client::{BridgeOutgoing, BridgePreferences};
 use sigo_shell_client::inbox_actions::{PEEK_PANE_ID, terminal_intents};
 use sigo_types::{BoxFuture, id::PaneId};
 use sigo_web_surface_client::{BridgeError, BridgePort, Preview, RequestedTerminal};
@@ -151,31 +151,8 @@ impl BridgePort for WebSurfaceController {
         Box::pin(self.updater.page_requests_update())
     }
 
-    fn palette_results(&self, query: String, items: Vec<BridgePaletteSearchResultItem>) {
-        self.projection.set_web_palette_results(
-            query,
-            items
-                .into_iter()
-                .map(|item| sigo_shell_client::PaletteWebResultItem {
-                    kind: item.kind.as_str().to_owned(),
-                    id: item.id,
-                    title: item.title,
-                    subtitle: item.subtitle,
-                    route: item.route,
-                    workspace_id: item.workspace_id,
-                    workspace_name: item.workspace_name,
-                    unread: item.unread,
-                    labels: item
-                        .labels
-                        .into_iter()
-                        .map(|label| sigo_shell_client::PaletteWebResultLabel {
-                            name: label.name,
-                            color: label.color,
-                        })
-                        .collect(),
-                })
-                .collect(),
-        );
+    fn palette_results(&self, query: String, items: Vec<sigo_shell_client::PaletteWebResultItem>) {
+        self.projection.set_web_palette_results(query, items);
     }
 
     fn deliver(&self, frame: String) {

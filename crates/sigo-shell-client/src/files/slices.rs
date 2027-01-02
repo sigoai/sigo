@@ -305,10 +305,18 @@ pub fn build_failed_file_slice(
 }
 
 pub(super) fn is_markdown_path(path: &str) -> bool {
+    has_extension(path, &["md", "mdx", "markdown"])
+}
+
+pub(super) fn is_web_page_path(path: &str) -> bool {
+    has_extension(path, &["html", "htm"])
+}
+
+fn has_extension(path: &str, extensions: &[&str]) -> bool {
     std::path::Path::new(path).extension().is_some_and(|ext| {
-        ["md", "mdx", "markdown"]
+        extensions
             .iter()
-            .any(|markdown| ext.eq_ignore_ascii_case(markdown))
+            .any(|wanted| ext.eq_ignore_ascii_case(wanted))
     })
 }
 

@@ -3,7 +3,7 @@
 # Component · BotDecisionCard bot decision card (BotDecisionCard)
 
 - Source: [BotDecisionCard.dc.html](../BotDecisionCard.dc.html)
-- Source hash: `sha256:9be13dd74b8489db`
+- Source hash: `sha256:37768b08550977b6`
 - Page title: Component · Bot decision card
 - Group: Shared components
 - Preview size: 680 × 1000
@@ -672,13 +672,18 @@ State screenshots (run `pnpm design:render BotDecisionCard` into `docs/design/ex
 
 ## Token
 
-`--danger`, `--elevation-composer`, `--elevation-composer-focus`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-primary`, `--fg-subtle`, `--fg-terminal`, `--fill-faint`, `--fill-key`, `--fill-primary`, `--fill-regular`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-card`, `--surface-float`, `--surface-terminal`
+`--danger`, `--elevation-composer`, `--elevation-composer-focus`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-primary`, `--fg-subtle`, `--fg-terminal`, `--fill-faint`, `--fill-key`, `--fill-primary`, `--fill-regular`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-card`, `--surface-card-plain`, `--surface-float`, `--surface-terminal`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - section aria-label=“{{ariaLabel}}”
+  - if `{{said}}`
+    - button aria-expanded=“false” type=“button” “{{said.asked}}”
+    - p “{{said.mine}}”
+    - if `{{said.where}}`
+      - p “{{said.where}}”
   - if `{{line}}`
     - button aria-expanded=“false” type=“button”
       - “{{line.result}}”
@@ -967,6 +972,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Answered on”
 - “MacBook Pro”
 - “#eng (Telegram) ·”
+- “Answered on MacBook Pro”
 - “Cancel this Task?”
 - “Iris stops working on it. What was changed stays in the Worktree. A canceled Task cannot be opened again.”
 - “Cancel Task”

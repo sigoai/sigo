@@ -29,3 +29,8 @@ export function usePageTitle(title: string | undefined, owner: TitleOwner = "pag
     };
   }, [title, owner]);
 }
+
+/** Names the browser tab after a Space, a terminal or a Bot. No name sets none. */
+export function usePlaceTitle(name: string | undefined) {
+  usePageTitle(name && `${name} - Sigo`);
+}

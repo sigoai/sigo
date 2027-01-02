@@ -8,6 +8,7 @@ import type {
   MemoryReceipt,
 } from "@sigo/bots/contract";
 import { withTextBack } from "@sigo/conversations/client";
+import { randomUUID } from "expo-crypto";
 import { useRef, useState } from "react";
 
 import { DECISION_NOT_SENT, REPLY_NOT_SENT } from "./bot-delivery-copy.ts";
@@ -24,6 +25,8 @@ export function useBotChatHandlers(
   conversation: BotConversationActions,
   setDraft: (next: string | ((current: string) => string)) => void,
   pictures: Pick<BotPictures, "send">,
+  /** Words leave the field now, for the row with this ID. */
+  onLeave: (id: string, text: string) => void,
 ) {
   const [problem, setProblem] = useState<BotChatProblem | null>(null);
   const undoing = useRef(false);
@@ -49,10 +52,16 @@ export function useBotChatHandlers(
     }
   }
 
+  function leave(text: string): string {
+    const id = randomUUID();
+    onLeave(id, text);
+    return id;
+  }
+
   async function replyCard(cardId: string, text: string): Promise<void> {
     setProblem(null);
     try {
-      await conversation.replyCard(cardId, text);
+      await conversation.replyCard(cardId, text, leave(text));
     } catch {
       giveBack(text);
       setProblem({ cardId, text: REPLY_NOT_SENT });
@@ -60,7 +69,8 @@ export function useBotChatHandlers(
   }
 
   async function say(message: BotMessageInput): Promise<MessageOutcome> {
-    const outcome = await conversation.outgoing.say(message);
+    const id = leave(message.text);
+    const outcome = await conversation.outgoing.say(message, id);
     if (outcome === "attachments_gone") {
       giveBack(message.text);
       setProblem({ text: ATTACHMENTS_GONE });

@@ -11,7 +11,7 @@ export interface TaskFindLineProps {
   readonly onSearchAll?: (() => void) | undefined;
 }
 
-/** Says what else there is, and is there only when it has something to say (Design Decision 0279). */
+/** Says what else there is, and is there only when it has something to say (Design Decision 0281). */
 export function TaskFindLine({
   found,
   onShowDescriptions,

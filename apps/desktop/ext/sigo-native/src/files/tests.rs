@@ -301,6 +301,22 @@ fn a_terminal_link_on_a_remote_machine_names_its_terminal_and_never_reads_this_m
 }
 
 #[test]
+fn a_page_that_cannot_open_in_the_browser_opens_in_the_peek() {
+    let harness = Harness::new(LOCAL_CORE, false);
+    harness.files.sync_from_terminal_peek(&FilePeekState {
+        open: true,
+        environment_id: Some(ENV.parse().unwrap()),
+        core_id: Some(LOCAL_CORE.parse().unwrap()),
+        terminal_id: Some("t7".parse().unwrap()),
+        raw_path: String::from("design.html"),
+        resolved_path: String::from("/tmp/design.html"),
+        ..FilePeekState::default()
+    });
+    assert_eq!(harness.next_call().method, "ResolveTerminalPath");
+    assert_eq!(harness.settled_peek().kind, "error");
+}
+
+#[test]
 fn a_file_pane_on_a_remote_machine_names_its_core_and_never_reads_this_mac() {
     let harness = Harness::new(REMOTE_CORE, true);
     let path = harness.local_file();

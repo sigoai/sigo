@@ -14,7 +14,7 @@ import {
 
 import "../src/styles.css";
 
-// Find in view (Design Decision 0279) where only a real browser can tell: room, scrolling and an input method.
+// Find in view (Design Decision 0281) where only a real browser can tell: room, scrolling and an input method.
 
 let session: Awaited<ReturnType<typeof createSeededSession>>["session"] | undefined;
 let stopShortcuts: (() => void) | undefined;

@@ -469,6 +469,23 @@ impl TurnStore {
             .await
     }
 
+    /// The Bot with its cards, as they were at one moment: its `needs_you_count` counts these cards.
+    pub(crate) async fn bot_with_cards(
+        &self,
+        bot_id: &BotId,
+    ) -> Result<Option<(BotSummary, Vec<DecisionCardView>)>, StoreError> {
+        let bot_id = bot_id.to_owned();
+        self.sqlite
+            .read_async(move |conn| {
+                let tx = conn.unchecked_transaction()?;
+                let Some(bot) = query_bot_by_id(&tx, &bot_id)? else {
+                    return Ok(None);
+                };
+                Ok(Some((bot, super::query_bot_cards(&tx, &bot_id)?)))
+            })
+            .await
+    }
+
     pub async fn list_all_pending_decision_cards(
         &self,
     ) -> Result<Vec<DecisionCardView>, StoreError> {

@@ -10,7 +10,7 @@ import { requirePerfLane } from "./perf-lane.ts";
 import { startProjectAcceptance } from "./project-acceptance-fixture.ts";
 import { taskViewTab } from "./task-toolbar.ts";
 
-// Find in view (Design Decision 0279) through the whole page: its key, its address and the way back from a Task.
+// Find in view (Design Decision 0281) through the whole page: its key, its address and the way back from a Task.
 
 const field = (page: Page) => page.getByRole("searchbox", { name: "Find in view" });
 const rows = (page: Page) =>

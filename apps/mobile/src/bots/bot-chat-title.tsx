@@ -103,12 +103,8 @@ export function useBotChatHeader({
     <PageTitle
       testID="bot-chat-title"
       mark={
-        <BotAvatar
-          seed={listed.avatar.seed}
-          tone={listed.avatar.tone}
-          size="bar"
-          working={working}
-        />
+        // It stands still: the mark beside what the Bot does now is the one that moves (decision 0279).
+        <BotAvatar seed={listed.avatar.seed} tone={listed.avatar.tone} size="bar" />
       }
       title={title ?? listed.name}
       subtitle={subtitle}

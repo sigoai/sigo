@@ -1,16 +1,19 @@
-// The groups of the first page of the iPhone (board PhoneTerminals): quiet headings, and only `Idle` and `Later` fold.
+// The groups of the first page of the iPhone (board PhoneTerminals): quiet headings, and only `Idle` and `Later` fold. They
+// are one list, in which a row slides to its new group (decision 0279).
 import type {
   InboxGroup,
+  InboxRow,
   OperationApproval,
   OperationApprovalDecision,
 } from "@sigo/terminals/contract";
 import type { AccountNotification, WorkspaceInboxItem } from "@sigo/workspaces/contract";
-import { useState, type ReactNode } from "react";
+import { useState, type ReactElement } from "react";
 import { Pressable, Text, View } from "react-native";
 
 import { compactElapsed } from "../account/pane-geometry.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { Icon, PersonMark } from "../ui/index.ts";
+import { SlidingRows } from "../ui/infra/sliding-rows/SlidingRows.tsx";
 import { OperationApprovalCard } from "../ui/patterns/request-card/OperationApprovalCard.tsx";
 import type { TaskWaiting } from "../workspaces/task-waiting.ts";
 import { entryKey } from "./inbox-view.ts";
@@ -29,10 +32,9 @@ import {
 } from "./terminal-row.tsx";
 import { GROUP_WORDS, type TerminalsView } from "./terminals-view.ts";
 
-const GROUPS: readonly InboxGroup[] = ["attention", "done", "active", "idle"];
-
 export function TerminalsGroups({
   view,
+  place,
   context,
   approvals,
   onApprovalDecision,
@@ -44,6 +46,8 @@ export function TerminalsGroups({
   shells,
 }: {
   readonly view: TerminalsView;
+  /** What the page shows, all or one Space. Its rows are there at once; only later changes slide. */
+  readonly place: string;
   readonly context: TerminalRowContext;
   readonly approvals: readonly OperationApproval[];
   readonly onApprovalDecision: (
@@ -57,143 +61,146 @@ export function TerminalsGroups({
   readonly handlers: WorkspaceInboxHandlers | undefined;
   readonly shells: readonly ShellItem[];
 }) {
-  return (
-    <>
-      {GROUPS.map((group) => {
-        const rows = view.sections.find((section) => section.group === group)?.rows ?? [];
-        const extra =
-          group === "attention"
-            ? approvals.length + people.length + (workspaceWaiting?.count ?? 0)
-            : group === "done"
-              ? notifications.length
-              : 0;
-        if (rows.length + extra === 0) return null;
-        return (
-          <Group
-            key={group}
-            name={GROUP_WORDS[group]}
-            count={rows.length + extra}
-            folds={group === "idle"}
-            testID={`terminals-group-${group}`}
-          >
-            {group === "attention" && (
-              <>
-                {approvals.length > 0 && (
-                  <View className="gap-2 px-[20px] py-[10px]">
-                    {approvals.map((approval) => (
-                      <OperationApprovalCard
-                        key={approval.id}
-                        approval={approval}
-                        onDecision={(decision) => onApprovalDecision(approval, decision)}
-                      />
-                    ))}
-                  </View>
-                )}
-                {workspaceWaiting && handlers?.onOpenTask && (
-                  <WorkspaceWaitingRows
-                    waiting={workspaceWaiting}
-                    service={context.service}
-                    now={handlers.now}
-                    onOpen={handlers.onOpenTask}
-                  />
-                )}
-                {people.map((item) => (
-                  <PersonRow
-                    key={item.id}
-                    item={item}
-                    now={context.now}
-                    onPress={() => onPerson(item)}
-                  />
-                ))}
-              </>
-            )}
-            {group === "done" &&
-              handlers &&
-              notifications.map((notification) => (
-                <NotificationRow
-                  key={notification.id}
-                  notification={notification}
-                  handlers={handlers}
-                  now={context.now}
-                />
-              ))}
-            {rows.map((row) => (
-              <AgentRow key={entryKey(row.entry)} row={row} context={context} />
-            ))}
-          </Group>
-        );
-      })}
-      {shells.length > 0 && (
-        <Group name="Other terminals" count={shells.length} testID="terminals-group-other">
-          {shells.map((shell) => (
-            <ShellRow key={JSON.stringify(shell.reference)} shell={shell} context={context} />
+  /** The groups that fold and were opened. */
+  const [turned, setTurned] = useState<readonly string[]>([]);
+
+  /** The heading of a group and its rows, next to those of the other groups, so that a row can slide to another one. */
+  function group(
+    { id, name, count, folds = false }: Omit<HeadingProps, "open" | "onToggle">,
+    rows: readonly (ReactElement | false | undefined)[],
+  ): readonly (ReactElement | false | undefined)[] {
+    if (count === 0) return [];
+    const open = !folds || turned.includes(id);
+    return [
+      <Heading
+        key={`group-${id}`}
+        {...{ id, name, count, folds, open }}
+        onToggle={() =>
+          setTurned(turned.includes(id) ? turned.filter((one) => one !== id) : [...turned, id])
+        }
+      />,
+      ...(open ? rows : []),
+    ];
+  }
+
+  const rowsOf = (wanted: InboxGroup) =>
+    view.sections.find((section) => section.group === wanted)?.rows ?? [];
+  const agents = (rows: readonly InboxRow[]) =>
+    rows.map((row) => <AgentRow key={entryKey(row.entry)} row={row} context={context} />);
+  const [attention, done, active, idle] = [
+    rowsOf("attention"),
+    rowsOf("done"),
+    rowsOf("active"),
+    rowsOf("idle"),
+  ];
+  const asked = approvals.length + people.length + (workspaceWaiting?.count ?? 0);
+
+  const list = [
+    ...group(words("attention", attention.length + asked), [
+      approvals.length > 0 && (
+        <View key="approvals" className="gap-2 px-[20px] py-[10px]">
+          {approvals.map((approval) => (
+            <OperationApprovalCard
+              key={approval.id}
+              approval={approval}
+              onDecision={(decision) => onApprovalDecision(approval, decision)}
+            />
           ))}
-        </Group>
-      )}
-      {view.later.length > 0 && (
-        <Group name="Later" count={view.later.length} folds testID="terminals-group-later">
-          {view.later.map((row) => (
-            <AgentRow key={entryKey(row.entry)} row={row} context={context} />
-          ))}
-        </Group>
-      )}
-    </>
-  );
+        </View>
+      ),
+      workspaceWaiting && handlers?.onOpenTask && (
+        <WorkspaceWaitingRows
+          key="workspaces"
+          waiting={workspaceWaiting}
+          service={context.service}
+          now={handlers.now}
+          onOpen={handlers.onOpenTask}
+        />
+      ),
+      ...people.map((item) => (
+        <PersonRow key={item.id} item={item} now={context.now} onPress={() => onPerson(item)} />
+      )),
+      ...agents(attention),
+    ]),
+    ...group(words("done", done.length + notifications.length), [
+      ...(handlers
+        ? notifications.map((notification) => (
+            <NotificationRow
+              key={notification.id}
+              notification={notification}
+              handlers={handlers}
+              now={context.now}
+            />
+          ))
+        : []),
+      ...agents(done),
+    ]),
+    ...group(words("active", active.length), agents(active)),
+    ...group({ ...words("idle", idle.length), folds: true }, agents(idle)),
+    ...group(
+      { id: "other", name: "Other terminals", count: shells.length },
+      shells.map((shell) => (
+        <ShellRow key={JSON.stringify(shell.reference)} shell={shell} context={context} />
+      )),
+    ),
+    ...group(
+      { id: "later", name: "Later", count: view.later.length, folds: true },
+      agents(view.later),
+    ),
+  ];
+  return <SlidingRows key={place}>{list}</SlidingRows>;
 }
 
-/** A group that folds starts closed, and its whole heading is the button. */
-function Group({
-  name,
-  count,
-  folds = false,
-  testID,
-  children,
-}: {
+const words = (id: InboxGroup, count: number) => ({ id, name: GROUP_WORDS[id], count });
+
+interface HeadingProps {
+  readonly id: string;
   readonly name: string;
   readonly count: number;
+  /** It starts closed, and the whole heading is the button. */
   readonly folds?: boolean;
-  readonly testID: string;
-  readonly children: ReactNode;
-}) {
-  const [open, setOpen] = useState(!folds);
+  readonly open: boolean;
+  readonly onToggle: () => void;
+}
+
+function Heading({ id, name, count, folds, open, onToggle }: HeadingProps) {
   const colors = useThemeColors();
-  const words = (
+  const title = (
     <View className="flex-row gap-[6px]">
       <Text className="text-body text-fg-muted">{name}</Text>
       <Text className="text-body tabular-nums text-fg-muted">{count}</Text>
     </View>
   );
+  if (!folds)
+    return (
+      <View
+        testID={`terminals-group-${id}`}
+        accessible
+        accessibilityRole="header"
+        accessibilityLabel={`${name}, ${count}`}
+        className="px-[20px] pb-[2px] pt-[14px]"
+      >
+        {title}
+      </View>
+    );
   return (
-    <View testID={testID}>
-      {folds ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`${name}, ${count}`}
-          accessibilityState={{ expanded: open }}
-          onPress={() => setOpen(!open)}
-          className="flex-row items-center justify-between px-[20px] pb-[2px] pt-[14px] active:opacity-60"
-          hitSlop={{ bottom: open ? 0 : 10 }}
-        >
-          {words}
-          <Icon
-            accessible={false}
-            name={open ? "chevron-down" : "chevron-forward"}
-            size={16}
-            color={colors.fgMuted}
-          />
-        </Pressable>
-      ) : (
-        <View
-          accessible
-          accessibilityRole="header"
-          accessibilityLabel={`${name}, ${count}`}
-          className="px-[20px] pb-[2px] pt-[14px]"
-        >
-          {words}
-        </View>
-      )}
-      {open && children}
-    </View>
+    <Pressable
+      testID={`terminals-group-${id}`}
+      accessibilityRole="button"
+      accessibilityLabel={`${name}, ${count}`}
+      accessibilityState={{ expanded: open }}
+      onPress={onToggle}
+      className="flex-row items-center justify-between px-[20px] pb-[2px] pt-[14px] active:opacity-60"
+      hitSlop={{ bottom: open ? 0 : 10 }}
+    >
+      {title}
+      <Icon
+        accessible={false}
+        name={open ? "chevron-down" : "chevron-forward"}
+        size={16}
+        color={colors.fgMuted}
+      />
+    </Pressable>
   );
 }
 

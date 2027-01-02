@@ -1,5 +1,4 @@
 import type { ChatRow } from "@sigo/daemon-protocol";
-import * as Haptics from "expo-haptics";
 import { useEffect, useRef, useState } from "react";
 import { Platform, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import {
@@ -76,13 +75,11 @@ export function useChatFollow({
     away: shown && landed && !following && rows.length > 0,
     unread: arrived.filter(({ kind }) => kind.case === "you" || kind.case === "reply").length,
     jump: () => {
-      void Haptics.selectionAsync().catch(() => undefined);
       setFollowing(true);
       toEnd(true);
     },
     /** Sent, the keyboard goes, so the reply has the screen, and the list ends at the latest row. */
     afterSend: () => {
-      void Haptics.selectionAsync().catch(() => undefined);
       setFollowing(true);
       // On iOS the list stays lifted while the keyboard goes.
       if (Platform.OS === "ios" && KeyboardController.isVisible()) setSendingWithKeyboard(true);

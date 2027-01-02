@@ -241,10 +241,13 @@ test("a picture uploads at once and goes without words", async () => {
   expect(chat.canSend()).toBe(true);
   await chat.press("Send");
   await settled();
-  expect(chat.said).toHaveBeenCalledExactlyOnceWith({
-    text: "",
-    attachments: [expect.objectContaining({ id: "pay" })],
-  });
+  expect(chat.said).toHaveBeenCalledExactlyOnceWith(
+    {
+      text: "",
+      attachments: [expect.objectContaining({ id: "pay" })],
+    },
+    expect.any(String),
+  );
   expect(chat.tiles()).toEqual([]);
 });
 
@@ -276,10 +279,13 @@ test("one that was not added says so in its own place, and the words and the oth
   chat.type("Can you look?");
   await chat.press("Send");
   await settled();
-  expect(chat.said).toHaveBeenCalledExactlyOnceWith({
-    text: "Can you look?",
-    attachments: [expect.objectContaining({ id: "pay" })],
-  });
+  expect(chat.said).toHaveBeenCalledExactlyOnceWith(
+    {
+      text: "Can you look?",
+      attachments: [expect.objectContaining({ id: "pay" })],
+    },
+    expect.any(String),
+  );
   expect(chat.field().value).toBe("");
   expect(chat.tiles()).toEqual(["Not added.Try again"]);
   await chat.press("Remove log.png");
@@ -299,10 +305,13 @@ test("a file stands with its name and size, and goes without words", async () =>
   expect(chat.text()).not.toContain("cannot see");
   await chat.press("Send");
   await settled();
-  expect(chat.said).toHaveBeenCalledExactlyOnceWith({
-    text: "",
-    attachments: [expect.objectContaining({ id: "log" })],
-  });
+  expect(chat.said).toHaveBeenCalledExactlyOnceWith(
+    {
+      text: "",
+      attachments: [expect.objectContaining({ id: "log" })],
+    },
+    expect.any(String),
+  );
 });
 
 test("a file has the limits of a picture, and says why in its own place", async () => {
@@ -350,10 +359,13 @@ test("one that is taken out is deleted on the computer", async () => {
   expect(chat.removed).toEqual(["pay"]);
   await chat.press("Send");
   await settled();
-  expect(chat.said).toHaveBeenCalledExactlyOnceWith({
-    text: "",
-    attachments: [expect.objectContaining({ id: "log" })],
-  });
+  expect(chat.said).toHaveBeenCalledExactlyOnceWith(
+    {
+      text: "",
+      attachments: [expect.objectContaining({ id: "log" })],
+    },
+    expect.any(String),
+  );
 });
 
 test("says that one is over 20 MB or that the computer is full, beside it", async () => {
@@ -398,10 +410,13 @@ test("Send can be pressed while one uploads, and the words wait with it", async 
   expect(chat.canSend()).toBe(false);
   expect(chat.said).not.toHaveBeenCalled();
   await log.end(attachment("log"));
-  expect(chat.said).toHaveBeenCalledExactlyOnceWith({
-    text: "Can you look?",
-    attachments: [expect.objectContaining({ id: "pay" }), expect.objectContaining({ id: "log" })],
-  });
+  expect(chat.said).toHaveBeenCalledExactlyOnceWith(
+    {
+      text: "Can you look?",
+      attachments: [expect.objectContaining({ id: "pay" }), expect.objectContaining({ id: "log" })],
+    },
+    expect.any(String),
+  );
   expect(chat.field()).toMatchObject({ value: "", editable: true });
 });
 
@@ -413,10 +428,13 @@ test("a message that waits goes also after the person left the page", async () =
   await chat.press("Send");
   chat.leave();
   await pay.end(attachment("pay"));
-  expect(chat.said).toHaveBeenCalledExactlyOnceWith({
-    text: "Can you look?",
-    attachments: [expect.objectContaining({ id: "pay" })],
-  });
+  expect(chat.said).toHaveBeenCalledExactlyOnceWith(
+    {
+      text: "Can you look?",
+      attachments: [expect.objectContaining({ id: "pay" })],
+    },
+    expect.any(String),
+  );
   chat.comeBack();
   expect(chat.field().value).toBe("");
   expect(chat.tiles()).toEqual([]);

@@ -18,7 +18,7 @@ import {
 import { createTasksWorkspaceModule } from "./server.ts";
 
 // The Command palette on this device and the search of the Service give the same answer for a Task, and it is the
-// one in the cases that the list and the CLI pass too (Design Decision 0279).
+// one in the cases that the list and the CLI pass too (Design Decision 0281).
 
 const { cases } = z
   .object({

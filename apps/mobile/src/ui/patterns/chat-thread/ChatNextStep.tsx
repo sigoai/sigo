@@ -2,11 +2,12 @@
 // back to Terminals, above the message field (rule A11), and the result of a turn in place of it (rule T20).
 import type { ChatFileChange } from "@sigo/daemon-protocol";
 import type { ReactNode } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
 
 import { useMobilePlatform } from "../../../platform/theme/themeState.ts";
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
 import { Icon } from "../../primitives/icon/Icon.tsx";
+import { Press } from "../../primitives/press/Press.tsx";
 import { NEW_CARD_MS } from "../request-card/useChatAnswer.ts";
 import { ChatCapsule } from "./ChatNote.tsx";
 import { ChangedFiles } from "./ChatRows.tsx";
@@ -45,7 +46,7 @@ export function AfterAnswer({
   return (
     // The row is a little see-through, so it brings the ground it stands on, over a terminal too.
     <View className={`bg-surface-canvas ${radius}`}>
-      <Pressable
+      <Press
         testID="chat-next"
         accessibilityRole="button"
         accessibilityLabel={`${count}. ${next.name}: ${next.question}`}
@@ -60,7 +61,7 @@ export function AfterAnswer({
           </Text>
         </View>
         <Icon accessible={false} name="chevron-forward" size={12} color={colors.fgSubtle} />
-      </Pressable>
+      </Press>
     </View>
   );
 }

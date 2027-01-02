@@ -14,6 +14,8 @@ What the owner wrote to a Bot, and what became of it. Board [BotMessage](../../.
 - The buttons after it: 500, 24px high (phone 15 / 20 with 44pt, Android 48dp, to press). The way on is `fg`; `Edit` and `Cancel` are `fg-muted`.
 - The name of another conversation in the line is underlined and opens it.
 
+On the phone the bubble flies to its place when it is sent ([decision 0279](../../../../../../docs/design/decisions/0279-the-phone-answers-at-once.md)): `id` names the flight that ends here, and the bubble is not seen until it has landed.
+
 ## Variants
 
 `platform` changes type, colors of the filled bubble and targets. `width` only shows how the line wraps.

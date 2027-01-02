@@ -6,7 +6,6 @@
 import { useState, type ReactNode, type Ref } from "react";
 import {
   ActivityIndicator,
-  Pressable,
   Text,
   TextInput,
   View,
@@ -27,6 +26,7 @@ import { useMobilePlatform } from "../../../platform/theme/themeState.ts";
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
 import { motionDurations, motionWorkletEasings } from "../../foundation/motionTokens.ts";
 import { Icon } from "../../primitives/icon/Icon.tsx";
+import { Press } from "../../primitives/press/Press.tsx";
 import { ActionMenu } from "../action-menu/ActionMenu.tsx";
 import { useChatLook } from "./useChatLook.ts";
 
@@ -292,14 +292,14 @@ function SendButton({
   const disabled = !canSend || waiting !== undefined;
   const label = ticked === 0 ? "Send" : ticked === 1 ? "Send 1 answer" : `Send ${ticked} answers`;
   return (
-    <Pressable
+    <Press
       testID="chat-field-send"
       accessibilityRole="button"
       accessibilityLabel={waiting ?? label}
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
-      className="items-center justify-center active:opacity-70"
+      className="items-center justify-center"
       style={{
         minWidth: row,
         height: row,
@@ -325,19 +325,19 @@ function SendButton({
           </>
         )}
       </View>
-    </Pressable>
+    </Press>
   );
 }
 
 function StopButton({ onPress }: { readonly onPress: () => void }) {
   const { field: row, circle } = useChatLook();
   return (
-    <Pressable
+    <Press
       testID="chat-field-stop"
       accessibilityRole="button"
       accessibilityLabel="Stop"
       onPress={onPress}
-      className="items-center justify-center active:opacity-70"
+      className="items-center justify-center"
       style={{ width: row, height: row }}
     >
       <View
@@ -346,7 +346,7 @@ function StopButton({ onPress }: { readonly onPress: () => void }) {
       >
         <View className="h-[12px] w-[12px] rounded-[3px] bg-fg" />
       </View>
-    </Pressable>
+    </Press>
   );
 }
 
@@ -390,16 +390,16 @@ export function ChatFieldAttach({
       </ActionMenu>
     );
   return (
-    <Pressable
+    <Press
       testID="chat-field-attach"
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={() => onAdd()}
-      className={`${look} active:opacity-70`}
+      className={look}
       style={{ width: row, height: row }}
     >
       {plus}
-    </Pressable>
+    </Press>
   );
 }
 
@@ -414,13 +414,13 @@ export function ChatFieldMic({
   const colors = useThemeColors();
   const { field: row, circle } = useChatLook();
   return (
-    <Pressable
+    <Press
       testID="chat-field-mic"
       accessibilityRole="button"
       accessibilityLabel={recording ? "Stop dictating" : "Dictate"}
       accessibilityState={{ selected: recording }}
       onPress={onPress}
-      className="items-center justify-center active:opacity-70"
+      className="items-center justify-center"
       style={{ width: row, height: row }}
     >
       {recording ? (
@@ -433,6 +433,6 @@ export function ChatFieldMic({
       ) : (
         <Icon accessible={false} name="mic-outline" size={22} color={colors.fgMuted} />
       )}
-    </Pressable>
+    </Press>
   );
 }

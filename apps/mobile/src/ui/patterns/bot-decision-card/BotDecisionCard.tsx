@@ -1,4 +1,5 @@
 import {
+  answeredWhere,
   decisionCardLine,
   isTurnErrorCard,
   turnErrorWords,
@@ -11,10 +12,12 @@ import {
 } from "@sigo/bots/contract";
 import { useApprovalReview } from "@sigo/bots/headless";
 import { useState, type ReactNode } from "react";
-import { View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 
+import { BotMessage } from "../bot-message/BotMessage.tsx";
 import { ChatQuote } from "../chat-thread/ChatNote.tsx";
 import { useAfter } from "../chat-thread/useAfter.ts";
+import { useChatLook } from "../chat-thread/useChatLook.ts";
 import { RequestOptions } from "../request-card/RequestOptions.tsx";
 import { NEW_CARD_MS } from "../request-card/useChatAnswer.ts";
 import {
@@ -65,11 +68,14 @@ export interface BotDecisionCardProps {
 
 /**
  * What a Bot itself asks for (BotDecisionCard board, decisions 0024, 0050 and 0225). While it waits it stands in the card
- * at the bottom of the conversation, and words go in the message field below it. Afterwards it is one line in the text.
+ * at the bottom of the conversation, and words go in the message field below it. Afterwards it is one line in the text, and
+ * a question is what was said: the question and the answer (decision 0279).
  */
 export function BotDecisionCard(props: BotDecisionCardProps) {
   const { card, currentDeviceLabel, when } = props;
   const line = decisionCardLine(card, when, currentDeviceLabel);
+  if (line && card.kind === "question" && card.status === "answered" && !card.payload.proposal)
+    return <SaidQuestion {...props} card={card} answer={line.result} />;
   return line ? <SettledDecision {...props} line={line} /> : <OpenDecision {...props} />;
 }
 
@@ -257,6 +263,51 @@ function OpenDecision({
         </CardActions>
       )}
     </CardSurface>
+  );
+}
+
+const SAID = { filled: true } as const;
+
+/** What the Bot asked and what the owner said. A press on the question shows the rest of it. */
+function SaidQuestion({
+  card,
+  answer,
+  currentDeviceLabel,
+  onOpenOutside,
+  testID = `bot-decision-card-${card.id}`,
+}: BotDecisionCardProps & {
+  readonly card: Extract<BotDecisionCardView, { kind: "question" }>;
+  readonly answer: string;
+}) {
+  const { reading } = useChatLook();
+  const [expanded, setExpanded] = useState(false);
+  const { title, prompt } = card.payload;
+  const more = prompt !== "" && prompt !== title;
+  const where = answeredWhere(card, currentDeviceLabel);
+  return (
+    <View testID={testID} className="gap-[8px]">
+      <Pressable
+        testID={`${testID}-question`}
+        accessibilityRole={more ? "button" : "text"}
+        accessibilityState={more ? { expanded } : {}}
+        disabled={!more}
+        onPress={() => setExpanded((open) => !open)}
+        className="max-w-[88%] self-start rounded-[22px] bg-surface-card-plain px-[16px] py-[10px] active:opacity-70"
+      >
+        <Text className={`text-fg ${reading}`}>{title}</Text>
+        {expanded && <Text className="mt-1 text-body text-fg-muted">{prompt}</Text>}
+      </Pressable>
+      <DecisionOrigin origin={card.origin} onOpenOutside={onOpenOutside} />
+      {/* Own words are a message, which stands in the conversation by itself. */}
+      {card.answer?.kind !== "text" && (
+        <BotMessage id={card.id} look={SAID}>
+          {answer}
+        </BotMessage>
+      )}
+      {where !== undefined && (
+        <Text className="mr-[4px] self-end text-label text-fg-muted">{where}</Text>
+      )}
+    </View>
   );
 }
 

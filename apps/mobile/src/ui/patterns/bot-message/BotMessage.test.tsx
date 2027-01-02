@@ -6,6 +6,9 @@ import { BotMessage } from "./BotMessage.tsx";
 
 vi.mock("expo-clipboard", () => ({ setStringAsync: vi.fn(async () => true) }));
 vi.mock("react-native", async () => (await import("../../../test/bot-chat.tsx")).reactNativeMock());
+vi.mock("react-native-reanimated", async () =>
+  (await import("../../../test/reanimated.ts")).createReanimatedMock(),
+);
 vi.mock("../action-menu/ActionMenu.tsx", () => ({ ActionMenu: "ActionMenu" }));
 
 it.each<[readonly MessageAction[], readonly string[]]>([

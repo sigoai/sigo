@@ -106,6 +106,7 @@ test.each([
 test.each([
   ["contexts/model-access/src/listed-models.json", ["sigo-model-access"]],
   ["contexts/tasks/fixtures/resolve-task-statuses.json", ["sigo-cli", "sigo-workspace-replica"]],
+  ["packages/commands/fixtures/match-titles.json", ["sigo-shell-client"]],
   ["contexts/tasks/fixtures/match-tasks.json", ["sigo-shell-client", "sigo-workspace-replica"]],
   ["contexts/tasks/fixtures/similar-task-label-names.json", ["sigo-workspace-replica"]],
   ["contexts/chat-apps/src/lark-console.ts", ["sigo-chat-apps"]],

@@ -1,4 +1,4 @@
-// Finding words in a text, whatever their case or width (Design Decision 0279, ADR-0065). The Task rule of
+// Finding words in a text, whatever their case or width (Design Decision 0281, ADR-0065). The Task rule of
 // `@sigo/tasks` and the palette matcher both use these, so a list and the palette cannot disagree.
 
 /** UTF-16 offsets into the text as it is shown, not into its folded form. */
@@ -17,6 +17,23 @@ export function splitWords(text: string): string[] {
   const words = new Set(foldText(text).split(/\p{White_Space}+/u));
   words.delete("");
   return [...words];
+}
+
+const NO_TEXTS: readonly string[] = [];
+
+/**
+ * The words that none of these folded texts holds. Without one, the texts together are a match. They come in two
+ * lists, so that a caller that keeps both from one query to the next has nothing to put together.
+ */
+export function wordsMissingFrom(
+  words: readonly string[],
+  texts: readonly string[],
+  moreTexts: readonly string[] = NO_TEXTS,
+): readonly string[] {
+  return words.filter(
+    (word) =>
+      !texts.some((text) => text.includes(word)) && !moreTexts.some((text) => text.includes(word)),
+  );
 }
 
 // Anything but characters that folding leaves alone, apart from the case of ASCII letters, the width of

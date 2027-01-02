@@ -15,7 +15,7 @@ sigo-protocol.workspace = true
 sigo-rpc.workspace = true
 sigo-service-client.workspace = true
 sigo-store.workspace = true
-sigo-types = { workspace = true, features = ["serde"] }
+sigo-types = { workspace = true, features = ["serde", "words"] }
 thiserror.workspace = true
 tokio = { workspace = true, features = ["fs", "rt", "sync", "time"] }
 tokio-util.workspace = true

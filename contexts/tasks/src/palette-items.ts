@@ -9,7 +9,7 @@ import { BUILT_IN_TASK_VIEWS } from "./domain/task-view.ts";
 import type { TaskSearchHit } from "./task-search.ts";
 
 // Task Palette items (ADR-0065): pure projection of a Workspace's local Task replica. Tasks match by the words of
-// their identifier, title and labels, like remote Task search (Design Decision 0279), so a word that appears only
+// their identifier, title and labels, like remote Task search (Design Decision 0281), so a word that appears only
 // in a description never matches.
 
 /** Primary Command of a Task Palette item: open the Task detail. */
