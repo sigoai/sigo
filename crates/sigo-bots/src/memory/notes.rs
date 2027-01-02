@@ -112,6 +112,22 @@ pub(crate) fn notes(text: &str) -> Vec<Note> {
         .collect()
 }
 
+/// Every note with the heading that it stands under.
+pub(crate) fn placed(text: &str) -> Vec<(Option<String>, String)> {
+    let lines: Vec<&str> = text.split('\n').collect();
+    let (mut heading, mut from) = (None, 0);
+    let mut placed = Vec::new();
+    for note in notes(text) {
+        let between = lines.get(from..note.lines.start).unwrap_or_default();
+        if let Some(line) = between.iter().rfind(|line| is_heading(line)) {
+            heading = Some(line.trim().to_owned());
+        }
+        from = note.lines.end;
+        placed.push((heading.clone(), note.words));
+    }
+    placed
+}
+
 /// The words of the note that `asked` names: exactly, else without regard to case, to the mark of a
 /// list and to a period at the end.
 pub(crate) fn find(text: &str, asked: &str) -> Option<String> {

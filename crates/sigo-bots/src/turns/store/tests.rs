@@ -1,5 +1,6 @@
 use super::*;
 use crate::attachments::PicturesSeen;
+use crate::memory::HeldMemory;
 use crate::store::{BotStore, InsertBotRecord};
 use crate::turn_machine::{
     CardStatus, ToolCallStatus, TurnEffect, TurnError, TurnEvent, TurnStatus, step,
@@ -154,6 +155,7 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
                     synced_message_count: u32::try_from(messages_turn1.len()).unwrap(),
                     prefix_hash,
                     updated_at: 2_000,
+                    memory: HeldMemory::default(),
                 },
                 PicturesSeen::default(),
             )
@@ -234,6 +236,7 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
                 synced_message_count: u32::try_from(messages_turn1.len()).unwrap(),
                 prefix_hash,
                 updated_at: 3_000,
+                memory: HeldMemory::default(),
             },
             PicturesSeen::default(),
         )
@@ -272,6 +275,7 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
                 synced_message_count: u32::try_from(messages_turn1.len()).unwrap(),
                 prefix_hash,
                 updated_at: 4_000,
+                memory: HeldMemory::default(),
             },
             PicturesSeen::default(),
         )
@@ -606,6 +610,7 @@ async fn session_cursors_survive_another_conversations_reset() {
                     synced_message_count: 1,
                     prefix_hash: "hash".into(),
                     updated_at: 2_000,
+                    memory: HeldMemory::default(),
                 },
                 PicturesSeen::default(),
             )

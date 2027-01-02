@@ -268,7 +268,7 @@ fn what_is_written_and_done_is_told_in_its_own_conversation() {
             ];
             while told.text != HashMap::from(half.clone()) {
                 let event = tokio::time::timeout(Duration::from_secs(30), events.recv()).await;
-                let event = event.expect(&format!("{:?}", told.text)).unwrap();
+                let event = event.unwrap_or_else(|_| panic!("{:?}", told.text)).unwrap();
                 told.take(&serde_json::from_str(&event.event_json).unwrap());
             }
             let (main, side) = (&told.steps[&chat.bot], &told.steps["side_1"]);
@@ -300,6 +300,72 @@ fn what_is_written_and_done_is_told_in_its_own_conversation() {
             assert!(!chat.reads(None).await.contains("Tea"));
             assert!(!chat.reads(Some("side_1")).await.contains("Rivers"));
             chat.close().await;
+        },
+    );
+}
+
+/// A Side conversation remembers something while Main works. Main learns it with its next message, once, and
+/// its session goes on (SIGO-1587).
+async fn main_learns_once_what_another_remembered_meanwhile(bench: TestBench, cli: Cli) {
+    let chat = Chat::open(bench, cli).await;
+    let mut finished = chat.state.turns.owner_messages().subscribe();
+    let says =
+        async |heard: &mut Receiver<FinishedTurn>, conversation: Option<&str>, text: &str| {
+            let script = chat.script(text, |reply| reply.say("Yes."));
+            chat.send(conversation, text).await;
+            assert_eq!(answer(heard).await, "Yes.");
+            prompted(&script).await
+        };
+    let first = says(&mut finished, None, "First").await;
+
+    let works = chat.script("Second", |reply| reply.hang().say("Main is done."));
+    chat.send(None, "Second").await;
+    let second = prompted(&works).await;
+    chat.script("I like tea", |reply| {
+        let note = json!({ "entry": "Likes tea" });
+        reply.call("bot_update_memory", note).say("Noted.")
+    });
+    chat.send(Some("side_1"), "I like tea").await;
+    assert_eq!(answer(&mut finished).await, "Noted.");
+    works.wake();
+    assert_eq!(answer(&mut finished).await, "Main is done.");
+
+    let third = says(&mut finished, None, "Third").await;
+    let fourth = says(&mut finished, None, "Fourth").await;
+    let side = says(&mut finished, Some("side_1"), "Fifth").await;
+    for (turn, number) in [(&first, 1), (&second, 2), (&third, 3), (&fourth, 4)] {
+        assert_eq!(turn["turn"], number);
+        assert_eq!(turn["pid"], first["pid"]);
+        assert_eq!(turn["thread"], first["thread"]);
+    }
+    let is_told = |turn: &Value| {
+        let prompt = turn["prompt"].as_str().unwrap();
+        prompt.contains("memory_update") && prompt.contains("Likes tea")
+    };
+    assert!(is_told(&third), "{third}");
+    for turn in [&second, &fourth] {
+        assert!(!is_told(turn), "{turn}");
+    }
+    assert_eq!(side["turn"], 2);
+    chat.close().await;
+}
+
+#[test]
+fn main_learns_once_what_another_remembered_meanwhile_with_claude_code() {
+    isolated(
+        main_learns_once_what_another_remembered_meanwhile_with_claude_code,
+        async |bench| {
+            main_learns_once_what_another_remembered_meanwhile(bench, Cli::Claude).await;
+        },
+    );
+}
+
+#[test]
+fn main_learns_once_what_another_remembered_meanwhile_with_codex() {
+    isolated(
+        main_learns_once_what_another_remembered_meanwhile_with_codex,
+        async |bench| {
+            main_learns_once_what_another_remembered_meanwhile(bench, Cli::Codex).await;
         },
     );
 }

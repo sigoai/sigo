@@ -616,8 +616,8 @@ pub(crate) async fn invoke_coding_plan_cli(
         executable_path: executable_path.to_owned(),
         model_id: model_id.clone(),
         effort: effort.map(ToOwned::to_owned),
-        // The other CLIs read it in the prompt. Their process goes on when it changes, as it does with each
-        // note in Memory.
+        // The other CLIs read it in the prompt. Their process goes on when it changes, as it does when
+        // the Bot saves a skill.
         system_prompt: if adapter == "codex-app-server" {
             req.system_prompt.clone()
         } else {
