@@ -9,7 +9,7 @@ import { CookieJar, startService, type TestService } from "./service.ts";
 
 // Seam 1: mobile signs in with @better-auth/expo. In-app fetch initiates sign-in/social (with expo-origin), system browser goes through
 // expo-authorization-proxy to GitHub, and on callback the service returns the session Set-Cookie via a `sigo://` deep link to the App;
-// the session token (from Set-Cookie) is used as a Bearer token to read "My computers" and exchange for an account JWT, which opens the Relay tunnel from the App's origin.
+// the session token (from Set-Cookie) is used as a Bearer token to read the computer list and exchange for an account JWT, which opens the Relay tunnel from the App's origin.
 
 const MOBILE_ORIGIN = "sigo://";
 const CALLBACK = "sigo://auth";

@@ -149,7 +149,7 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
     await session.client.webviewOpenTab({
       tabId: "appearance-tab",
       route: "/",
-      title: "My computers",
+      title: "Appearance",
     });
 
     await expect

@@ -98,7 +98,7 @@ function firstCharacters(name: string): string {
   return Array.from(name).slice(0, COMPUTER_NAME_MAX_LENGTH).join("");
 }
 
-/** Normalizes a raw hostname into the Computer name shown in "My computers" (truncated, never empty). */
+/** Normalizes a raw hostname into the Computer name shown in the computer list (truncated, never empty). */
 export function normalizeComputerName(rawHostname: string): string {
   return firstCharacters(rawHostname) || "Sigo";
 }
@@ -116,8 +116,8 @@ export const computerNameOverrideSchema: z.ZodPipe<z.ZodString, z.ZodTransform<s
   .transform(firstCharacters);
 
 /**
- * This Computer's Environment id and name (hostname shown in "My computers"). Local owner only:
- * Desktop main process uses this to tag the workbench page with the local Environment and highlight itself in "My computers",
+ * This Computer's Environment id and name (hostname shown in the computer list). Local owner only:
+ * Desktop main process uses this to tag the workbench page with the local Environment and highlight itself in the computer list,
  * rather than reading the Environment state directory directly (ADR-0014).
  */
 export const localEnvironmentSchema: z.ZodObject<{ id: z.ZodString; name: z.ZodString }> = z.object(

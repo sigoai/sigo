@@ -233,7 +233,7 @@ export { matchDevicePrefix, MIN_DEVICE_PREFIX } from "./application/device-prefi
 /**
  * Add-device code issued locally by the Environment, together with the
  * Environment identity embedded in the QR code (environmentId, Environment public key fingerprint)
- * and Environment name (used when the Account's "My computers" has no name for it).
+ * and Environment name (used when the Account's computer list has no name for it).
  */
 export const issuedAddDeviceCodeSchema: z.ZodObject<{
   code: z.ZodString;

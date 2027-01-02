@@ -61,7 +61,7 @@ test("Sign in with a Workspace name and remember it on this Service", async ({ p
     await routeGitHub(existing, github);
     await existing.goto(home);
     await existing.getByRole("button", { name: "Continue with GitHub" }).click();
-    await expect(existing.getByRole("heading", { name: "My computers" })).toBeVisible();
+    await expect(existing.getByRole("complementary", { name: "Sidebar" })).toBeVisible();
     await existing.evaluate(() => localStorage.clear());
     const existingProof = createDesktopPkce();
     const existingRequest = z

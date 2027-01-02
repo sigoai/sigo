@@ -117,7 +117,7 @@ test("The ordinary and Desktop builds exclude the official home", () => {
 for (const signedIn of [true, false]) {
   test(
     signedIn
-      ? "The account session opens My computers without a home flash"
+      ? "The account session opens first use without a home flash"
       : "Expired credentials return to sign-in once",
     async ({ page }) => {
       await page.addInitScript(() => {
@@ -144,10 +144,18 @@ for (const signedIn of [true, false]) {
       await page.route("**/v1/account/environments", (route) =>
         route.fulfill({ json: { quota: 3, environments: [] } }),
       );
+      await page.route("**/v1/workspaces", (route) => route.fulfill({ json: [] }));
       await page.goto(site);
-      if (signedIn)
-        await expect(page.getByText("My computers", { exact: true }).first()).toBeVisible();
-      else {
+      if (signedIn) {
+        await expect(page.getByRole("heading", { name: "Put your agents to work" })).toBeVisible();
+        await expect(page.getByRole("link", { name: "Get Sigo for Mac" })).toHaveAttribute(
+          "href",
+          "https://sigo.sh/download/mac",
+        );
+        await expect(page.getByText("sigo computer link --device-code")).toBeVisible();
+        const sidebar = page.getByRole("complementary", { name: "Sidebar" });
+        await expect(sidebar.getByRole("button", { name: /New Bot|New Space/ })).toHaveCount(0);
+      } else {
         await expect(page).toHaveURL(/\/login/);
         expect(
           await page.evaluate(() => localStorage.getItem("sigo-account:https://api.sigo.sh")),

@@ -5,6 +5,7 @@ import { useState, type ComponentProps, type ReactNode } from "react";
 
 import { toast } from "../../ui/index.ts";
 import { botLink } from "../bots/bot-links.ts";
+import { DeviceRequestDialog } from "../devices/device-request-dialog.tsx";
 import { computerLink, terminalRouteLink } from "../environment/computer-links.ts";
 import { environmentKey } from "../environment/environment-api.ts";
 import { AccountInboxContext, useAccountInbox, type AccountInbox } from "../inbox/account-inbox.ts";
@@ -43,6 +44,7 @@ export function ShellInbox({
   return (
     <AccountInboxContext value={inbox}>
       <LendingHost {...lending} />
+      <DeviceRequestDialog />
     </AccountInboxContext>
   );
 }

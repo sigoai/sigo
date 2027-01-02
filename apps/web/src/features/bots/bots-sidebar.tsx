@@ -7,7 +7,7 @@ import {
 } from "@sigo/bots/contract";
 import type { BotListStatus } from "@sigo/bots/headless";
 import { Link } from "@tanstack/react-router";
-import { EyeOff, Pause, Plus } from "lucide-react";
+import { Eye, Pause, Plus } from "lucide-react";
 import { useState } from "react";
 
 import {
@@ -27,6 +27,7 @@ import { useNow } from "../../ui/lib/clock.tsx";
 import { useSettingsLink } from "../settings/use-settings-link.ts";
 import { botLink } from "./bot-links.ts";
 import type { EnvironmentBotPresenceMeta, UnavailableBots } from "./bots-api.ts";
+import { BotMenu, type BotActions } from "./delete-bot.tsx";
 
 function BotRow({
   bot,
@@ -34,8 +35,10 @@ function BotRow({
   now,
   row = 0,
   presence,
+  actions,
 }: {
   bot: BotSummary;
+  actions: BotActions | undefined;
   selected: boolean;
   now: number;
   /** Its place in the list. */
@@ -64,7 +67,7 @@ function BotRow({
       : bot.lastMessagePreview || (isPaused ? "Paused" : "Ready");
   const timeLabel = formatBotRelativeTime(bot.lastActivityAt, now);
 
-  return (
+  const link = (
     <Link
       // Its count says that something waits, so the row leads to it (decision 0238).
       {...botLink(
@@ -76,7 +79,7 @@ function BotRow({
       data-bot-id={bot.id}
       data-status={isQuotaExhausted ? "quota_exhausted" : isLocalOffline ? "offline" : bot.status}
       data-unread={unread ? "true" : "false"}
-      aria-current={selected ? "page" : undefined}
+      activeProps={{ "aria-current": selected ? "page" : "false" }}
       aria-label={`${bot.name}${isQuotaExhausted ? ", paused, cloud time used up today" : isLocalOffline ? `, ${computerName} offline` : isPaused ? ", paused" : working ? ", working" : ""}${unread ? ", unread" : ""}`}
       aria-description={tooltip}
       title={tooltip}
@@ -137,6 +140,11 @@ function BotRow({
       )}
     </Link>
   );
+  return (
+    <BotMenu bot={bot} selected={selected} offline={Boolean(presence?.offline)} actions={actions}>
+      {link}
+    </BotMenu>
+  );
 }
 
 function DashedNewBotIcon() {
@@ -189,6 +197,7 @@ export function BotsSidebarContent({
   unavailable,
   selectedBotId,
   signedOut = false,
+  actions,
   onNewBot,
 }: {
   bots: readonly BotSummary[];
@@ -201,6 +210,7 @@ export function BotsSidebarContent({
   selectedBotId: string | undefined;
   /** Signed-out account state (decision 0080): hide Bots and render one quiet link to Settings -> Account. */
   signedOut?: boolean;
+  actions?: BotActions;
   /** Undefined while no computer can make a Bot. */
   onNewBot: (() => void) | undefined;
 }) {
@@ -249,7 +259,7 @@ export function BotsSidebarContent({
       </>
     );
 
-  if (bots.length === 0 && status === "locked")
+  if (bots.length === 0 && status === "locked" && !onNewBot)
     return (
       <>
         {notices}
@@ -259,7 +269,10 @@ export function BotsSidebarContent({
 
   if (bots.length === 0) {
     if (notices.length > 0) return notices;
-    if (!onNewBot) return <p className="m-0 px-2 py-1 text-label text-fg-subtle">No Bots yet</p>;
+    if (!onNewBot)
+      return (
+        <p className="m-0 px-2 py-1 text-label text-fg-subtle">Agents that work on their own.</p>
+      );
     return (
       <button
         type="button"
@@ -282,6 +295,7 @@ export function BotsSidebarContent({
         <BotRow
           key={bot.id}
           bot={bot}
+          actions={actions}
           row={row}
           selected={bot.id === selectedBotId}
           now={now}
@@ -307,6 +321,7 @@ export function BotsSidebarContent({
               <BotRow
                 key={bot.id}
                 bot={bot}
+                actions={actions}
                 selected={bot.id === selectedBotId}
                 now={now}
                 presence={presenceByEnv?.get(bot.environmentId)}
@@ -331,6 +346,7 @@ export function buildBotsSidebarSection({
   onOpenChange,
   onNewBot,
   onHide,
+  onShow,
 }: {
   bots: readonly BotSummary[];
   /** What an empty list means. Bots that are known show in every status. */
@@ -345,7 +361,8 @@ export function buildBotsSidebarSection({
   onOpenChange: (open: boolean) => void;
   /** Undefined while no computer can make a Bot. */
   onNewBot: (() => void) | undefined;
-  onHide: () => void;
+  onHide: (id: string) => void;
+  onShow: (() => void) | undefined;
 }): SplitSidebarSection {
   return {
     slot: "sidebar-bots",
@@ -368,22 +385,24 @@ export function buildBotsSidebarSection({
                     New Bot
                   </ContextMenuItem>
                 )}
-                <ContextMenuItem onSelect={onHide}>
-                  <EyeOff aria-hidden="true" />
-                  Hide from sidebar
-                </ContextMenuItem>
+                {onShow && (
+                  <ContextMenuItem onSelect={onShow}>
+                    <Eye aria-hidden="true" />
+                    Show hidden Bots
+                  </ContextMenuItem>
+                )}
               </ContextMenuContent>
             </ContextMenu>
           ),
         }),
-    action: onNewBot && (
+    action: bots.length > 0 && onNewBot && (
       <button
         type="button"
         data-slot="bots-add-button"
         aria-label="New Bot"
         title="New Bot"
         onClick={onNewBot}
-        className="grid size-5.5 flex-none cursor-pointer place-items-center rounded-capsule border-0 bg-transparent text-fg-subtle transition-colors outline-none hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
+        className="grid size-6 flex-none cursor-pointer place-items-center rounded-inner border-0 bg-transparent text-fg-subtle transition-colors outline-none hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
       >
         <Plus aria-hidden="true" className="size-3.5" />
       </button>
@@ -397,6 +416,7 @@ export function buildBotsSidebarSection({
         unavailable={signedOut ? undefined : unavailable}
         selectedBotId={selectedBotId}
         signedOut={signedOut}
+        actions={{ newBot: onNewBot, hide: onHide }}
         onNewBot={onNewBot}
       />
     ),

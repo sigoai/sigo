@@ -1178,7 +1178,7 @@ mod tests {
                 })
             );
 
-            // More than three times the longest backoff, and a refresh of My computers.
+            // More than three times the longest backoff, and a refresh of Devices.
             client.request_reconnect();
             tokio::time::sleep(Duration::from_millis(200)).await;
             assert_eq!(opener.remaining(), 2, "no attempt while incompatible");

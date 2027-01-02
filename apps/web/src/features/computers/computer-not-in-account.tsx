@@ -7,7 +7,7 @@ import {
   useBrowserAccountSession,
 } from "../account/account-session.ts";
 import { useSignOut } from "../account/sign-out.ts";
-import { HomeLink, PlaceUnavailable } from "./place-unavailable.tsx";
+import { DevicesLink, PlaceUnavailable } from "./place-unavailable.tsx";
 
 /**
  * The account does not list the computer. The page does not say whether it left the account or belongs
@@ -53,7 +53,7 @@ export function ComputerNotInAccount({ service }: { service: URL }) {
       >
         Switch account
       </Button>
-      <HomeLink />
+      <DevicesLink />
     </PlaceUnavailable>
   );
 }

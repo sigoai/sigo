@@ -95,7 +95,10 @@ export function NewBotDialogView(props: NewBotDialogViewProps) {
     runtime: draft.runtime,
     choice: runtimeChoice,
   });
-  const createDisabled = submit.pending || disabledReason !== undefined;
+  const createDisabled =
+    submit.pending ||
+    disabledReason !== undefined ||
+    (draft.runtime === "local" && !computer.online);
   const { cloud } = runtimeChoice;
 
   function onDialogKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -258,7 +261,7 @@ export function NewBotDialog({
 }) {
   const cloudUsage = useCloudUsage();
   const provisionCloud = useProvisionCloudEnvironment();
-  const modelOverview = useModelAccessOverview(environmentId, undefined, open);
+  const modelOverview = useModelAccessOverview(environmentId, undefined, open && localOnline);
   const detectedClis = modelOverview.data?.detectedClis ?? [];
   const recommendedChoice = defaultAgentOptionId(detectedClis);
   // Host daemon gives a new Bot the first Ready coding plan on its computer (ADR-0057).

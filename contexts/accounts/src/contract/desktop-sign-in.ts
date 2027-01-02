@@ -87,7 +87,7 @@ export type DesktopAccountState =
       official: boolean;
       /**
        * `environment_taken`: another Account holds this Computer. `key_changed`: this Account still holds an older record of
-       * this Computer under a different key; removing it from My computers lets this Computer link again.
+       * this Computer under a different key; removing it from the computer list lets this Computer link again.
        */
       link: "linked" | "quota_reached" | "environment_taken" | "key_changed" | "failed";
       quota?: number | undefined;
@@ -151,7 +151,7 @@ export const desktopEnvironmentsSchema: z.ZodType<DesktopEnvironments | undefine
     .optional();
 
 /**
- * Result of removing a computer from "My computers" over IPC: `link_changed` means the computer is online again or linked again (refresh),
+ * Result of removing a computer from Devices over IPC: `link_changed` means the computer is online again or linked again (refresh),
  * `unlink_pending` means the Relay has not confirmed the disconnect (retry later).
  */
 export const desktopRemoveEnvironmentResultSchema: z.ZodEnum<{

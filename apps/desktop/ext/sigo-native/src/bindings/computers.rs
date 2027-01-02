@@ -22,7 +22,7 @@ impl SigoComputers {
         )
     }
 
-    /// Triggers an asynchronous refresh of `My computers` and remote Relay connections.
+    /// Triggers an asynchronous refresh of `Devices` and remote Relay connections.
     pub fn refresh(_cx: &mut ModuleCx) -> Result<ComputersSnapshot, ShellError> {
         Ok(root()?.refresh_computers())
     }
@@ -57,7 +57,7 @@ impl SigoComputers {
         Ok(root()?.computers.cancel_remove_computer())
     }
 
-    /// Confirms removal of an offline computer from `My computers` (`DP-045`).
+    /// Confirms removal of an offline computer from `Devices` (`DP-045`).
     pub fn confirm_remove_computer(
         environment_id: OptionalJsId<EnvironmentId>,
         _cx: &mut ModuleCx,

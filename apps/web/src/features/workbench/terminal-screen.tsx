@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 
 import {
   Button,
+  cn,
   Empty,
   EmptyContent,
   EmptyDescription,
@@ -28,6 +29,7 @@ import type { KeyPolicy } from "./terminal-input.ts";
 import { TerminalSearchBar } from "./terminal-search-bar.tsx";
 import type { TerminalProblem } from "./terminal-session-state.ts";
 import { createTerminalSession, type TerminalSession } from "./terminal-session.ts";
+import { TerminalOffline } from "./terminal-status.tsx";
 import type { TerminalLook } from "./terminal-surface.ts";
 import { useTerminalLeft } from "./use-terminal-left.ts";
 
@@ -52,7 +54,7 @@ const PROBLEMS: Record<TerminalProblem, { title: string; detail: string; retry: 
   refused: {
     title: "This browser lost access to this computer",
     detail:
-      "The computer removed this browser, or it is no longer in your account. Open My computers to connect it again. Your program is still running.",
+      "The computer removed this browser, or it is no longer in your account. Check Settings > Devices, then reconnect from the sidebar. Your program is still running.",
     retry: true,
   },
   unavailable: {
@@ -74,12 +76,12 @@ const PROBLEMS: Record<TerminalProblem, { title: string; detail: string; retry: 
 
 const rgb = (hex: string) => Number.parseInt(hex.slice(1), 16);
 
-function useTerminalLook(): TerminalLook {
+function useTerminalLook(size: number | undefined): TerminalLook {
   const appearance = useAppearance();
   const palette = currentTerminalPalette(appearance, useResolvedTheme());
   return {
     fontFamily: terminalFontFamily(appearance.terminalFont),
-    fontSize: appearance.terminalFontSize,
+    fontSize: size ?? appearance.terminalFontSize,
     foreground: rgb(palette.foreground),
     background: rgb(palette.background),
     cursor: rgb(palette.foreground),
@@ -152,9 +154,13 @@ function ViewportCapsules({ session }: { session: TerminalSession }) {
  * The session of a terminal that a component shows. `take`: the person opened it to type in it, so it
  * does not wait Observing for the first key.
  */
-export function useTerminalSession(reference: TerminalReference, take: boolean): TerminalSession {
+export function useTerminalSession(
+  reference: TerminalReference,
+  take: boolean,
+  size?: number,
+): TerminalSession {
   const { client } = useEnvironmentContext();
-  const look = useTerminalLook();
+  const look = useTerminalLook(size);
   const create = () => ({
     client,
     session: createTerminalSession({ client, reference, look, keys, take }),
@@ -199,6 +205,7 @@ export function TerminalScreen({
   const { attach, setShown, setHeld } = session;
   const link = useStore(session.store, (state) => state.link);
   const search = useStore(session.store, (state) => state.search);
+  const offline = link.kind === "reconnecting" && link.cause === "offline";
   const { left, onFocus, onBlur } = useTerminalLeft();
   const host = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -223,7 +230,10 @@ export function TerminalScreen({
       {/* Kept mounted while stopped: the session starts again in the same container. */}
       <div
         hidden={link.kind === "stopped"}
-        className="relative flex min-h-0 flex-1 bg-surface-terminal p-2 [&[hidden]]:hidden"
+        className={cn(
+          "relative flex min-h-0 flex-1 bg-surface-terminal p-2 [&[hidden]]:hidden",
+          offline && "opacity-60 grayscale",
+        )}
       >
         <div
           ref={host}
@@ -257,6 +267,7 @@ export function TerminalScreen({
         </div>
         {search && <TerminalSearchBar search={search} onClosed={session.focus} />}
       </div>
+      {offline && <TerminalOffline session={session} />}
     </div>
   );
 }

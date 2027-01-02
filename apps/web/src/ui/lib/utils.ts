@@ -22,6 +22,7 @@ const twMerge = extendTailwindMerge({
         "display-sm",
         "display",
         "display-lg",
+        "verification-code",
       ],
       spacing: [
         "shell-gap",

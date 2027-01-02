@@ -9,6 +9,7 @@ import {
   type WorkspacesApi,
 } from "@sigo/workspaces/headless";
 import { useNavigate } from "@tanstack/react-router";
+import { Ellipsis } from "lucide-react";
 import { useState } from "react";
 
 import {
@@ -21,7 +22,10 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  AlertDialogTrigger,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
   Button,
   Skeleton,
   InitialTile,
@@ -39,7 +43,7 @@ import {
   StaleSessionError,
 } from "./account-api.ts";
 
-// Delete account: no dedicated board; placed at the bottom of "My computers" following WebEnvironments list style, using AlertDialog for confirmation.
+// Account menu (DeskAccount, decision 0272). Check Workspace ownership before enabling deletion.
 // Account deletion only touches the cloud: trusted devices on computers remain on each local environment, and the computer shows "Account unlinked" for the user to revoke if desired.
 // Multi-member Workspaces owned by this account must be transferred (and accepted) or soft-deleted before deletion proceeds (ADR-0052).
 
@@ -165,7 +169,7 @@ function BlockingWorkspaceRow({
   );
 }
 
-export function DeleteAccountSection({
+export function DeleteAccountMenu({
   service,
   name,
   environments,
@@ -213,17 +217,17 @@ export function DeleteAccountSection({
     !workspacesQuery.isPending && !workspacesFailed && blockingWorkspaces.length === 0;
 
   return (
-    <section
-      aria-labelledby="delete-account-title"
-      className="flex flex-col items-start gap-2 border-t border-line pt-5"
-    >
-      <h2 id="delete-account-title" className="m-0 text-body-lg font-semibold text-fg">
-        Delete account
-      </h2>
-      <p className="m-0 text-label leading-4.5">
-        All computers on your account will be unlinked and sign-in records will be deleted. This
-        cannot be undone. Trusted devices on your computers are not affected.
-      </p>
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button type="button" variant="ghost" size="small" iconOnly aria-label="More">
+            <Ellipsis aria-hidden="true" className="size-4" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem onSelect={() => setOpen(true)}>Delete account…</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
       <AlertDialog
         open={open}
         onOpenChange={(next) => {
@@ -234,11 +238,6 @@ export function DeleteAccountSection({
           }
         }}
       >
-        <AlertDialogTrigger asChild>
-          <Button type="button" variant="outline" size="small" className="text-danger">
-            Delete account…
-          </Button>
-        </AlertDialogTrigger>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete account {name}?</AlertDialogTitle>
@@ -317,6 +316,6 @@ export function DeleteAccountSection({
           }}
         />
       )}
-    </section>
+    </>
   );
 }

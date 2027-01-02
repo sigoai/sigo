@@ -13,16 +13,19 @@ type Core = TerminalDirectory["cores"][number];
 export function computerNote({
   online,
   status,
+  notApproved,
 }: {
   /** What the account's list says. */
   readonly online: boolean;
   /** What this browser's own connection says. */
   readonly status: EnvironmentProjectionStatus;
+  readonly notApproved?: boolean;
 }): string | undefined {
   if (status === "refused") return "No access";
   if (status === "disconnected") return "Signed out";
   if (!online) return "Offline";
-  return status === "approval" ? "Waiting for approval" : undefined;
+  if (status === "approval") return "Waiting for approval";
+  return notApproved ? "Not approved" : undefined;
 }
 
 /** The state of a remote machine, while it is not simply connected. */

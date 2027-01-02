@@ -98,7 +98,7 @@ impl ComputersManager {
     /// Starts the tracked account-sync background task:
     /// - Links the local Host daemon immediately on sign-in (`DP-037`, `DP-038`).
     /// - Lists the local Host as this computer once it connects, signed in or not.
-    /// - Reconciles `My computers` and opens one Relay Secure channel per remote computer.
+    /// - Reconciles `Devices` and opens one Relay Secure channel per remote computer.
     /// - Tears down remote sessions once signed out. The device key stays: an expired session is not
     ///   a sign-out (ADR-0098), and an explicit one deletes the key through `DeviceTrustPort`.
     pub fn start_background(&self) {
@@ -226,7 +226,7 @@ impl ComputersManager {
         ));
     }
 
-    /// Links the local Host daemon (if reachable) and reconciles `My computers` from Service.
+    /// Links the local Host daemon (if reachable) and reconciles `Devices` from Service.
     async fn on_signed_in(&self) -> Result<ComputersSnapshot, ComputerError> {
         {
             let mut state = self.state();

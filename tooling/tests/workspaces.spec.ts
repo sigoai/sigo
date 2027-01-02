@@ -608,28 +608,25 @@ test.describe("Workspaces: topbar Share popover and Members can invite", () => {
   });
 });
 
-// Account-level Workspace Inbox items and informational notifications (ADR-0052, SIGO-586, board DeskInboxWorkspaceItems):
-// Invitee sees verified-email invitations in Inbox `Needs you`, clicks Join to enter the Workspace and appear in Members,
-// inviter sees `<name> joined <Workspace>` in `Done` (clears on read), removed member sees `You were removed from <Workspace>`
-// in `Done` (clears on read), and Decline resolves silently without notifying the inviter.
-test.describe("Workspaces: Inbox items and notifications", () => {
+// Invitations, access requests and transfer outcomes open from Tasks > Updates (0272).
+test.describe("Workspaces: Updates and notifications", () => {
   test.setTimeout(90_000);
 
-  test("invitee joins from Inbox Needs you, appears in Members, and informational notifications clear on read", async ({
+  test("invitee joins from Updates, appears in Members, and informational notifications clear on read", async ({
     page,
     browser,
   }) => {
     await inviteeJoinsFromInboxScenario({ page, browser }, { api });
   });
 
-  test("non-member opens Task link, requests access, Owner approves in Inbox, and requester opens the Workspace", async ({
+  test("non-member opens Task link, requests access, Owner approves in Updates, and requester opens the Workspace", async ({
     page,
     browser,
   }) => {
     await nonMemberRequestsAccessScenario({ page, browser }, { api });
   });
 
-  test("Owner initiates ownership transfer, recipient accepts in Inbox, and roles swap", async ({
+  test("Owner initiates ownership transfer, recipient accepts in Updates, and roles swap", async ({
     page,
     browser,
   }) => {

@@ -6,7 +6,7 @@ import { AppleRevokeError, StaleSessionError } from "./account-client.ts";
 import { useAccountComputerCount } from "./use-computers.ts";
 
 // In-app Account deletion (App Store Review Guideline 5.1.1(v)): a row of `Account` in Settings (board IOSSettings) and
-// the last group of "My computers", confirmed via a destructive system Alert; copy matches Web account deletion.
+// the last group of the computer list, confirmed via a destructive system Alert; copy matches Web account deletion.
 
 type Failure = "stale" | "apple" | "failed";
 

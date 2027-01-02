@@ -1,5 +1,5 @@
 import { accountQueryKeys } from "@sigo/accounts/headless";
-import { offlineSnapshotKey, type OfflineSnapshotScope } from "@sigo/state";
+import { encodeOfflineSnapshot, offlineSnapshotKey, type OfflineSnapshotScope } from "@sigo/state";
 import { createSigoQueryClient } from "@sigo/state/react";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -110,6 +110,74 @@ it("fences delayed writes across revocation, erase retries and Account changes",
     await throughLocks();
     await signingOut;
     expect([...storage.records.values()].map(({ scope }) => scope.origin)).toEqual([neighbor]);
+  } finally {
+    stop();
+    catalog.clear();
+  }
+});
+
+it("keeps agent prompts out of new and existing Environment snapshots", async () => {
+  vi.stubGlobal("indexedDB", {});
+  vi.stubGlobal("navigator", { locks: { request: (_key: string, work: () => unknown) => work() } });
+  const catalog = createSigoQueryClient();
+  const stop = bindWebAccessQueries(catalog);
+  const scope = {
+    origin: "https://offline-titles.example",
+    environmentId: "mac",
+    accountId: "user",
+  };
+  const status = { state: "connected", generation: 1, freshness: "fresh", lastSyncedAt: 1 };
+  const cursor = { generation: "12345678-1234-4234-8234-123456789abc", seq: 4 };
+  const terminals = [
+    {
+      terminalId: "t1",
+      name: "Review",
+      title: "Private prompt",
+      program: { agent: true, key: "claude", name: "Claude Code" },
+      state: "live",
+    },
+    { terminalId: "t2", title: "Shell", state: "live" },
+  ];
+  const event = {
+    kind: "snapshot",
+    revision: 1,
+    generation: 1,
+    reason: "initial",
+    localCore: status,
+    directory: {
+      environmentId: scope.environmentId,
+      name: "Mac",
+      freshness: "fresh",
+      coreStatus: status,
+      cores: [{ coreId: "core", terminals }],
+    },
+  };
+  try {
+    catalog.setQueryData(accountQueryKeys.session(scope.origin), {
+      user: { id: scope.accountId, name: "Mei", email: "mei@example.test" },
+      session: { expiresAt: new Date(Date.now() + 60_000) },
+    });
+    const snapshot = webOfflineSnapshot(getWebAccessLease(scope), "environment", 4096)!;
+    const key = offlineSnapshotKey(scope, "environment");
+    snapshot.save(event, cursor);
+    await vi.waitFor(() => expect(storage.writes).toBe(1));
+    expect(storage.records.get(key)?.value).not.toContain("Private prompt");
+    expect(terminals[0]?.title).toBe("Private prompt");
+    const savedAt = Date.now() - 60_000;
+    storage.records.set(key, {
+      scope,
+      value: encodeOfflineSnapshot(event, 4096, cursor, savedAt)!,
+    });
+    const migrated = await snapshot.read();
+    expect(migrated).toMatchObject({
+      savedAt,
+      value: {
+        directory: { cores: [{ terminals: [{ name: "Review", title: "" }, { title: "Shell" }] }] },
+      },
+    });
+    expect(migrated?.cursor).toBeUndefined();
+    expect(storage.records.get(key)?.value).not.toContain("Private prompt");
+    expect(await snapshot.read()).toEqual(migrated);
   } finally {
     stop();
     catalog.clear();

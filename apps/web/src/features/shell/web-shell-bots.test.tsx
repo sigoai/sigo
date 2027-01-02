@@ -115,14 +115,14 @@ test("the Bots section loads, says when it could not, and is empty only once eve
   renderAt("/", [computer(VPS, "Attic", false)]);
   const bots = within((await sidebar()).querySelector<HTMLElement>('[data-slot="sidebar-bots"]')!);
   expect(await bots.findByRole("status", { name: "Loading Bots" })).toBeVisible();
-  expect(bots.queryByText("No Bots yet")).toBeNull();
+  expect(bots.queryByText("Agents that work on their own.")).toBeNull();
 
   respond(Response.json({ error: "internal_error" }, { status: 500 }));
   expect(await bots.findByText("Could not load your Bots")).toBeVisible();
 
   answer({ [presence]: () => Response.json({ error: "snapshot_not_found" }, { status: 404 }) });
   fireEvent.click(bots.getByRole("button", { name: "Try again" }));
-  expect(await bots.findByText("No Bots yet")).toBeVisible();
+  expect(await bots.findByText("Agents that work on their own.")).toBeVisible();
 });
 
 test("a computer whose Bots this browser cannot open does not count as one without Bots", async () => {
@@ -141,7 +141,7 @@ test("a computer whose Bots this browser cannot open does not count as one witho
   });
   renderAt("/", [computer(VPS, "Attic", false)]);
   expect(await screen.findByText("Open a computer to see its Bots")).toBeVisible();
-  expect(screen.queryByText("No Bots yet")).toBeNull();
+  expect(screen.queryByText("Agents that work on their own.")).toBeNull();
 });
 
 test("Bots that their computer cannot serve say so alone, also before the cloud usage answers", async () => {
@@ -181,7 +181,9 @@ async function waitingTask() {
   const served = serveWaitingTask(MAC, "bot_nova00000001", "Nova");
   vi.spyOn(client, "rpc", "get").mockReturnValue(served.rpc);
   const router = renderAt(`/computers/${MAC}`);
-  const needsYou = await within(await sidebar()).findByRole("region", { name: "Needs you" });
+  const aside = within(await sidebar());
+  expect(aside.queryByText("Inbox")).toBeNull();
+  const needsYou = await aside.findByRole("region", { name: "Needs you" });
   const row = within(needsYou).getByRole("button", { name: /Fix the login page/ });
   fireEvent.click(row);
   const dialog = await screen.findByRole("dialog", { name: "Nova needs you" });

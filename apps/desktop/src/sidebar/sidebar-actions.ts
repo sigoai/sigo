@@ -19,7 +19,7 @@ import { decideApproval, type OperationApprovalDecision } from "../inbox/index.t
 import { type LendActions, nativeLendActions } from "../lending/index.ts";
 import { type DesktopSettingsSection, openSettings } from "../settings/index.ts";
 import { isInFront, spaceIntent, type SpaceRef } from "../shell/space-ref.ts";
-import { copyText, openLink, toast, toastFailure } from "../ui/index.ts";
+import { copyText, toast, toastFailure } from "../ui/index.ts";
 import { runUpdateAction } from "../updater/update-actions.ts";
 import type { UpdateAction } from "../updater/update-words.ts";
 import {
@@ -90,7 +90,6 @@ export interface SidebarActions extends LendActions {
   readonly runUpdate: (action: UpdateAction) => void;
   readonly openInFinder: (path: string) => void;
   readonly copyPath: (path: string) => void;
-  readonly openInBrowser: (url: string) => void;
 }
 
 /** For actions on a target, whose error names the reason and the next step. */
@@ -211,5 +210,4 @@ export const nativeSidebarActions: SidebarActions = {
   runUpdate: (action) => void runUpdateAction(action),
   openInFinder,
   copyPath: (path) => void copyText(path, "the path", "Path copied"),
-  openInBrowser: (url) => void openLink(url),
 };

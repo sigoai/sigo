@@ -274,6 +274,10 @@ export class LayoutScene {
      */
     popClosed(): void;
     /**
+     * Keep the tabs of one Space together, even when they exceed the individual close limit.
+     */
+    recordClosedSpace(closed: ClosedPlace[], spaceName: string, agents: string[]): void;
+    /**
      * The core closed it. `apply` its answer first: with its last tab the whole Space is closed.
      */
     recordClosed(closed: ClosedPlace, spaceId: string, spaceName: string): void;

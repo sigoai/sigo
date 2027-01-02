@@ -23,7 +23,6 @@ import {
   switchLarkAccount,
 } from "../account/lark-login.ts";
 import { LarkNameInput } from "../account/lark-name-input.tsx";
-import { settingsLink } from "./settings-links.ts";
 import {
   addMethod,
   MethodProblem,
@@ -47,22 +46,6 @@ const errors: Record<string, string> = {
   changed: "Your methods changed on another device. Review the list before removing a method.",
   failed: "Sign-in did not finish. Add the method again.",
 };
-
-export function SignInMethodsLink({ service }: { service: URL }) {
-  const { query } = useMethods(service);
-  const navigate = useNavigate();
-  if (!query.data) return null;
-  return (
-    <Button
-      variant="secondary"
-      size="small"
-      className="self-start"
-      onClick={() => void navigate(settingsLink("methods", true))}
-    >
-      Sign-in methods
-    </Button>
-  );
-}
 
 function MethodDialog({
   selection,
