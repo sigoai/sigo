@@ -12,7 +12,10 @@ test.use({ deviceScaleFactor: 2 });
 // The Owner starts with a test session and can be prompted to add a sign-in method.
 function dismissSignInSuggestion(page: Page) {
   const skip = page.getByRole("button", { name: "Skip", exact: true });
-  return page.addLocatorHandler(skip, () => skip.click());
+  // Settings that open from a link can cover the suggestion while this clicks. The page behind them needs no click.
+  return page.addLocatorHandler(skip, () => skip.click({ timeout: 1000 }).catch(() => undefined), {
+    noWaitAfter: true,
+  });
 }
 
 test("Sign in with a Workspace URL and remember it on this Service", async ({

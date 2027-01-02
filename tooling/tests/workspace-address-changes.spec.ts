@@ -221,3 +221,21 @@ test("Open on an invite still leads to the Workspace when its lookup fails", asy
   await expect(page).toHaveURL(/\/payments\/tasks/);
   expect(refused).toBeGreaterThan(0);
 });
+
+test("a link opens its Workspace after a moment in which the Service does not show it", async ({
+  page,
+  site,
+}) => {
+  // The Service answers so while a change of the members is being recorded.
+  let lookups = 0;
+  await page.route("**/v1/workspaces", (route) => route.fulfill({ json: [] }), { times: 1 });
+  await page.route("**/v1/workspaces/resolve-address?*", (route) => {
+    lookups += 1;
+    return lookups === 1
+      ? route.fulfill({ status: 404, json: { code: "NOT_FOUND", message: "Not Found" } })
+      : route.continue();
+  });
+  await page.goto(site.url("/payments/tasks/PAY-1"));
+  await expect(page).toHaveTitle(TASK);
+  expect(lookups).toBe(2);
+});

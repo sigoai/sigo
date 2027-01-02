@@ -22,7 +22,8 @@ export function useAddressLookup(api: WorkspacesApi, address: string | undefined
     ...api.utils.resolveAddress.queryOptions({ input: { address: address ?? "" } }),
     enabled: !!address && online,
     gcTime: 0,
-    retry: false,
+    // While someone joins or changes a role, the Service answers for a moment as if the Workspace were not there.
+    retry: 1,
     refetchOnWindowFocus: "always",
   });
   return { lookup, offline: !online || lookup.isPaused };
