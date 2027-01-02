@@ -390,3 +390,69 @@ async fn messages_reach_codex_while_it_works() {
     let talk = talk("SIGO_TEST_CODEX", "codex", "codex", "Answers briefly.");
     messages_during_turns(talk.await).await;
 }
+
+/// Main and two Side conversations answer at the same time on one sign-in (SIGO-1584). 3 turns.
+async fn conversations_at_once(talk: Talk) {
+    let mut finished = talk.state.turns.owner_messages().subscribe();
+    let at = now();
+    let words = ["PINEAPPLE", "MANGO", "PAPAYA"];
+    for (number, word) in words.into_iter().enumerate() {
+        let side = (number > 0).then(|| format!("side_{number}"));
+        let request = SendBotMessageRequest {
+            conversation_id: side.clone().unwrap_or_else(|| talk.bot.clone()),
+            opens_conversation: side.is_some(),
+            bot_id: talk.bot.clone(),
+            text: format!(
+                "Begin with the word {word}. Then write 12 short sentences about rivers."
+            ),
+            operation_id: word.to_owned(),
+            ..Default::default()
+        };
+        talk.state.turns.send_message(request).await.unwrap();
+    }
+    let mut answers = Vec::new();
+    for _ in words {
+        let turn = tokio::time::timeout(Duration::from_secs(120), finished.recv()).await;
+        answers.push(turn.unwrap().unwrap().reply);
+    }
+    for word in words {
+        let with_word = answers.iter().filter(|answer| answer.contains(word));
+        assert_eq!(with_word.count(), 1, "{word}: {answers:?}");
+    }
+    // Each session had its first words before any of them was done.
+    let events = talk.events(at);
+    let done = events.iter().position(|event| event["kind"] == "result");
+    let before = events.iter().take(done.unwrap());
+    let wrote: std::collections::BTreeSet<_> = before
+        .filter(|event| event["kind"] == "text")
+        .map(|event| event["session"].as_str().unwrap())
+        .collect();
+    println!("{} sessions wrote at once", wrote.len());
+    assert_eq!(wrote.len(), 3);
+    let request = DeleteBotRequest {
+        bot_id: talk.bot.clone(),
+    };
+    talk.state.delete_bot(request).await.unwrap();
+    talk.state.shutdown();
+    talk.state.close().await;
+    let _ = std::fs::remove_dir_all(&talk.folder);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "asks the real Claude Code on the owner's subscription"]
+async fn claude_answers_in_three_conversations_at_once() {
+    let talk = talk(
+        "SIGO_TEST_CLAUDE",
+        "claude",
+        "claude-code",
+        "Answers briefly.",
+    );
+    conversations_at_once(talk.await).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "asks the real Codex on the owner's subscription"]
+async fn codex_answers_in_three_conversations_at_once() {
+    let talk = talk("SIGO_TEST_CODEX", "codex", "codex", "Answers briefly.");
+    conversations_at_once(talk.await).await;
+}
