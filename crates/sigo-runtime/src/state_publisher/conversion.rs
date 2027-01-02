@@ -206,7 +206,20 @@ impl AlertSource {
             AlertSource::Pairing(id) => format!("pairing:{id}"),
             AlertSource::Decision(card) => card.to_string(),
             AlertSource::Task(task, name) => format!("task:{task}:{name}"),
-            AlertSource::RoutineTurn(routine, turn) => format!("routine:{routine}:{turn}"),
+            AlertSource::RoutineTurn(routine, turn)
+            | AlertSource::Reply {
+                hit: Some((routine, turn)),
+                ..
+            } => format!("routine:{routine}:{turn}"),
+            AlertSource::Reply { turn, hit: None } => format!("reply:{turn}"),
+        }
+    }
+
+    /// The name of the alert within its Bot. An alert is sent once under it.
+    fn name(&self) -> String {
+        match self {
+            AlertSource::Reply { turn, .. } => format!("reply:{turn}"),
+            _ => self.card_id(),
         }
     }
 }
@@ -215,7 +228,12 @@ impl From<&Alert> for RuntimeBotPushAlert {
     fn from(alert: &Alert) -> Self {
         let card_id = alert.source.card_id();
         Self {
-            key: format!("bot:{}:{}:{card_id}", alert.environment_id, alert.bot_id),
+            key: format!(
+                "bot:{}:{}:{}",
+                alert.environment_id,
+                alert.bot_id,
+                alert.source.name()
+            ),
             category: alert.category.to_owned(),
             environment_id: alert.environment_id.to_string(),
             bot_id: alert.bot_id.to_string(),
@@ -289,8 +307,8 @@ mod tests {
     use crate::wake::RuntimeActivityTracker;
     use sigo_bots::{
         AttemptExecutor, AttemptId, AttemptInput, BotsServiceState, BotsStore, Config,
-        DecisionCardView, EffectOutcome, EventId, PendingEffect, SavedCoreSelectionPort,
-        SupervisorCommand, WorkDirectory,
+        DecisionCardView, EffectOutcome, EventId, OwnerScope, PendingEffect,
+        SavedCoreSelectionPort, SupervisorCommand, UnreadReply, WorkDirectory,
     };
     use sigo_protocol::bots::v1::{
         AgentRequestQuestion, AgentRequestState, AttemptRequest, BotAvatar, CreateBotRequest,
@@ -438,6 +456,58 @@ mod tests {
         assert_eq!(alert.card_id, "routine:rtn_1:turn_1");
         assert_eq!(alert.message, "Morning brief");
         assert_eq!(alert.tail, ["Three changes."]);
+    }
+
+    #[test]
+    fn an_unread_answer_names_its_turn_and_leads_to_its_conversation() {
+        let bot = Bot {
+            id: "bot1".parse().unwrap(),
+            name: "Iris".to_owned(),
+            status: "active".to_owned(),
+            notifications_muted: false,
+        };
+        let bots = HashMap::from([(&bot.id, &bot)]);
+        let reply = |turn: &str, conversation: &str, scope, title: Option<&str>| UnreadReply {
+            bot_id: bot.id.clone(),
+            turn_id: turn.parse().unwrap(),
+            conversation_id: conversation.parse().unwrap(),
+            scope,
+            title: title.map(ToOwned::to_owned),
+            task_id: None,
+            text: "All done.".to_owned(),
+            finished_at: 42,
+        };
+        let report = sigo_routines::PushableRoutineReport {
+            conversation_id: "routine_1".parse().unwrap(),
+            routine_id: "rtn_1".parse().unwrap(),
+            bot_id: bot.id.clone(),
+            turn_id: "turn_hit".parse().unwrap(),
+            routine_name: "Morning brief".to_owned(),
+            report: "Three changes.".to_owned(),
+            is_failure: false,
+            created_at: 1,
+        };
+        let alerts = super::super::alerts::replies(
+            &"env".parse().unwrap(),
+            &bots,
+            &[
+                reply("turn_1", "bot1", OwnerScope::Main, None),
+                reply("turn_2", "side_1", OwnerScope::Side, Some("Refunds")),
+                reply("turn_3", "routine_1", OwnerScope::Routine, None),
+            ],
+            &[report],
+        );
+        let alerts: Vec<_> = alerts.iter().map(RuntimeBotPushAlert::from).collect();
+        let [main, side, routine] = &alerts[..] else {
+            panic!("{alerts:?}")
+        };
+        assert_eq!(main.key, "bot:env:bot1:reply:turn_1");
+        assert_eq!((&*main.category, &*main.message), ("reply", "All done."));
+        assert_eq!(main.conversation_id, None);
+        assert_eq!(side.conversation_id.as_deref(), Some("side_1"));
+        assert_eq!((&*side.message, &*side.tail[0]), ("Refunds", "All done."));
+        assert_eq!(routine.key, "bot:env:bot1:reply:turn_3");
+        assert_eq!(routine.card_id, "routine:rtn_1:turn_hit");
     }
 
     #[test]

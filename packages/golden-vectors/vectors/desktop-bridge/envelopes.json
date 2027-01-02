@@ -458,6 +458,15 @@
       }
     },
     {
+      "name": "send_kept_messages",
+      "wireHex": "aa0100",
+      "wireBase64": "qgEA",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "sendKeptMessages"
+      }
+    },
+    {
       "name": "carrier_stream_opened",
       "wireHex": "5a020801",
       "wireBase64": "WgIIAQ==",

@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Component · Bot reply</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+<link rel="stylesheet" href="/_blob/a8cdb692c3806a7b8ee1766d363767c4">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+.br-quiet:hover{background:var(--fill-hover)!important;color:var(--fg)!important}
+</style>
+</helmet>
+<!-- What a Bot answers while it is not a plain finished text, and what it did with its memory (decision 0277). What it does now is one line of plain words that changes in place and leaves nothing behind. Text stands as it is written. Nothing that was shown is taken away: a stopped answer keeps its words, a withdrawn one is struck through -->
+<div data-state="{{state}}" class="{{themeClass}}" style="{{s.root}}">
+  <div style="{{s.reply}}">
+    <sc-if value="{{words}}" hint-placeholder-val="{{ true }}"><p style="{{s.words}}">{{words}}<sc-if value="{{fresh}}" hint-placeholder-val="{{ false }}"> <span style="{{s.fresh}}">{{fresh}}</span></sc-if></p></sc-if>
+    <!-- One step at a time, with a light that goes through it. The time is there from the fifth second -->
+    <sc-if value="{{step}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.step}}"><span style="{{s.light}}">{{step}}</span><sc-if value="{{time}}" hint-placeholder-val="{{ true }}"><span style="font-variant-numeric: tabular-nums">{{time}}</span></sc-if></p></sc-if>
+    <!-- What really changed in Memory, from the file and not from what the Bot says. The words open Memory -->
+    <sc-for list="{{notes}}" as="n" hint-placeholder-count="1"><div style="{{s.note}}"><span style="{{s.noteText}}"><sc-if value="{{n.lead}}" hint-placeholder-val="{{ true }}"><span style="{{n.leadStyle}}">{{n.lead}}</span> </sc-if><sc-if value="{{n.old}}" hint-placeholder-val="{{ false }}"><s style="{{s.old}}">{{n.old}}</s> </sc-if>{{n.text}}<sc-if value="{{n.action}}" hint-placeholder-val="{{ true }}"> <button type="button" class="br-quiet" style="{{s.action}}">{{n.action}}</button></sc-if></span></div></sc-for>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"state":{"editor":"enum","options":["thinking","step","stepLong","writing","stopped","withdrawn","remembered","corrected","forgot","undone","rememberedMany","summaryFailed"],"default":"writing"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"bare":{"editor":null},"$preview":{"width":680,"height":170}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark', platform = this.props.platform ?? 'desk', phone = platform !== 'desk', ios = platform === 'ios';
+    const bare = this.props.bare === true || this.props.bare === 'true', narrow = this.props.width === 'narrow';
+    // thinking: no step has a name yet. step, stepLong: what it does now. writing: the newest words come out of the gray. stopped: the owner pressed Stop. withdrawn: something ran that this Bot may not use, so the turn ended and its text does not count
+    // remembered, corrected, forgot: what it changed in its memory. undone: Undo was pressed. rememberedMany: more than three in one turn. summaryFailed: the older messages could not be summed up, twice
+    const state = this.props.state ?? 'writing';
+    const note = (lead, text, action = '', o = {}) => ({ lead, text, action, old: o.old ?? '', leadStyle: o.strong ? 'color: var(--fg); font-weight: 500;' : '' });
+    const release = 'Sigo 0.2.0 lets a Bot look after several conversations at once. Your computers stay in reach from the phone,';
+    const view = {
+      thinking: { step: 'Thinking' }, step: { step: 'Reading what was merged', time: '8s' }, stepLong: { step: 'Waiting for Linear', time: '1m 20s' },
+      writing: { words: release, fresh: 'and a terminal opens the way you left it' },
+      stopped: { words: release, notes: [note('', 'Stopped')] },
+      withdrawn: { words: 'The release notes are done. I also posted them in #eng (Telegram), so that the team can read along.', notes: [note('Withdrawn.', 'Iris used something it is not allowed to use, so do not rely on this.', 'Try again', { strong: true })] },
+      remembered: { notes: [note('Remembered:', 'Use pnpm, never npm', 'Undo')] },
+      corrected: { notes: [note('Corrected:', 'Release on Thursdays', 'Undo', { old: 'Release on Fridays' })] },
+      forgot: { notes: [note('Forgot:', 'Ken is away until January 12', 'Undo')] },
+      undone: { notes: [note('Undone:', 'Use pnpm, never npm')] },
+      rememberedMany: { notes: [note('', 'Remembered 5 things', 'Show')] },
+      summaryFailed: { notes: [note('', 'Iris could not sum up the older messages. Nothing is lost, but its answers are slower until it can.', 'Try again')] }
+    }[state];
+    const gone = state === 'withdrawn', bubble = phone && view.words;
+    const font = ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : phone ? 'Roboto, system-ui, sans-serif' : 'var(--font-sans)';
+    const text = ios ? 'font-size: 17px; line-height: 25px;' : phone ? 'font-size: 16px; line-height: 24px;' : 'font-size: 15px; line-height: 24px;', small = phone ? 'font-size: 15px; line-height: 20px;' : 'font-size: 13px; line-height: 20px;';
+    const inset = phone ? 'padding: 0 16px;' : '';
+    return {
+      state, themeClass: (phone ? (ios ? 'si-' : 'sa-') : 'sd-') + (theme === 'light' ? 'light' : 'dark'),
+      words: view.words ?? '', fresh: view.fresh ?? '', step: view.step ?? '', time: view.time ?? '', notes: view.notes ?? [],
+      s: {
+        root: 'box-sizing: border-box; width: ' + (narrow ? '360px' : '100%') + '; color: var(--fg); font-family: ' + font + '; ' + text + ' -webkit-font-smoothing: antialiased;' + (bare ? '' : ' min-height: 100vh; padding: 20px; background: ' + (phone ? 'var(--surface-canvas)' : 'var(--surface-pane)') + ';'),
+        reply: 'display: flex; flex-direction: column; align-items: flex-start; gap: ' + (phone ? 8 : 6) + 'px;',
+        // On the phone a withdrawn answer loses its ground, as a message that is not with the Bot has none
+        words: 'margin: 0; text-wrap: pretty;' + (bubble ? ' box-sizing: border-box; max-width: 308px; padding: 10px 16px; border-radius: 22px; ' + (gone ? 'box-shadow: inset 0 0 0 1px var(--line-control);' : 'background: var(--surface-card-plain);') : '') + (gone ? ' color: var(--fg-muted); text-decoration: line-through; text-decoration-thickness: 1px;' : ''),
+        fresh: 'background: linear-gradient(90deg, var(--fg), color-mix(in oklch, transparent, var(--fg) 22%)); -webkit-background-clip: text; background-clip: text; color: transparent;',
+        step: 'margin: 0; display: flex; align-items: center; gap: 8px; ' + inset + (phone ? ' font-size: 15px; line-height: 20px;' : ' font-size: 14px; line-height: 20px;') + ' color: var(--fg-muted);',
+        light: 'background: linear-gradient(100deg, var(--fg-muted) 18%, var(--fg) 46%, var(--fg-muted) 74%); -webkit-background-clip: text; background-clip: text; color: transparent;',
+        note: 'max-width: 100%; box-sizing: border-box; display: flex; align-items: baseline; gap: ' + (phone ? 4 : 2) + 'px; ' + inset + ' ' + small + ' color: var(--fg-muted);', noteText: 'min-width: 0; text-wrap: pretty;',
+        old: 'text-decoration-thickness: 1px; margin-right: 4px;',
+        // It stands right after the last word, also when the words take two lines
+        action: 'margin: ' + (phone ? '-16px 0' : '-4px 0') + '; border: 0; background: transparent; color: var(--fg); font: inherit; font-weight: 500; white-space: nowrap; ' + (phone ? 'padding: ' + (ios ? 12 : 14) + 'px 8px;' : 'padding: 3px 6px; border-radius: var(--radius-row);')
+      }
+    };
+  }
+}
+</script>
+</body>
+</html>

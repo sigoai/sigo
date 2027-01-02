@@ -1,5 +1,6 @@
 use crate::{
-    PageZoom, PageZoomLevel, Presentation, Snapshot, Tab, WebHost, WebHostEffect, WebHostEvent,
+    KeptMessages, PageZoom, PageZoomLevel, Presentation, Snapshot, Tab, WebHost, WebHostEffect,
+    WebHostEvent,
     routes::{bot_of, is_dialog, route_of, settings_section, surface_page, title_for},
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64_STD};
@@ -92,6 +93,10 @@ pub enum Command {
         id: Option<AccountId>,
     },
     ServiceOrigin(String),
+    /// The page counted the messages to Bots that only its storage has.
+    KeptMessages(u32),
+    /// A page that keeps messages shall try them again, also behind the terminals.
+    SendKeptMessages,
     BlockedBridge,
     BlockedNavigation,
     Title(String),
@@ -106,7 +111,8 @@ pub(crate) enum Effect {
     PicturePage,
     Zoom(PageZoomLevel),
     OpenSettings(String),
-    SaveAppearance,
+    /// Writes what a new start has to know. One write covers every change before it.
+    Save,
 }
 
 /// Maximum mounted Web tabs tracked in the bounded SPA tab pool (ADR-0087 §5).
@@ -611,6 +617,13 @@ impl State {
         }
     }
 
+    fn send_kept_messages(&mut self) {
+        if self.host.is_ready() && self.snapshot.kept_messages() > 0 {
+            let frame = encode_bridge_outgoing(&BridgeOutgoing::SendKeptMessages);
+            self.effects.push(Effect::Deliver(BASE64_STD.encode(frame)));
+        }
+    }
+
     fn ready(&mut self, generation: u64, route: String, mounted_tabs: u32) -> bool {
         if generation != self.host.generation() {
             return false;
@@ -774,7 +787,7 @@ impl State {
                 if let Some(reduced) = reduced_motion {
                     self.snapshot.reduced_motion = reduced;
                 }
-                self.effects.push(Effect::SaveAppearance);
+                self.effects.push(Effect::Save);
                 self.sync_preferences();
             }
             Command::Zoom(zoom) => {
@@ -785,7 +798,7 @@ impl State {
                 if next != self.snapshot.page_zoom {
                     self.snapshot.page_zoom = next;
                     self.effects.push(Effect::Zoom(next));
-                    self.effects.push(Effect::SaveAppearance);
+                    self.effects.push(Effect::Save);
                 }
             }
             Command::Ready {
@@ -807,6 +820,7 @@ impl State {
                 self.desktop_update = Some(frame);
             }
             Command::ConnectorSignInReturned(answer) => self.connector_sign_in_returned(&answer),
+            Command::SendKeptMessages => self.send_kept_messages(),
             Command::Jwt { generation, frame } => {
                 if generation != self.host.generation() {
                     return false;
@@ -817,9 +831,19 @@ impl State {
                 if self.snapshot.account_id != id {
                     self.pending_palette_search = None;
                     self.pending_outgoing.clear();
+                    if id.is_none() {
+                        // The storage of the account is deleted with its session.
+                        self.keep_messages(None);
+                    }
                 }
                 self.snapshot.account_id = id;
                 self.snapshot.service_origin = service_origin;
+            }
+            Command::KeptMessages(count) => {
+                let Some(account_id) = self.snapshot.account_id.clone() else {
+                    return false;
+                };
+                self.keep_messages((count > 0).then_some(KeptMessages { account_id, count }));
             }
             Command::ServiceOrigin(origin) => self.snapshot.service_origin = origin,
             Command::BlockedBridge => {
@@ -842,6 +866,13 @@ impl State {
             }
         }
         true
+    }
+
+    fn keep_messages(&mut self, kept: Option<KeptMessages>) {
+        if self.snapshot.kept != kept {
+            self.snapshot.kept = kept;
+            self.effects.push(Effect::Save);
+        }
     }
 }
 

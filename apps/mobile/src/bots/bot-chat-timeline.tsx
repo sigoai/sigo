@@ -1,53 +1,48 @@
 // The text of a Bot's chat (IOSBotChat board, decision 0225): messages, settled cards, the Tasks it gave out and their
 // results. What it asks stands in the card below.
 import {
-  botTurnWaitLine,
   formatBotRelativeTime,
   formatWorkedDuration,
   lastPictureMessage,
-  memoryWithout,
+  messageDelivery,
+  messageKey,
+  messagesWithoutRoom,
+  summaryFailedLine,
   toldActivity,
-  waitingMessageId,
-  type BotConversationItem,
   type BotDecisionCardView,
   type MemoryReceipt,
+  type UnansweredCard,
 } from "@sigo/bots/contract";
-import { type ReactElement, type ReactNode, type RefObject } from "react";
+import { messageAct, type WaitingMessagesView, useTurnProgress } from "@sigo/bots/headless";
+import {
+  useEffect,
+  useEffectEvent,
+  type ReactElement,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { FlatList, Pressable, Text, View } from "react-native";
 
 import { mobileDeviceLabel } from "../environment/device-label.ts";
 import { InvertedListFrame } from "../page-header/inverted-list-frame.tsx";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
-import { BotDecisionCard, Button, Icon, useColumnWidth } from "../ui/index.ts";
-import { useChatLook } from "../ui/patterns/chat-thread/useChatLook.ts";
-import {
-  BotAttachments,
-  BotAttachmentsProvider,
-  BotSkippedAttachments,
-} from "./bot-attachments.tsx";
+import { BotDecisionCard, BotReplyNote, Button, Icon, useColumnWidth } from "../ui/index.ts";
+import { BotAttachmentsProvider } from "./bot-attachments.tsx";
 import { BotLiveActivity, ActivitySummaryBlock } from "./bot-chat-activity.tsx";
 import { botChatStyles as styles } from "./bot-chat-styles.ts";
 import { BotLiveReply } from "./bot-live-reply.tsx";
+import { BotMemoryLines } from "./bot-memory-lines.tsx";
+import { BotOwnerMessage } from "./bot-owner-message.tsx";
 import { BotProposalLine } from "./bot-proposal-card.tsx";
-import { RememberedLine } from "./bot-remembered-line.tsx";
-import { BotReplyBubble } from "./bot-reply-bubble.tsx";
+import { BotReplyBubble, BotStoppedNote } from "./bot-reply-bubble.tsx";
+import { BotReplyMessage } from "./bot-reply-message.tsx";
 import type { RoutineSelection } from "./bot-routine-conversation.tsx";
 import { routineTime } from "./bot-routine-list.tsx";
-import { BotSeen } from "./bot-seen.tsx";
 import { BotSight } from "./bot-sight.tsx";
+import { timelineKey, type BotTimelineItem } from "./bot-timeline-items.ts";
+import { LinkedRow } from "./linked-message.tsx";
 import type { BotConversationActions } from "./use-bot-conversation.ts";
 import type { useBotTimelineScroll } from "./use-bot-timeline-scroll.ts";
-
-export type BotTimelineItem =
-  | {
-      readonly kind: "report";
-      readonly id: string;
-      readonly selection: RoutineSelection;
-      readonly createdAt: number;
-      readonly preview: string;
-    }
-  | BotConversationItem
-  | { readonly kind: "live_reply"; readonly id: string; readonly turnId: string };
 
 /** A settled card has nothing left to answer. */
 const NO_ANSWER = () => undefined;
@@ -71,8 +66,11 @@ export function BotChatTimeline({
   onOpenBot,
   onOpenRoutine,
   onOpenMemory,
-  onForget,
+  onUndoMemory,
   onChangeModel,
+  waiting,
+  onRetryCard,
+  lit,
 }: {
   readonly scroll: {
     readonly list: RefObject<FlatList<BotTimelineItem> | null>;
@@ -95,9 +93,15 @@ export function BotChatTimeline({
   /** Opens the page of a Task. */
   readonly onOpenTask: (taskId: string) => void;
   readonly onOpenMemory: () => void;
-  /** Takes a line that the Bot wrote out of Memory again. Undefined while its computer is away. */
-  readonly onForget: ((receipt: MemoryReceipt) => void) | undefined;
+  /** Undefined while its computer is away. */
+  readonly onUndoMemory: ((receipt: MemoryReceipt) => void) | undefined;
   readonly onChangeModel: () => void;
+  /** Changing and canceling what the computer does not have. */
+  readonly waiting: Pick<WaitingMessagesView, "find" | "isCanceled" | "shows" | "act">;
+  /** Asks the model once more about a message that got no answer. */
+  readonly onRetryCard: (card: UnansweredCard) => void;
+  /** The `seq` of the message that a link has led to. */
+  readonly lit?: number | undefined;
 }) {
   const colors = useThemeColors();
   const side = 20 + Math.max(0, (useColumnWidth() - 680) / 2);
@@ -105,10 +109,24 @@ export function BotChatTimeline({
   const botName = state.bot?.name ?? "The Bot";
   const withPicture = lastPictureMessage(state.items);
   const live = conversation.readOnlySource !== "snapshot";
-  const { waits } = conversation;
-  // The turns of later messages, and what the Bot said, are items after it.
-  const newest = state.items.at(-1);
-  const waitsUnder = waitingMessageId(state.items, state.activeTurn, waits);
+  const { failedSummary } = conversation;
+  const progress = useTurnProgress(conversation.liveConversation, state.activeTurn?.turnId);
+
+  const showLit = useEffectEvent((seq: number) => {
+    // What is not drawn itself gives way to the next one. The list counts from the newest row.
+    const at = items.findIndex((item) => "seq" in item && item.seq >= seq);
+    if (at !== -1) timeline.scrollToRow(items.length - 1 - at);
+  });
+  useEffect(() => {
+    if (lit !== undefined) showLit(lit);
+  }, [lit]);
+
+  const act = messageAct({
+    outgoing: conversation.outgoing,
+    waiting: waiting.act,
+    onRetryCard,
+    onChangeModel,
+  });
 
   function renderTimelineItem(item: BotTimelineItem): ReactElement | null {
     if (item.kind === "report")
@@ -131,63 +149,67 @@ export function BotChatTimeline({
       const liveTurn = { turnId: item.turnId, conversation: conversation.liveConversation };
       return (
         <View className="gap-3">
-          <BotLiveActivity {...liveTurn} />
           <BotLiveReply {...liveTurn} active={active} />
+          <BotLiveActivity {...liveTurn} />
         </View>
       );
     }
-    if (item.kind === "user_message")
+    if (item.kind === "outgoing")
       return (
-        <View className="gap-[6px]">
-          <BotOwnerMessage
-            item={item}
-            botName={botName}
-            sight={
-              item.id === withPicture && (
-                <BotSight
-                  place="message"
-                  target={conversation.target}
-                  botId={item.botId}
-                  botName={botName}
-                  live={live}
-                  onChangeModel={onChangeModel}
-                />
-              )
-            }
-          />
-          {item === newest && (
-            <BotSeen conversation={conversation.liveConversation} turnId={item.turnId} />
-          )}
-          {waits && item.id === waitsUnder && (
-            // Nothing can be done about it and it ends by itself, so it is plain text (decision 0238).
-            <Text
-              testID="bot-turn-waits"
-              accessibilityLiveRegion="polite"
-              className="mt-[8px] px-[16px] text-body text-fg-muted"
-            >
-              {botTurnWaitLine(botName, waits)}
-            </Text>
-          )}
-        </View>
+        <BotOwnerMessage
+          item={item.message}
+          delivery={conversation.outgoing.deliveryOf(item.message)}
+          shows={waiting.shows(item.id)}
+          onAction={(action) => act.outgoing(item.message, action)}
+          botId={conversation.state.bot?.id ?? ""}
+          botName={botName}
+          computerName={computerName}
+          online={live}
+        />
       );
+    if (item.kind === "user_message" || item.kind === "canceled_message") {
+      const delivery = messageDelivery(
+        item,
+        state.items,
+        cardsById.values(),
+        waiting.find(messageKey(item)),
+        progress,
+      );
+      return (
+        <BotOwnerMessage
+          item={item}
+          delivery={delivery}
+          onAction={(action) => act.delivered(item, delivery, action)}
+          shows={waiting.find(messageKey(item)) ? waiting.shows(messageKey(item)) : undefined}
+          answering={state.activeTurn !== null}
+          botId={item.botId}
+          botName={botName}
+          computerName={computerName}
+          online={live}
+          sight={
+            item.id === withPicture && (
+              <BotSight
+                place="message"
+                target={conversation.target}
+                botId={item.botId}
+                botName={botName}
+                live={live}
+                onChangeModel={onChangeModel}
+              />
+            )
+          }
+        />
+      );
+    }
     if (item.kind === "assistant_message")
       return (
-        <View testID={`bot-msg-assistant-${item.seq}`} className="gap-1.5">
-          <BotAttachments
-            attachments={item.attachments}
-            botId={item.botId}
-            conversationId={item.conversationId}
-            side="start"
-          />
-          <View className="gap-[8px]">
-            {item.parts.map(
-              (part) =>
-                part.kind === "text" &&
-                part.text && <BotReplyBubble key={part.id} text={part.text} />,
-            )}
-          </View>
-          <BotSkippedAttachments skipped={item.skippedAttachments} botName={botName} side="start" />
-        </View>
+        <BotReplyMessage
+          item={item}
+          items={state.items}
+          botName={botName}
+          cards={cardsById.values()}
+          onRetryCard={live ? onRetryCard : undefined}
+        />
       );
     if (item.kind === "task_result")
       return (
@@ -217,18 +239,12 @@ export function BotChatTimeline({
               entries={steps}
             />
           )}
-          {remembered.map((receipt) => (
-            <RememberedLine
-              key={receipt.id}
-              receipt={receipt}
-              onOpen={onOpenMemory}
-              onForget={
-                onForget && memoryWithout(state.documents, receipt) !== undefined
-                  ? () => onForget(receipt)
-                  : undefined
-              }
-            />
-          ))}
+          <BotMemoryLines
+            receipts={remembered}
+            documents={state.documents}
+            onOpen={onOpenMemory}
+            onUndo={onUndoMemory}
+          />
         </View>
       );
     }
@@ -249,12 +265,7 @@ export function BotChatTimeline({
         />
       ) : null;
     }
-    if (item.code === "stopped")
-      return (
-        <Text testID="bot-turn-stopped" className="px-[16px] text-body text-fg-muted">
-          {item.text}
-        </Text>
-      );
+    if (item.code === "stopped") return <BotStoppedNote />;
     return (
       <View
         accessibilityLabel={item.code === "created" ? "New" : "Notice"}
@@ -266,6 +277,24 @@ export function BotChatTimeline({
       </View>
     );
   }
+
+  // A turn that runs has tried it again, and the card of a full conversation says it itself.
+  const noRoom = messagesWithoutRoom(state.items, cardsById.values()).length > 0;
+  const summary = failedSummary && !state.activeTurn && !noRoom && (
+    <View className="pt-[20px]">
+      <BotReplyNote
+        testID="bot-summary-failed"
+        text={summaryFailedLine(botName)}
+        action={
+          failedSummary.onTryAgain && {
+            label: "Try again",
+            pending: failedSummary.trying,
+            run: failedSummary.onTryAgain,
+          }
+        }
+      />
+    </View>
+  );
 
   return (
     <BotAttachmentsProvider
@@ -282,7 +311,7 @@ export function BotChatTimeline({
           // without measuring unrendered items above the viewport.
           data={items.toReversed()}
           inverted
-          keyExtractor={(item) => item.id}
+          keyExtractor={timelineKey}
           maintainVisibleContentPosition={timeline.maintainVisibleContentPosition}
           contentInsetAdjustmentBehavior="never"
           scrollEventThrottle={16}
@@ -297,6 +326,7 @@ export function BotChatTimeline({
           onMomentumScrollBegin={timeline.onUserMomentumBegin}
           onMomentumScrollEnd={timeline.onUserScrollEnd}
           onLayout={timeline.onLayout}
+          onScrollToIndexFailed={timeline.onScrollToIndexFailed}
           keyboardShouldPersistTaps="handled"
           ItemSeparatorComponent={BotTimelineGap}
           contentContainerStyle={{
@@ -306,8 +336,14 @@ export function BotChatTimeline({
             paddingHorizontal: side,
           }}
           testID="bot-chat-timeline"
-          {...(taskCards !== null &&
-            taskCards !== undefined && { ListHeaderComponent: <>{taskCards}</> })}
+          {...((taskCards || summary) && {
+            ListHeaderComponent: (
+              <>
+                {taskCards}
+                {summary}
+              </>
+            ),
+          })}
           {...(hasEarlierMessages &&
             loadEarlierMessages && {
               ListFooterComponent: (
@@ -330,95 +366,13 @@ export function BotChatTimeline({
                 </View>
               ),
             })}
-          renderItem={({ item }) => renderTimelineItem(item)}
+          renderItem={({ item }) => (
+            <LinkedRow lit={lit !== undefined && "seq" in item && item.seq === lit}>
+              {renderTimelineItem(item)}
+            </LinkedRow>
+          )}
         />
       </InvertedListFrame>
     </BotAttachmentsProvider>
   );
-}
-
-/** What the owner wrote, and the chat app if that is where: a message somebody else sent from it is noticed (0219). */
-export function BotOwnerMessage({
-  item: { seq, source, text, botId, conversationId, attachments, skippedAttachments },
-  botName,
-  sight,
-}: {
-  readonly item: Extract<BotConversationItem, { kind: "user_message" }>;
-  readonly botName: string;
-  /** That the model cannot see its images, below everything else. */
-  readonly sight?: ReactNode;
-}) {
-  const { reading } = useChatLook();
-  const chatApp = source.kind === "chat_account" ? source.label : undefined;
-  return (
-    <View className="items-end gap-1.5">
-      <BotAttachments
-        attachments={attachments}
-        botId={botId}
-        conversationId={conversationId}
-        side="end"
-      />
-      {text !== "" && (
-        <View
-          testID={`bot-msg-user-${seq}`}
-          className="max-w-[80%] rounded-[22px] bg-fill-primary px-[16px] py-[10px]"
-        >
-          <Text selectable className={`text-fg-on-primary ${reading}`}>
-            {text}
-          </Text>
-        </View>
-      )}
-      {chatApp !== undefined && (
-        <Text className="mx-4 max-w-[82%] text-label text-fg-muted">
-          {`via \u2068${chatApp}\u2069`}
-        </Text>
-      )}
-      <BotSkippedAttachments
-        skipped={skippedAttachments}
-        botName={botName}
-        chatApp={chatApp}
-        side="end"
-      />
-      {sight}
-    </View>
-  );
-}
-
-/** The rows of the conversation, with the answer that is being written after the last. */
-export function botTimelineItems(
-  items: readonly BotConversationItem[],
-  cardsById: ReadonlyMap<string, BotDecisionCardView>,
-  liveTurnId: string | undefined,
-  reports: readonly RoutineSelection[] = [],
-): readonly BotTimelineItem[] {
-  const visible = items.filter((item) => {
-    if (item.kind === "activity_summary") {
-      const { steps, remembered } = toldActivity(item.entries);
-      return steps.length + remembered.length > 0;
-    }
-    if (item.kind !== "decision_card") return true;
-    const card = cardsById.get(item.cardId);
-    // What waits stands in the card at the bottom; in the text it only leaves its line.
-    return card !== undefined && (card.status !== "pending" || card.kind === "delivery");
-  });
-  const shown = [
-    ...visible,
-    ...reports.flatMap((selection) =>
-      selection.hit.state.kind === "reported"
-        ? [
-            {
-              kind: "report" as const,
-              id: "report:" + selection.hit.id,
-              selection,
-              preview: selection.hit.state.report.trim().split(/\r?\n/, 1)[0] ?? "",
-              createdAt: selection.hit.createdAt,
-            },
-          ]
-        : [],
-    ),
-  ].sort((a, b) => a.createdAt - b.createdAt);
-  return liveTurnId &&
-    !shown.some((item) => item.kind === "assistant_message" && item.turnId === liveTurnId)
-    ? [...shown, { kind: "live_reply", id: `live:${liveTurnId}`, turnId: liveTurnId }]
-    : shown;
 }

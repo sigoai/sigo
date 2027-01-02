@@ -159,6 +159,7 @@ vi.mock("./account/add-device.ts", () => ({
 
 vi.mock("./account/service-choice.ts", () => ({
   loadServiceChoice: () => SERVICE,
+  officialService: undefined,
 }));
 
 vi.mock("./security/access-scopes.ts", () => ({

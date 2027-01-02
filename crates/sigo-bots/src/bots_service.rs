@@ -22,8 +22,8 @@ use crate::local_tasks::LocalTaskWork;
 use crate::presets::{
     MAX_BOT_DOCUMENT_CHARS, MAX_BOT_IMPORT_CHARS, MAX_BOT_NAME_CHARS, MAX_BOT_RESPONSIBILITY_CHARS,
     build_initial_memory_markdown, build_initial_soul_markdown, build_opening_assistant_message,
-    count_memory_notes, document_file_name, format_bot_created_notice, is_valid_agent_driver,
-    is_valid_document_kind, is_valid_preset, is_valid_runtime_target, truncate_preview,
+    count_memory_notes, format_bot_created_notice, is_valid_agent_driver, is_valid_document_kind,
+    is_valid_preset, is_valid_runtime_target, truncate_preview,
 };
 use crate::records::{BotAvatar, BotConversationItem, BotDocument, BotSummary};
 use crate::store::{BotStore, InsertBotRecord};
@@ -102,6 +102,7 @@ impl BotsServiceState {
                 .clone()
                 .unwrap_or_else(|| Arc::new(ProgramPictures::new(config.sigo_program.clone()))),
             config.cli_session_folders.clone(),
+            config.keep_cli_processes.clone(),
         );
         if let Err(error) = core.attachments.clean_up(core.now_ms()).await {
             // They only take room until the next start.
@@ -111,7 +112,10 @@ impl BotsServiceState {
         if let Err(error) = delete_left_directories(&core.state_dir) {
             tracing::warn!(%error, "The directories of earlier turns could not be deleted");
         }
+        let runtime = config.active_turns_token.clone();
+        core.kept_sessions.tend(&config.tracker, runtime);
         drop_time_limit_from_souls(&core).await;
+        take_in_memories(&core).await;
         let supervisor = TurnSupervisor::new(
             Arc::clone(&core),
             &config.tracker.clone(),
@@ -126,6 +130,7 @@ impl BotsServiceState {
                 routines: config.routines.clone(),
                 local_tasks: local_tasks.clone(),
                 attempt_terminals: config.attempt_terminals.clone(),
+                relay: config.relay.clone(),
             },
             supervisor,
             config.active_turns_token.clone(),
@@ -176,6 +181,7 @@ impl BotsServiceState {
 
     pub fn shutdown(&self) {
         self.turns.shutdown();
+        self.core.kept_sessions.shutdown();
         self.attempts_token.cancel();
     }
 
@@ -227,9 +233,21 @@ impl BotsServiceState {
         self.core.turn_store.list_push_decision_cards().await
     }
 
+    /// The answers that came after `since` and that no device of the owner has shown yet.
+    pub async fn unread_replies(&self, since: i64) -> Result<Vec<crate::UnreadReply>, StoreError> {
+        self.core.turn_store.unread_replies(since).await
+    }
+
     /// The Side conversations of every Bot, which a push about a card in one of them names.
     pub async fn side_conversations(&self) -> Result<HashSet<ConversationId>, StoreError> {
         self.core.turn_store.side_conversations().await
+    }
+
+    /// Something changed in Model access: a limit, a sign-in, a key or the model of a Bot. Messages may
+    /// have waited for it.
+    pub async fn model_access_changed(&self) {
+        self.turns.publish_model_readiness(None).await;
+        self.turns.start_all_waiting().await;
     }
 
     pub async fn publish_model_readiness(&self, bot_ids: Option<&[BotId]>) {
@@ -383,9 +401,8 @@ impl BotsServiceState {
             work.attempts.look_again();
         }
         self.turns.go_on_later(bot_id).await;
-        if action == "resume" {
-            self.turns.start_waiting(bot_id).await;
-        }
+        // A pause is something to wait for, and a resume ends that.
+        self.turns.start_waiting(bot_id).await;
         Ok(bot)
     }
 
@@ -449,18 +466,42 @@ impl BotsServiceState {
         }
 
         let now_ms = self.core.now_ms();
-        self.core
-            .files
-            .write_document(bot_id, &kind, &content)
-            .await?;
+        let updated = if kind == "memory" {
+            self.core.memory.save(bot_id, &content, now_ms).await?
+        } else {
+            self.core
+                .files
+                .write_document(bot_id, &kind, &content)
+                .await?;
+            self.core
+                .bot_store
+                .record_soul_saved(bot_id, now_ms)
+                .await?
+        };
+        self.document_saved(bot_id, &kind, updated).await
+    }
 
-        let note_count = (kind == "memory").then(|| count_memory_notes(&content));
-        let Some(updated) = self
-            .core
-            .bot_store
-            .record_document_saved(bot_id, &kind, "user", now_ms, note_count)
-            .await?
-        else {
+    /// Takes back a change that the Bot made in its memory.
+    pub(crate) async fn undo_memory_change(
+        &self,
+        bot_id: &BotId,
+        change: &str,
+    ) -> Result<(BotDocument, BotSummary), BotError> {
+        let now_ms = self.core.now_ms();
+        if self.core.bot_store.get_bot(bot_id).await?.is_none() {
+            return Err(BotError::NotFound);
+        }
+        let updated = self.core.memory.undo(bot_id, change, now_ms).await?;
+        self.document_saved(bot_id, "memory", updated).await
+    }
+
+    async fn document_saved(
+        &self,
+        bot_id: &BotId,
+        kind: &str,
+        updated: Option<BotSummary>,
+    ) -> Result<(BotDocument, BotSummary), BotError> {
+        let Some(updated) = updated else {
             return Err(BotError::NotFound);
         };
         let all_docs = self.build_documents(bot_id, &updated).await?;
@@ -468,23 +509,8 @@ impl BotsServiceState {
             .emit_documents_updated(bot_id, &updated, &all_docs);
         self.turns.emit_bots_updated().await;
 
-        let file_name = document_file_name(&kind).unwrap_or("SOUL.md").to_owned();
-        let (updated_at, updated_by) = if kind == "soul" {
-            (updated.soul_updated_at, updated.soul_updated_by.clone())
-        } else {
-            (updated.memory_updated_at, updated.memory_updated_by.clone())
-        };
-
-        Ok((
-            BotDocument {
-                kind,
-                file_name,
-                content,
-                updated_at,
-                updated_by,
-            },
-            updated,
-        ))
+        let document = all_docs.into_iter().find(|doc| doc.kind == kind);
+        Ok((document.ok_or(BotError::NotFound)?, updated))
     }
 }
 
@@ -682,6 +708,24 @@ async fn drop_time_limit_from_souls(core: &BotCore) {
     }
 }
 
+/// Every note of a `MEMORY.md` gets its place in the history of the memory: once for the files from
+/// before that history, and after an edit by hand. A file that cannot be read now is taken in before
+/// its next change.
+async fn take_in_memories(core: &BotCore) {
+    let bots = match core.bot_store.list_bots().await {
+        Ok(bots) => bots,
+        Err(error) => {
+            tracing::warn!(%error, "The MEMORY.md files could not be looked at");
+            return;
+        }
+    };
+    for bot in bots {
+        if let Err(error) = core.memory.take_in(&bot.id, core.now_ms()).await {
+            tracing::warn!(bot_id = %bot.id, %error, "The notes in MEMORY.md could not be taken in");
+        }
+    }
+}
+
 async fn drop_time_limit(core: &BotCore, bot: &BotId) -> std::io::Result<()> {
     let soul = core.files.read_document(bot, "soul").await?;
     match soul.as_deref().and_then(soul_without_time_limit) {
@@ -717,6 +761,7 @@ mod tests {
             Arc::new(NoActivity),
             Arc::new(ProgramPictures::new(None)),
             crate::cli_sessions::CliSessionFolders::default(),
+            crate::KeepCliProcesses::default(),
         );
         let id: BotId = "bot_fixed".parse().unwrap();
         let materials = dir.join("bots").join(id.as_str());

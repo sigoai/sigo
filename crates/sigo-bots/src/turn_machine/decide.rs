@@ -1,3 +1,4 @@
+use crate::turn_machine::outcome_unknown;
 use sigo_types::id::{DecisionCardId, OperationId, ToolCallId, TurnId};
 use std::sync::Arc;
 
@@ -136,19 +137,21 @@ pub(super) fn decide(
         }
         TurnEvent::CompactionCommit {
             turn_id,
-            instructions,
             candidates,
             summary,
-            retain_tokens,
+            through,
         } => super::lifecycle::decide_compaction_commit(
             state,
             turn_id.as_ref(),
-            instructions.as_deref(),
             &candidates,
-            summary,
-            retain_tokens,
+            &summary,
+            through,
             now,
         ),
+        TurnEvent::SummaryFailed => Ok(vec![TurnEffect::RecordSummaryFailure {
+            conversation_id: state.conversation_id.clone(),
+            now,
+        }]),
         TurnEvent::StartCleanContext => super::lifecycle::decide_start_clean_context(state, now),
         TurnEvent::ModelCompleted {
             turn_id,
@@ -376,14 +379,8 @@ fn decide_tool_call(
                 }),
             }]),
             ToolCallStatus::Uncertain | ToolCallStatus::InFlight => {
-                let result = ToolExecutionResultState {
-                    text: format!(
-                        "Tool '{}' outcome is unknown (outcome_unknown) because Runtime restarted mid-execution; it was not re-executed.",
-                        existing.tool_name
-                    ),
-                    is_error: true,
-                    details: Some(serde_json::json!({ "code": "outcome_unknown" })),
-                };
+                let result =
+                    outcome_unknown(&existing.tool_name, "Runtime restarted mid-execution");
                 let mut updated = existing.clone();
                 updated.status = ToolCallStatus::Uncertain;
                 updated.result = Some(result.clone());

@@ -113,8 +113,8 @@ describe("desktop-web-tab-pool-state", () => {
       "/computers/e/spaces/core/s",
       "/computers/e/terminals/core/t",
       "/?bot=b&env=e",
-      "/payments/tasks&task=PAY-1",
-      "/explainers",
+      "/?workspaces=ws-1&task=PAY-1",
+      "/?explainers=list",
     ]) {
       expect(desktopPageAt(route)).toBeUndefined();
     }

@@ -24,7 +24,7 @@ mod vault;
 #[cfg(feature = "test-support")]
 pub mod test_support;
 
-pub use catalog::{AccountTool, CatalogEntry, catalog_ids};
+pub use catalog::{AccountTool, CatalogEntry, catalog_ids, catalog_name};
 pub use config::{
     AccountService, AccountServicePort, ActivityLease, ActivityPort, AddedServerPlan, Config,
     PlanPort, WorkbenchCall,
@@ -36,10 +36,10 @@ pub use mcp_manifest::{McpManifestDiff, McpToolDriftItem};
 pub use migration::{ConnectionKind, ConnectorMigrationGrant};
 pub use policy::ConversationKind;
 pub use service::{
-    AccessStanding, AccessStep, ConnectorApproval, ConnectorChangeHook, ConnectorFailureKind,
-    ConnectorToolFailure, ConnectorToolInput, ConnectorToolResult, ConnectorsRpc,
-    ConnectorsServiceState, MissingAccess, ProposalGrant, ProposalGrantResult, ProposalRequest,
-    ToolSearch, WantedAccess, finish_proposal_grant_tx, remove_proposal_grants,
+    AccessStanding, AccessStep, CalledService, ConnectorApproval, ConnectorChangeHook,
+    ConnectorFailureKind, ConnectorToolFailure, ConnectorToolInput, ConnectorToolResult,
+    ConnectorsRpc, ConnectorsServiceState, MissingAccess, ProposalGrant, ProposalGrantResult,
+    ProposalRequest, ToolSearch, WantedAccess, finish_proposal_grant_tx, remove_proposal_grants,
 };
 
 /// Copy-rehearsed schema migration plan for the `connectors` namespace inside `bots.sqlite`.

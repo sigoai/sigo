@@ -1,4 +1,4 @@
-import type { BotSummary } from "@sigo/bots/contract";
+import { readBotPlace, type BotSummary } from "@sigo/bots/contract";
 import { buildPageAddress } from "@sigo/commands";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -78,6 +78,7 @@ function DesktopWebTabContent({
     case "bot": {
       const { kind, environmentId, botId } = page;
       const { conversation, outside, decision, connectors } = botSearchSchema.parse(page);
+      const { task, message } = readBotPlace(new URL(tab.route, window.location.origin).search);
       return (
         <DesktopBotSurface
           service={service}
@@ -88,6 +89,8 @@ function DesktopWebTabContent({
           request={{
             connectors,
             outside,
+            task,
+            message,
             onTaken: () => goTo({ kind, environmentId, botId, conversation, decision }),
           }}
           address={{

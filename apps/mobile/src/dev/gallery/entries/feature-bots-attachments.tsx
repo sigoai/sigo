@@ -17,8 +17,8 @@ import { View } from "react-native";
 import { toByteArray } from "react-native-quick-base64";
 
 import { BotAttachments, BotAttachmentsProvider } from "../../../bots/bot-attachments.tsx";
-import { BotOwnerMessage } from "../../../bots/bot-chat-timeline.tsx";
 import { LocalTaskFiles } from "../../../bots/bot-file-row.tsx";
+import { BotOwnerMessage } from "../../../bots/bot-owner-message.tsx";
 import { BotPictureViewer } from "../../../bots/bot-picture-viewer.tsx";
 import { CannotSeeImages } from "../../../bots/bot-sight.tsx";
 import { FIXED_NOW, noop } from "../fixtures.ts";
@@ -156,6 +156,11 @@ function message(
   };
   return (
     <BotOwnerMessage
+      delivery={{ state: "delivered" }}
+      onAction={noop}
+      botId="iris"
+      computerName="MacBook Pro"
+      online
       item={item}
       botName="Iris"
       sight={

@@ -1,6 +1,7 @@
 //! What the store promises of Side conversations.
 
 use super::*;
+use crate::memory::HeldMemory;
 use crate::store::{BotStore, InsertBotRecord};
 use sigo_store::ensure_private_dir;
 use sigo_types::id::{BotId, ConversationId};
@@ -63,6 +64,8 @@ impl Bench {
         now_ms: i64,
     ) -> InsertUserTurnInput {
         InsertUserTurnInput {
+            unanswerable: Unanswerable::Refuse,
+            wanted_at: None,
             opens: opens.then_some(OpenedConversation::Side),
             conversation_id: conversation.parse().unwrap(),
             speaker: None,
@@ -100,15 +103,12 @@ impl Bench {
     async fn talk(&self, conversation: &str, turn: &str, opens: bool, now_ms: i64) {
         self.send(self.message(conversation, turn, opens, now_ms))
             .await;
+        self.finish(turn, now_ms + 10).await;
+    }
+
+    pub(super) async fn finish(&self, turn: &str, now_ms: i64) {
         self.store
-            .settle_turn_done(
-                &self.bot,
-                &turn.parse().unwrap(),
-                "Done.",
-                &[],
-                10,
-                now_ms + 10,
-            )
+            .settle_turn_done(&self.bot, &turn.parse().unwrap(), "Done.", &[], 10, now_ms)
             .await
             .unwrap()
             .unwrap();
@@ -216,6 +216,51 @@ async fn one_operation_creates_one_conversation_whatever_id_a_repeat_names() {
     bench.close().await;
 }
 
+#[tokio::test]
+async fn an_answer_is_unread_until_a_device_has_shown_it() {
+    let bench = Bench::new().await;
+    let unread = async |since| {
+        let replies = bench.store.unread_replies(since).await.unwrap();
+        let named = |reply: UnreadReply| (reply.turn_id.to_string(), reply.title);
+        replies.into_iter().map(named).collect::<Vec<_>>()
+    };
+    bench.talk("bot_1", "turn_main", false, 2_000).await;
+    bench.talk("side_1", "turn_side", true, 3_000).await;
+    // Telegram shows the answer to what was written there.
+    let mut chat = bench.message("side_2", "turn_chat", true, 4_000);
+    chat.source = crate::MessageSource::ChatAccount {
+        label: "Telegram".to_owned(),
+    };
+    bench.send(chat).await;
+    bench.finish("turn_chat", 4_010).await;
+
+    let main = ("turn_main".to_owned(), None);
+    let side = ("turn_side".to_owned(), Some("About side_1".to_owned()));
+    assert_eq!(unread(0).await, [main, side.clone()]);
+    assert_eq!(unread(2_500).await, std::slice::from_ref(&side));
+
+    bench
+        .store
+        .mark_bot_read(&bench.bot, &bench.main(), u32::MAX, 5_000)
+        .await
+        .unwrap();
+    assert_eq!(unread(0).await, [side]);
+
+    // A message that the turn took in is answered with it, so there is one answer to tell of.
+    bench
+        .send(bench.message("bot_1", "turn_first", false, 6_000))
+        .await;
+    bench
+        .send(bench.message("bot_1", "turn_joins", false, 6_001))
+        .await;
+    let first = "turn_first".parse().unwrap();
+    let taken = bench.store.take_waiting(&first, 6_002).await.unwrap();
+    assert_eq!(taken.len(), 1);
+    bench.finish("turn_first", 6_010).await;
+    assert_eq!(unread(5_000).await, [("turn_first".to_owned(), None)]);
+    bench.close().await;
+}
+
 /// Every turn of the Bot reads the titles, and a turn that holds text from outside names nothing.
 #[tokio::test]
 async fn an_untrusted_first_message_gives_no_title() {
@@ -253,17 +298,17 @@ async fn side_conversations_share_three_slots_and_leave_main_its_own() {
     assert_eq!(main.turn.status, "running");
     assert!(!main.steered);
 
-    // A conversation has one turn at a time: its next message joins the turn that runs.
+    // A conversation has one turn at a time: its next message waits for the one that runs.
     let more = bench
         .send(bench.message("side_1", "turn_more", false, 2_100))
         .await;
-    assert!(more.steered);
-    assert_eq!(more.turn.id.as_str(), "turn_1");
+    assert_eq!(more.turn.status, "queued");
+    assert_eq!(more.turn.during_turn_id.unwrap().as_str(), "turn_1");
     let again = bench
         .send(bench.message(bench.main().as_str(), "turn_main_more", false, 2_100))
         .await;
-    assert!(again.steered);
-    assert_eq!(again.turn.id.as_str(), "turn_main");
+    assert_eq!(again.turn.status, "queued");
+    assert_eq!(again.turn.during_turn_id.unwrap().as_str(), "turn_main");
     let running: Vec<(String, u32)> = bench
         .store
         .sqlite()
@@ -357,6 +402,7 @@ async fn each_conversation_goes_on_with_its_own_session_and_starts_fresh_alone()
         synced_message_count: 1,
         prefix_hash: "hash".into(),
         updated_at: 2_100,
+        memory: HeldMemory::default(),
     };
     bench
         .store
@@ -512,7 +558,8 @@ async fn after_a_crash_a_conversation_runs_one_turn_and_a_repeat_opens_nothing()
             .map(|(id, archived)| (id.to_owned(), archived))
     );
 
-    // Each conversation takes its next message as one new turn, and a second joins it.
+    // Each conversation takes its next message as one new turn. Those that come while it runs wait in
+    // one turn together.
     for (conversation, turn) in [
         ("side_a", "next_a"),
         ("side_b", "next_b"),
@@ -526,8 +573,13 @@ async fn after_a_crash_a_conversation_runs_one_turn_and_a_repeat_opens_nothing()
         let more = bench
             .send(bench.message(conversation, &format!("{turn}_more"), false, 3_300))
             .await;
-        assert!(more.steered, "{conversation}");
-        assert_eq!(more.turn.id, next.turn.id);
+        assert_eq!(more.turn.status, "queued", "{conversation}");
+        assert!(more.user_item.waits && !more.steered, "{conversation}");
+        let last = bench
+            .send(bench.message(conversation, &format!("{turn}_last"), false, 3_400))
+            .await;
+        assert!(last.steered, "{conversation}");
+        assert_eq!(last.turn.id, more.turn.id);
     }
     assert_eq!(crowded(&bench).await, []);
     bench.close().await;

@@ -1,3 +1,4 @@
+import type { BotDecisionCardView } from "@sigo/bots/contract";
 import { RoutineWaitReason, type DaemonRpcClient } from "@sigo/daemon-protocol";
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { createTestQueryClient } from "@sigo/state/testing";
@@ -156,6 +157,20 @@ it("reads and replies in the original hit without sending a draft after reconnec
               parts: [{ id: "text", kind: "text", text: "Yesterday's changes" }],
             }),
           },
+          {
+            id: "activity",
+            kind: "activity_summary",
+            botId: "iris",
+            conversationId: "thread",
+            seq: 2,
+            createdAt: 90001,
+            payloadJson: JSON.stringify({
+              turnId: "turn",
+              label: "Worked for 3s",
+              durationMs: 3000,
+              entries: [{ kind: "memory_receipt", id: "c", after: "Ken is away", createdAt: 1 }],
+            }),
+          },
         ],
       };
     throw new Error("Unavailable");
@@ -173,6 +188,9 @@ it("reads and replies in the original hit without sending a draft after reconnec
           botId: "iris",
         }}
         onChangeModel={vi.fn()}
+        onStartFresh={vi.fn()}
+        memory={{ documents: [], onOpen: vi.fn(), onUndo: undefined }}
+        waitsFor={{ kind: "computer" }}
         bot={bot}
         computer="Studio"
         now={100000}
@@ -196,10 +214,14 @@ it("reads and replies in the original hit without sending a draft after reconnec
   );
   const root = render(page(true));
   await vi.waitFor(() => expect(textOf(root.container)).toContain("Yesterday's changes"));
+  expect(textOf(root.container)).toContain("Remembered: Ken is away");
   expect(byTestID(root, "chat-field-input").props.placeholder).toBe("Reply to Iris about this");
   act(() => byTestID(root, "chat-field-input").props.onChangeText("More detail"));
   act(() => root.render(page(false)));
-  expect(byTestID(root, "chat-field-send").props.disabled).toBe(true);
+  expect(textOf(root.container)).toContain(
+    "Studio is offline. What you send waits on this iPhone.",
+  );
+  expect(byTestID(root, "chat-field-send").props.disabled).toBe(false);
   act(() => root.render(page(true)));
   expect(call.mock.calls.some(([c]) => c.method === "SendBotMessage")).toBe(false);
   await press(root, "Send");
@@ -213,7 +235,7 @@ it("reads and replies in the original hit without sending a draft after reconnec
       }),
     }),
   );
-  expect(byTestID(root, "chat-field-input").props.value).toBe("More detail");
+  expect(byTestID(root, "chat-field-input").props.value).toBe("");
 
   // The stream of the Bot's page adds to this conversation what is said in it, and nothing else.
   const said = (conversationId: string, text: string) => ({
@@ -253,11 +275,12 @@ it("reads and replies in the original hit without sending a draft after reconnec
   expect(textOf(root.container)).toContain("Yesterday's changes");
   expect(textOf(root.container)).toContain("And today's changes");
   expect(textOf(root.container)).not.toContain("Said in the Main conversation");
-  expect(textOf(root.container)).toContain("Not sent. Check your connection and try again.");
-  // The words outlive the page, as those of the chat with the Bot do.
+  expect(textOf(root.container)).toContain("Waits for Studio. Kept on this iPhone");
+  // The message outlives the page.
   act(() => root.unmount());
   const again = render(page(true));
-  expect(byTestID(again, "chat-field-input").props.value).toBe("More detail");
+  expect(textOf(again.container)).toContain("More detail");
+  expect(textOf(again.container)).toContain("Waits for Studio. Kept on this iPhone");
 
   vi.mocked(ImagePicker.launchImageLibraryAsync).mockResolvedValueOnce({
     canceled: false,
@@ -279,4 +302,76 @@ it("reads and replies in the original hit without sending a draft after reconnec
     ),
   );
   act(() => again.unmount());
+});
+
+it("offers to ask again for an answer that was withdrawn, and a fresh start once it is full", async () => {
+  const { BotRoutineConversation } = await import("./bot-routine-conversation.tsx");
+  const { createBotConversationStore } = await import("@sigo/bots/client");
+  const scope = { botId: "iris", conversationId: "thread", createdAt: 90000 };
+  const error = (id: string, payload: object) =>
+    ({
+      ...scope,
+      id,
+      kind: "error",
+      status: "pending",
+      version: 1,
+      updatedAt: 90000,
+      payload: { title: id, summary: "It stopped.", ...payload },
+    }) as BotDecisionCardView;
+  const withdrawn = error("withdrawn", { cause: "model", retryItemId: "asked", turnId: "turn" });
+  const full = error("full", { cause: "context_full" });
+  const rpc = createFakeRpcClient(() => ({
+    items: [
+      {
+        ...scope,
+        id: "answer",
+        kind: "assistant_message",
+        seq: 1,
+        payloadJson: JSON.stringify({
+          turnId: "turn",
+          parts: [{ id: "text", kind: "withdrawn", text: "The old answer" }],
+        }),
+      },
+    ],
+  }));
+  const [onAnswer, onStartFresh] = [vi.fn(), vi.fn()];
+  const root = render(
+    <QueryClientProvider client={createTestQueryClient()}>
+      <BotRoutineConversation
+        target={{ ...outsideTarget(bot), rpc }}
+        conversation={createBotConversationStore(bot.id)}
+        draftTarget={{ serviceOrigin: "https://s.example", environmentId: "env", botId: "iris" }}
+        onChangeModel={vi.fn()}
+        onStartFresh={onStartFresh}
+        memory={{ documents: [], onOpen: vi.fn(), onUndo: undefined }}
+        waitsFor={{ kind: "computer" }}
+        bot={bot}
+        computer="Studio"
+        now={100000}
+        cards={[withdrawn, full]}
+        online
+        onShow={vi.fn()}
+        onAnswer={onAnswer}
+        answering={false}
+        name="Morning digest"
+        hit={{
+          ...hit,
+          triggerKind: "schedule",
+          state: { kind: "reported", report: "Yesterday" },
+          manual: false,
+          tainted: false,
+          pushSuppressedReason: null,
+          finishedAt: 91000,
+        }}
+      />
+    </QueryClientProvider>,
+  );
+  await vi.waitFor(() => expect(textOf(root.container)).toContain("The old answer"));
+  await press(root, "Try again");
+  expect(onAnswer).toHaveBeenCalledWith(withdrawn, { decision: "retry" });
+  // The answer says it, so no card does.
+  expect(textOf(root.container)).not.toContain("Iris did not get an answer");
+  await press(root, "Start fresh\u2026");
+  expect(onStartFresh).toHaveBeenCalledWith(full);
+  act(() => root.unmount());
 });

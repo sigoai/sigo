@@ -9,9 +9,9 @@ use std::sync::{Arc, Mutex};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use sigo_protocol::bots::v1::{
-    BotAvatar, CompactBotContextRequest, CreateBotRequest, ExportMigrationRequest,
-    ImportMigrationRequest, ListLocalTasksRequest, LocalTask, LocalTaskState,
-    StartCleanBotContextRequest, TaskAttemptState,
+    BotAvatar, CreateBotRequest, ExportMigrationRequest, ImportMigrationRequest,
+    ListLocalTasksRequest, LocalTask, LocalTaskState, StartCleanBotContextRequest,
+    TaskAttemptState,
 };
 use sigo_routines::{
     AutomationError, BotRoutinesMigrationBundle, PreparedWebhookKeys, RepointedWebhookRoute,
@@ -287,6 +287,8 @@ impl Computer {
         let turns = &self.bots.core.turn_store;
         let admission = turns
             .insert_user_turn_and_message(InsertUserTurnInput {
+                unanswerable: crate::turns::store::Unanswerable::Refuse,
+                wanted_at: None,
                 opens: None,
                 conversation_id: sigo_types::id::ConversationId::owner(bot_id),
                 speaker: None,
@@ -741,11 +743,17 @@ async fn a_moved_bot_keeps_the_summary_of_its_compacted_conversation() {
         .await;
     source
         .bots
-        .turns
-        .compact_context(CompactBotContextRequest {
-            conversation_id: bot.to_string(),
-            bot_id: bot.to_string(),
-            instructions: String::new(),
+        .core
+        .store
+        .sqlite()
+        .write_async(|conn| {
+            conn.execute_batch(
+                "INSERT INTO bot_compaction_mirror (bot_id, conversation_id, compaction_epoch,
+                    summary, constraints_json, compacted_through_seq, tainted, updated_at)
+                 SELECT bot_id, conversation_id, 1, 'The owner said: Rule: use pnpm', '[]', MAX(seq),
+                    0, 5 FROM bot_conversation_items WHERE turn_id = 'turn_1' GROUP BY bot_id;",
+            )?;
+            Ok(())
         })
         .await
         .unwrap();
@@ -821,15 +829,15 @@ async fn a_bundle_of_another_version_is_refused_and_says_which_computer_to_updat
     let target = Computer::new(&"env-target".parse().unwrap()).await;
     let bot = source.create_bot().await;
     let mut bundle = source.bundle(&bot).await;
-    assert_eq!(bundle["version"], 15);
+    assert_eq!(bundle["version"], 16);
     for (version, says) in [
         (
-            14,
+            15,
             "This Bot comes from an older version of Sigo. Update Sigo on the computer it comes \
              from, then move it again.",
         ),
         (
-            16,
+            17,
             "This Bot comes from a newer version of Sigo. Update Sigo on this computer, then move \
              it again.",
         ),
@@ -1178,6 +1186,7 @@ async fn a_move_preserves_outside_transcripts_and_their_own_checkpoints() {
         .bots
         .turns
         .send_message(sigo_protocol::bots::v1::SendBotMessageRequest {
+            wanted_at: None,
             bot_id: owner_id.clone(),
             conversation_id: request.conversation_id.clone(),
             operation_id: "op_attempt".to_owned(),
@@ -1849,6 +1858,8 @@ impl Computer {
         let turn_id: TurnId = turn_id.parse().unwrap();
         let admission = turns
             .insert_user_turn_and_message(InsertUserTurnInput {
+                unanswerable: crate::turns::store::Unanswerable::Refuse,
+                wanted_at: None,
                 opens: Some(crate::turns::store::OpenedConversation::Side),
                 conversation_id: id.parse().unwrap(),
                 speaker: None,
@@ -1965,6 +1976,126 @@ async fn the_attachments_of_a_side_conversation_move_with_it_and_go_with_it() {
 }
 
 #[tokio::test]
+async fn a_bot_moves_with_a_file_of_a_message_that_was_canceled() {
+    let source = Computer::new(&"env-source".parse().unwrap()).await;
+    let target = Computer::new(&"env-target".parse().unwrap()).await;
+    let bot = source.create_bot().await;
+    source
+        .open_side(&bot, "side_week", "turn_week", "Look", "Seen.")
+        .await;
+    source
+        .bots
+        .core
+        .store
+        .sqlite()
+        .write_async(|conn| {
+            conn.execute_batch(
+                "UPDATE bot_conversation_items SET kind = 'canceled_message',
+                     payload_json = json_set(payload_json, '$.kind', 'canceled_message')
+                 WHERE kind = 'user_message';
+                 INSERT INTO bot_attachments (id, bot_id, conversation_id, item_id, position, name,
+                    media_type, size, sha256, bytes, stored_size, created_at)
+                 SELECT 'att_1', bot_id, conversation_id, id, 0, 'week.log', 'application/octet-stream',
+                    4, printf('%064d', 1), 'kept', 4, 5
+                 FROM bot_conversation_items WHERE kind = 'canceled_message';",
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let bundle = source.bundle(&bot).await;
+    assert_eq!(bundle["core"]["attachments"].as_array().unwrap().len(), 1);
+    target.import(&bundle, &bot).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_move_keeps_where_notes_came_from_what_can_be_undone_and_what_was_forgotten() {
+    use crate::memory::{AtWork, Edit, MemoryError};
+    let source = Computer::new(&"env-source".parse().unwrap()).await;
+    let target = Computer::new(&"env-target".parse().unwrap()).await;
+    let bot = source.create_bot().await;
+    let at = AtWork {
+        conversation: sigo_types::id::ConversationId::owner(&bot),
+        turn: "turn_memory".parse().unwrap(),
+        approved: false,
+    };
+    let memory = &source.bots.core.memory;
+    let text = "# Memory\n\n- Release on Fridays\n- Ken is away\n";
+    memory.save(&bot, text, 1_000).await.unwrap();
+    let forget = Edit::of(Some("Ken is away"), None).unwrap();
+    let forgot = memory.edit(&bot, &forget, &at, 2_000).await.unwrap();
+
+    let bundle = source.bundle(&bot).await;
+    target.import(&bundle, &bot).await.unwrap();
+
+    let moved = &target.bots.core.memory;
+    let text = "# Memory\n\n- Release on Fridays\n";
+    let state = moved.undo_state(&bot, text).await.unwrap();
+    assert_eq!(state.undoable, [forgot[0].id.clone()]);
+    let again = Edit::of(None, Some("Ken is away")).unwrap();
+    let refused = moved.edit(&bot, &again, &at, 3_000).await;
+    assert!(
+        matches!(refused, Err(MemoryError::Forgotten)),
+        "{refused:?}"
+    );
+    moved.undo(&bot, &forgot[0].id, 4_000).await.unwrap();
+    let files = &target.bots.core.files;
+    assert_eq!(
+        files.read_document(&bot, "memory").await.unwrap().unwrap(),
+        "# Memory\n\n- Release on Fridays\n- Ken is away\n"
+    );
+}
+
+#[tokio::test]
+async fn a_moved_bot_still_finds_what_its_tools_gave_back() {
+    use crate::turns::store::{SearchWords, Speaker};
+    let source = Computer::new(&"env-source".parse().unwrap()).await;
+    let target = Computer::new(&"env-target".parse().unwrap()).await;
+    let bot = source.create_bot().await;
+    let turn = "turn_1".parse().unwrap();
+    source.talk(&bot, &turn, "Look", "Done", false).await;
+    source
+        .bots
+        .core
+        .store
+        .sqlite()
+        .write_async(|conn| {
+            conn.execute_batch(
+                "INSERT INTO bot_tool_summaries (bot_id, conversation_id, call_id, turn_id,
+                    tool_name, summary, created_at)
+                 SELECT bot_id, conversation_id, 'call_1', turn_id, 'linear_list_issues',
+                    'PAY-7 waits for Ada', 9 FROM bot_conversation_items
+                 WHERE turn_id = 'turn_1' LIMIT 1;",
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+    let bundle = source.bundle(&bot).await;
+    target.import(&bundle, &bot).await.unwrap();
+
+    let words = SearchWords::parse("PAY-7").unwrap();
+    let other = "turn_now".parse().unwrap();
+    let store = &target.bots.core.turn_store;
+    let found = store.search(&bot, &other, &words, 8).await.unwrap().found;
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].by, Speaker::Tool("linear_list_issues".to_owned()));
+    assert_eq!(found[0].excerpt, "PAY-7 waits for Ada");
+    assert!(found[0].untrusted, "its turn stayed behind");
+    assert_eq!(
+        target.bundle(&bot).await["core"]["toolSummaries"],
+        bundle["core"]["toolSummaries"]
+    );
+
+    // A result of a conversation that is not in the bundle stops the move.
+    let mut foreign = bundle;
+    foreign["core"]["toolSummaries"][0]["conversationId"] = json!("conv_elsewhere");
+    let refused = Computer::new(&"env-third".parse().unwrap()).await;
+    assert!(refused.import(&foreign, &bot).await.is_err());
+}
+
+#[tokio::test]
 async fn a_move_keeps_side_conversations_and_the_offline_snapshot_shows_them() {
     let source = Computer::new(&"env-source".parse().unwrap()).await;
     let target = Computer::new(&"env-target".parse().unwrap()).await;
@@ -2001,7 +2132,7 @@ async fn a_move_keeps_side_conversations_and_the_offline_snapshot_shows_them() {
         .unwrap();
 
     let bundle = source.bundle(&bot).await;
-    assert_eq!(bundle["version"], 15);
+    assert_eq!(bundle["version"], 16);
     let sides = bundle["core"]["sideConversations"].as_array().unwrap();
     assert_eq!(sides.len(), 2);
     let week = sides.iter().find(|side| side["id"] == "side_week").unwrap();
@@ -2193,7 +2324,7 @@ async fn a_bundle_and_a_snapshot_carry_the_archive_and_never_a_deleted_conversat
     // The bundle has the same shape as before: an archived conversation says when, and a deleted
     // one is in no part of it.
     let bundle = source.bundle(&bot).await;
-    assert_eq!(bundle["version"], 15);
+    assert_eq!(bundle["version"], 16);
     let mut sides: Vec<(&str, &Value)> = bundle["core"]["sideConversations"]
         .as_array()
         .unwrap()

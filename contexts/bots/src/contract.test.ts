@@ -4,6 +4,9 @@ import {
   botActivityEntrySchema,
   botConversationItemSchema,
   botDecisionCardViewSchema,
+  botNow,
+  botReplyPartSchema,
+  botStepTime,
   buildNewBotCreateRequest,
   buildOpeningAssistantMessage,
   botPurpose,
@@ -15,9 +18,11 @@ import {
   formatBotCreatedNotice,
   isBotFirstMessageState,
   MAX_BOT_DOCUMENT_CHARS,
-  memoryWithout,
+  memoryLines,
   toldActivity,
   type BotConversationItem,
+  type BotDocument,
+  type MemoryReceipt,
 } from "./contract.ts";
 import { createDefaultBotResponder } from "./testing/index.ts";
 
@@ -164,25 +169,57 @@ test("what a Bot is for is the first line of its Rules, and not what every new B
   expect(botPurpose([{ kind: "memory", content: "- Use pnpm" }])).toBeUndefined();
 });
 
-test("a remembered line leaves Memory alone, and only as the Bot wrote it", () => {
-  const without = (content: string) =>
-    memoryWithout([{ kind: "memory", content }], { addedLine: "- Use pnpm" });
-  expect(without("# Memory\n\n- Use npm\n- Use pnpm\n- Ask first\n")).toBe(
-    "# Memory\n\n- Use npm\n- Ask first\n",
-  );
-  // The same words from before stay; the last ones are what was just written.
-  expect(without("- Use pnpm\n- Ask first\n- Use pnpm\n")).toBe("- Use pnpm\n- Ask first\n");
-  expect(without("- Use pnpm, always\n")).toBeUndefined();
-  expect(memoryWithout([], { addedLine: "- Use pnpm" })).toBeUndefined();
+test("a turn says what it changed in Memory, and offers Undo while nothing changed it since", () => {
+  const receipt = (id: string, over: Partial<MemoryReceipt>): MemoryReceipt => ({
+    kind: "memory_receipt",
+    id,
+    createdAt: 1,
+    ...over,
+  });
+  const added = receipt("a", { after: "Use pnpm, never npm" });
+  const corrected = receipt("b", { before: "Release on Fridays", after: "Release on Thursdays" });
+  const forgot = receipt("c", { before: "Ken is away until January 12" });
+  const memory = (undoableChanges: string[], undoneChanges: string[]): BotDocument => ({
+    kind: "memory",
+    fileName: "MEMORY.md",
+    content: "",
+    updatedAt: 1,
+    updatedBy: "bot",
+    undoableChanges,
+    undoneChanges,
+  });
+  expect(memoryLines([added, corrected, forgot], [memory(["a", "b"], ["c"])])).toEqual({
+    kind: "each",
+    lines: [
+      { receipt: added, lead: "Remembered:", words: "Use pnpm, never npm", undoable: true },
+      {
+        receipt: corrected,
+        lead: "Corrected:",
+        old: "Release on Fridays",
+        words: "Release on Thursdays",
+        undoable: true,
+      },
+      { receipt: forgot, lead: "Undone:", words: "Ken is away until January 12", undoable: false },
+    ],
+  });
+  expect(memoryLines([forgot], [])).toMatchObject({
+    lines: [{ lead: "Forgot:", undoable: false }],
+  });
+
+  const five = ["1", "2", "3", "4", "5"].map((id) => receipt(id, { after: id }));
+  expect(memoryLines(five, [])).toEqual({ kind: "many", text: "Remembered 5 things" });
+  expect(memoryLines([...five.slice(2), forgot], [])).toEqual({
+    kind: "many",
+    text: "Changed 4 things",
+  });
 });
 
-test("finished work tells what it remembered by itself, and other steps only when they count", () => {
+test("finished work tells what it changed in Memory by itself, and other steps only when they count", () => {
   const read = { kind: "tool_activity", id: "a", toolName: "read", summary: "Read", createdAt: 1 };
   const kept = {
     kind: "memory_receipt",
     id: "b",
-    summary: "Saved",
-    addedLine: "- Use pnpm",
+    after: "Use pnpm",
     createdAt: 2,
   };
   const answered = { kind: "delegated_answer", id: "c", question: "Q", answer: "A", createdAt: 3 };
@@ -196,6 +233,25 @@ test("finished work tells what it remembered by itself, and other steps only whe
     steps: [read, answered],
     remembered: [kept],
   });
+});
+
+test("the line about now says the words of the computer and never the name of a tool", () => {
+  const now = (status: object) =>
+    botNow([botReplyPartSchema.parse({ kind: "status", id: "status", ...status })]);
+  expect(now({ status: "tool", step: "Looking at its Tasks", since: 7 })).toEqual({
+    words: "Looking at its Tasks",
+    since: 7,
+  });
+  expect(now({ status: "thinking", since: 9 })).toEqual({ words: "Thinking", since: 9 });
+  // A computer from before says only how the tool is called.
+  expect(now({ status: "tool", toolName: "bot_read_tasks" })?.words).toBe("Thinking");
+  // The answer itself stands there.
+  expect(now({ status: "writing" })).toBeUndefined();
+});
+
+test("the time of a step is there from the fifth second", () => {
+  const times = [4_999, 5_000, 80_500, 3_780_000].map(botStepTime);
+  expect(times).toEqual([undefined, "5s", "1m 20s", "1h 3m"]);
 });
 
 test("the default guardrails are enabled and cannot be delegated", () => {

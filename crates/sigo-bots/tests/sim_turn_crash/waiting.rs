@@ -30,7 +30,7 @@ impl SimDriver {
             .unwrap();
     }
 
-    fn turns_with(&self, status: &str) -> Vec<String> {
+    pub(super) fn turns_with(&self, status: &str) -> Vec<String> {
         self.inspect
             .prepare("SELECT id FROM bot_turns WHERE status = ?1 ORDER BY rowid")
             .unwrap()
@@ -41,7 +41,7 @@ impl SimDriver {
     }
 
     /// The turns that get the free slots now, in the order they start.
-    async fn start_waiting(&self) -> Vec<String> {
+    pub(super) async fn start_waiting(&self) -> Vec<String> {
         let started = self
             .turn_store
             .claim_waiting(&self.bot_id, BASE_NOW + 3)

@@ -1,8 +1,9 @@
 //! What the store promises of the three shared slots and of the turns that wait for one.
 
 use super::side_tests::Bench;
+use super::waits::{PreparedPrompt, WaitingChange};
 use super::*;
-use sigo_types::id::TurnId;
+use sigo_types::id::{ConversationItemId, TurnId};
 
 impl Bench {
     /// A message of other people in a group, in the Outside conversation `group`.
@@ -233,6 +234,7 @@ impl Bench {
     /// turn that repeats it.
     async fn retries(&self, side: &str, turn: &str) -> String {
         let input = InsertQuietTurnInput {
+            item: None,
             attachments: crate::attachments::MessageAttachments::default(),
             bot_id: self.bot.clone(),
             place: QuietPlace::There(side.parse().unwrap()),
@@ -268,5 +270,75 @@ async fn a_retry_waits_for_the_running_turn_of_its_conversation_and_holds_up_no_
     assert_eq!(bench.starts().await, Vec::<String>::new());
     bench.ends("turn_retry").await;
     assert_eq!(bench.starts().await, ["turn_more"]);
+    bench.close().await;
+}
+
+/// What waits for a slot can be changed and taken back, like what waits for anything else.
+#[tokio::test]
+async fn a_message_that_waits_for_a_slot_is_edited_canceled_and_taken_up_in_its_place() {
+    let bench = Bench::new().await;
+    for side in 1..=3 {
+        bench
+            .says(&format!("side_{side}"), &format!("turn_{side}"), true)
+            .await;
+    }
+    let send = async |turn: &str, opens| {
+        let sent = bench.send(bench.message("side_4", turn, opens, 2_000));
+        sent.await.user_item.id
+    };
+    let (first, second) = (send("turn_4", true).await, send("turn_more", false).await);
+    let waits = vec![("side_4".to_owned(), "turn_4".to_owned(), 3, 0)];
+    let side = "side_4".parse().unwrap();
+    let change = async |item: &ConversationItemId, change: WaitingChange| {
+        let items = vec![item.clone()];
+        let changed = bench
+            .store
+            .change_waiting(&bench.bot, &side, items, change, 3_000);
+        changed.await.unwrap().expect("it is in time");
+    };
+    let prompt = |text: &str| PreparedPrompt {
+        content: text.to_owned(),
+        tainted: false,
+        taint_source: None,
+    };
+    let again = |text: &str| WaitingChange::UndoCancel {
+        prompt: prompt(text),
+    };
+    let prompts = async |turn: &TurnId| {
+        let messages = bench.store.list_turn_messages(&side, turn).await.unwrap();
+        let mut texts: Vec<_> = messages.into_iter().map(|one| one.content).collect();
+        texts.sort_unstable();
+        texts
+    };
+
+    // One of two comes back to the other, and not as a second turn that could be answered first.
+    change(&first, WaitingChange::Cancel).await;
+    change(&first, again("One")).await;
+    assert_eq!(bench.waits().await, waits);
+    let text = "Two".to_owned();
+    let edit = WaitingChange::Edit {
+        text: text.clone(),
+        prompt: prompt(&text),
+    };
+    change(&second, edit).await;
+    assert_eq!(prompts(&"turn_4".parse().unwrap()).await, ["One", "Two"]);
+
+    // While its words change it does not go, and the slot is for others.
+    change(&second, WaitingChange::StartEdit { until: 99_000 }).await;
+    bench.ends("turn_1").await;
+    assert_eq!(bench.starts().await, Vec::<String>::new());
+    assert_eq!(bench.says("side_5", "turn_5", true).await, "running");
+    change(&second, WaitingChange::EndEdit).await;
+    assert_eq!(bench.waits().await, waits);
+
+    // Without a message there is no turn, and one that is taken up again gets in line.
+    change(&first, WaitingChange::Cancel).await;
+    change(&second, WaitingChange::Cancel).await;
+    assert_eq!(bench.waits().await, []);
+    change(&second, again("Two")).await;
+    bench.ends("turn_2").await;
+    let started = bench.starts().await;
+    assert_eq!(started.len(), 1);
+    assert_eq!(prompts(&started[0].parse().unwrap()).await, ["Two"]);
     bench.close().await;
 }

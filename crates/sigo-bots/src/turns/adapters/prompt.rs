@@ -1,7 +1,8 @@
 //! The prompt that a coding-plan CLI gets for one turn, before it takes the form of that CLI.
 
 use crate::attachments::ModelPicture;
-use crate::turns::provider::ProviderInvokeRequest;
+use crate::turns::provider::{BrainMessage, ProviderInvokeRequest};
+use crate::turns::system_prompt::MEMORY_UPDATE;
 
 /// The texts joined are the whole prompt as text. Each picture stands right after the message that
 /// it came with.
@@ -14,12 +15,30 @@ pub(super) enum PromptPart {
 }
 
 impl Prompt {
-    pub(super) async fn of(req: &ProviderInvokeRequest) -> Self {
+    pub(super) fn nothing() -> Self {
+        Self(Vec::new())
+    }
+
+    /// `with_system` for a CLI that gets the system prompt as part of its first message.
+    pub(super) async fn of(req: &ProviderInvokeRequest, with_system: bool) -> Self {
         let mut prompt = Self(Vec::new());
-        if !req.mode_delta && !req.system_prompt.is_empty() {
+        if with_system && !req.mode_delta && !req.system_prompt.is_empty() {
             prompt.say(&format!("<system>\n{}\n</system>", req.system_prompt));
         }
-        for message in &req.messages {
+        prompt.add(req, &req.messages).await;
+        prompt
+    }
+
+    /// What is sent into the turn that `req` began.
+    pub(super) async fn joining(req: &ProviderInvokeRequest, messages: &[BrainMessage]) -> Self {
+        let mut prompt = Self(Vec::new());
+        prompt.add(req, messages).await;
+        prompt
+    }
+
+    async fn add(&mut self, req: &ProviderInvokeRequest, messages: &[BrainMessage]) {
+        let prompt = self;
+        for message in messages {
             match message.role.as_str() {
                 "user" => {
                     let shown = req.shown(message).await;
@@ -27,6 +46,7 @@ impl Prompt {
                     let pictures = shown.pictures.into_iter().map(PromptPart::Picture);
                     prompt.0.extend(pictures);
                 }
+                MEMORY_UPDATE => prompt.say(&message.text),
                 "assistant" => prompt.say(&format!("[Assistant]: {}", message.text)),
                 _ => {
                     let name = message.tool_name.as_deref().unwrap_or("tool");
@@ -35,7 +55,6 @@ impl Prompt {
                 }
             }
         }
-        prompt
     }
 
     /// One more entry, with a blank line before it.
@@ -56,14 +75,7 @@ impl Prompt {
         &self.0
     }
 
-    pub(super) fn pictures(&self) -> impl Iterator<Item = &ModelPicture> {
-        self.0.iter().filter_map(|part| match part {
-            PromptPart::Picture(picture) => Some(picture),
-            PromptPart::Text(_) => None,
-        })
-    }
-
-    /// For a CLI that takes its pictures beside the text, or none.
+    /// For a CLI that takes no pictures.
     pub(super) fn text(&self) -> String {
         let texts = self.0.iter().filter_map(|part| match part {
             PromptPart::Text(text) => Some(text.as_str()),

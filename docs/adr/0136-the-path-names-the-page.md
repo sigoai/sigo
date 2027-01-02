@@ -33,7 +33,7 @@ A Task opens at `/?workspaces=01a2ccc6-5d76-7af1-99ca-d48214f7d7a4&task=EDG-1`. 
 | Connector to sign in to again or review | `/computers/<id>/connectors/<connectionId>`                     |
 
 - **A comment is a place on a page**: `?comment=<id>` on a Task or a Document.
-- **The page of a Bot says what it opens**: `?conversation=<id>` a conversation other than the Main one, `?outside=<id>` one outside Sigo, `?decision=<id>` the question to answer and `?connectors=show|add` its Connectors.
+- **The page of a Bot says what it opens**: `?conversation=<id>` a conversation other than the Main one, `?outside=<id>` one outside Sigo, `?decision=<id>` the question to answer, `?task=<id>` a Task in Bot home, `?message=<seq>` a message in the conversation and `?connectors=show|add` its Connectors.
 - **A dialog over a page takes no path.** Settings stay `?settings=<section>` and Workspace settings stay `?workspaceSettings=<page>`, so closing them returns to the Task below. Desktop may show a page such as New Bot in a window of its own; it still has a path, because nothing lies below it.
 - **A Task link holds the Task and nothing else.** The View or filter it was opened from stays in the history entry, not in the link.
 - **A Task without a number yet** opens by its id, and the address bar changes to the number once the Service assigns it.

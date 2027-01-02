@@ -442,6 +442,27 @@ describe("BotDecisionCard of a turn without an answer (decision 0122)", () => {
     expect(onAnswer).toHaveBeenCalledExactlyOnceWith({ decision: "retry" });
   });
 
+  test("a full conversation offers a fresh start and another try", () => {
+    const onAnswer = vi.fn();
+    const onStartFresh = vi.fn();
+    const full: BotDecisionCardView = {
+      ...modelFailure,
+      kind: "error",
+      payload: {
+        title: "This conversation is full",
+        summary: "Iris could not sum up the older messages.",
+        cause: "context_full",
+        retryItemId: "item_1",
+      },
+    };
+    render(<Card card={full} onAnswer={onAnswer} onStartFresh={onStartFresh} />);
+    fireEvent.click(button("Start fresh\u2026"));
+    expect(onStartFresh).toHaveBeenCalledOnce();
+    expect(onAnswer).not.toHaveBeenCalled();
+    fireEvent.click(button("Try again"));
+    expect(onAnswer).toHaveBeenCalledExactlyOnceWith({ decision: "retry" });
+  });
+
   test("an interrupted turn quotes the unanswered message and offers Dismiss and Retry", () => {
     const onAnswer = vi.fn();
     render(

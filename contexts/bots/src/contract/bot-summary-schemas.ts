@@ -89,8 +89,10 @@ export type BotActivityEntry =
   | {
       readonly kind: "memory_receipt";
       readonly id: string;
-      readonly summary: string;
-      readonly addedLine: string;
+      /** What the note said. Absent for a new one. */
+      readonly before?: string | undefined;
+      /** What the note says now. Absent when it is gone. */
+      readonly after?: string | undefined;
       readonly createdAt: number;
     }
   | {
@@ -141,12 +143,15 @@ export type BotActivityEntry =
       readonly createdAt: number;
     };
 
+/** The computer cuts longer words at 2000 characters, each at most two UTF-16 units. */
+const MAX_RECEIPT_CHARS = 4000;
+
 export const botActivityEntrySchema: z.ZodType<BotActivityEntry> = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("memory_receipt"),
     id: z.string().min(1).max(128),
-    summary: z.string().min(1).max(400),
-    addedLine: z.string().min(1).max(2000),
+    before: z.string().min(1).max(MAX_RECEIPT_CHARS).optional(),
+    after: z.string().min(1).max(MAX_RECEIPT_CHARS).optional(),
     createdAt: z.number().int(),
   }),
   z.object({
@@ -202,6 +207,7 @@ export const botReplyPartSchema: z.ZodReadonly<
   z.ZodDiscriminatedUnion<
     [
       z.ZodObject<{ kind: z.ZodLiteral<"text">; id: z.ZodString; text: z.ZodString }>,
+      z.ZodObject<{ kind: z.ZodLiteral<"withdrawn">; id: z.ZodString; text: z.ZodString }>,
       z.ZodObject<{
         kind: z.ZodLiteral<"activity">;
         id: z.ZodString;
@@ -211,7 +217,13 @@ export const botReplyPartSchema: z.ZodReadonly<
         kind: z.ZodLiteral<"status">;
         id: z.ZodString;
         status: z.ZodEnum<{ thinking: "thinking"; writing: "writing"; tool: "tool" }>;
-        toolName: z.ZodOptional<z.ZodString>;
+        step: z.ZodOptional<z.ZodString>;
+        since: z.ZodOptional<z.ZodNumber>;
+      }>,
+      z.ZodObject<{
+        kind: z.ZodLiteral<"seen">;
+        id: z.ZodString;
+        messageIds: z.ZodReadonly<z.ZodArray<z.ZodString>>;
       }>,
     ],
     "kind"
@@ -220,6 +232,13 @@ export const botReplyPartSchema: z.ZodReadonly<
   .discriminatedUnion("kind", [
     z.object({
       kind: z.literal("text"),
+      id: botReplyPartIdSchema,
+      text: z.string(),
+    }),
+    // Text that was shown and does not count, because the agent used something that it is not allowed to use. It is no
+    // text of the Bot: what reads, searches or copies an answer leaves it out.
+    z.object({
+      kind: z.literal("withdrawn"),
       id: botReplyPartIdSchema,
       text: z.string(),
     }),
@@ -232,7 +251,16 @@ export const botReplyPartSchema: z.ZodReadonly<
       kind: z.literal("status"),
       id: botReplyPartIdSchema,
       status: z.enum(["thinking", "writing", "tool"]),
-      toolName: z.string().min(1).max(128).optional(),
+      /** What the Bot does now, in the words of the computer. Only with `tool`. */
+      step: z.string().min(1).max(200).optional(),
+      /** Since when it does this, on the clock of the computer. */
+      since: z.number().int().optional(),
+    }),
+    /** The messages that the model took into the turn since it wrote last. */
+    z.object({
+      kind: z.literal("seen"),
+      id: botReplyPartIdSchema,
+      messageIds: z.array(z.string().min(1).max(128)).readonly(),
     }),
   ])
   .readonly();

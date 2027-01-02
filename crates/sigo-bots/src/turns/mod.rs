@@ -22,7 +22,10 @@ pub use direct_reply::{DirectReply, FailureCause, TurnFailure};
 mod attachment_text;
 mod execution;
 mod http_tools;
+pub(crate) mod joining;
 mod lifecycle;
+mod live_text;
+mod memory_tool;
 mod messaging;
 mod new_bot;
 mod owner_messages;
@@ -30,6 +33,7 @@ pub use owner_messages::{
     ChatMessage, ChatTarget, DecisionEvents, DecisionOpened, FinishedTurn, MessageSource,
     OutsideError, OutsideMessage, OutsideReply, OwnerMessages, ProposalLine, QuestionAccess,
 };
+mod progress;
 mod proposals;
 pub(crate) use proposals::{proposal_title, record_proposal_lines};
 pub(crate) mod provider;
@@ -44,6 +48,7 @@ mod side_changes;
 mod state_machine;
 pub(crate) mod store;
 mod supervisor;
+mod system_prompt;
 pub(crate) mod taint;
 pub(crate) mod tools;
 mod waiting;
@@ -79,8 +84,9 @@ use self::adapters::is_session_resume_error_text;
 use self::adapters::mcp_bridge::{McpToolCallResult, McpToolExecutor};
 use self::compaction::{CompactionMirrorRecord, estimate_tokens, render_compaction_mirror_section};
 use self::provider::{
-    BrainMessage, BrainToolSpec, ModelToolCall, ProviderFailure, ProviderInvokeRequest,
-    ProviderStepOutcome, ProviderStreamEvent, ResolvedBrainTarget, invoke_brain_provider,
+    BrainMessage, BrainToolSpec, FailureCode, ModelToolCall, ProviderFailure,
+    ProviderInvokeRequest, ProviderStepOutcome, ProviderStreamEvent, ResolvedBrainTarget,
+    invoke_brain_provider,
 };
 pub(crate) use self::store::EarlierTurn;
 use self::store::{
@@ -121,10 +127,21 @@ enum BrainTargetError {
 /// Failure while reading or compacting the context a turn sends to its model.
 #[derive(Debug, Error)]
 pub(crate) enum TurnContextError {
-    #[error("Model limit reached: {}", .0.summary)]
-    Limit(Box<ProviderFailure>),
+    /// The plan or the key of the model needs the owner first.
+    #[error("{}", .0.summary)]
+    Model(Box<ProviderFailure>),
+    #[error("The older messages could not be summed up. Nothing was deleted. Try again.")]
+    SummaryFailed,
+    #[error(
+        "The older messages could not be summed up, so there is no room for a new one. Nothing was deleted. Try again, or start fresh."
+    )]
+    Full,
+    #[error("Stopped.")]
+    Stopped,
     #[error("{0}")]
     Document(#[from] io::Error),
+    #[error("{0}")]
+    Memory(#[from] crate::memory::MemoryError),
     #[error("{0}")]
     Store(#[from] StoreError),
     #[error("{0}")]
@@ -193,6 +210,7 @@ impl store::UserTurnAdmission {
             Self::Paused(name) => Err(TurnCommandError::BotPaused(name)),
             Self::Unavailable => Err(TurnCommandError::BotNotFound),
             Self::WrongConversation => Err(TurnCommandError::WrongConversation),
+            Self::DeletedConversation => Err(TurnCommandError::ConversationNotFound),
             Self::UnknownAttachment => Err(AttachmentError::NotFound.into()),
         }
     }
@@ -274,6 +292,20 @@ struct FinishedCliSession<'a> {
     cli_session_id: CliSessionId,
     compaction_epoch: u32,
     pictures: crate::attachments::PicturesSeen,
+    tools: &'a [BrainToolSpec],
+    /// What the session knows of the memory. Of a change that came during the turn it does not.
+    memory: crate::memory::HeldMemory,
+}
+
+impl FinishedCliSession<'_> {
+    fn basis<'b>(&'b self, system_prompt: &'b str) -> store::CliSessionBasis<'b> {
+        store::CliSessionBasis {
+            adapter: self.adapter,
+            model_id: self.model_id,
+            system_prompt,
+            tools: self.tools,
+        }
+    }
 }
 
 /// What came of waking a Bot.
@@ -321,6 +353,7 @@ pub(crate) struct TurnEnginePorts {
     /// The Local Tasks, or the migration drift that keeps them closed.
     pub local_tasks: Result<LocalTaskWork, DomainError>,
     pub attempt_terminals: Option<Arc<dyn AttemptTerminalsPort>>,
+    pub relay: Option<Arc<dyn sigo_service_client::RuntimeRelay>>,
 }
 
 /// Shared durable turn engine coordinated with `BotsServiceState` via constructor-wired Ports.
@@ -333,15 +366,23 @@ pub struct TurnEngine {
     published_readiness: Arc<Mutex<HashMap<BotId, String>>>,
     active_turns_token: CancellationToken,
     /// Last provider measurement per conversation. After restart use the local estimate.
-    prompt_usage: Arc<Mutex<HashMap<sigo_types::id::ConversationId, (u32, provider::PromptUsage)>>>,
-    /// A CLI gets exclusive access to the Bot's model, including across model changes.
-    model_slots: Arc<Mutex<HashMap<BotId, std::sync::Weak<tokio::sync::RwLock<()>>>>>,
+    prompt_usage: Arc<Mutex<HashMap<sigo_types::id::ConversationId, state_machine::LastRequest>>>,
+    /// Held by whoever uses the CLI session of a conversation: its turn, or the preparation of the next one.
+    sessions: Arc<Mutex<HashMap<sigo_types::id::ConversationId, std::sync::Weak<AsyncMutex<()>>>>>,
     /// Serializes the final reply with new messages in its conversation.
     admissions:
         Arc<Mutex<HashMap<sigo_types::id::ConversationId, std::sync::Weak<AsyncMutex<()>>>>>,
     /// Held while turns of a Bot go on after a wait for a connection.
     going_on: Arc<Mutex<HashMap<BotId, Arc<AsyncMutex<()>>>>>,
+    /// Wakes the turn that runs in a conversation when a message of the owner waits for it.
+    arrivals:
+        Arc<Mutex<HashMap<sigo_types::id::ConversationId, std::sync::Weak<tokio::sync::Notify>>>>,
     overheard: Arc<reply::OverheardLines>,
+    summaries: Arc<state_machine::Summaries>,
+    /// Held while the turns of a Bot are brought in line with what holds it back.
+    settling: Arc<Mutex<HashMap<BotId, std::sync::Weak<AsyncMutex<()>>>>>,
+    /// Something that Sigo looks after by itself may wait now.
+    look: Arc<tokio::sync::Notify>,
 }
 
 fn shared_lock<K: Clone + std::hash::Hash + Eq, L: Default>(
@@ -373,9 +414,13 @@ impl TurnEngine {
             published_readiness: Arc::new(Mutex::new(HashMap::new())),
             active_turns_token,
             going_on: Arc::default(),
+            arrivals: Arc::default(),
             overheard: Arc::default(),
+            summaries: Arc::default(),
+            settling: Arc::default(),
+            look: Arc::default(),
             admissions: Arc::default(),
-            model_slots: Arc::default(),
+            sessions: Arc::default(),
             prompt_usage: Arc::default(),
         };
         if let Ok(report) = engine.run_startup_reconciliation().await
@@ -389,14 +434,9 @@ impl TurnEngine {
                 "Reconciled durable Bot turn state on Runtime startup"
             );
         }
-        match engine.core.turn_store.waiting_bots().await {
-            Ok(bots) => {
-                for bot in bots {
-                    engine.start_waiting(&bot).await;
-                }
-            }
-            Err(error) => tracing::error!(%error, "Could not load waiting turns"),
-        }
+        engine.start_all_waiting().await;
+        let looks = Box::pin(engine.clone().look_after_waits());
+        let _ = engine.supervisor.spawn_task(looks).await;
         engine
     }
 
@@ -409,7 +449,13 @@ impl TurnEngine {
     }
 
     pub(crate) fn shutdown(&self) {
+        self.summaries.give_up(|_, _| true);
         self.supervisor.shutdown();
+    }
+
+    /// The Bot moves or is gone, so its summaries are of no use.
+    pub(crate) fn give_up_summaries(&self, bot: &BotId) {
+        self.summaries.give_up(|of, _| of == bot);
     }
 
     pub async fn wait_for_active_turns(&self) {
@@ -498,6 +544,8 @@ pub(crate) fn bot_document_to_json(doc: &BotDocument) -> Value {
         "content": doc.content,
         "updatedAt": doc.updated_at,
         "updatedBy": doc.updated_by,
+        "undoableChanges": doc.undoable_changes,
+        "undoneChanges": doc.undone_changes,
     })
 }
 
@@ -520,6 +568,12 @@ pub(crate) fn bot_item_to_json(item: &BotConversationItem) -> Value {
             && !map.contains_key("turnId")
         {
             map.insert("turnId".to_owned(), Value::String(turn_id.to_string()));
+        }
+        if item.waits {
+            map.insert("waits".to_owned(), Value::Bool(true));
+        }
+        if item.joining {
+            map.insert("joining".to_owned(), Value::Bool(true));
         }
         if !item.attachments.is_empty() {
             map.insert(
@@ -666,6 +720,9 @@ impl McpToolExecutor for TurnMcpToolExecutor {
 }
 
 fn is_session_resume_failure(failure: &ProviderFailure) -> bool {
+    if failure.failure_code == FailureCode::SessionLost {
+        return true;
+    }
     if is_session_resume_error_text(&failure.summary) {
         return true;
     }

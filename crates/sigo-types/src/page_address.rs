@@ -194,6 +194,10 @@ pub enum Page {
         outside: Option<String>,
         /// The question that waits for the owner.
         decision: Option<String>,
+        /// The Task of the Bot that Bot home shows.
+        task: Option<String>,
+        /// The place of a message in the conversation that the address names.
+        message: Option<String>,
         /// Opens the Connectors of the Bot.
         connectors: Option<String>,
     },
@@ -405,6 +409,8 @@ pub fn build_page_address(address: &PageAddress, default_service: Option<&str>) 
             conversation,
             outside,
             decision,
+            task,
+            message,
             connectors,
             ..
         } => {
@@ -412,6 +418,8 @@ pub fn build_page_address(address: &PageAddress, default_service: Option<&str>) 
                 ("conversation", conversation),
                 ("outside", outside),
                 ("decision", decision),
+                ("task", task),
+                ("message", message),
                 ("connectors", connectors),
             ] {
                 if let Some(value) = value {
@@ -471,6 +479,8 @@ fn read_computer(
             conversation: query.remove("conversation"),
             outside: query.remove("outside"),
             decision: query.remove("decision"),
+            task: query.remove("task"),
+            message: query.remove("message"),
             connectors: query.remove("connectors"),
         },
         [environment_id, "bots", bot_id, "tasks", task_id] => Page::LocalTask {

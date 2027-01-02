@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Component · Bot message</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+<link rel="stylesheet" href="/_blob/a8cdb692c3806a7b8ee1766d363767c4">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+.bm-quiet:hover{background:var(--fill-hover)!important;color:var(--fg)!important}
+</style>
+</helmet>
+<!-- What the owner wrote to a Bot, and what became of it (decision 0277). It is there the moment it is sent, and as long as all goes well nothing is said about it. A filled bubble is with the Bot; an outlined one is not yet, so it can still be changed or canceled, and one line under it says what it waits for. The line says it once: what is said here is not in the card at the bottom too. First the way around the wait, when there is one, then Edit and Cancel -->
+<div data-state="{{state}}" class="{{themeClass}}" style="{{s.root}}">
+  <div style="{{s.message}}">
+    <sc-if value="{{canceled}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.line}}"><span>Canceled</span><button type="button" class="bm-quiet" aria-label="Undo: send it after all" style="{{s.way}}">Undo</button></p></sc-if>
+    <sc-if value="{{words}}" hint-placeholder-val="{{ true }}">
+      <div style="{{s.row}}">
+        <!-- An earlier one of several: under the pointer, or with the focus, it has the same two words at its side. On the phone a tap on it opens them as a menu -->
+        <sc-if value="{{aside}}" hint-placeholder-val="{{ false }}"><span style="{{s.aside}}"><sc-for list="{{aside}}" as="a" hint-placeholder-count="2"><button type="button" class="bm-quiet" style="{{a.style}}">{{a.text}}</button></sc-for></span></sc-if>
+        <div style="{{s.bubble}}">{{words}}</div>
+      </div>
+    </sc-if>
+    <sc-if value="{{line}}" hint-placeholder-val="{{ true }}">
+      <div role="status" style="{{s.line}}"><span style="text-wrap: pretty"><sc-if value="{{wrong}}" hint-placeholder-val="{{ false }}"><span style="color: var(--danger)">{{wrong}}</span> </sc-if>{{line}}<sc-if value="{{where}}" hint-placeholder-val="{{ false }}"><button type="button" class="bm-quiet" style="{{s.where}}">{{where}}</button></sc-if></span><sc-if value="{{actions}}" hint-placeholder-val="{{ true }}"><span style="{{s.actions}}"><sc-for list="{{actions}}" as="a" hint-placeholder-count="3"><button type="button" class="bm-quiet" style="{{a.style}}">{{a.text}}</button></sc-for></span></sc-if></div>
+    </sc-if>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"state":{"editor":"enum","options":["sent","seen","next","limit","signIn","model","paused","offline","noConnection","time","turn","turns","room","earlier","earlierPointed","editing","canceled","notSent","noAnswer"],"default":"limit"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"words":{"editor":null},"device":{"editor":null},"computer":{"editor":null},"bare":{"editor":null},"$preview":{"width":680,"height":190}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark', platform = this.props.platform ?? 'desk', phone = platform !== 'desk', ios = platform === 'ios';
+    const bare = this.props.bare === true || this.props.bare === 'true', narrow = this.props.width === 'narrow';
+    // sent: with the Bot, or on its way for less than 3 seconds; nothing is said. seen: sent while Iris works, and taken into that work. next: sent while the answer is written, which is not thrown away.
+    // limit, signIn, model, paused, offline, noConnection, time, turn, turns, room: what it waits for. turn: the model takes one conversation at a time, which none does today (SIGO-1577). turns: every place where Iris can answer at once is taken. time: the Cloud computer is used up for today. room: the conversation is full and could not be summed up
+    // earlier: one of several that wait; only the newest has the line. earlierPointed: the same under the pointer. editing: its words are in the message field. canceled: the line that is left of it
+    // notSent: the computer said no. noAnswer: Iris had it, and no answer came
+    const state = this.props.state ?? 'limit';
+    const device = this.props.device ?? (ios ? 'on this iPhone' : phone ? 'on this phone' : 'on this Mac'), computer = this.props.computer ?? 'Mac mini', kept = ' Kept ' + device + ' and sent while Sigo is open.';
+    const change = ['Edit', 'Cancel'], other = 'Use another model';
+    const line = {
+      seen: ['Seen'], next: ['Iris answers this next', change],
+      limit: ['Waits for your Codex plan, back at 14:30', [other, ...change]],
+      signIn: ['Waits until you sign in to Codex', change], model: ['Waits until Iris has a model', change], paused: ['Waits until you resume Iris', change],
+      offline: ['Waits for ' + computer + '.' + kept, change], noConnection: ['Waits for a connection.' + kept, change], time: ['Waits for the Cloud computer.' + kept, change],
+      turn: ['Waits for its turn. Iris is busy in ', change, 'Double receipts on Friday'], turns: ['Waits for its turn. Iris is busy in three other conversations.', change],
+      room: ['Waits until there is room', change],
+      notSent: ['MacBook Pro is out of space.', ['Try again', ...change], '', 'Not sent.'], noAnswer: ['DeepSeek did not reply.', ['Try again', other], '', 'No answer.']
+    }[state] ?? ['', null];
+    const waits = !['sent', 'seen', 'noAnswer'].includes(state);
+    const font = ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : phone ? 'Roboto, system-ui, sans-serif' : 'var(--font-sans)';
+    const text = ios ? 'font-size: 17px; line-height: 25px;' : phone ? 'font-size: 16px; line-height: 24px;' : 'font-size: 15px; line-height: 24px;';
+    const press = (first) => 'flex: none; border: 0; background: transparent; font: inherit; font-weight: 500; white-space: nowrap; color: var(' + (first ? '--fg' : '--fg-muted') + '); ' + (phone ? 'min-width: 44px; height: ' + (ios ? 44 : 48) + 'px; padding: 0 8px; font-size: 15px; line-height: 20px;' : 'height: 24px; padding: 0 6px; border-radius: var(--radius-row);');
+    const buttons = (list) => list && list.map((t) => ({ text: t, style: press(!change.includes(t)) }));
+    return {
+      state, themeClass: (phone ? (ios ? 'si-' : 'sa-') : 'sd-') + (theme === 'light' ? 'light' : 'dark'),
+      canceled: state === 'canceled', words: state === 'canceled' ? '' : this.props.words ?? 'Write the release notes for 0.2.0 from what was merged.',
+      aside: state === 'earlierPointed' ? buttons(change) : null, line: line[0], actions: buttons(line[1]), where: line[2] ?? '', wrong: line[3] ?? '',
+      s: {
+        root: 'box-sizing: border-box; width: ' + (narrow ? '360px' : '100%') + '; color: var(--fg); font-family: ' + font + '; ' + text + ' -webkit-font-smoothing: antialiased;' + (bare ? '' : ' min-height: 100vh; padding: 20px; background: ' + (phone ? 'var(--surface-canvas)' : 'var(--surface-pane)') + ';'),
+        message: 'display: flex; flex-direction: column; align-items: flex-end; gap: ' + (phone ? 6 : 4) + 'px;',
+        row: 'max-width: 100%; display: flex; align-items: center; justify-content: flex-end; gap: 6px;',
+        // Filled: Iris has it. Outlined: it does not have it yet
+        bubble: 'min-width: 0; box-sizing: border-box; max-width: ' + (phone ? '300px' : '560px') + '; padding: 10px 16px; border-radius: ' + (phone ? '22px' : 'var(--radius-bubble)') + '; overflow-wrap: anywhere; text-wrap: pretty; ' + (waits ? 'background: transparent; box-shadow: inset 0 0 0 1px var(--line-control);' : 'background: var(' + (phone ? '--fill-primary); color: var(--fg-on-primary);' : '--fill-regular);')) + (state === 'editing' ? ' opacity: .45;' : ''),
+        line: 'max-width: 100%; margin: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; ' + (phone ? 'padding: 0 4px 0 24px; column-gap: 4px;' : 'padding: 0 6px 0 0; column-gap: 6px;') + ' font-size: 13px; line-height: 18px; color: var(--fg-muted); text-align: right;',
+        // The words of the phone have 44pt to press; the space around them is not seen
+        actions: 'display: flex; align-items: center; margin-right: ' + (phone ? '-8px; margin-top: ' + (ios ? -11 : -13) + 'px; margin-bottom: ' + (ios ? -11 : -13) + 'px;' : '-6px;'),
+        aside: 'flex: none; display: flex; align-items: center; font-size: 13px; line-height: 18px;',
+        way: press(true) + (phone ? ' margin: -13px -8px -13px 0;' : ' margin-right: -6px;'),
+        where: 'margin: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: inherit; text-decoration: underline; text-decoration-color: var(--line-control); text-underline-offset: 3px;'
+      }
+    };
+  }
+}
+</script>
+</body>
+</html>

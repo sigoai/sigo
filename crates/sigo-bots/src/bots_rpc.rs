@@ -8,7 +8,8 @@ use sigo_protocol::bots::v1::{
     AcceptDeliveryRequest, AcceptDeliveryResponse, AnswerAgentRequestRequest,
     AnswerAgentRequestResponse, AnswerDecisionCardRequest, AnswerDecisionCardResponse,
     AnswerTaskFailureRequest, AnswerTaskFailureResponse, BotsService, CancelLocalTaskRequest,
-    CancelLocalTaskResponse, CheckLendableRequest, CheckLendableResponse, CompactBotContextRequest,
+    CancelLocalTaskResponse, ChangeWaitingMessagesRequest, ChangeWaitingMessagesResponse,
+    CheckLendableRequest, CheckLendableResponse, CompactBotContextRequest,
     CompactBotContextResponse, CorrectAgentAnswerRequest, CorrectAgentAnswerResponse,
     CreateBotRequest, CreateBotResponse, DecideAgentGuardrailRequest, DecideAgentGuardrailResponse,
     DeleteBotRequest, DeleteBotResponse, DiscardKeptWorktreeRequest, DiscardKeptWorktreeResponse,
@@ -27,7 +28,8 @@ use sigo_protocol::bots::v1::{
     RequestDeliveryChangesResponse, SaveBotDocumentRequest, SaveBotDocumentResponse,
     SendBotMessageRequest, SendBotMessageResponse, StartCleanBotContextRequest,
     StartCleanBotContextResponse, StopBotTurnRequest, StopBotTurnResponse, StreamBotsRequest,
-    StreamBotsResponse, TakeBackTerminalRequest, TakeBackTerminalResponse, UpdateBotPolicyRequest,
+    StreamBotsResponse, TakeBackTerminalRequest, TakeBackTerminalResponse,
+    UndoBotMemoryChangeRequest, UndoBotMemoryChangeResponse, UpdateBotPolicyRequest,
     UpdateBotPolicyResponse, UpdateBotRequest, UpdateBotResponse,
     read_delivery_change_response::Result as ShownChange,
 };
@@ -246,6 +248,15 @@ where
         state.save_document(request).await
     }
 
+    async fn undo_bot_memory_change(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: UndoBotMemoryChangeRequest,
+    ) -> Result<UndoBotMemoryChangeResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.undo_memory(request).await
+    }
+
     async fn send_bot_message(
         &self,
         _caller: A::WorkbenchCtx,
@@ -280,6 +291,15 @@ where
     ) -> Result<RemoveBotAttachmentResponse, Trailer> {
         let _lease = self.state.activity.acquire_lease();
         self.state.remove_attachment(request).await
+    }
+
+    async fn change_waiting_messages(
+        &self,
+        _caller: A::WorkbenchCtx,
+        request: ChangeWaitingMessagesRequest,
+    ) -> Result<ChangeWaitingMessagesResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.turns.change_waiting(request).await
     }
 
     async fn stop_bot_turn(

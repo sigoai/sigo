@@ -1,4 +1,8 @@
-import { createBotConversationStore, type BotConversationRead } from "@sigo/bots/client";
+import {
+  createBotConversationStore,
+  createOutgoingMessages,
+  type BotConversationRead,
+} from "@sigo/bots/client";
 import {
   BOT_CONVERSATION_PROTOCOL_VERSION,
   type BotDocument,
@@ -12,6 +16,7 @@ import {
   useBotConversationSubscription,
   useOwnerConversation,
 } from "@sigo/bots/headless";
+import { noOutgoing } from "@sigo/bots/testing";
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -25,6 +30,7 @@ import { BotChatTimeline } from "./bot-chat-timeline.tsx";
 import { BotLiveReply, BotReplyAnnouncement } from "./bot-live-reply.tsx";
 import type { SaveBotDocumentFn } from "./bot-materials-import.ts";
 import { BotTimeline } from "./bot-timeline.tsx";
+import { fieldWith } from "./testing/chat-bottom.ts";
 import { HomePanel } from "./testing/home-panel.tsx";
 import { homeTasks } from "./testing/home-tasks.ts";
 import { iris, irisDocuments } from "./testing/iris.ts";
@@ -33,6 +39,8 @@ vi.mock("../environment/use-open-terminal-pane.ts", () => ({
   useOpenTerminalPane: () => () => undefined,
 }));
 
+const messages = createOutgoingMessages();
+const outgoing = () => messages;
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 /** Opens a menu (Radix opens on keyboard in jsdom). */
 const openMenu = (name: string) =>
@@ -217,7 +225,9 @@ describe("Tasks of a Bot", () => {
         { conversationId: "about_payment", text: "Start with the webhook." },
       ]),
     );
-    expect(field).toHaveValue("Start with the webhook.");
+    // The words leave the field and stand under it, also before the computer answers.
+    expect(field).toHaveValue("");
+    expect(screen.getByText("Start with the webhook.")).toBeVisible();
   });
 
   test("a Task that needs you leads to its card, and its result opens beside it", () => {
@@ -346,6 +356,7 @@ test("uses a warm conversation on its first render while both live transports ar
   const queryClient = createTestQueryClient();
   const client = {
     environmentKey: "local:env_local",
+    outgoing,
     environmentId: iris.environmentId,
     rpc: createFakeRpcClient(send, () => new ReadableStream<unknown>()),
     snapshots: {
@@ -368,11 +379,11 @@ test("uses a warm conversation on its first render while both live transports ar
       iris.id,
       model.conversation,
       { id: model.view.bot?.ownerConversationId, source: "bot" },
-      { online: true, newOperationId: () => "op1" },
+      { online: true, newOperationId: () => "op1", reading: true },
     );
     seen.push(model.view.bot?.name);
     return (
-      <button type="button" onClick={() => main.send.mutate({ text: "Hello" })}>
+      <button type="button" onClick={() => void main.outgoing.say({ text: "Hello" })}>
         {model.view.bot?.name}
       </button>
     );
@@ -408,6 +419,7 @@ test("keeps the open conversation while its source changes, but never shows it f
   const queryClient = createTestQueryClient();
   const client = {
     environmentKey: "local:env_local",
+    outgoing,
     environmentId: iris.environmentId,
     rpc: createFakeRpcClient(
       () => new Promise<unknown>(() => undefined),
@@ -453,6 +465,7 @@ test("streams a formatted reply without rendering the timeline and announces set
   const writer = writable.getWriter();
   const client = {
     environmentKey: "local:env_local",
+    outgoing,
     environmentId: iris.environmentId,
     rpc: createFakeRpcClient(
       () => new Promise<unknown>(() => undefined),
@@ -534,15 +547,17 @@ test("streams a formatted reply without rendering the timeline and announces set
             conversationId: botId,
             turnId,
             startedAt: 1,
-            parts: [{ kind: "status", id: "status", status: "thinking" }, part],
+            parts: [
+              { kind: "status", id: "status", status: "tool", step: "Looking at its Tasks" },
+              part,
+            ],
           },
         ],
       },
     });
     const heading = await screen.findByRole("heading", { name: "Summary" });
-    const liveActivity = await screen.findByRole("button", { name: /Thinking/ });
-    fireEvent.click(liveActivity);
-    expect(liveActivity).toHaveAttribute("aria-expanded", "true");
+    const now = screen.getByText("Looking at its Tasks");
+    expect(now).toHaveAttribute("role", "status");
     const selection = window.getSelection();
     const range = document.createRange();
     range.selectNodeContents(heading);
@@ -563,18 +578,19 @@ test("streams a formatted reply without rendering the timeline and announces set
           {
             kind: "memory_receipt",
             id: "receipt",
-            summary: "Updated MEMORY.md",
-            addedLine: "Review the source.",
+            after: "Review the source.",
             createdAt: 1,
           },
         ],
       },
     });
-    expect(screen.getByText("Review the source.")).toBeVisible();
+    // No list of steps is left behind: what it remembered stands under the answer.
+    expect(screen.queryByText("Remembered: Review the source.")).toBeNull();
     expect(selection?.toString()).toBe("Summary");
     expect(screen.getByRole("heading", { name: "Summary" })).toBe(heading);
     expect(screen.getByText("first").closest("strong")).toBeVisible();
-    const status = screen.getByRole("status");
+    const status = screen.getAllByRole("status").find((line) => line !== now);
+    if (!status) throw new Error("The answer is not announced.");
     expect(status).toBeEmptyDOMElement();
     const announcements: string[] = [];
     const observer = new MutationObserver(() => {
@@ -737,6 +753,9 @@ test("a chat label is isolated below its message and device messages have no lab
   const label = "\u05d0\u05d1 (Chat)";
   render(
     <BotChatTimeline
+      outgoing={noOutgoing}
+      waiting={fieldWith("")}
+      onRetryCard={vi.fn()}
       onOpenTask={() => undefined}
       timelineRef={{ current: null }}
       items={[
@@ -744,7 +763,7 @@ test("a chat label is isolated below its message and device messages have no lab
         { ...message, seq: 2, id: "m2", source: { kind: "chat_account", label } },
       ]}
       bot={iris}
-      memory={{ documents: irisDocuments, onOpen: vi.fn(), onForget: undefined }}
+      memory={{ documents: irisDocuments, onOpen: vi.fn(), onUndo: undefined }}
       cardsById={new Map()}
       activeTurn={null}
       taskCards={null}

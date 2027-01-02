@@ -142,10 +142,12 @@
         "conversation": "123",
         "outside": "group/1 %",
         "decision": "routine:rtn_1:turn_1",
+        "task": "task_1",
+        "message": "7",
         "connectors": "show",
         "settings": "connectors"
       },
-      "address": "/computers/env-1/bots/iris?conversation=123&outside=group%2F1+%25&decision=routine%3Artn_1%3Aturn_1&connectors=show&settings=connectors"
+      "address": "/computers/env-1/bots/iris?conversation=123&outside=group%2F1+%25&decision=routine%3Artn_1%3Aturn_1&task=task_1&message=7&connectors=show&settings=connectors"
     },
     {
       "page": {

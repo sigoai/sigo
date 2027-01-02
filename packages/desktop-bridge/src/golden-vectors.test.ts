@@ -721,6 +721,11 @@ const FIXTURES: VectorFixture = {
         answer: "code=c-1&state=s-1",
       },
     },
+    {
+      name: "send_kept_messages",
+      init: { requestId: "", payload: { case: "sendKeptMessages", value: {} } },
+      expected: { requestId: "", payloadCase: "sendKeptMessages" },
+    },
     ...CARRIER_VECTOR_FIXTURES.nativeToWeb,
   ],
 };

@@ -9,6 +9,7 @@ import { formatRoutineTrigger } from "../../contexts/routines/src/headless/index
 import { openBotAbout } from "./bot-home.ts";
 import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { cleanUp, startCore } from "./core-fixture.ts";
+import { calls, installFakeCodex, says } from "./fake-codex.ts";
 import { installScriptedCodingAgent } from "./fake-coding-agent.ts";
 import { fetchRoutineDetail } from "./rust-routines-fixture.ts";
 import { activeWorkerPids } from "./worker-upgrade-fixture.ts";
@@ -21,19 +22,15 @@ function installProposer(root: string, start: object) {
     responsibility: "Read the release notes and report changes.",
     start,
   };
-  writeFileSync(
-    join(root, "scripted-agent-bin", "codex"),
-    `#!/bin/sh
-if [ "$1" = "--version" ]; then echo "codex 0.99.0"; exit 0; fi
-if [ "$1" = "login" ]; then exit 0; fi
-prompt=$(cat)
+  installFakeCodex(
+    join(root, "scripted-agent-bin"),
+    `prompt=$(cat)
 case "$prompt" in
-  *"ToolResult bot_propose_bot"*) echo '{"type":"item.completed","item":{"type":"agent_message","text":"Ready for review."}}' ;;
-  *"Make Nova"*) echo '${JSON.stringify({ type: "tool_call", id: "proposal", name: "bot_propose_bot", arguments: args })}' ;;
-  *"Read the release notes"*) echo '{"type":"item.completed","item":{"type":"agent_message","text":"Three changes."}}' ;;
+  *"ToolResult bot_propose_bot"*) ${says("Ready for review.")} ;;
+  *"Make Nova"*) ${calls("bot_propose_bot", args)}; ${says("Ready for review.")} ;;
+  *"Read the release notes"*) ${says("Three changes.")} ;;
   *) exit 1 ;;
 esac
-echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
 `,
   );
 }

@@ -104,6 +104,59 @@ impl From<domain::BotConversationSummary> for wire::BotConversationSummary {
                 busy_owner_conversations: wait.busy_owner_conversations,
                 busy_outside_conversations: wait.busy_outside_conversations,
             }),
+            summary_failed: value.summary_failed,
+        }
+    }
+}
+
+impl From<domain::MessageWait> for wire::BotMessageWait {
+    fn from(value: domain::MessageWait) -> Self {
+        use domain::WaitReason as Reason;
+        let mut wait = Self {
+            turn_id: value.turn_id.into_inner(),
+            asks: value.asks,
+            since: value.since,
+            messages: value
+                .messages
+                .into_iter()
+                .map(|message| wire::WaitingBotMessage {
+                    item_id: message.id.into_inner(),
+                    can_edit: message.can_edit,
+                    can_cancel: message.can_cancel,
+                })
+                .collect(),
+            ..Self::default()
+        };
+        let reason = match value.reason {
+            Reason::Limit {
+                coding_plan,
+                resets_at,
+            } => {
+                wait.coding_plan = coding_plan.unwrap_or_default();
+                wait.resets_at = resets_at;
+                "limit"
+            }
+            Reason::SignIn { coding_plan } => {
+                wait.coding_plan = coding_plan;
+                "sign_in"
+            }
+            Reason::NotInstalled { coding_plan } => {
+                wait.coding_plan = coding_plan;
+                "not_installed"
+            }
+            Reason::NoModel => "no_model",
+            Reason::KeyRejected => "key_rejected",
+            Reason::NoCredit { provider_name } => {
+                wait.provider_name = provider_name;
+                "no_credit"
+            }
+            Reason::Paused => "paused",
+            Reason::Room => "room",
+            Reason::ItsTurn => "its_turn",
+        };
+        Self {
+            reason: reason.to_owned(),
+            ..wait
         }
     }
 }
@@ -116,6 +169,8 @@ impl From<domain::BotDocument> for wire::BotDocument {
             content: value.content,
             updated_at: value.updated_at,
             updated_by: value.updated_by,
+            undoable_changes: value.undoable_changes,
+            undone_changes: value.undone_changes,
         }
     }
 }
@@ -153,6 +208,8 @@ impl From<domain::BotConversationItem> for wire::BotConversationItem {
                 .into_iter()
                 .map(Into::into)
                 .collect(),
+            waits: value.waits,
+            joining: value.joining,
         }
     }
 }

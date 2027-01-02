@@ -41,25 +41,58 @@ export function readConversationSearch(search: string): string | undefined {
   return readSearchId(search, "conversation", conversationIdSchema);
 }
 
-export function readDecisionLink(input: string):
-  | {
-      origin: string;
-      ref: { environmentId: string; botId: string };
-      decision: string;
-    }
-  | undefined {
+/** The place of a message in its conversation. Nothing else than a whole number from 1 names one. */
+const messageSeqSchema = z
+  .string()
+  .regex(/^[1-9]\d{0,9}$/)
+  .refine((seq) => Number(seq) <= 0xffff_ffff);
+
+/** A place on the page of a Bot: a conversation, and maybe one message in it. */
+export interface BotPlace {
+  /** A card, or a Routine conversation as `routine:<routine>:<turn>`. */
+  readonly decision?: string;
+  /** A Side conversation. Main is named by none of the three. */
+  readonly conversation?: string;
+  /** The Task whose conversation it is. */
+  readonly task?: string;
+  /** The `seq` of the message. */
+  readonly message?: number;
+}
+
+/** The place that the search of an address names. What cannot be read is left out. */
+export function readBotPlace(search: string): BotPlace {
+  const decision = readDecisionSearch(search);
+  const conversation = readConversationSearch(search);
+  const task = readSearchId(search, "task", decisionIdSchema);
+  const message = readSearchId(search, "message", messageSeqSchema);
+  return {
+    ...(decision !== undefined && { decision }),
+    ...(conversation !== undefined && { conversation }),
+    ...(task !== undefined && { task }),
+    ...(message !== undefined && { message: Number(message) }),
+  };
+}
+
+/** A link to a place on the page of a Bot, as Sigo writes it in a chat app and a Bot in its answers. */
+export interface BotPlaceLink {
+  readonly origin: string;
+  readonly ref: { readonly environmentId: string; readonly botId: string };
+  readonly place: BotPlace;
+}
+
+export function readBotPlaceLink(input: string): BotPlaceLink | undefined {
   const match =
     /^https:\/\/[^/?#@\\]+\/computers\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/bots\/([^/?#]+)(\?[^#]+)$/.exec(
       input,
     );
   if (!match?.[1] || !match[3]) return;
   const bot = botIdSchema.safeParse(match[2]);
-  const decision = readDecisionSearch(match[3]);
-  if (!bot.success || !decision) return;
+  const place = readBotPlace(match[3]);
+  if (!bot.success || Object.keys(place).length === 0) return;
   try {
     const url = new URL(input);
     if (!input.startsWith(url.origin + "/")) return;
-    return { origin: url.origin, ref: { environmentId: match[1], botId: bot.data }, decision };
+    return { origin: url.origin, ref: { environmentId: match[1], botId: bot.data }, place };
   } catch {
     return;
   }

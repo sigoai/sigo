@@ -1,6 +1,6 @@
 import { readAddDeviceLink, type AddDeviceCode } from "@sigo/access/contract";
 import { MOBILE_SCHEME } from "@sigo/accounts/contract";
-import { readDecisionLink } from "@sigo/bots/contract";
+import { readBotPlaceLink } from "@sigo/bots/contract";
 import { z } from "zod";
 
 import { parseInboxLink } from "./inbox/inbox-link.ts";
@@ -43,7 +43,7 @@ function readExplainerLink(
 }
 
 export type MobileDestination =
-  | ({ kind: "decision" } & NonNullable<ReturnType<typeof readDecisionLink>>)
+  | ({ kind: "bot" } & NonNullable<ReturnType<typeof readBotPlaceLink>>)
   | { kind: "inbox" }
   | { kind: "explainer"; target: MobileExplainerTarget }
   | { kind: "pair"; code: AddDeviceCode }
@@ -57,8 +57,8 @@ export function readMobileLink(
   input: string,
   service: URL | undefined,
 ): MobileDestination | undefined {
-  const decision = readDecisionLink(input);
-  if (decision) return { kind: "decision", ...decision };
+  const bot = readBotPlaceLink(input);
+  if (bot) return { kind: "bot", ...bot };
   if (parseInboxLink(input) !== null) return { kind: "inbox" };
   const workspaceJoin = parseWorkspaceJoinLink(input);
   if (workspaceJoin) {

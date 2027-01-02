@@ -1,4 +1,5 @@
 // Mobile navigation actions: open details from the tabs, Bots, and deep links.
+import type { BotPlace } from "@sigo/bots/contract";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import type { Dispatch, SetStateAction } from "react";
 
@@ -9,6 +10,7 @@ import {
   nameBotConversation,
   openBotConversation,
   openBotConversations,
+  openBotPlace,
   showLocalTask,
 } from "./mobile-navigation-bots.ts";
 import {
@@ -58,6 +60,8 @@ export function useMobileNavigationActions({
       setNav((current) => nameBotConversation(current, key, conversation)),
     moveTo: (key: string, conversation: string) =>
       setNav((current) => moveBotToConversation(current, key, conversation)),
+    goTo: (ref: SelectedBotRef, place: BotPlace) =>
+      setNav((current) => openBotPlace(current, { ref, place })),
     gone: (key: string) => setNav((current) => leaveGoneBotConversation(current, key)),
     showTask: (key: string, taskId: string) =>
       setNav((current) => showLocalTask(current, key, taskId)),

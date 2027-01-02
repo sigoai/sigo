@@ -193,6 +193,8 @@ pub(super) fn import_bot_core_tx(
         ],
     )?;
 
+    crate::memory::insert_changes(tx, bot_id, &core.memory_changes)?;
+
     if let Some(owner) = b.get("ownerConversationId").and_then(Value::as_str) {
         tx.execute(
             "UPDATE bot_conversations SET id = ?1 WHERE bot_id = ?2 AND scope = 'main'",
@@ -438,6 +440,9 @@ fn import_bot_history(
 
     for attachment in &core.attachments {
         attachment.restore(tx, bot_id, bytes_here)?;
+    }
+    for summary in &core.tool_summaries {
+        summary.restore(tx, bot_id)?;
     }
     write_moved_rows(tx, bot_id, &core.work, timestamp)?;
     insert_context(tx, bot_id, &owner, &core.context, max_seq, timestamp)?;

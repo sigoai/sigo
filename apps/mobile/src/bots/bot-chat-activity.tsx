@@ -1,7 +1,13 @@
 // Bot chat activity blocks: collapsed work summaries (Decisions 0050, 0051).
 import type { BotConversationStore } from "@sigo/bots/client";
-import type { BotActivityEntry } from "@sigo/bots/contract";
-import { useBotLiveActivity } from "@sigo/bots/headless";
+import {
+  botStepTime,
+  memoryReceiptText,
+  type BotActivityEntry,
+  type BotNow,
+} from "@sigo/bots/contract";
+import { useBotNow } from "@sigo/bots/headless";
+import { useElapsed } from "@sigo/conversations/headless";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
@@ -13,7 +19,7 @@ function formatActivityEntryLabel(entry: BotActivityEntry): string {
   if (entry.kind === "delegated_answer") {
     return `Answered automatically: ${entry.answer}`;
   }
-  return entry.summary;
+  return entry.kind === "memory_receipt" ? memoryReceiptText(entry) : entry.summary;
 }
 
 function formatActivityEntryDetail(entry: BotActivityEntry): string | undefined {
@@ -22,12 +28,10 @@ function formatActivityEntryDetail(entry: BotActivityEntry): string | undefined 
       ? `Corrected: ${entry.correctionText ?? ""}`
       : `Question: ${entry.question}`;
   }
-  if (entry.kind === "memory_receipt") {
-    return entry.addedLine;
-  }
   return undefined;
 }
 
+/** What the Bot does now (BotReply `state=thinking|step|stepLong`). Nothing of it is left behind. */
 export function BotLiveActivity({
   conversation,
   turnId,
@@ -35,25 +39,42 @@ export function BotLiveActivity({
   readonly conversation: BotConversationStore;
   readonly turnId: string;
 }) {
-  const { visible, label, entries } = useBotLiveActivity(conversation, turnId);
-  return visible ? <ActivitySummaryBlock id={turnId} label={label} entries={entries} live /> : null;
+  const now = useBotNow(conversation, turnId);
+  return now ? <BotNowLine {...now} /> : null;
+}
+
+export function BotNowLine({ words, since }: BotNow) {
+  return (
+    <View
+      testID="bot-now"
+      accessible
+      accessibilityLabel={words}
+      accessibilityLiveRegion="polite"
+      className="flex-row items-center gap-[8px] px-[16px]"
+    >
+      <WorkingText>{words}</WorkingText>
+      {since !== undefined && <BotStepTime since={since} />}
+    </View>
+  );
+}
+
+function BotStepTime({ since }: { readonly since: number }) {
+  const time = botStepTime(useElapsed(since, 0));
+  return time && <Text className="text-body tabular-nums text-fg-muted">{time}</Text>;
 }
 
 export function ActivitySummaryBlock({
   id,
   label,
   entries,
-  live = false,
 }: {
   readonly id: string;
   readonly label: string;
   readonly entries: readonly BotActivityEntry[];
-  readonly live?: boolean;
 }) {
   const colors = useThemeColors();
   const [expanded, setExpanded] = useState(false);
-  // Work in progress can gain steps while it is open; finished work without any has nothing to open.
-  const expandable = live || entries.length > 0;
+  const expandable = entries.length > 0;
 
   return (
     <View testID={`bot-activity-${id}`} className="gap-2 px-[16px]">
@@ -66,14 +87,8 @@ export function ActivitySummaryBlock({
         onPress={() => setExpanded((current) => !current)}
         className="min-h-[32px] flex-row items-center gap-1.5 self-start"
       >
-        {live ? (
-          <WorkingText>{label}</WorkingText>
-        ) : (
-          <>
-            <Icon accessible={false} name="time-outline" size={14} color={colors.fgSubtle} />
-            <Text className="text-body text-fg-subtle">{label}</Text>
-          </>
-        )}
+        <Icon accessible={false} name="time-outline" size={14} color={colors.fgSubtle} />
+        <Text className="text-body text-fg-subtle">{label}</Text>
         {expandable && (
           <Icon
             accessible={false}
@@ -84,11 +99,6 @@ export function ActivitySummaryBlock({
         )}
       </Pressable>
 
-      {expanded && entries.length === 0 && live && (
-        <Text testID={`bot-activity-empty-${id}`} className="text-label text-fg-subtle">
-          No steps to show yet.
-        </Text>
-      )}
       {expanded && entries.length > 0 && (
         <View
           testID={`bot-activity-entries-${id}`}

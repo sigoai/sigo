@@ -4,6 +4,7 @@ export {
   deleteBotConversation,
   renameBotConversation,
 } from "./client/bot-conversation-changes-rpc.ts";
+export { changeWaitingMessages, type ChangedWaitingMessages } from "./client/message-waits-rpc.ts";
 export { listBotInbox, updateBotPolicy } from "./client/bot-inbox-rpc.ts";
 export {
   acceptDelivery,
@@ -49,9 +50,16 @@ export {
   botsProblem,
   isAttachmentGone,
   isModelNotReady,
+  memoryUndoProblem,
   type BotsProblem,
 } from "./client/bots-errors.ts";
-export { messageOutcome, sendWithAttachments, type MessageOutcome } from "./client/send-message.ts";
+export { sendWithAttachments, type MessageOutcome } from "./client/send-message.ts";
+export {
+  countKept,
+  createOutgoingMessages,
+  type OutgoingMessages,
+  type OutgoingStorage,
+} from "./client/outgoing-messages.ts";
 export {
   createUploadTray,
   isImage,

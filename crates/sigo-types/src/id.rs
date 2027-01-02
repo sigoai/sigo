@@ -265,6 +265,8 @@ define_ids! {
     /// A Bot conversation or an Outside conversation.
     ConversationId: 128, is_opaque;
     ConversationItemId: 128, is_opaque;
+    /// A note in the memory of a Bot. It stays the same when its words are corrected.
+    MemoryNoteId: 128, is_opaque;
     OperationId: 128, is_opaque;
     /// An image or a file that came with a message in a Bot's conversation. It names files too.
     AttachmentId: 64, is_slug;

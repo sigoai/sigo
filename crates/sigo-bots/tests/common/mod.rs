@@ -57,6 +57,12 @@ impl FakeActivity {
     }
 }
 
+impl FakeActivity {
+    pub(crate) fn leases(&self) -> usize {
+        self.active.load(Ordering::SeqCst)
+    }
+}
+
 impl ActivityPort for FakeActivity {
     fn acquire_lease(&self) -> ActivityLease {
         self.active.fetch_add(1, Ordering::SeqCst);
@@ -93,7 +99,7 @@ pub(crate) async fn open_state(
         saved,
     )
     .await;
-    Arc::new(BotsServiceState::open(config).await.unwrap())
+    Arc::new(Box::pin(BotsServiceState::open(config)).await.unwrap())
 }
 
 /// Like [`open_state`] for the test bench: with the core there, a Bot brain that the program
@@ -118,7 +124,30 @@ pub(crate) async fn open_state_with_brain(
     // `HOME` is a folder of the bench.
     .with_cli_session_folders(sigo_bots::CliSessionFolders::of_user());
     config.attempt_executor = None;
-    Arc::new(BotsServiceState::open(config).await.unwrap())
+    Arc::new(Box::pin(BotsServiceState::open(config)).await.unwrap())
+}
+
+/// Like [`open_state_with_brain`] with limits of the test's own for the processes that wait for a turn.
+pub(crate) async fn open_state_keeping(
+    state_dir: &Path,
+    activity: &FakeActivity,
+    executable: PathBuf,
+    keep: sigo_bots::KeepCliProcesses,
+) -> Arc<BotsServiceState> {
+    let config = config(
+        state_dir,
+        "env-bench",
+        Some("Bench Mac"),
+        activity,
+        None,
+        SavedSocket(None),
+    )
+    .await
+    .with_sigo_program(executable.with_file_name("sigo"))
+    .with_model_access(Arc::new(CliModelAccess { executable }))
+    .with_cli_session_folders(sigo_bots::CliSessionFolders::of_user())
+    .with_kept_cli_processes(keep);
+    Arc::new(Box::pin(BotsServiceState::open(config)).await.unwrap())
 }
 
 /// Like [`open_state_with_brain`] with Skills of the test's own.
@@ -140,7 +169,7 @@ pub(crate) async fn open_state_with_skills(
     .with_sigo_program(executable.with_file_name("sigo"))
     .with_model_access(Arc::new(CliModelAccess { executable }))
     .with_skills(skills);
-    Arc::new(BotsServiceState::open(config).await.unwrap())
+    Arc::new(Box::pin(BotsServiceState::open(config)).await.unwrap())
 }
 
 /// Like [`open_state_with_brain`] with a stand-in for what the Host daemon reads and types in the
@@ -168,7 +197,7 @@ pub(crate) async fn open_state_with_terminals(
     .with_attempt_terminals(terminals)
     .with_patience(patience);
     config.attempt_executor = None;
-    Arc::new(BotsServiceState::open(config).await.unwrap())
+    Arc::new(Box::pin(BotsServiceState::open(config)).await.unwrap())
 }
 
 /// Starts and stops nothing. A test that is not on the test bench must not reach the user's core.
@@ -344,7 +373,8 @@ pub(crate) fn clock() -> Arc<FakeClock> {
 }
 
 /// Resolves every Bot to one fake executable. A file `<executable>.version` beside it says which
-/// version was detected; without one it is the version that Sigo was probed with.
+/// version was detected; without one it is the version that Sigo was probed with. A file
+/// `<executable>.model` names another model than the one of the tests.
 pub(crate) struct CliModelAccess {
     pub executable: PathBuf,
 }
@@ -380,6 +410,8 @@ impl ModelAccessPort for CliModelAccess {
         } else {
             ("codex-app-server", "codex", "gpt-5-codex")
         };
+        let chosen = std::fs::read_to_string(self.executable.with_extension("model"));
+        let model_id = chosen.unwrap_or_else(|_| model_id.to_owned());
         let detected = std::fs::read_to_string(self.executable.with_extension("version"));
         let cli_version = detected.map_or([2, 1, 358], |v| serde_json::from_str(&v).unwrap());
         Box::pin(async move {
@@ -397,6 +429,7 @@ impl ModelAccessPort for CliModelAccess {
     fn report_cli_quota_exhausted<'a>(
         &'a self,
         _cli_kind: &'a str,
+        _model: Option<&'a sigo_types::id::ModelId>,
         _summary: &'a str,
         _resets_at: Option<UnixMs>,
         _affected_bot_ids: Vec<BotId>,
@@ -412,9 +445,36 @@ impl ModelAccessPort for CliModelAccess {
         Box::pin(async {})
     }
 
+    fn report_credential_limit<'a>(
+        &'a self,
+        _credential_id: &'a CredentialId,
+        _summary: &'a str,
+        _resets_at: Option<UnixMs>,
+        _affected_bot_ids: Vec<BotId>,
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
+
+    fn report_cli_signed_out<'a>(&'a self, _cli_kind: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
+
     fn refresh_host_runtimes(&self, _fresh: bool) -> BoxFuture<'_, ()> {
         Box::pin(async {})
     }
+}
+
+/// A Codex in `folder` whose turns are runs of the program text `turn`; `codex_app_server.py` says what
+/// it gets and writes.
+pub(crate) fn install_codex(folder: &Path, turn: &str) -> PathBuf {
+    let server = include_str!("../test_bench/codex_app_server.py");
+    for (name, text) in [("turn", turn), ("codex", server)] {
+        let program = folder.join(name);
+        std::fs::write(&program, text).unwrap();
+        let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+        std::fs::set_permissions(program, mode).unwrap();
+    }
+    folder.join("codex")
 }
 
 /// Serves the Bots service of `state` to a client in the same process.
@@ -496,6 +556,7 @@ impl ModelAccessPort for HttpModelAccess {
     fn report_cli_quota_exhausted<'a>(
         &'a self,
         _cli_kind: &'a str,
+        _model: Option<&'a sigo_types::id::ModelId>,
         _summary: &'a str,
         _resets_at: Option<UnixMs>,
         _affected_bot_ids: Vec<BotId>,
@@ -511,7 +572,53 @@ impl ModelAccessPort for HttpModelAccess {
         Box::pin(async move {})
     }
 
+    fn report_credential_limit<'a>(
+        &'a self,
+        _credential_id: &'a CredentialId,
+        _summary: &'a str,
+        _resets_at: Option<UnixMs>,
+        _affected_bot_ids: Vec<BotId>,
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
+
+    fn report_cli_signed_out<'a>(&'a self, _cli_kind: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
+
     fn refresh_host_runtimes(&self, _fresh: bool) -> BoxFuture<'_, ()> {
         Box::pin(async {})
     }
+}
+
+/// What the line about now said, in order, while two tools of Sigo ran in a turn.
+pub(crate) const TWO_STEPS: [&str; 4] = [
+    "Updating its memory",
+    "Thinking",
+    "Looking at its Tasks",
+    "Thinking",
+];
+
+/// What the line about now said in the turns until now, in order.
+pub(crate) fn said_steps(
+    events: &mut tokio::sync::broadcast::Receiver<sigo_bots::StreamEventEnvelope>,
+) -> Vec<String> {
+    let mut said = Vec::new();
+    while let Ok(event) = events.try_recv() {
+        let event: serde_json::Value = serde_json::from_str(&event.event_json).unwrap();
+        let part = &event["part"];
+        if event["kind"] != "part_completed" || part["kind"] != "status" {
+            continue;
+        }
+        assert!(
+            part["since"].is_i64() && part.get("toolName").is_none(),
+            "{part}"
+        );
+        match part["status"].as_str().unwrap() {
+            "tool" => said.push(part["step"].as_str().unwrap().to_owned()),
+            "thinking" => said.push("Thinking".to_owned()),
+            _ => {}
+        }
+    }
+    said
 }

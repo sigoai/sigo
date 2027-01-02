@@ -38,6 +38,10 @@ export type Page = Common &
         outside?: string | undefined;
         /** The question that waits for the owner. */
         decision?: string | undefined;
+        /** The Task of the Bot that Bot home shows. */
+        task?: string | undefined;
+        /** The place of a message in the conversation that the address names. */
+        message?: string | undefined;
         /** Opens the Connectors of the Bot. */
         connectors?: string | undefined;
       })
@@ -102,6 +106,8 @@ export const pageSchema: z.ZodType<Page> = z.discriminatedUnion("kind", [
     conversation: text.optional(),
     outside: text.optional(),
     decision: text.optional(),
+    task: text.optional(),
+    message: text.optional(),
     connectors: text.optional(),
   }),
   z.strictObject({ kind: z.literal("newBot"), ...computer }),
@@ -167,6 +173,8 @@ export function buildPageAddress(page: Page, defaultService?: string): string {
     if (page.conversation) query.set("conversation", page.conversation);
     if (page.outside) query.set("outside", page.outside);
     if (page.decision) query.set("decision", page.decision);
+    if (page.task) query.set("task", page.task);
+    if (page.message) query.set("message", page.message);
     if (page.connectors) query.set("connectors", page.connectors);
   }
   if ("comment" in page && page.comment) query.set("comment", page.comment);
@@ -240,6 +248,8 @@ const queryKeys = new Set([
   "conversation",
   "outside",
   "decision",
+  "task",
+  "message",
   "connectors",
 ]);
 

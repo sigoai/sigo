@@ -587,6 +587,25 @@ impl ModelAccessStore {
         Ok(out)
     }
 
+    pub(crate) async fn mark_cli_signed_out(
+        &self,
+        cli_kind: &str,
+        now_ms: i64,
+    ) -> Result<(), ModelStoreError> {
+        let cli_kind = cli_kind.to_owned();
+        Ok(self
+            .sqlite
+            .write_async(move |conn| {
+                conn.execute(
+                    "UPDATE model_host_runtimes SET status = 'sign_in_required', updated_at = ?2
+                     WHERE agent_id = ?1 AND status <> 'not_found'",
+                    params![cli_kind, now_ms],
+                )?;
+                Ok(())
+            })
+            .await?)
+    }
+
     pub(crate) async fn save_cli_detections(
         &self,
         agents: &[DetectedCliAgent],

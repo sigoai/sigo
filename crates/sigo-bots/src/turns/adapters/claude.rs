@@ -20,23 +20,114 @@ pub(super) const MINIMUM_ISOLATED_VERSION: Option<[u32; 3]> = None;
 /// Older ones do not know every argument of [`build_claude_args`].
 pub(super) const MINIMUM_SEEING_VERSION: Option<[u32; 3]> = Some([2, 1, 0]);
 
-pub(super) fn unexpected_tool(event: &Value, allowed: &HashSet<&str>) -> bool {
-    let unexpected = |block: &Value| match block["type"].as_str() {
-        Some("tool_use") => !block["name"]
-            .as_str()
-            .is_some_and(|name| allowed.iter().any(|tool| full_tool_name(tool) == name)),
-        Some("server_tool_use" | "mcp_tool_use") => true,
-        _ => false,
-    };
-    match event["type"].as_str() {
-        Some("stream_event") => event
-            .pointer("/event/content_block")
-            .is_some_and(unexpected),
-        Some("assistant") => event
-            .pointer("/message/content")
-            .and_then(Value::as_array)
-            .is_some_and(|blocks| blocks.iter().any(unexpected)),
-        _ => false,
+/// Claude Code says itself whether a call of a tool that Sigo did not give was refused, so the text
+/// before such a call can be shown (ADR-0032).
+pub(super) const SHOWS_TEXT_AS_WRITTEN: bool = true;
+
+/// What an event says about the tools that Sigo did not give to a turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ForeignTool {
+    Nothing,
+    /// The model wants one. Nothing ran yet, and Claude Code has to refuse it.
+    Wanted,
+    /// One ran, or nobody can tell.
+    Ran,
+}
+
+/// Follows the calls of tools that Sigo did not give, through one turn. A call is harmless only when
+/// Claude Code did not offer the tool, and then marked the result of this call as one without a target.
+/// Everything else counts as a call that ran: another mark, no mark, no result before the model goes on.
+#[derive(Default)]
+pub(super) struct ForeignCalls {
+    /// The tools that the program offers, once `init` said so.
+    offered: Option<HashSet<String>>,
+    /// Calls whose result is still to come.
+    open: HashSet<ToolCallId>,
+    settled: HashSet<ToolCallId>,
+}
+
+impl ForeignCalls {
+    /// Whether a call is left of which nobody knows what came of it.
+    pub(super) fn any_open(&self) -> bool {
+        !self.open.is_empty()
+    }
+
+    pub(super) fn observe(&mut self, event: &Value, allowed: &HashSet<&str>) -> ForeignTool {
+        let blocks: &[Value] = match event["type"].as_str() {
+            Some("system") if event["subtype"] == "init" => {
+                let tools = event["tools"].as_array();
+                let name = |tool: &Value| tool.as_str().map(ToOwned::to_owned);
+                self.offered = tools.map(|tools| tools.iter().filter_map(name).collect());
+                return ForeignTool::Nothing;
+            }
+            Some("user") => return self.take_results(event),
+            Some("result") if self.any_open() => return ForeignTool::Ran,
+            Some("stream_event") => {
+                if event.pointer("/event/type").and_then(Value::as_str) == Some("message_start")
+                    && self.any_open()
+                {
+                    return ForeignTool::Ran;
+                }
+                event
+                    .pointer("/event/content_block")
+                    .map_or(&[], std::slice::from_ref)
+            }
+            Some("assistant") => event
+                .pointer("/message/content")
+                .and_then(Value::as_array)
+                .map_or(&[], Vec::as_slice),
+            _ => &[],
+        };
+        let mut wanted = ForeignTool::Nothing;
+        for block in blocks {
+            let name = match block["type"].as_str() {
+                Some("tool_use") => block["name"].as_str(),
+                // These run at the provider.
+                Some("server_tool_use" | "mcp_tool_use") => return ForeignTool::Ran,
+                _ => continue,
+            };
+            if name.is_some_and(|name| allowed.iter().any(|tool| full_tool_name(tool) == name)) {
+                continue;
+            }
+            let id = block["id"].as_str().and_then(|id| id.parse().ok());
+            let (Some(name), Some(id), Some(offered)) = (name, id, &self.offered) else {
+                return ForeignTool::Ran;
+            };
+            if offered.contains(name) || event["parent_tool_use_id"].is_string() {
+                return ForeignTool::Ran;
+            }
+            // The stream and the whole message both tell of the call, and the result can come between.
+            if !self.settled.contains(&id) {
+                self.open.insert(id);
+            }
+            wanted = ForeignTool::Wanted;
+        }
+        wanted
+    }
+
+    fn take_results(&mut self, event: &Value) -> ForeignTool {
+        let content = event.pointer("/message/content").and_then(Value::as_array);
+        for result in content.into_iter().flatten() {
+            let Some(id) = result["tool_use_id"].as_str() else {
+                continue;
+            };
+            let Some(call) = self.open.take(id) else {
+                continue;
+            };
+            // Claude Code writes the mark beside the message. What a tool gives back is inside of it.
+            let marks = event["tool_result_meta"].as_array();
+            let refused = result["is_error"] == true
+                && marks.into_iter().flatten().any(|mark| {
+                    mark["id"] == id
+                        && mark["call_ended"] == "target_unavailable"
+                        && mark["permission_decision"].is_null()
+                });
+            if !refused {
+                return ForeignTool::Ran;
+            }
+            self.settled.insert(call);
+        }
+        ForeignTool::Nothing
     }
 }
 
@@ -56,6 +147,8 @@ pub(crate) fn build_claude_args(
         "stream-json".to_owned(),
         "--verbose".to_owned(),
         "--include-partial-messages".to_owned(),
+        // The only sign of when it takes up a message that came during a turn.
+        "--replay-user-messages".to_owned(),
         "--setting-sources".to_owned(),
         String::new(),
         "--disable-slash-commands".to_owned(),
@@ -77,7 +170,7 @@ pub(crate) fn build_claude_args(
     if let Some(cfg) = mcp_config_path {
         args.push("--mcp-config".to_owned());
         args.push(cfg.to_string_lossy().into_owned());
-        // Nobody can answer a permission prompt here. The bridge serves only the tools of this turn.
+        // Nobody can answer a permission prompt here. The bridge runs a tool only for its turn.
         args.push("--allowedTools".to_owned());
         args.push(format!("mcp__{MCP_SERVER_NAME}"));
     }
@@ -88,9 +181,9 @@ pub(crate) fn build_claude_args(
     args
 }
 
-/// The one line that Claude Code reads from stdin: a `stream-json` user message that holds the
-/// whole prompt, each picture where it came.
-pub(super) fn user_message(prompt: &Prompt) -> String {
+/// The line that Claude Code reads from stdin for a turn: a `stream-json` user message that holds the
+/// whole prompt, each picture where it came. Claude Code repeats it with `id` when it takes it up.
+pub(super) fn user_message(prompt: &Prompt, id: uuid::Uuid) -> String {
     let blocks = prompt.parts().iter().map(|part| match part {
         PromptPart::Text(text) => serde_json::json!({ "type": "text", "text": text }),
         PromptPart::Picture(picture) => HttpApi::AnthropicMessages.picture(picture),
@@ -98,15 +191,34 @@ pub(super) fn user_message(prompt: &Prompt) -> String {
     let content: Vec<Value> = blocks.collect();
     let message = serde_json::json!({
         "type": "user",
+        "uuid": id.to_string(),
         "message": { "role": "user", "content": content },
     });
     format!("{message}\n")
 }
 
-/// The environment of a turn, over what the owner's login shell sets.
+/// The ID of the user message that Claude Code takes up with this event.
+pub(super) fn taken_up(event: &Value) -> Option<uuid::Uuid> {
+    let is_replay = event["type"] == "user" && event["isReplay"] == true;
+    let id = event["uuid"].as_str().filter(|_| is_replay)?;
+    uuid::Uuid::try_parse(id).ok()
+}
+
+/// The line that makes Claude Code end the turn it works on and wait for the next one. It answers with
+/// a `control_response` for `id`.
+pub(super) fn interrupt(id: &str) -> String {
+    let request = serde_json::json!({
+        "type": "control_request",
+        "request_id": id,
+        "request": { "subtype": "interrupt" },
+    });
+    format!("{request}\n")
+}
+
+/// The environment of a process, over what the owner's login shell sets.
 pub(super) fn set_environment(command: &mut Command, directory: &Path) {
     // Claude Code writes each picture of a prompt to its folder for temporary files and leaves it
-    // there. This one goes with the turn.
+    // there. Sigo clears this one after each turn.
     command.env("CLAUDE_CODE_TMPDIR", directory);
     // Claude Code replaces `@path` in a prompt with that file, also without any tool. A prompt holds
     // the words of other people, so they could read files of this computer.
@@ -216,6 +328,8 @@ fn full_tool_name(tool: &str) -> String {
 #[derive(Default)]
 pub(crate) struct ClaudeStreamDecoder {
     active_message_id: Option<ProviderMessageId>,
+    /// The message that said something last.
+    said_by: Option<ProviderMessageId>,
     streamed_text: HashMap<(ProviderMessageId, usize), String>,
     complete_block_count: HashMap<ProviderMessageId, usize>,
     open_tools: HashSet<ToolCallId>,
@@ -247,11 +361,10 @@ impl ClaudeStreamDecoder {
             let block_type = block.get("type").and_then(Value::as_str)?;
             if block_type == "tool_use" {
                 let id = block.get("id").and_then(Value::as_str)?.parse().ok()?;
-                let name = block.get("name").and_then(Value::as_str)?.to_owned();
                 if !self.open_tools.insert(id) {
                     return None;
                 }
-                return Some(ProviderStreamEvent::ToolStarted { name });
+                return Some(ProviderStreamEvent::ToolStarted);
             }
             if block_type == "thinking" {
                 return Some(ProviderStreamEvent::Thinking);
@@ -291,7 +404,19 @@ impl ClaudeStreamDecoder {
             .entry((id.to_owned(), index))
             .or_default();
         entry.push_str(delta);
-        Some(ProviderStreamEvent::TextDelta(delta.to_owned()))
+        Some(self.say(msg_id, delta))
+    }
+
+    /// The model goes on in another message after it used a tool. The reader sees another paragraph.
+    fn say(&mut self, msg_id: Option<&ProviderMessageId>, text: &str) -> ProviderStreamEvent {
+        let goes_on = self.said_by.is_none() || self.said_by.as_ref() == msg_id;
+        self.said_by = msg_id.cloned().or_else(|| self.said_by.take());
+        let gap = if goes_on { "" } else { "\n\n" };
+        ProviderStreamEvent::TextDelta(format!("{gap}{text}"))
+    }
+
+    pub(super) fn begins_another_text(&mut self) {
+        self.said_by = None;
     }
 
     pub(crate) fn take_assistant(&mut self, envelope: &Value) -> Vec<ProviderStreamEvent> {
@@ -332,12 +457,9 @@ impl ClaudeStreamDecoder {
                 .as_ref()
                 .and_then(|id| self.streamed_text.remove(&(id.clone(), index)))
                 .unwrap_or_default();
-            if let Some(suffix) = text.strip_prefix(&prefix) {
-                if !suffix.is_empty() {
-                    out.push(ProviderStreamEvent::TextDelta(suffix.to_owned()));
-                }
-            } else if !text.is_empty() {
-                out.push(ProviderStreamEvent::TextDelta(text.to_owned()));
+            // What was streamed is on a screen already, so another version of it is not said again.
+            if let Some(suffix) = text.strip_prefix(&prefix).filter(|rest| !rest.is_empty()) {
+                out.push(self.say(msg_id.as_ref(), suffix));
             }
         }
         out
@@ -364,6 +486,10 @@ impl ClaudeStreamDecoder {
             }
         }
         out
+    }
+
+    pub(crate) fn has_open_tool(&self) -> bool {
+        !self.open_tools.is_empty()
     }
 
     pub(crate) fn finish_tools(&mut self) -> Vec<ProviderStreamEvent> {
@@ -429,12 +555,14 @@ mod tests {
     #[test]
     fn the_prompt_is_one_line_with_one_user_message() {
         let prompt = "<system>\nBe \"brief\".\n</system>\n\n[User]: \u{4f60}\u{597d}\n";
-        let line = user_message(&Prompt::from(prompt));
+        let id = uuid::Uuid::from_u128(7);
+        let line = user_message(&Prompt::from(prompt), id);
         assert_eq!(line.find('\n'), Some(line.len() - 1));
         assert_eq!(
             serde_json::from_str::<Value>(&line).unwrap(),
             serde_json::json!({
                 "type": "user",
+                "uuid": id.to_string(),
                 "message": { "role": "user", "content": [{ "type": "text", "text": prompt }] },
             })
         );

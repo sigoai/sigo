@@ -1,6 +1,6 @@
 //! Single-owner `TurnSupervisor` Actor owning the active-turn session table and the
 //! active-turn [`TaskTracker`] (ADR-0082 section 4).
-use sigo_types::id::{BotId, ConversationId, TurnId};
+use sigo_types::id::{BotId, ConversationId, ConversationItemId, TurnId};
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -14,6 +14,7 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::core::BotCore;
+use crate::turns::progress::UNREACHABLE;
 use crate::turns::provider::ProviderStreamEvent;
 
 type TurnViewMap = HashMap<ConversationId, ActiveTurnView>;
@@ -26,32 +27,53 @@ struct ActiveTurnView {
     turn_id: TurnId,
     started_at: i64,
     status: String,
-    tool_name: Option<String>,
+    /// What the Bot does now, in words. While there is one, it is what the line says.
+    step: Option<String>,
+    /// Since when the line says this.
+    since: i64,
     reply_text: String,
     reply_part_started: bool,
     activities: Vec<Value>,
+    /// The messages that the model took in since it wrote last.
+    seen: Vec<ConversationItemId>,
 }
 
 impl ActiveTurnView {
-    fn snapshot_json(&self) -> Value {
-        let mut parts: Vec<Value> = Vec::new();
-        let mut status_part = serde_json::json!({
+    fn seen_part(&self) -> Value {
+        serde_json::json!({ "kind": "seen", "id": "seen", "messageIds": self.seen })
+    }
+
+    fn status_part(&self) -> Value {
+        let (status, step) = match &self.step {
+            Some(step) => ("tool", Some(step)),
+            None => (self.status.as_str(), None),
+        };
+        let mut part = serde_json::json!({
             "kind": "status",
             "id": "status",
-            "status": self.status,
+            "status": status,
+            "since": self.since,
         });
-        if let Some(ref tool) = self.tool_name
-            && let Some(obj) = status_part.as_object_mut()
+        if let Some(step) = step
+            && let Some(fields) = part.as_object_mut()
         {
-            obj.insert("toolName".to_owned(), Value::String(tool.clone()));
+            fields.insert("step".to_owned(), Value::String(step.clone()));
         }
-        parts.push(status_part);
+        part
+    }
+
+    fn snapshot_json(&self) -> Value {
+        let mut parts: Vec<Value> = Vec::new();
+        parts.push(self.status_part());
         if !self.activities.is_empty() {
             parts.push(serde_json::json!({
                 "kind": "activity",
                 "id": "activity_live",
                 "entries": self.activities,
             }));
+        }
+        if !self.seen.is_empty() {
+            parts.push(self.seen_part());
         }
         if self.reply_part_started {
             parts.push(serde_json::json!({
@@ -89,6 +111,13 @@ pub(crate) struct TurnFinishSnapshot {
     pub done: CancellationToken,
 }
 
+enum StepChange {
+    Begin(String),
+    /// Other words for the step that runs, which began when it did.
+    Reword(String),
+    End,
+}
+
 enum TurnCommand {
     Register {
         kind: crate::ConversationKind,
@@ -108,6 +137,15 @@ enum TurnCommand {
         bot_id: BotId,
         turn_id: TurnId,
         event: ProviderStreamEvent,
+    },
+    ResetReply {
+        bot_id: BotId,
+        turn_id: TurnId,
+    },
+    Step {
+        bot_id: BotId,
+        turn_id: TurnId,
+        change: StepChange,
     },
     TakeFinished {
         bot_id: BotId,
@@ -240,6 +278,41 @@ impl TurnSupervisor {
                 bot_id: bot_id.to_owned(),
                 turn_id: turn_id.to_owned(),
                 event,
+            })
+            .await;
+    }
+
+    /// The reply begins again with nothing: its text is in the conversation now.
+    pub(crate) async fn reset_reply(&self, bot_id: &BotId, turn_id: &TurnId) {
+        let _ = self
+            .tx
+            .send(TurnCommand::ResetReply {
+                bot_id: bot_id.to_owned(),
+                turn_id: turn_id.to_owned(),
+            })
+            .await;
+    }
+
+    /// Says what the turn does until [`end_step`](Self::end_step).
+    pub(crate) async fn begin_step(&self, bot: &BotId, turn: &TurnId, words: String) {
+        self.change_step(bot, turn, StepChange::Begin(words)).await;
+    }
+
+    pub(crate) async fn reword_step(&self, bot: &BotId, turn: &TurnId, words: String) {
+        self.change_step(bot, turn, StepChange::Reword(words)).await;
+    }
+
+    pub(crate) async fn end_step(&self, bot: &BotId, turn: &TurnId) {
+        self.change_step(bot, turn, StepChange::End).await;
+    }
+
+    async fn change_step(&self, bot: &BotId, turn: &TurnId, change: StepChange) {
+        let _ = self
+            .tx
+            .send(TurnCommand::Step {
+                bot_id: bot.clone(),
+                turn_id: turn.clone(),
+                change,
             })
             .await;
     }
@@ -518,10 +591,12 @@ impl TurnSupervisorActor {
                             turn_id,
                             started_at,
                             status: "thinking".to_owned(),
-                            tool_name: None,
+                            step: None,
+                            since: self.core.now_ms(),
                             reply_text: String::new(),
                             reply_part_started: false,
                             activities: Vec::new(),
+                            seen: Vec::new(),
                         },
                         cancel_tx: cancel_tx.clone(),
                         done: CancellationToken::new(),
@@ -547,6 +622,14 @@ impl TurnSupervisorActor {
                     event,
                 } => {
                     self.apply_stream_event(&bot_id, &turn_id, event);
+                }
+                TurnCommand::ResetReply { bot_id, turn_id } => self.reset_reply(&bot_id, &turn_id),
+                TurnCommand::Step {
+                    bot_id,
+                    turn_id,
+                    change,
+                } => {
+                    self.change_step(&bot_id, &turn_id, change);
                 }
                 TurnCommand::TakeFinished {
                     bot_id,
@@ -645,6 +728,33 @@ impl TurnSupervisorActor {
         }
     }
 
+    fn reset_reply(&mut self, bot_id: &BotId, turn_id: &TurnId) {
+        let Some(state) = self.run_mut(bot_id, turn_id) else {
+            return;
+        };
+        if !state.view.reply_part_started {
+            return;
+        }
+        state.view.reply_text.clear();
+        let conversation_id = state.view.conversation_id.clone();
+        self.change_status(bot_id, turn_id, "thinking");
+        self.publish_view();
+        let rev = self.core.next_revision();
+        self.core.emit_event(
+            "part_reset",
+            rev,
+            Some(bot_id),
+            &serde_json::json!({
+                "kind": "part_reset",
+                "revision": rev,
+                "botId": bot_id,
+                "conversationId": conversation_id,
+                "turnId": turn_id,
+                "partId": "reply",
+            }),
+        );
+    }
+
     fn push_activity(&mut self, bot_id: &BotId, turn_id: &TurnId, entry: &Value) {
         let Some(state) = self.run_mut(bot_id, turn_id) else {
             return;
@@ -682,73 +792,66 @@ impl TurnSupervisorActor {
         else {
             return;
         };
+        if !matches!(
+            evt,
+            ProviderStreamEvent::Unreachable | ProviderStreamEvent::Seen(_)
+        ) {
+            self.reached(bot_id, turn_id);
+        }
         match evt {
-            ProviderStreamEvent::Thinking => {
-                let emit_status = {
-                    let Some(state) = self.run_mut(bot_id, turn_id) else {
-                        return;
-                    };
-                    if state.view.status == "thinking" {
-                        false
-                    } else {
-                        "thinking".clone_into(&mut state.view.status);
-                        state.view.tool_name = None;
-                        true
-                    }
+            ProviderStreamEvent::Seen(messages) => {
+                let Some(state) = self.run_mut(bot_id, turn_id) else {
+                    return;
                 };
-                if emit_status {
-                    self.publish_view();
-                    let rev = self.core.next_revision();
-                    self.core.emit_event(
-                        "part_completed",
-                        rev,
-                        Some(bot_id),
-                        &serde_json::json!({
-                            "kind": "part_completed",
-                            "revision": rev,
-                            "botId": bot_id,
-                            "conversationId": conversation_id,
-                            "turnId": turn_id,
-                            "part": { "kind": "status", "id": "status", "status": "thinking" },
-                        }),
-                    );
+                state.view.seen.extend(messages);
+                let part = state.view.seen_part();
+                self.publish_view();
+                let rev = self.core.next_revision();
+                self.core.emit_event(
+                    "part_completed",
+                    rev,
+                    Some(bot_id),
+                    &serde_json::json!({
+                        "kind": "part_completed",
+                        "revision": rev,
+                        "botId": bot_id,
+                        "conversationId": conversation_id,
+                        "turnId": turn_id,
+                        "part": part,
+                    }),
+                );
+            }
+            // Sigo says itself what a tool does, when it runs the call.
+            ProviderStreamEvent::ToolStarted | ProviderStreamEvent::ToolFinished => {}
+            ProviderStreamEvent::Unreachable => {
+                let run = self.run_mut(bot_id, turn_id);
+                // A call of a tool that still runs is what the Bot does now.
+                if run.is_some_and(|run| run.view.step.is_none()) {
+                    let words = StepChange::Begin(UNREACHABLE.to_owned());
+                    self.change_step(bot_id, turn_id, words);
                 }
+            }
+            ProviderStreamEvent::Thinking => {
+                self.change_status(bot_id, turn_id, "thinking");
             }
             ProviderStreamEvent::TextDelta(delta) => {
                 if delta.is_empty() {
                     return;
                 }
-                let (started_now, switch_writing, utf16_offset, started_at) = {
+                self.change_status(bot_id, turn_id, "writing");
+                let (started_now, utf16_offset, started_at) = {
                     let Some(state) = self.run_mut(bot_id, turn_id) else {
                         return;
                     };
-                    let switch = state.view.status != "writing" || state.view.tool_name.is_some();
-                    "writing".clone_into(&mut state.view.status);
-                    state.view.tool_name = None;
                     let started_now = !state.view.reply_part_started;
                     state.view.reply_part_started = true;
+                    state.view.seen.clear();
                     let offset = state.view.reply_text.encode_utf16().count();
                     state.view.reply_text.push_str(&delta);
-                    (started_now, switch, offset, state.view.started_at)
+                    (started_now, offset, state.view.started_at)
                 };
                 self.publish_view();
 
-                if switch_writing {
-                    let rev = self.core.next_revision();
-                    self.core.emit_event(
-                        "part_completed",
-                        rev,
-                        Some(bot_id),
-                        &serde_json::json!({
-                            "kind": "part_completed",
-                            "revision": rev,
-                            "botId": bot_id,
-                            "conversationId": conversation_id,
-                            "turnId": turn_id,
-                            "part": { "kind": "status", "id": "status", "status": "writing" },
-                        }),
-                    );
-                }
                 if started_now {
                     let rev = self.core.next_revision();
                     self.core.emit_event(
@@ -783,44 +886,73 @@ impl TurnSupervisorActor {
                     }),
                 );
             }
-            ProviderStreamEvent::ToolStarted { name } => {
-                let clean_name = name.trim_start_matches("mcp__sigo__").to_owned();
-                {
-                    let Some(state) = self.run_mut(bot_id, turn_id) else {
-                        return;
-                    };
-                    "tool".clone_into(&mut state.view.status);
-                    state.view.tool_name = Some(clean_name.clone());
-                }
-                self.publish_view();
-                let rev = self.core.next_revision();
-                self.core.emit_event(
-                    "part_completed",
-                    rev,
-                    Some(bot_id),
-                    &serde_json::json!({
-                        "kind": "part_completed",
-                        "revision": rev,
-                        "botId": bot_id,
-                        "conversationId": conversation_id,
-                        "turnId": turn_id,
-                        "part": {
-                            "kind": "status",
-                            "id": "status",
-                            "status": "tool",
-                            "toolName": clean_name,
-                        },
-                    }),
-                );
+        }
+    }
+
+    /// The driver of the model can tell of it a moment late, so a step that runs stays.
+    fn change_status(&mut self, bot_id: &BotId, turn_id: &TurnId, status: &str) {
+        let now = self.core.now_ms();
+        let Some(ActiveTurnState { view, .. }) = self.run_mut(bot_id, turn_id) else {
+            return;
+        };
+        if view.status == status {
+            return;
+        }
+        status.clone_into(&mut view.status);
+        if view.step.is_none() {
+            view.since = now;
+            self.show_status(bot_id, turn_id);
+        }
+    }
+
+    /// Takes away the words that the model cannot be reached.
+    fn reached(&mut self, bot_id: &BotId, turn_id: &TurnId) {
+        let run = self.run_mut(bot_id, turn_id);
+        if run.is_some_and(|run| run.view.step.as_deref() == Some(UNREACHABLE)) {
+            self.change_step(bot_id, turn_id, StepChange::End);
+        }
+    }
+
+    fn change_step(&mut self, bot_id: &BotId, turn_id: &TurnId, change: StepChange) {
+        let now = self.core.now_ms();
+        let Some(ActiveTurnState { view, .. }) = self.run_mut(bot_id, turn_id) else {
+            return;
+        };
+        match change {
+            StepChange::Begin(words) => {
+                view.step = Some(words);
+                view.since = now;
             }
-            ProviderStreamEvent::ToolFinished => {
-                if let Some(state) = self.run_mut(bot_id, turn_id) {
-                    state.view.tool_name = None;
-                    "thinking".clone_into(&mut state.view.status);
-                    self.publish_view();
-                }
+            StepChange::Reword(words) => view.step = Some(words),
+            StepChange::End => {
+                view.step = None;
+                "thinking".clone_into(&mut view.status);
+                view.since = now;
             }
         }
+        self.show_status(bot_id, turn_id);
+    }
+
+    fn show_status(&mut self, bot_id: &BotId, turn_id: &TurnId) {
+        self.publish_view();
+        let Some(ActiveTurnState { view, .. }) = self.run_mut(bot_id, turn_id) else {
+            return;
+        };
+        let (conversation_id, part) = (view.conversation_id.clone(), view.status_part());
+        let rev = self.core.next_revision();
+        self.core.emit_event(
+            "part_completed",
+            rev,
+            Some(bot_id),
+            &serde_json::json!({
+                "kind": "part_completed",
+                "revision": rev,
+                "botId": bot_id,
+                "conversationId": conversation_id,
+                "turnId": turn_id,
+                "part": part,
+            }),
+        );
     }
 }
 
@@ -856,6 +988,7 @@ mod tests {
             Arc::new(NoActivity),
             Arc::new(crate::attachments::ProgramPictures::new(None)),
             crate::cli_sessions::CliSessionFolders::default(),
+            crate::KeepCliProcesses::default(),
         );
         let supervisor = TurnSupervisor::new(core, &TaskTracker::new(), CancellationToken::new());
         let bot: BotId = "bot_1".parse().unwrap();

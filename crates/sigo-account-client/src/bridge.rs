@@ -8,7 +8,7 @@ use sigo_protocol::desktop_bridge::v1::{
     CarrierStreamOpened, CarrierStreamReset, CloseWebTab, ConnectorSignInReturned,
     CreatedPersonalAccessTokenResult, DensityPreference, DesktopUpdatePhase, FocusWebSurface,
     NativeToWeb, NavigateWebSurface, OwnerAccessActionResponse, PaletteSearchItemKind,
-    PaletteSearchRequest, RightPanelState, SensitiveAccountActionCompleted,
+    PaletteSearchRequest, RightPanelState, SendKeptMessages, SensitiveAccountActionCompleted,
     SensitiveAccountActionError, SensitiveAccountActionResponse, SensitiveActionErrorCode,
     SessionCleared, SyncDesktopUpdate, SyncPreferences, SyncShortcuts, ThemePreference,
     ToggleRightPanel, WebFocusState, WebToNative, native_to_web, owner_access_action_request,
@@ -151,6 +151,7 @@ pub(crate) async fn dispatch_bridge_frame(
             | web_to_native::Payload::ReportExplainerSummary(_)
             | web_to_native::Payload::ReportWaitingMentions(_)
             | web_to_native::Payload::ReportUnsyncedChanges(_)
+            | web_to_native::Payload::ReportKeptMessages(_)
             | web_to_native::Payload::RequestDesktopUpdate(_)
             | web_to_native::Payload::PaletteSearchResponse(_)
             | web_to_native::Payload::OpenLivePreview(_)
@@ -696,6 +697,11 @@ pub fn decode_bridge_incoming(frame: &[u8]) -> Result<BridgeIncoming, BridgeDeco
                 sync_stopped: report.sync_stopped,
             }
         }
+        Some(web_to_native::Payload::ReportKeptMessages(report)) => {
+            BridgeIncoming::ReportKeptMessages {
+                count: report.count,
+            }
+        }
         Some(web_to_native::Payload::RequestDesktopUpdate(_)) => {
             BridgeIncoming::RequestDesktopUpdate
         }
@@ -849,6 +855,12 @@ pub fn encode_bridge_outgoing(outgoing: &BridgeOutgoing) -> Vec<u8> {
             payload: Some(native_to_web::Payload::ToggleRightPanel(ToggleRightPanel {
                 tab_id: tab_id.to_string(),
             })),
+        },
+        BridgeOutgoing::SendKeptMessages => NativeToWeb {
+            request_id: String::new(),
+            payload: Some(native_to_web::Payload::SendKeptMessages(
+                SendKeptMessages {},
+            )),
         },
         BridgeOutgoing::SyncDesktopUpdate {
             phase,
@@ -1381,6 +1393,18 @@ mod tests {
                 changes: 3,
                 sync_stopped: true,
             }
+        );
+
+        let kept_bytes = WebToNative {
+            request_id: String::new(),
+            payload: Some(web_to_native::Payload::ReportKeptMessages(
+                sigo_protocol::desktop_bridge::v1::ReportKeptMessages { count: 2 },
+            )),
+        }
+        .encode_to_vec();
+        assert_eq!(
+            decode_bridge_incoming(&kept_bytes).unwrap(),
+            BridgeIncoming::ReportKeptMessages { count: 2 }
         );
 
         // Invalid: unread=true when available=false must fail closed.

@@ -39,8 +39,7 @@ impl SideMigrationData {
             let id: ConversationId = sigo_store::row_id(row, 0)?;
             let title_source = TitleSource::parse(&row.get::<_, String>(2)?)
                 .ok_or(rusqlite::Error::InvalidQuery)?;
-            let tainted = crate::turns::store::load_conversation_state_conn(conn, &id, "")?
-                .is_some_and(|state| state.context_tainted());
+            let tainted = crate::turns::store::context_tainted_conn(conn, &id)?;
             let items = crate::store::query_items_by_conversation(conn, &id)?;
             sides.push(Self {
                 title: row.get(1)?,

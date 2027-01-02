@@ -3,6 +3,8 @@
 
 #![cfg(unix)]
 
+#[path = "connector_drivers/codex_tools.rs"]
+mod codex_tools;
 mod common;
 #[path = "connector_drivers/concurrency.rs"]
 mod concurrency;
@@ -10,6 +12,8 @@ mod concurrency;
 mod proposal_files;
 #[path = "connector_drivers/proposal_starts.rs"]
 mod proposal_starts;
+#[path = "connector_drivers/summaries.rs"]
+mod summaries;
 mod test_bench;
 
 use std::collections::VecDeque;
@@ -37,7 +41,7 @@ use sigo_protocol::bots::v1::{
 use sigo_types::BoxFuture;
 use sigo_types::id::BotId;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -61,6 +65,19 @@ struct FakeConnectors {
 }
 
 impl ConnectorsPort for FakeConnectors {
+    fn called_service<'a>(
+        &'a self,
+        _connection: &'a sigo_types::id::ConnectionId,
+        tool: &'a str,
+    ) -> BoxFuture<'a, Option<sigo_connectors::CalledService>> {
+        Box::pin(async move {
+            Some(sigo_connectors::CalledService {
+                name: "Linear".to_owned(),
+                reads: Some(tool.starts_with("List")),
+            })
+        })
+    }
+
     fn describe_proposal_connections(&self) -> BoxFuture<'_, Result<String, ConnectorsError>> {
         Box::pin(async { Ok(String::new()) })
     }
@@ -253,6 +270,11 @@ impl Bench {
         .with_clock(Arc::<sigo_types::time::FakeClock>::clone(&clock))
         .with_model_access(brain)
         .with_connectors(port)
+        .with_kept_cli_processes(sigo_bots::KeepCliProcesses {
+            // A test that counts processes must not depend on the computer.
+            memory: Arc::new(|| sigo_platform::memory::MemoryPressure::Normal),
+            ..Default::default()
+        })
         .with_pictures(Arc::new(common::PicturesHere));
         let config = if let Some(program) = program {
             config.with_sigo_program(program)
@@ -273,6 +295,7 @@ impl Bench {
             .state
             .turns
             .send_message(SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: bench.bot_id.clone(),
                 bot_id: bench.bot_id.clone(),
                 text: "File the bug".to_owned(),
@@ -364,6 +387,32 @@ async fn eventually<T>(what: &str, mut probe: impl AsyncFnMut() -> Option<T>) ->
     }
 }
 
+async fn read_request(stream: &mut TcpStream) -> Value {
+    let mut received = Vec::new();
+    let mut chunk = vec![0u8; 8192];
+    loop {
+        let read = stream.read(&mut chunk).await.unwrap();
+        assert_ne!(read, 0, "the request ended early");
+        received.extend_from_slice(&chunk[..read]);
+        let Some(end) = received.windows(4).position(|w| w == b"\r\n\r\n") else {
+            continue;
+        };
+        if let Ok(body) = serde_json::from_slice::<Value>(&received[end + 4..]) {
+            return body;
+        }
+    }
+}
+
+async fn write_answer(stream: &mut TcpStream, status: u16, answer: &Value) {
+    let answer = answer.to_string();
+    let head = format!(
+        "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        answer.len()
+    );
+    stream.write_all(head.as_bytes()).await.unwrap();
+    stream.write_all(answer.as_bytes()).await.unwrap();
+}
+
 /// A model endpoint that gives `answers` in turn and keeps every request.
 async fn model_endpoint(answers: Vec<(u16, Value)>) -> (String, Arc<Mutex<Vec<Value>>>) {
     model_endpoint_with_stream(answers, None).await
@@ -390,19 +439,7 @@ async fn model_endpoint_gated(
     tokio::spawn(async move {
         while !answers.is_empty() || unfinished.is_some() {
             let (mut stream, _) = listener.accept().await.unwrap();
-            let mut received = Vec::new();
-            let mut chunk = [0u8; 8192];
-            let body = loop {
-                let read = stream.read(&mut chunk).await.unwrap();
-                assert_ne!(read, 0, "the request ended early");
-                received.extend_from_slice(&chunk[..read]);
-                let Some(end) = received.windows(4).position(|w| w == b"\r\n\r\n") else {
-                    continue;
-                };
-                if let Ok(body) = serde_json::from_slice::<Value>(&received[end + 4..]) {
-                    break body;
-                }
-            };
+            let body = read_request(&mut stream).await;
             kept.lock().unwrap().push(body);
             if let Some(release) = first_reply.take() {
                 release.notified().await;
@@ -451,13 +488,7 @@ async fn model_endpoint_gated(
                 }
                 *args = json!(text);
             }
-            let answer = answer.to_string();
-            let head = format!(
-                "HTTP/1.1 {status} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                answer.len()
-            );
-            stream.write_all(head.as_bytes()).await.unwrap();
-            stream.write_all(answer.as_bytes()).await.unwrap();
+            write_answer(&mut stream, status, &answer).await;
         }
     });
     (url, requests)
@@ -506,18 +537,27 @@ fn connector_tools(declared: &[Value]) -> Vec<[Value; 3]> {
 /// The names of all tools that a CLI gets over the MCP bridge.
 async fn tools_of_cli(program: &str) -> Vec<Value> {
     let root = Root::new();
-    let executable = root.0.join(program);
-    fs::write(
-        &executable,
+    let says = if program == "codex" {
+        r#"{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"Listed."}}}"#
+    } else {
+        r#"{"type":"result","session_id":"s","result":"Listed."}"#
+    };
+    let turn = format!(
         r#"#!/bin/sh
-input=$(cat)
+read -r _
 curl -sS -X POST "$SIGO_MCP_URL" -H "Authorization: Bearer $SIGO_MCP_TOKEN" \
-  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' > "$(dirname "$0")/tools"
-echo '{"type":"result","session_id":"s","result":"Listed."}'
-"#,
-    )
-    .unwrap();
-    fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+  -d '{{"jsonrpc":"2.0","id":1,"method":"tools/list"}}' > "$(dirname "$0")/tools"
+echo '{says}'
+"#
+    );
+    let executable = if program == "codex" {
+        common::install_codex(&root.0, &turn)
+    } else {
+        let executable = root.0.join(program);
+        fs::write(&executable, turn).unwrap();
+        fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+        executable
+    };
     let bench = Bench::start(&root.0, Arc::new(CliModelAccess { executable })).await;
     bench.says("Listed.").await;
     bench.state.shutdown();
@@ -874,6 +914,7 @@ async fn quoted_words_stay_untrusted_even_in_later_turns() {
         .state
         .turns
         .send_message(SendBotMessageRequest {
+            wanted_at: None,
             conversation_id: bench.bot_id.clone(),
             bot_id: bench.bot_id.clone(),
             operation_id: "op-followup".to_owned(),
@@ -1546,16 +1587,16 @@ async fn outside_refuses_unverified_clis_before_admission_but_owner_can_use_code
     use sigo_bots::{OutsideAccess, OutsideError};
     let root = Root::new();
     for cli in ["claude", "agy", "codex"] {
-        let executable = root.0.join(cli);
-        fs::write(
-            &executable,
+        // Only Codex is started here.
+        fs::write(root.0.join(cli), "").unwrap();
+        common::install_codex(
+            &root.0,
             r#"#!/bin/sh
 cat >/dev/null
-echo '{"type":"result","session_id":"s","result":"Owner reply."}'
+echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"Owner reply."}}}'
 "#,
-        )
-        .unwrap();
-        fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+        );
+        let executable = root.0.join(cli);
         let bench = Bench::create(&root.0, Arc::new(CliModelAccess { executable })).await;
         let port = bench.state.turns.owner_messages();
         let bot = bench.bot_id.parse().unwrap();
@@ -2353,10 +2394,18 @@ async fn long_conversation_keeps_an_early_owner_rule_and_recent_turn() {
     let bench = Bench::create(&root.0, Arc::new(HttpModelAccess { protocol, base_url })).await;
     let mut finished = bench.state.turns.owner_messages().subscribe();
     for i in 0..17 {
+        if i == 16 {
+            // It is made behind the turn before.
+            eventually("checkpoint", async || {
+                (bench.main().await.compacted_through_seq > 0).then_some(())
+            })
+            .await;
+        }
         bench
             .state
             .turns
             .send_message(SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: bench.bot_id.clone(),
                 bot_id: bench.bot_id.clone(),
                 text: if i == 0 {
@@ -2401,7 +2450,8 @@ async fn compaction_uses_half_the_reported_window_and_handles_provider_failures(
         let mut answers = vec![replies(protocol, "Saved."); 2];
         answers[0].1["usage"] = json!({"prompt_tokens":100,"context_window":200});
         answers[1].1["usage"] = json!({"prompt_tokens":101,"context_window":200});
-        answers.push((status, json!({"error":{"message":"Provider unavailable"}})));
+        let unavailable = (status, json!({"error":{"message":"Provider unavailable"}}));
+        answers.extend([unavailable.clone(), unavailable]);
         answers.push(replies(protocol, "Still here."));
         let (base_url, requests) = model_endpoint(answers).await;
         let bench = Bench::create(&root.0, Arc::new(HttpModelAccess { protocol, base_url })).await;
@@ -2420,6 +2470,7 @@ async fn compaction_uses_half_the_reported_window_and_handles_provider_failures(
                 .state
                 .turns
                 .send_message(SendBotMessageRequest {
+                    wanted_at: None,
                     conversation_id: bench.bot_id.clone(),
                     bot_id: bench.bot_id.clone(),
                     text: text.to_string(),
@@ -2432,6 +2483,14 @@ async fn compaction_uses_half_the_reported_window_and_handles_provider_failures(
                 .unwrap();
             if i < 2 {
                 finished.recv().await.unwrap();
+            }
+            if i == 1 {
+                // Behind the turn. A used up plan is not asked twice.
+                let tries = if status == 429 { 3 } else { 4 };
+                eventually("end of the summary", async || {
+                    (requests.lock().unwrap().len() == tries).then_some(())
+                })
+                .await;
             }
         }
         if status == 429 {
@@ -2460,16 +2519,18 @@ async fn compaction_uses_half_the_reported_window_and_handles_provider_failures(
         let requests = requests.lock().unwrap();
         assert!(requests[2].get("tools").is_none());
         if status == 429 {
-            assert_eq!(requests.len(), 3);
+            assert!(
+                requests[3].get("tools").is_some(),
+                "the next turn, not another try"
+            );
         } else {
             assert!(
-                requests[3]["messages"][0]["content"]
-                    .as_str()
-                    .unwrap()
+                requests[4]["messages"]
+                    .to_string()
                     .contains("Keep backups.")
             );
             assert!(
-                requests[3]["messages"]
+                requests[4]["messages"]
                     .to_string()
                     .contains("A recent message")
             );

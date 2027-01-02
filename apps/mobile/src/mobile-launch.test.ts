@@ -29,10 +29,10 @@ it("preserves the opaque decision from a linked service across a signed-out laun
   const href =
     "https://bots.example.org:8443/computers/01234567-89ab-cdef-0123-456789abcdef/bots/iris?decision=task%3At1%3Arequest%3AQ+%2B%26%23%2F%E9%9B%AA";
   expect(resolveMobileLaunch(href, false, undefined).destination).toEqual({
-    kind: "decision",
+    kind: "bot",
     origin: "https://bots.example.org:8443",
     ref: { environmentId: "01234567-89ab-cdef-0123-456789abcdef", botId: "iris" },
-    decision: "task:t1:request:Q +&#/雪",
+    place: { decision: "task:t1:request:Q +&#/雪" },
   });
   // The address may carry more (SIGO-1479), and nothing in it chooses another service.
   expect(

@@ -18,6 +18,7 @@ mod log;
 mod moved_pictures;
 mod moving;
 mod notices;
+mod recall;
 mod routines;
 mod slots;
 mod telegram_pictures;
@@ -287,7 +288,7 @@ impl Runtime {
         let plaintext = bundle.to_string();
         assert!(!plaintext.contains(TOKEN));
         assert!(!plaintext.contains("credential_envelope"));
-        assert_eq!(bundle["version"], 15);
+        assert_eq!(bundle["version"], 16);
         request
     }
 
@@ -651,6 +652,7 @@ impl ModelAccessPort for HttpModelAccess {
     fn report_cli_quota_exhausted<'a>(
         &'a self,
         _cli_kind: &'a str,
+        _model: Option<&'a sigo_types::id::ModelId>,
         _summary: &'a str,
         _resets_at: Option<UnixMs>,
         _affected_bot_ids: Vec<BotId>,
@@ -664,6 +666,20 @@ impl ModelAccessPort for HttpModelAccess {
         _status: &'a str,
     ) -> BoxFuture<'a, ()> {
         Box::pin(async move {})
+    }
+
+    fn report_credential_limit<'a>(
+        &'a self,
+        _credential_id: &'a CredentialId,
+        _summary: &'a str,
+        _resets_at: Option<UnixMs>,
+        _affected_bot_ids: Vec<BotId>,
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
+
+    fn report_cli_signed_out<'a>(&'a self, _cli_kind: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
     }
 
     fn refresh_host_runtimes(&self, _fresh: bool) -> BoxFuture<'_, ()> {
@@ -810,8 +826,16 @@ async fn brain_endpoint(
     let task = tokio::spawn(async move {
         loop {
             let (mut stream, received) = next_request(&listener).await;
+            let summarizes = received
+                .to_string()
+                .contains("Summarize conversation history");
             if let Some(sender) = &capture {
                 let _ = sender.send(received);
+            }
+            if summarizes {
+                let summary = json!({"summary": "They looked at pictures.", "constraints": []});
+                respond(&mut stream, &says(&summary.to_string())).await;
+                continue;
             }
             if request.is_none() {
                 if let Some(signal) = signal.take() {
@@ -1148,7 +1172,7 @@ async fn a_stopped_telegram_turn_stays_stopped_after_restart() {
 }
 
 #[tokio::test]
-async fn restart_during_a_mixed_turn_preserves_the_telegram_steer() {
+async fn a_restart_keeps_the_telegram_message_that_waited_for_a_turn() {
     let telegram = FakeTelegram::start().await;
     let dir = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
     let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
@@ -1158,6 +1182,7 @@ async fn restart_during_a_mixed_turn_preserves_the_telegram_steer() {
     let started = BotsServiceClient::new(runtime.rpc.clone())
         .send_bot_message(
             &SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: bot.clone(),
                 bot_id: bot.clone(),
                 text: "First message".into(),
@@ -1188,10 +1213,14 @@ async fn restart_during_a_mixed_turn_preserves_the_telegram_steer() {
         .filter(|i| i.kind == "user_message")
         .collect::<Vec<_>>();
     assert_eq!(users.len(), 2);
-    assert!(users.iter().all(|i| i.turn_id == started.turn_id));
-    assert!(items.iter().any(
-        |i| i.turn_id == started.turn_id && i.parts.iter().any(|p| p.text == "Hello from Ada.")
-    ));
+    assert_eq!(users[0].turn_id, started.turn_id);
+    let waited = &users[1].turn_id;
+    assert_ne!(*waited, started.turn_id);
+    assert!(
+        items
+            .iter()
+            .any(|i| i.turn_id == *waited && i.parts.iter().any(|p| p.text == "Hello from Ada."))
+    );
     runtime.stop().await;
     assert_eq!(
         telegram.sent().await,
@@ -1202,7 +1231,7 @@ async fn restart_during_a_mixed_turn_preserves_the_telegram_steer() {
 }
 
 #[tokio::test]
-async fn a_telegram_steer_replayed_before_its_receipt_routes_one_reply() {
+async fn a_telegram_message_during_a_turn_replayed_before_its_receipt_routes_one_reply() {
     let telegram = FakeTelegram::start().await;
     let dir = std::env::temp_dir().join(format!("sigo-chat-{}", Uuid::new_v4()));
     let clock = Arc::new(FakeClock::new(UnixMs(1_800_000_000_000)));
@@ -1217,6 +1246,7 @@ async fn a_telegram_steer_replayed_before_its_receipt_routes_one_reply() {
     let started = BotsServiceClient::new(runtime.rpc.clone())
         .send_bot_message(
             &SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: bot.clone(),
                 bot_id: bot.clone(),
                 text: "Hello from Sigo".into(),
@@ -1260,7 +1290,8 @@ async fn a_telegram_steer_replayed_before_its_receipt_routes_one_reply() {
         .collect();
     assert_eq!(users.len(), 2);
     assert_eq!(users[1].text, "Please add a greeting");
-    assert!(users.iter().all(|item| item.turn_id == started.turn_id));
+    assert_eq!(users[0].turn_id, started.turn_id);
+    assert_ne!(users[1].turn_id, started.turn_id);
     runtime.stop().await;
     assert_eq!(
         telegram.sent().await,

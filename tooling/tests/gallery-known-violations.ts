@@ -19,6 +19,14 @@ const light = ["light"] as const;
 
 export const KNOWN_VIOLATIONS: readonly KnownViolation[] = [
   {
+    entry: "bot-message",
+    rule: "color-contrast",
+    themes: both,
+    nodes: 2,
+    reason:
+      "A message that is edited steps back while its words stand in the field at full contrast (0277)",
+  },
+  {
     entry: "badge",
     rule: "color-contrast",
     themes: light,

@@ -1,3 +1,4 @@
+import { createOutgoingMessages } from "@sigo/bots/client";
 import { BOT_CONVERSATION_PROTOCOL_VERSION } from "@sigo/bots/contract";
 import {
   useBotConversationSubscription,
@@ -30,7 +31,7 @@ import { giveTextRoom, scrollTextTo } from "../../ui/testing/text-room.ts";
 import { BotChatComposer } from "./bot-chat-composer.tsx";
 import { BotLocalTaskCards } from "./bot-local-task-cards.tsx";
 import { LocalTaskView } from "./local-task-view.tsx";
-import { quietBottom } from "./testing/chat-bottom.ts";
+import { fieldWith, quietBottom } from "./testing/chat-bottom.ts";
 import { idleLivePreview } from "./testing/home-tasks.ts";
 import { iris } from "./testing/iris.ts";
 
@@ -156,6 +157,7 @@ function showCards(first: Answer, { onTask = false }: { readonly onTask?: boolea
     if (value instanceof Error) throw value;
     return value;
   };
+  const outgoing = createOutgoingMessages();
   const rpc = createFakeRpcClient(
     ({ method, input }) => {
       if (method === "ListLocalTasks") {
@@ -198,6 +200,7 @@ function showCards(first: Answer, { onTask = false }: { readonly onTask?: boolea
     environmentKey: "env",
     environmentId: "env",
     rpc,
+    outgoing: () => outgoing,
     snapshots: {
       readBots: () => Promise.reject(new Error("offline")),
       readConversation: () => Promise.reject(new Error("offline")),
@@ -238,6 +241,7 @@ function showCards(first: Answer, { onTask = false }: { readonly onTask?: boolea
             onCorrect={tasks.answer}
             computerName="Studio"
             offline={offline}
+            waitsFor={{ kind: "computer" }}
             livePreview={idleLivePreview}
             onBack={vi.fn()}
             onTell={vi.fn()}
@@ -253,8 +257,7 @@ function showCards(first: Answer, { onTask = false }: { readonly onTask?: boolea
           tasks={{ ...tasks, hasTerminal: ({ terminalId }) => terminalId !== "gone" }}
           canReadLive={!offline}
           block={offline ? "offline" : undefined}
-          draft={draft}
-          onDraftChange={setDraft}
+          waiting={fieldWith(draft, { onDraftChange: setDraft })}
           changesTo={changesTo}
           onChangesTo={setChangesTo}
           onSend={({ text }) => {

@@ -23,6 +23,8 @@ pub fn bot_route(bot_id: &BotId, environment_id: &EnvironmentId) -> String {
             conversation: None,
             outside: None,
             decision: None,
+            task: None,
+            message: None,
             connectors: None,
         })
     };
@@ -43,9 +45,10 @@ pub fn local_task_route(target: &LocalTaskTarget) -> String {
 }
 
 /// The New Bot dialog on a computer.
-pub(crate) fn new_bot_route(environment_id: &str) -> String {
+pub(crate) fn new_bot_route(environment_id: &EnvironmentId) -> String {
     route(
         environment_id
+            .as_str()
             .parse()
             .map(|environment_id| Page::NewBot { environment_id }),
     )

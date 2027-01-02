@@ -143,6 +143,17 @@ export function useBotConversationChanges(
       requireLiveBot(target, conversation);
       return deleteBotConversation(rpc, { botId, conversationId }, mutationSignal?.(25_000));
     },
+    // Who deletes the conversation takes back what was not sent to it, unless it stays after all.
+    onMutate(conversationId) {
+      const outgoing = target.outgoing(botId);
+      const canceled = outgoing.store
+        .getState()
+        .messages.filter((message) => message.conversationId === conversationId)
+        .map(({ operationId }) => operationId)
+        .filter(outgoing.cancel);
+      return () => canceled.forEach(outgoing.restore);
+    },
+    onError: (_error, _conversationId, restore) => restore?.(),
     onSuccess({ bot }, conversationId) {
       if (!current()) return;
       applyBotWrite(

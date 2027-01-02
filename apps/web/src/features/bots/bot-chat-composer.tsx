@@ -1,6 +1,18 @@
 import type { MessageOutcome } from "@sigo/bots/client";
-import { ARCHIVED_CONVERSATION_LINE, type BotMessageInput } from "@sigo/bots/contract";
-import { useBotReply, type BotAsk, type LocalTaskCard } from "@sigo/bots/headless";
+import {
+  ARCHIVED_CONVERSATION_LINE,
+  beforeItWaits,
+  limitBeforeItWaits,
+  MESSAGE_ACTIONS,
+  type BotMessageInput,
+  type MessageWait,
+} from "@sigo/bots/contract";
+import {
+  useBotReply,
+  type BotAsk,
+  type LocalTaskCard,
+  type WaitingMessagesView,
+} from "@sigo/bots/headless";
 import type { SkillSummary } from "@sigo/skills/contract";
 import {
   applySlashSkillSelection,
@@ -14,12 +26,14 @@ import { DropdownMenuItem, DropdownMenuLabel, MessageComposer } from "../../ui/i
 import { SlashSkillMenu } from "../skills/slash-skill-menu.tsx";
 import { BotChatTop, hasBotChatTop, type BotChatTopProps } from "./bot-chat-top.tsx";
 import { messageFieldImages } from "./bot-message-images.tsx";
+import { aboutEditing, INSTEAD_OF_OLD } from "./bot-waiting-field.tsx";
 import type { BotLocalTasks } from "./bots-api.ts";
+import { useKeepingDevice } from "./keeping-device.ts";
 import type { BotMessageImages } from "./use-message-images.ts";
 
 export interface BotChatComposerProps extends Omit<
   BotChatTopProps,
-  "ask" | "steps" | "keys" | "onAnswerTask" | "hasTerminal"
+  "ask" | "question" | "steps" | "keys" | "onAnswerTask" | "hasTerminal"
 > {
   readonly inputRef: RefObject<HTMLTextAreaElement | null>;
   readonly asks: readonly BotAsk[];
@@ -27,8 +41,12 @@ export interface BotChatComposerProps extends Omit<
   readonly skills: readonly SkillSummary[];
   readonly answering: boolean;
   readonly stopping: boolean;
-  readonly draft: string;
-  readonly onDraftChange: (value: string) => void;
+  /** What the field holds, and the messages that wait. */
+  readonly waiting: WaitingMessagesView;
+  /** Something waits already, and says itself for what. */
+  readonly waits: boolean;
+  /** What keeps the next message on this device while the computer is away. */
+  readonly waitsFor: MessageWait;
   /** The conversation is archived, and the next message in it brings it back to the list. */
   readonly archived?: boolean;
   /** The result whose `Request changes…` was pressed: the next words are for it. */
@@ -52,10 +70,11 @@ export function BotChatComposer({
   skills,
   answering,
   stopping,
-  draft,
-  onDraftChange,
+  waiting,
+  waits,
+  waitsFor,
   archived = false,
-  changesTo,
+  changesTo: resultToChange,
   onChangesTo,
   images,
   onSend,
@@ -64,7 +83,13 @@ export function BotChatComposer({
   ...top
 }: BotChatComposerProps) {
   const { bot, block, canReadLive, modelReadiness } = top;
-  const ask = block === "quota" || changesTo ? undefined : asks[0];
+  const { draft, onDraftChange, editing } = waiting;
+  const device = useKeepingDevice();
+  // A message that is changed has the field to itself.
+  const changesTo = editing ? undefined : resultToChange;
+  const ask = block === "quota" || changesTo || editing ? undefined : asks[0];
+  const question =
+    ask || top.proposal || top.claimedWebhookUrl || changesTo ? undefined : waiting.question;
   const { steps, answers, ticked, placeholder, send, answerTask } = useBotReply({
     ask,
     tasks,
@@ -76,15 +101,24 @@ export function BotChatComposer({
     onReplyCard,
     onAnswerCard: top.onAnswerCard,
   });
-  // An answer needs no model of the Bot; a message does.
-  const held =
-    !canReadLive ||
-    block === "quota" ||
-    block === "offline" ||
-    top.answerPending ||
-    (!answers &&
-      (block === "paused" || (modelReadiness !== undefined && modelReadiness.state !== "ready")));
-  const shown = { ...top, ask };
+  const away = !canReadLive || block === "quota" || block === "offline";
+  // Words wait on this device while the computer is away. An answer and a file need it. Without a model, or while the
+  // Bot is paused, a message waits on the computer.
+  const held = !editing && (away ? answers || images.some : top.answerPending);
+  // A limit ends by itself, so it is a line and no card (0277).
+  const limit = away ? undefined : limitBeforeItWaits(modelReadiness);
+  const shown = { ...top, ask, question, ...(limit && { modelReadiness: undefined }) };
+  // Once something waits, the line under it says so, and the time of the Cloud computer has a card.
+  const ahead = away && block !== "quota" && !editing && !answers && (!waits || images.some);
+  let note = archived ? ARCHIVED_CONVERSATION_LINE : undefined;
+  if (ahead)
+    note = beforeItWaits(waitsFor, {
+      computerName: top.computerName,
+      device,
+      files: images.some,
+    });
+  const limited = limit !== undefined && !waits && !editing && !answers;
+  if (limited) note = limit;
 
   return (
     // The session Chat's reading column (DeskBotChat board). What waits scrolls inside, so the field stays on the screen.
@@ -100,6 +134,7 @@ export function BotChatComposer({
         name={bot.name}
         top={
           !changesTo &&
+          !editing &&
           hasBotChatTop(shown) && (
             <BotChatTop
               {...shown}
@@ -111,28 +146,44 @@ export function BotChatComposer({
           )
         }
         about={
-          changesTo && {
-            text: `Changes to ${changesTo.task.title}`,
-            clear: "Do not request changes",
-            onClear: () => onChangesTo(undefined),
-          }
+          changesTo
+            ? {
+                text: `Changes to ${changesTo.task.title}`,
+                clear: "Do not request changes",
+                onClear: () => onChangesTo(undefined),
+              }
+            : aboutEditing(waiting)
         }
-        // There is no button that brings it back first (decision 0238).
-        note={archived ? ARCHIVED_CONVERSATION_LINE : undefined}
+        // There is no button that brings an archived conversation back first (decision 0238).
+        note={note}
+        noteAction={
+          ahead && block === "offline" && waitsFor.kind === "computer" && !images.some
+            ? { label: "Move to the cloud\u2026", run: top.onMoveToCloud }
+            : limited
+              ? { label: MESSAGE_ACTIONS.use_another_model, run: top.onOpenModelSettings }
+              : undefined
+        }
         ticked={ticked}
         actions={<BotSkillActions skills={skills} draft={draft} onDraftChange={onDraftChange} />}
         // What was written stays while it cannot be sent.
         sendDisabled={held}
         value={draft}
         onValueChange={onDraftChange}
-        {...(placeholder !== undefined && { placeholder })}
-        images={messageFieldImages(images, {
-          botName: bot.name,
-          online: canReadLive,
-          answers,
-          onChangeModel: top.onOpenModelSettings,
-        })}
+        placeholder={placeholder ?? (question && INSTEAD_OF_OLD)}
+        // What is in the tray stays there for the next message.
+        images={
+          editing
+            ? undefined
+            : messageFieldImages(images, {
+                botName: bot.name,
+                online: canReadLive,
+                answers,
+                onChangeModel: top.onOpenModelSettings,
+              })
+        }
         onSend={(text) => {
+          const how = { asked: question !== undefined, withFiles: images.some };
+          if (!answers && waiting.take(text, how)) return "waits";
           if (answers || !images.some) return send(text);
           void images.send(text, () => onDraftChange(""), onSend);
           return "waits";
@@ -148,7 +199,10 @@ export function BotSkillActions({
   skills,
   draft,
   onDraftChange,
-}: Pick<BotChatComposerProps, "skills" | "draft" | "onDraftChange">) {
+}: Pick<BotChatComposerProps, "skills"> & {
+  readonly draft: string;
+  readonly onDraftChange: (value: string) => void;
+}) {
   const enabledSkills = filterSlashSkills(skills, "");
   return (
     <>

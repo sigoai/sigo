@@ -6,6 +6,7 @@ import {
   nameBotConversation,
   openBotConversation,
   openBotConversations,
+  openBotPlace,
   showLocalTask,
 } from "./mobile-navigation-bots.ts";
 import {
@@ -344,6 +345,18 @@ describe("mobile-navigation", () => {
     const inList = openBotConversations(inMain);
     const inSide = openBotConversation(inList, { ref, conversation: "side_a" });
     const kinds = (state: typeof inMain) => state.stack.map(({ kind }) => kind);
+
+    it("opens the place that a link names over the Main conversation of its Bot", () => {
+      const side = openBotPlace(inList, { ref, place: { conversation: "side_a", message: 7 } });
+      expect(side.stack).toMatchObject([
+        { kind: "bot", key: inMain.stack[0]?.key },
+        { kind: "bot-conversation", conversation: "side_a", link: { message: 7 } },
+      ]);
+      const task = openBotPlace(side, { ref, place: { task: "task_1", message: 3 } });
+      expect(task.stack).toMatchObject([
+        { kind: "bot", key: inMain.stack[0]?.key, link: { task: "task_1", message: 3 } },
+      ]);
+    });
 
     it("goes back from a conversation to the list, to Main and to the Bots", () => {
       expect(kinds(inSide)).toEqual(["bot", "bot-conversations", "bot-conversation"]);

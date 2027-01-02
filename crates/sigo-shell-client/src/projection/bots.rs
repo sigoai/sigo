@@ -114,7 +114,7 @@ pub(super) fn project_sidebar_bots(
                 .iter()
                 .find(|(_, record)| record.meta.is_self)
                 // The Environment carrier resolves `local` to this computer until its ID is known.
-                .map_or("local", |(id, _)| id.as_str()),
+                .map_or(&EnvironmentId::from_static("local"), |(id, _)| id),
         ),
         mention_waiting: state.signed_in && state.mention_waiting,
         workspaces,

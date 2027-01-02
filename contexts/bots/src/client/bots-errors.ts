@@ -1,7 +1,7 @@
 import { DOMAIN_CODES, isDaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
 import { ZodError } from "zod";
 
-import { ATTACHMENT_OVER_SIZE, outOfSpace } from "../contract.ts";
+import { ATTACHMENT_OVER_SIZE, outOfSpace, type NotSentReason } from "../contract.ts";
 import { BotConversationError } from "./bot-conversation-protocol.ts";
 import type { UploadProblem } from "./upload-tray.ts";
 
@@ -53,7 +53,40 @@ export function attachmentTrouble(error: unknown, computerName: string): UploadP
   }
 }
 
+/** Why a change of the memory was not taken back. */
+export function memoryUndoProblem(error: unknown): string {
+  return isDaemonRpcError(error) && error.domainCode === DOMAIN_CODES.MEMORY_CHANGED_AGAIN
+    ? "This note was changed since. Nothing was undone."
+    : "Could not undo it. Memory is as it was. Try again.";
+}
+
 /** A message named an Attachment that waited for longer than a day, so it has to be uploaded again. */
 export function isAttachmentGone(error: unknown): boolean {
   return isDaemonRpcError(error) && error.domainCode === DOMAIN_CODES.ATTACHMENT_NOT_FOUND;
+}
+
+/** Why the computer refused a message. Undefined without its answer: then nobody knows yet whether it arrived. */
+export function notSentReason(error: unknown): NotSentReason | undefined {
+  if (!isDaemonRpcError(error)) return undefined;
+  switch (error.domainCode) {
+    case DOMAIN_CODES.BOT_PAUSED:
+      return "bot_paused";
+    case DOMAIN_CODES.MODEL_NOT_READY:
+      return "no_model";
+    case DOMAIN_CODES.ATTACHMENT_NOT_FOUND:
+      return "files_gone";
+    case DOMAIN_CODES.BOT_NOT_FOUND:
+      return "bot_gone";
+    case DOMAIN_CODES.BOT_CONVERSATION_NOT_FOUND:
+      return "conversation_gone";
+  }
+  switch (error.status) {
+    case StatusCode.UNAVAILABLE:
+    case StatusCode.DEADLINE_EXCEEDED:
+    case StatusCode.CANCELLED:
+    case StatusCode.UNSPECIFIED:
+      return undefined;
+    default:
+      return "refused";
+  }
 }

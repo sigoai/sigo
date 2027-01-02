@@ -19,7 +19,10 @@ use crate::attachments::{
 use crate::cli_sessions::{CliSessionFolders, CliSessions, Left, SessionsOfTurn};
 use crate::config::ActivityPort;
 use crate::files::BotFileStore;
+use crate::memory::BotMemory;
 use crate::store::{BotStore, BotsStore};
+use crate::turns::adapters::codex_server::CodexServers;
+use crate::turns::adapters::kept::{KeepCliProcesses, KeptSessions};
 use crate::turns::store::TurnStore;
 use crate::turns::{
     StreamEventEnvelope, bot_document_to_json, bot_item_to_json, bot_summary_to_json,
@@ -32,8 +35,11 @@ pub(crate) struct BotCore {
     pub bot_store: BotStore,
     pub turn_store: TurnStore,
     pub files: BotFileStore,
+    pub memory: BotMemory,
     pub attachments: Arc<Attachments>,
     pub cli_sessions: Arc<CliSessions>,
+    pub kept_sessions: Arc<KeptSessions>,
+    pub codex: Arc<CodexServers>,
     pub state_dir: PathBuf,
     pub clock: Arc<dyn Clock>,
     pub activity: Arc<dyn ActivityPort>,
@@ -55,14 +61,26 @@ impl BotCore {
         activity: Arc<dyn ActivityPort>,
         pictures: Arc<dyn PicturePort>,
         cli_session_folders: CliSessionFolders,
+        keep_cli_processes: KeepCliProcesses,
     ) -> Arc<Self> {
         let sqlite = store.sqlite().clone();
         let bot_store = store.inner().clone();
         let turn_store = TurnStore::new(sqlite.clone());
         let files = BotFileStore::new(state_dir.join("bots"));
-        let cli_sessions =
-            CliSessions::new(sqlite.clone(), cli_session_folders, Arc::clone(&clock));
+        let codex = Arc::new(CodexServers::new());
+        let kept_sessions = Arc::new(KeptSessions::new(
+            keep_cli_processes,
+            Arc::clone(&activity),
+            Arc::clone(&codex),
+        ));
+        let cli_sessions = CliSessions::new(
+            sqlite.clone(),
+            cli_session_folders,
+            Arc::clone(&clock),
+            Arc::clone(&kept_sessions),
+        );
         let attachments = Arc::new(Attachments::new(sqlite, files.clone(), pictures));
+        let memory = BotMemory::new(files.clone(), bot_store.clone());
         let (events_tx, _) = broadcast::channel(512);
         Arc::new(Self {
             environment_id,
@@ -71,8 +89,11 @@ impl BotCore {
             bot_store,
             turn_store,
             files,
+            memory,
             attachments,
             cli_sessions: Arc::new(cli_sessions),
+            kept_sessions,
+            codex,
             state_dir: state_dir.to_owned(),
             clock,
             activity,
@@ -164,13 +185,15 @@ impl BotCore {
         self.cli_sessions.sweep().await;
     }
 
-    /// `pictures` from before the messages of the turn were read.
+    /// `pictures` from before the messages of the turn were read. `goes_on` when the next turn of the
+    /// conversation goes on in the session of this one.
     pub(crate) fn sessions_of_turn(
         &self,
         conversation: &ConversationId,
         pictures: &PicturesSeen,
+        goes_on: bool,
     ) -> SessionsOfTurn {
-        SessionsOfTurn::new(&self.cli_sessions, conversation, pictures)
+        SessionsOfTurn::new(&self.cli_sessions, conversation, pictures, goes_on)
     }
 
     /// The owner removes an Attachment, see [`Attachments::remove`]. Also returns the CLIs that may

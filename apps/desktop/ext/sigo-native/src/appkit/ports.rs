@@ -101,6 +101,8 @@ pub(crate) trait WebPort: Send + Sync {
     fn zoom(&self, zoom: PageZoom) -> bool;
     fn focus(&self, demand: bool);
     fn dialog_visible(&self) -> bool;
+    /// The window has a place for the page now.
+    fn mounted(&self);
     fn unmounted(&self);
     fn blocked_bridge(&self, origin: &str);
     fn bridge_frame(&self, generation: u64, frame: String);

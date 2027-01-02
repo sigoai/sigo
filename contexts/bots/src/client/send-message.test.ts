@@ -1,14 +1,28 @@
-import { DaemonRpcError, DOMAIN_CODES, StatusCode } from "@sigo/daemon-protocol";
 import { expect, test, vi } from "vitest";
 
-import type { BotMessageInput } from "../contract.ts";
-import { messageOutcome, sendWithAttachments, type MessageOutcome } from "./send-message.ts";
+import type { BotAttachment, BotMessageInput } from "../contract.ts";
+import { sendWithAttachments, type MessageOutcome } from "./send-message.ts";
 import { createUploadTray } from "./upload-tray.ts";
+
+const attachment = (id: string): BotAttachment => ({
+  id,
+  name: "a.txt",
+  mediaType: "text/plain",
+  size: 1,
+  kind: { type: "file" },
+  bytes: { state: "kept" },
+  quoted: false,
+});
 
 function field() {
   const tray = createUploadTray<string>();
   let count = 0;
-  tray.connect({ upload: async () => ({ savedAs: `att_${String(++count)}` }) });
+  tray.connect({
+    upload: async () => {
+      const id = `att_${String(++count)}`;
+      return { savedAs: id, attachment: attachment(id) };
+    },
+  });
   const said: BotMessageInput[] = [];
   const onGoing = vi.fn();
   const send = (text: string, outcome: MessageOutcome) =>
@@ -23,37 +37,15 @@ function field() {
   return { tray, said, onGoing, send };
 }
 
-test("a message that went without an answer goes again as the same one", async () => {
-  const { tray, said, send } = field();
-  tray.add(["a"]);
-  await expect(send("Look", "not_sent")).resolves.toBe("not_sent");
-  expect(tray.items.getState()).toMatchObject([{ savedAs: "att_1", state: "saved" }]);
-  await expect(send("Look", "sent")).resolves.toBe("sent");
-  expect(said[1]).toEqual(said[0]);
-  expect(said[0]).toMatchObject({ text: "Look", attachmentIds: ["att_1"] });
-  expect(tray.items.getState()).toEqual([]);
-
-  // Other words are another message.
-  tray.add(["b"]);
-  await send("One", "not_sent");
-  await send("Two", "sent");
-  expect(said[3]?.operationId).not.toBe(said[2]?.operationId);
-});
-
 test("what the computer has lost is uploaded again for a new message", async () => {
   const { tray, said, send } = field();
   tray.add(["a"]);
   await send("Look", "attachments_gone");
   await send("Look", "sent");
-  expect(said.map(({ attachmentIds }) => attachmentIds)).toEqual([["att_1"], ["att_2"]]);
-  expect(said[1]?.operationId).not.toBe(said[0]?.operationId);
-});
-
-test("the same words alone can be meant twice", async () => {
-  const { said, send } = field();
-  await send("Yes", "not_sent");
-  await send("Yes", "sent");
-  expect(said).toEqual([{ text: "Yes" }, { text: "Yes" }]);
+  expect(said).toEqual([
+    { text: "Look", attachments: [attachment("att_1")] },
+    { text: "Look", attachments: [attachment("att_2")] },
+  ]);
 });
 
 test("without a computer nothing goes, and the field stays", async () => {
@@ -64,15 +56,4 @@ test("without a computer nothing goes, and the field stays", async () => {
   expect(onGoing).not.toHaveBeenCalled();
   expect(said).toEqual([]);
   expect(tray.items.getState()).toHaveLength(1);
-});
-
-test("only a computer that says so has lost what was uploaded", async () => {
-  const onFailed = vi.fn();
-  await expect(messageOutcome(Promise.resolve(), onFailed)).resolves.toBe("sent");
-  expect(onFailed).not.toHaveBeenCalled();
-  const lost = new Error("The connection was cut.");
-  await expect(messageOutcome(Promise.reject(lost), onFailed)).resolves.toBe("not_sent");
-  expect(onFailed).toHaveBeenCalledExactlyOnceWith(lost);
-  const gone = new DaemonRpcError(StatusCode.NOT_FOUND, DOMAIN_CODES.ATTACHMENT_NOT_FOUND, "Gone");
-  await expect(messageOutcome(Promise.reject(gone), onFailed)).resolves.toBe("attachments_gone");
 });

@@ -1,27 +1,33 @@
 #!/usr/bin/env python3
 """Every agent program on the PATH of the test bench (`mod.rs` beside this file).
 
-As `claude` it is the fake agent: an interactive Claude Code that follows a script. As `codex exec` and `claude --print`
-it is the fake Bot brain: one call that answers with a script. Like the real ones, a brain knows only the tools of the
-MCP server that its command line names, and is refused every tool that was not allowed there. Under any other name, and without a script, it refuses.
+As `claude` it is the fake agent: an interactive Claude Code that follows a script. As `codex app-server` and
+`claude --print` it is the fake Bot brain: each turn answers with a script. `claude --print` takes one for each line of
+its input until that ends, and `codex app-server` those of all its threads (`codex_app_server.py`). Like the real ones, a brain knows only the tools of the
+MCP server that its command line or its thread names, and is refused every tool that was not allowed there. Under any other name, and without a script, it refuses.
 """
 
 import base64
 import codecs
 import datetime
+import glob
 import http.client
 import json
 import os
+import queue
 import re
 import select
 import signal
 import subprocess
 import sys
 import termios
+import threading
 import time
 import tty
 import urllib.parse
 import uuid
+
+import codex_app_server
 
 NAME = os.path.basename(__file__)
 BENCH = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -55,8 +61,10 @@ def claim(folder, fits):
     return None
 
 
-def wait_for(path):
+def wait_for(path, stopped=lambda: False):
     while not os.path.exists(path):
+        if stopped():
+            return
         time.sleep(0.02)
     os.remove(path)
 
@@ -393,15 +401,34 @@ def brain(client):
     base, script = claimed
     log = Log(base)
     log("prompted", prompt=prompt, **client.given)
+    client.offers = script.get("offers", [])
     client.starts()
     for step in script["steps"]:
+        if client.stopped():
+            break
         if step["do"] == "call":
             arguments = {name: from_prompt(prompt, value) for name, value in step["arguments"].items()}
             log("called", tool=step["tool"], arguments=arguments, reply=client.call(step["tool"], arguments))
         elif step["do"] == "fail":
-            sys.exit("the model is overloaded")
+            return client.fails(step.get("why", "the model is overloaded"), step.get("info", "serverOverloaded"))
+        elif step["do"] == "die":
+            os._exit(1)
         elif step["do"] == "hang":
-            wait_for(base + ".wake")
+            wait_for(base + ".wake", client.stopped)
+        elif step["do"] == "run_command":
+            client.runs_command()
+        elif step["do"] == "fill":
+            client.fills(step["input"], step["window"])
+        elif step["do"] == "write":
+            client.writes(step["text"])
+        elif step["do"] == "reconnect":
+            client.turn.reconnects()
+        elif step["do"] == "lose_network":
+            client.loses_network()
+        elif step["do"] == "foreign":
+            client.calls_foreign(step["tool"], step["ends"])
+        elif step["do"] == "work":
+            client.works(log, **{name: value for name, value in step.items() if name != "do"})
         else:
             client.says(step["text"])
     client.ends()
@@ -409,7 +436,8 @@ def brain(client):
 
 
 def emit(**event):
-    print(json.dumps(event), flush=True)
+    sys.stdout.write(json.dumps(event) + "\n")  # One write, because two threads use it.
+    sys.stdout.flush()
 
 
 def keep_session(path, given):
@@ -421,52 +449,137 @@ def keep_session(path, given):
 
 
 class CodexBrain:
-    """`codex exec`. It learns of a server by `-c mcp_servers.<name>.<key>=<TOML>`."""
+    """One turn of a thread of `codex app-server`."""
 
-    def __init__(self):
-        if ("--disable", "view_image") not in zip(sys.argv, sys.argv[1:]):
-            refuse("the model could open any picture of this computer")
-        self.resumes = sys.argv[-2] if sys.argv[2] == "resume" else None
-        self.server = {}
-        for flag, value in zip(sys.argv, sys.argv[1:]):
-            key, _, value = value.partition("=")
-            if flag == "-c" and key.startswith("mcp_servers.sigo."):
-                self.server[key.removeprefix("mcp_servers.sigo.")] = json.loads(value)
+    def __init__(self, turn):
+        self.turn, self.thread = turn, turn.thread
+        self.resumes = self.thread.id if turn.went_on() else None
+        self.given = {
+            "content": [self.block(one) for one in turn.input],
+            "resumes": self.resumes,
+            "pid": os.getpid(),
+            "turn": self.thread.turns,
+            "thread": self.thread.id,
+        }
+        self.takes_while_it_writes = None
+
+    @staticmethod
+    def block(one):
+        """As `ClaudeBrain` logs it."""
+        if one["type"] != "image":
+            return one
+        kind, _, data = one["url"].partition(";base64,")
+        if not kind.startswith("data:image/"):
+            refuse("the picture is not in the input: " + one["url"][:100])
+        return {"type": "image", "source": {"data": data}}
 
     def prompt(self):
-        """The log gets what Codex sends: each picture after a label with its name, and then the text."""
-        text, content = sys.stdin.read(), []
-        for argument in sys.argv:
-            if argument.startswith("--image="):
-                name = argument.removeprefix("--image=")
-                if "/" in name or "," in name:
-                    refuse("the picture must be named in the directory of the turn: " + name)
-                with open(name, "rb") as file:
-                    data = base64.b64encode(file.read()).decode()
-                content += [{"type": "text", "text": f'<image path="{name}">'}, {"source": {"data": data}}]
-        content.append({"type": "text", "text": text})
-        self.given = {"content": content, "resumes": self.resumes, "directory": os.getcwd()}
-        return text
+        return self.turn.prompt()
 
     def starts(self):
-        session = self.resumes or str(uuid.uuid4())
-        if "--ephemeral" not in sys.argv:
-            keep_session(f"~/.codex/sessions/2026/12/30/rollout-2026-12-30T01-02-03-{session}.jsonl", self.given)
-        emit(type="thread.started", thread_id=session)
+        if not self.thread.params.get("ephemeral"):
+            keep_session(session_file(self.thread.id), self.given)
 
-    def call(self, name, arguments):
-        if "url" not in self.server:
+    def call(self, name, arguments, while_it_runs=lambda: None):
+        if not self.thread.bridge:
             return {"error": f"unknown tool {name}"}
         # Without a person nobody can approve a call.
-        if self.server.get("default_tools_approval_mode") != "approve":
+        if self.thread.bridge.get("default_tools_approval_mode") != "approve":
             return {"error": "user cancelled MCP tool call"}
-        return call_tool(self.server["url"], os.environ[self.server["bearer_token_env_var"]], name, arguments)
+        self.turn.wrote()
+        item = {"type": "mcpToolCall", "server": "sigo", "tool": name}
+        self.turn.emit("item/started", item=item)
+        while_it_runs()
+        answer = call_tool(self.thread.bridge["url"], self.thread.token(), name, arguments)
+        self.turn.emit("item/completed", item=item)
+        return answer
+
+    def works(self, log, tool, arguments, messages, takes):
+        """Calls a tool that runs until `messages` came. Codex takes them with its result (`now`), or when it writes
+        already (`later`), and then it cuts off what it wrote."""
+        assert takes in ("now", "later")
+
+        def waits():
+            log("works", tool=tool)
+            while len(self.turn.late) < messages and not self.stopped():
+                time.sleep(0.02)
+
+        log("called", tool=tool, arguments=arguments, reply=self.call(tool, arguments, waits))
+        self.takes_while_it_writes = log if takes == "later" else None
+        if takes == "now":
+            self.takes_late(log)
+
+    def takes_late(self, log):
+        for text in self.turn.takes_late():
+            log("joined", text=text)
+
+    def stopped(self):
+        return self.turn.stop.is_set()
+
+    def writes(self, text):
+        self.turn.writes(text)
+        log, self.takes_while_it_writes = self.takes_while_it_writes, None
+        if log:
+            self.takes_late(log)
+
+    def calls_foreign(self, tool, ends):
+        """Codex reports only what ran. What it refused is no item."""
+        self.turn.wrote()
+        if ends == "ran":
+            item = {"type": tool, "id": str(uuid.uuid4())}
+            self.turn.emit("item/started", item=item)
+            self.turn.emit("item/completed", item=item)
 
     def says(self, text):
-        emit(type="item.completed", item={"type": "agent_message", "text": text})
+        self.turn.says(text)
+
+    def runs_command(self):
+        """What Codex can only do with a tool that is not of Sigo."""
+        self.turn.emit("item/started", item={"type": "commandExecution"})
+
+    def fills(self, tokens, window):
+        self.turn.usage = {"last": {"inputTokens": tokens}, "modelContextWindow": window}
+
+    def loses_network(self):
+        """As Codex 0.180.0 reports it. It never gives up."""
+        kind = {"responseStreamDisconnected": {"httpStatusCode": None}}
+        for _ in range(2):
+            lost = {"message": "Reconnecting... waiting for network", "codexErrorInfo": kind}
+            self.turn.emit("error", error=lost, willRetry=True)
+
+    def fails(self, why, info):
+        self.turn.ends("failed", {"message": why, "codexErrorInfo": info})
 
     def ends(self):
-        emit(type="turn.completed", usage={"input_tokens": 1, "output_tokens": 1})
+        self.turn.ends()
+
+
+def session_file(thread):
+    return f"~/.codex/sessions/2026/12/30/rollout-2026-12-30T01-02-03-{thread}.jsonl"
+
+
+def opens_thread(thread):
+    holds("thread")
+    if thread.resumed and not os.path.exists(os.path.expanduser(session_file(thread.id))):
+        return f"no rollout found for thread id {thread.id}"
+    with open(os.path.join(BENCH, "codex-threads"), "a") as log:
+        log.write(("resumed " if thread.resumed else "new ") + thread.id + "\n")
+
+
+def holds(what):
+    """Codex answers nothing while the test holds it."""
+    hold = os.path.join(BENCH, "codex-holds-" + what)
+    if os.path.exists(hold):
+        open(hold + ".asked", "w").close()
+    while os.path.exists(hold):
+        time.sleep(0.02)
+
+
+def play_codex(turn):
+    try:
+        brain(CodexBrain(turn))
+    except SystemExit:
+        os._exit(1)
 
 
 class ClaudeBrain:
@@ -482,8 +595,18 @@ class ClaudeBrain:
         self.input_format = flags.get("--input-format", "text")
         self.allowed = flags.get("--allowedTools", "").split(",")
         self.resumes = flags.get("--resume")
+        self.model = flags.get("--model")
         self.session = self.resumes or str(uuid.uuid4())
-        self.server, self.tools, self.denials, self.said = None, [], [], []
+        folders = os.path.expanduser("~/.claude/projects/*/")
+        if self.resumes and not glob.glob(folders + self.session + ".jsonl"):
+            sys.exit("No conversation found with session ID: " + self.session)
+        self.turns, self.lines, self.stop = 0, queue.Queue(), None
+        self.usage = None
+        with open(os.path.join(BENCH, "started"), "a") as log:
+            log.write(f"{os.getpid()}\n")
+        self.replays, self.leaves = "--replay-user-messages" in sys.argv, False
+        threading.Thread(target=self.listen, daemon=True).start()
+        self.server, self.tools = None, []
         if "--mcp-config" in flags:
             with open(flags["--mcp-config"]) as file:
                 server = json.load(file)["mcpServers"]["sigo"]
@@ -499,14 +622,34 @@ class ClaudeBrain:
                 pass
         self.tools = [tool for tool in self.tools if not self.named(tool, denied)]
 
+    def listen(self):
+        """An interrupt is confirmed at any time. Like the real one, it ends only a turn that was taken up."""
+        for line in sys.stdin:
+            if '"control_request"' in line:
+                request = json.loads(line)
+                assert request["request"] == {"subtype": "interrupt"}
+                emit(type="control_response", response={"subtype": "success", "request_id": request["request_id"]})
+                if self.stop:
+                    self.stop.set()
+            else:
+                self.lines.put(line)
+        self.lines.put(None)
+
+    def stopped(self):
+        return self.stop.is_set()
+
     @staticmethod
     def named(tool, rules):
         return tool in rules or "mcp__sigo" in rules
 
     def prompt(self):
-        """The texts of the one user message on stdin, joined. The log gets its blocks with the pictures. Anything
+        """The texts of the next user message on stdin, joined. The log gets its blocks with the pictures. Anything
         else is refused, also a blank text, which the model API does not take."""
-        sent = sys.stdin.read()
+        return self.reads(self.lines.get())
+
+    def reads(self, sent):
+        if sent is None:
+            sys.exit(0)
         if self.input_format != "stream-json":
             refuse("the prompt must come as stream-json, not " + self.input_format)
         try:
@@ -524,18 +667,56 @@ class ClaudeBrain:
             is_user = False
         if not is_user:
             refuse("stdin is not one user message with texts and pictures: " + sent[-2000:])
-        self.given = {"content": content, "resumes": self.resumes}
+        self.line = event
+        if self.stop:
+            return "".join(texts)  # It joins the turn that runs.
+        self.turns += 1
+        resumes = self.resumes if self.turns == 1 else self.session
+        self.given = {"content": content, "resumes": resumes, "pid": os.getpid(), "turn": self.turns}
+        self.given.update(directory=os.getcwd(), left=os.listdir())
+        self.given.update(model=self.model)
+        for number, source in enumerate(pictures):
+            with open(os.path.join(os.environ["CLAUDE_CODE_TMPDIR"], f"{number}.png"), "wb") as file:
+                file.write(base64.b64decode(source["data"]))
         return "".join(texts)
 
     def starts(self):
+        self.denials, self.said, self.stop, self.writing = [], [], threading.Event(), None
         servers = [{"name": "sigo", "status": "connected"}] if self.server else []
-        facts = {"mcp_servers": servers, "tools": self.tools, "permissionMode": "default"}
+        facts = {"mcp_servers": servers, "tools": self.tools + self.offers, "permissionMode": "default"}
         # A folder for each directory it was started in, so a session that goes on has more than one file.
         folder = re.sub("[^A-Za-z0-9]", "-", os.getcwd())
         keep_session(f"~/.claude/projects/{folder}/{self.session}.jsonl", self.given)
         emit(type="system", subtype="init", session_id=self.session, **facts)
+        self.replay()
+
+    def replay(self):
+        """What the real one sends when it takes a message up."""
+        if self.replays:
+            emit(**self.line, session_id=self.session, isReplay=True)
+
+    def works(self, log, tool, arguments, messages, takes):
+        """Calls a tool that runs until `messages` came. The real one reads them between the result of the tool and the
+        next request (`now`). When they come too late for that, they are its next turn (`later`). `never` is a program
+        that ends after its answer without a word about them."""
+        self.wrote()
+        use, name = "toolu_" + uuid.uuid4().hex, "mcp__sigo__" + tool
+        block = {"type": "tool_use", "id": use, "name": name}
+        start = {"type": "content_block_start", "index": 0, "content_block": block}
+        emit(type="stream_event", session_id=self.session, event=start)
+        log("works", tool=tool)
+        while self.lines.qsize() < messages and not self.stopped():
+            time.sleep(0.02)
+        log("called", tool=tool, arguments=arguments, reply=self.call(tool, arguments))
+        result = {"type": "tool_result", "tool_use_id": use, "content": "done"}
+        emit(type="user", session_id=self.session, message={"role": "user", "content": [result]})
+        self.leaves = takes == "never"
+        while takes == "now" and not self.lines.empty():
+            log("joined", text=self.reads(self.lines.get()))
+            self.replay()
 
     def call(self, name, arguments):
+        self.wrote()
         tool = "mcp__sigo__" + name
         if tool not in self.tools:
             return {"error": f"No such tool available: {tool}"}
@@ -544,14 +725,84 @@ class ClaudeBrain:
             return {"error": f"Claude requested permissions to use {tool}, but you haven't granted it yet."}
         return call_tool(*self.server, name, arguments)
 
+    def fills(self, tokens, window):
+        self.usage = tokens, window
+
+    def streams(self, **event):
+        emit(type="stream_event", session_id=self.session, parent_tool_use_id=None, event=event)
+
+    def whole(self, message, *blocks):
+        message = {"id": message, "role": "assistant", "content": blocks}
+        if self.usage:
+            message["usage"] = {"input_tokens": 1, "cache_read_input_tokens": self.usage[0] - 1}
+        emit(type="assistant", session_id=self.session, parent_tool_use_id=None, message=message)
+
+    def writes(self, text):
+        """More of an answer, as the model streams it. One message, until it calls a tool or says something else."""
+        if not self.writing:
+            self.writing = {"id": "msg_" + uuid.uuid4().hex, "text": ""}
+            self.streams(type="message_start", message={"id": self.writing["id"]})
+        self.writing["text"] += text
+        self.streams(type="content_block_delta", index=0, delta={"type": "text_delta", "text": text})
+
+    def wrote(self):
+        """The ID of the message that was written, which is now whole."""
+        written, self.writing = self.writing, None
+        if written:
+            self.said.append(written["text"])
+            self.whole(written["id"], {"type": "text", "text": written["text"]})
+        return written["id"] if written else "msg_" + uuid.uuid4().hex
+
+    def calls_foreign(self, tool, ends):
+        """A call of a tool that Sigo did not give, and how it ended, as Claude Code 2.1.358 reports it."""
+        call = {"type": "tool_use", "id": "toolu_" + uuid.uuid4().hex, "name": tool, "input": {}}
+        message = self.wrote()
+        self.streams(type="content_block_start", index=1, content_block=call)
+        self.whole(message, call)
+        refusal = f"<tool_use_error>Error: No such tool available: {tool}</tool_use_error>"
+        accepted = {"permission_decision": {"decision": "accept", "source": "config", "reason_type": "rule"}}
+        content, meta = {
+            "refused": (refusal, {"call_ended": "target_unavailable"}),
+            "ran": ("hi", accepted),
+            "failed": ("Exit code 1", accepted),
+            "refusal without its mark": (refusal, None),
+            "untold": (None, None),
+        }[ends]
+        if content:
+            result = {"type": "tool_result", "tool_use_id": call["id"], "content": content, "is_error": ends != "ran"}
+            facts = {"tool_result_meta": [{"id": call["id"], **meta}]} if meta else {}
+            emit(type="user", session_id=self.session, parent_tool_use_id=None,
+                 message={"role": "user", "content": [result]}, **facts)
+
+    def loses_network(self):
+        """As Claude Code 2.1.358 reports it. It gives up after 10 tries."""
+        for attempt in (1, 2):
+            emit(type="system", subtype="api_retry", attempt=attempt, max_retries=10, retry_delay_ms=534,
+                 error_status=None, error="unknown", session_id=self.session)
+
+    def fails(self, why, _info):
+        sys.exit(why)
+
     def says(self, text):
+        self.wrote()
         self.said.append(text)
-        message = {"id": "msg_" + uuid.uuid4().hex, "role": "assistant", "content": [{"type": "text", "text": text}]}
-        emit(type="assistant", session_id=self.session, message=message)
+        self.whole("msg_" + uuid.uuid4().hex, {"type": "text", "text": text})
 
     def ends(self):
+        was_stopped, self.stop = self.stop.is_set(), None
+        if was_stopped:
+            emit(type="result", subtype="error_during_execution", is_error=True, session_id=self.session)
+            return
+        self.wrote()
         facts = {"result": "\n".join(self.said), "permission_denials": self.denials}
+        if self.usage:
+            # Like the real one: the sum of all requests of the turn.
+            facts["usage"] = {"input_tokens": 3, "cache_read_input_tokens": 3 * self.usage[0]}
+            facts["modelUsage"] = {"claude": {"contextWindow": self.usage[1]}}
+            self.usage = None
         emit(type="result", subtype="success", is_error=False, session_id=self.session, **facts)
+        if self.leaves:
+            os._exit(1)
 
 
 def from_prompt(prompt, value):
@@ -584,16 +835,18 @@ if sys.argv[1:] == ["--version"]:
     print(VERSIONS[NAME]) if NAME in VERSIONS else sys.exit(1)
 elif sys.argv[1:2] in (["login"], ["auth"]):
     sys.exit(0 if NAME == "codex" else 1)
-elif NAME == "claude" and "--no-session-persistence" in sys.argv:
+elif NAME == "claude" and "--no-session-persistence" in sys.argv and "--print" != sys.argv[1]:
     sys.exit(1)  # Chat asks for the commands and limits, and goes on without them.
 elif NAME == "claude" and sys.stdin.isatty():
     found = claim("agent", lambda _: True)
     if not found:
         refuse("no script is left")
     Agent(found[0]).run(found[1])
-elif NAME == "codex" and sys.argv[1:2] == ["exec"]:
-    brain(CodexBrain())
+elif NAME == "codex" and sys.argv[1:2] == ["app-server"]:
+    codex_app_server.Server(play_codex, opens_thread, lambda: holds("turn")).serve()
 elif NAME == "claude" and sys.argv[1:2] == ["--print"]:
-    brain(ClaudeBrain())
+    claude = ClaudeBrain()
+    while True:
+        brain(claude)
 else:
-    refuse("the test bench plays only an interactive `claude`, `claude --print` and `codex exec`")
+    refuse("the test bench plays only an interactive `claude`, `claude --print` and `codex app-server`")

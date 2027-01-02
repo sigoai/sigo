@@ -4,6 +4,8 @@ status: accepted
 
 # Bots Answer Only with a Real Model, and Agents Are Found Through the Login Shell
 
+> Amended 2027-01-02 by [ADR-0133](./0133-a-bot-is-a-personal-agent-with-hands.md): a message of the owner to a Bot whose model is not ready is no longer refused. It is stored and waits, and a turn that meets a limit or a sign-out goes back to waiting. Outside conversations are refused as before.
+
 Date: 2026-12-11. Decided by the owner.
 
 A Bot whose owner picked Codex kept replying `received: "..." Ready for the next step.` Three things combined: production Companion registered a scripted stand-in model that answered whenever no model was configured; Companion looked for coding agents on its own process `PATH`, which on a macOS app started from Finder or the Dock does not include Homebrew or `~/.local/bin`; and a failed or abandoned Bot turn could stay `running` forever. People could not tell a working Bot from a fake one. We make every Bot answer with the model its owner chose or say exactly why it cannot.

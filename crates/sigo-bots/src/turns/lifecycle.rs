@@ -1,12 +1,15 @@
+use super::state_machine::{CONTEXT_FULL, full_context_words};
 use super::store::FailureNotice;
 use super::{
     BOT_CONVERSATION_PROTOCOL_VERSION, BotDocument, BotSummary, BrainTargetError, CliCursorRecord,
-    DecisionCardView, FinishedCliSession, JUDGE_TURN_KIND, MAX_SUMMARY_CHARS, MAX_TAIL_LINE_CHARS,
-    ModelNotReady, MutexExt, ProviderFailure, ProviderStreamEvent, ResolvedBrainTarget,
-    ResolvedModelTarget, StartupRecoveryReport, StoreError, StreamEventEnvelope, TurnEngine, Value,
-    WAKE_TURN_KIND, bot_document_to_json, bot_item_to_json, bot_summary_to_json, clip_str, codes,
-    compute_cli_cursor_prefix_hash, model_readiness_to_json, request_images,
+    DecisionCardView, FailureCode, FinishedCliSession, JUDGE_TURN_KIND, MAX_SUMMARY_CHARS,
+    MAX_TAIL_LINE_CHARS, ModelNotReady, MutexExt, ProviderFailure, ProviderStreamEvent,
+    ResolvedBrainTarget, ResolvedModelTarget, StartupRecoveryReport, StoreError,
+    StreamEventEnvelope, TurnEngine, Value, WAKE_TURN_KIND, bot_document_to_json, bot_item_to_json,
+    bot_summary_to_json, clip_str, codes, compute_cli_cursor_prefix_hash, model_readiness_to_json,
+    request_images,
 };
+use crate::records::reply_text;
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
 use sigo_types::id::{BotId, ConversationId, ConversationItemId, TurnId};
 use thiserror::Error;
@@ -50,7 +53,8 @@ impl TurnEngine {
         bot_id: &BotId,
         conversation_id: &ConversationId,
     ) -> Result<crate::turn_machine::CompactionMirrorState, super::TurnCommandError> {
-        let _guard = self.admission(conversation_id).lock_owned().await;
+        self.summaries.give_up(|_, one| one == conversation_id);
+        let guard = self.admission(conversation_id).lock_owned().await;
         let started = self
             .core
             .turn_store
@@ -78,6 +82,11 @@ impl TurnEngine {
         if !started.cards.is_empty() {
             self.emit_bots_updated().await;
         }
+        // The line about a failed summary goes with the context.
+        self.emit_conversation_updated(bot_id, conversation_id)
+            .await;
+        drop(guard);
+        self.answer_what_had_no_room(bot_id, conversation_id).await;
         Ok(started.checkpoint)
     }
 
@@ -96,19 +105,8 @@ impl TurnEngine {
         {
             return Err(super::TurnCommandError::BotNotFound);
         }
-        let _lease = self.core.activity.acquire_lease();
-        let window = self
-            .prompt_usage
-            .lock_unpoisoned()
-            .get(conversation_id)
-            .and_then(|(_, usage)| usage.window);
         Ok(self
-            .run_compaction_checkpoint(
-                conversation_id,
-                None,
-                instructions,
-                super::compaction_trigger_tokens(window),
-            )
+            .compact_now(bot_id, conversation_id, instructions)
             .await?)
     }
 
@@ -337,6 +335,7 @@ impl TurnEngine {
     }
 
     pub async fn emit_bot_deleted(&self, bot_id: &BotId) {
+        self.give_up_summaries(bot_id);
         self.supervisor.cancel_bot(bot_id).await;
         self.core.emit_bot_deleted(bot_id).await;
     }
@@ -358,6 +357,8 @@ impl TurnEngine {
             .read_document(bot_id, "memory")
             .await?
             .unwrap_or_default();
+        let undo = self.core.memory.undo_state(bot_id, &memory).await;
+        let undo = undo.map_err(std::io::Error::other)?;
         Ok(vec![
             BotDocument {
                 kind: "soul".to_owned(),
@@ -365,6 +366,8 @@ impl TurnEngine {
                 content: soul,
                 updated_at: bot.soul_updated_at,
                 updated_by: bot.soul_updated_by.clone(),
+                undoable_changes: Vec::new(),
+                undone_changes: Vec::new(),
             },
             BotDocument {
                 kind: "memory".to_owned(),
@@ -372,6 +375,8 @@ impl TurnEngine {
                 content: memory,
                 updated_at: bot.memory_updated_at,
                 updated_by: bot.memory_updated_by.clone(),
+                undoable_changes: undo.undoable,
+                undone_changes: undo.undone,
             },
         ])
     }
@@ -618,51 +623,8 @@ impl TurnEngine {
             else {
                 return;
             };
-            if let Some(FinishedCliSession {
-                target,
-                adapter,
-                model_id,
-                cli_session_id,
-                compaction_epoch,
-                pictures,
-            }) = cli_session
-                && let Ok(Some(kind)) = self
-                    .core
-                    .turn_store
-                    .conversation_kind(bot_id, &conversation_id)
-                    .await
-                && let Some(last) = items.last()
-                && let Ok((post_system_prompt, mut post_history, post_epoch)) = self
-                    .build_completed_history_prompt(bot_id, &last.conversation_id, kind, last.seq)
-                    .await
-                && post_epoch == compaction_epoch
-                && !post_history.is_empty()
-            {
-                request_images::choose(&self.core.attachments, bot_id, target, &mut post_history)
-                    .await;
-                let prefix_hash = compute_cli_cursor_prefix_hash(
-                    adapter,
-                    model_id,
-                    &post_system_prompt,
-                    &post_history,
-                );
-                let _ = self
-                    .core
-                    .turn_store
-                    .upsert_cli_cursor(
-                        CliCursorRecord {
-                            conversation_id: conversation_id.clone(),
-                            bot_id: bot_id.to_owned(),
-                            adapter: adapter.to_owned(),
-                            compaction_epoch: post_epoch,
-                            cli_session_id,
-                            synced_message_count: u32::try_from(post_history.len())
-                                .unwrap_or(u32::MAX),
-                            prefix_hash,
-                            updated_at: finished_at,
-                        },
-                        pictures,
-                    )
+            if let Some(last) = items.last() {
+                self.remember_session(bot_id, cli_session, last, finished_at)
                     .await;
             }
 
@@ -743,25 +705,59 @@ impl TurnEngine {
         }
     }
 
+    /// Saves the session of a turn that is settled, as the one that holds the conversation through the
+    /// item `last`. Not when a checkpoint was committed since the step started: it replaced the context
+    /// that this session holds.
+    async fn remember_session(
+        &self,
+        bot_id: &BotId,
+        session: Option<FinishedCliSession<'_>>,
+        last: &crate::BotConversationItem,
+        now_ms: i64,
+    ) {
+        let conversation = &last.conversation_id;
+        let store = &self.core.turn_store;
+        if let Some(session) = session
+            && let Ok(Some(kind)) = store.conversation_kind(bot_id, conversation).await
+            && let Ok((system_prompt, mut history, epoch)) = self
+                .build_completed_history_prompt(bot_id, conversation, kind, last.seq)
+                .await
+            && epoch == session.compaction_epoch
+            && !history.is_empty()
+        {
+            let images = &self.core.attachments;
+            request_images::choose(images, bot_id, session.target, &mut history).await;
+            let prompt = system_prompt.with_memory(&session.memory.begun_with);
+            let prefix_hash = compute_cli_cursor_prefix_hash(session.basis(&prompt), &history);
+            let cursor = CliCursorRecord {
+                conversation_id: conversation.clone(),
+                bot_id: bot_id.to_owned(),
+                adapter: session.adapter.to_owned(),
+                compaction_epoch: epoch,
+                cli_session_id: session.cli_session_id,
+                synced_message_count: u32::try_from(history.len()).unwrap_or(u32::MAX),
+                prefix_hash,
+                updated_at: now_ms,
+                memory: session.memory,
+            };
+            let _ = store.upsert_cli_cursor(cursor, session.pictures).await;
+        }
+    }
+
     pub(super) async fn finish_aborted(
         &self,
         bot_id: &BotId,
         turn_id: &TurnId,
         started_at: i64,
         partial_text: String,
+        cli_session: Option<FinishedCliSession<'_>>,
     ) {
         let finished_at = self.core.now_ms();
         let duration_ms = (finished_at - started_at).max(0);
         let snapshot = self.supervisor.finish_snapshot(bot_id, turn_id).await;
-        // The supervisor drains all deltas for this turn, including those before tool calls.
-        // A CLI can return partial text without having streamed a reply part.
-        let (activities, partial_text, done) = match snapshot {
-            Some(s) => (
-                s.activities,
-                s.reply_text.unwrap_or(partial_text),
-                Some(s.done),
-            ),
-            None => (Vec::new(), partial_text, None),
+        let (activities, done) = match snapshot {
+            Some(s) => (s.activities, Some(s.done)),
+            None => (Vec::new(), None),
         };
 
         if let Ok(Some((items, cards, bot))) = self
@@ -785,7 +781,12 @@ impl TurnEngine {
             else {
                 return;
             };
-            if !partial_text.is_empty() {
+            if let Some(last) = items.last() {
+                self.remember_session(bot_id, cli_session, last, finished_at)
+                    .await;
+            }
+            let written = items.iter().find(|item| item.kind == "assistant_message");
+            if let Some(written) = written {
                 let rev = self.next_revision();
                 self.emit_event(
                     "part_completed",
@@ -797,7 +798,7 @@ impl TurnEngine {
                         "botId": bot_id,
                         "turnId": turn_id,
                         "conversationId": conversation_id,
-                        "part": { "kind": "text", "id": "reply", "text": partial_text },
+                        "part": { "kind": "text", "id": "reply", "text": reply_text(&written.parts) },
                     }),
                 );
             }
@@ -871,34 +872,42 @@ impl TurnEngine {
         };
 
         let turn = self.core.turn_store.get_turn(turn_id).await.ok().flatten();
+        if let Some(turn) = &turn
+            && self.wait_after(turn, &failure).await
+        {
+            if let Some(done) = done {
+                done.cancel();
+            }
+            return;
+        }
         let is_kind = |kind| turn.as_ref().is_some_and(|turn| turn.kind == kind);
         let is_wake = is_kind(WAKE_TURN_KIND);
-        // The model notice covers these for a message that the owner sent. Nothing else would tell
-        // them that a Task waits.
-        let opens_card = is_wake
-            || !(is_kind(JUDGE_TURN_KIND)
-                || matches!(
-                    failure.failure_code.as_str(),
-                    "limit_reached" | "invalid_key" | "out_of_credit"
-                ));
+        let full = failure.failure_code == FailureCode::ContextFull;
+        // A judgement that failed goes to the owner as a Request.
+        let opens_card = !is_kind(JUDGE_TURN_KIND);
+        let failure_code = failure.failure_code;
         let notice = if is_kind("routine") {
             // Provider summaries may contain arbitrary HTTP response bodies. Keep push text local.
-            let (reason, next_step) = match failure.failure_code.as_str() {
-                "routine_connection" => (
+            let (reason, next_step) = match failure.failure_code {
+                FailureCode::RoutineConnection => (
                     failure.summary,
                     "Open Connectors to restore access, then choose Start now.",
                 ),
-                "invalid_key" => (
+                FailureCode::InvalidKey => (
                     "The provider rejected the Bot model key.".into(),
                     "Reconnect the Bot model in Settings, then choose Start now.",
                 ),
-                "out_of_credit" => (
+                FailureCode::OutOfCredit => (
                     "The Bot model is out of credit.".into(),
                     "Add credit or choose another Bot model, then choose Start now.",
                 ),
-                "limit_reached" => (
+                FailureCode::LimitReached => (
                     "The Bot model reached its usage limit.".into(),
                     "Wait for the model limit to reset, then choose Start now.",
+                ),
+                FailureCode::ContextFull => (
+                    "The older messages could not be summed up, so there was no room.".into(),
+                    "Choose Start now.",
                 ),
                 _ => (
                     "The Bot model stopped before answering.".into(),
@@ -912,18 +921,29 @@ impl TurnEngine {
                 .iter()
                 .map(|line| clip_str(line, MAX_TAIL_LINE_CHARS))
                 .collect();
-            let title = format!(
-                "{} stopped before answering",
-                failure.agent_name.as_deref().unwrap_or("The Bot model")
-            );
+            let (cause, title, summary) = if full {
+                let bot = self.core.bot_store.get_bot(bot_id).await.ok().flatten();
+                let (title, summary) =
+                    full_context_words(bot.as_ref().map_or("The Bot", |bot| &bot.name));
+                (CONTEXT_FULL, title, summary)
+            } else {
+                (
+                    "model",
+                    format!(
+                        "{} stopped before answering",
+                        failure.agent_name.as_deref().unwrap_or("The Bot model")
+                    ),
+                    clip_str(&failure.summary, MAX_SUMMARY_CHARS),
+                )
+            };
             let mut p = serde_json::json!({
                 "title": title,
-                "summary": clip_str(&failure.summary, MAX_SUMMARY_CHARS),
+                "summary": summary,
                 "meta": "Turn ended",
                 "tried": [],
-                "cause": "model",
+                "cause": cause,
                 "turnId": turn_id,
-                "failureCode": failure.failure_code,
+                "failureCode": failure.failure_code.as_str(),
             });
             if let Some(obj) = p.as_object_mut() {
                 if let Some(item_id) = retry_item_id {
@@ -952,7 +972,7 @@ impl TurnEngine {
                 turn_id,
                 &activities,
                 duration_ms,
-                notice,
+                (notice, failure_code == FailureCode::UnexpectedTool),
                 finished_at,
             )
             .await

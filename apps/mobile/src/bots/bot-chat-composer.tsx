@@ -1,13 +1,20 @@
 // The bottom of a Bot's chat (IOSBotChat board, decision 0225): one card with what waits and the message field, as in
 // the chat with an agent. What is written belongs to what is asked, and the field says so. Hold to talk writes into the
 // field and never sends (decision 0053).
-import { ARCHIVED_CONVERSATION_LINE } from "@sigo/bots/contract";
+import {
+  ARCHIVED_CONVERSATION_LINE,
+  beforeItWaits,
+  limitBeforeItWaits,
+  MESSAGE_ACTIONS,
+  type MessageWait,
+} from "@sigo/bots/contract";
 import {
   useBotReply,
   type BotActionTarget,
   type BotAsk,
   type LocalTaskCard,
   type LocalTaskCards,
+  type WaitingMessagesView,
 } from "@sigo/bots/headless";
 import type { ReactNode, Ref } from "react";
 import { Pressable, Text, View, type TextInputInstance } from "react-native";
@@ -23,6 +30,8 @@ import { useChatLook } from "../ui/patterns/chat-thread/useChatLook.ts";
 import { botChatTop, type BotChatTopProps } from "./bot-chat-top.tsx";
 import { BotPictureTray } from "./bot-picture-tray.tsx";
 import { BotSight } from "./bot-sight.tsx";
+import { EditingMessage, FieldAbout, INSTEAD_OF_OLD } from "./bot-waiting-field.tsx";
+import { keepingDevice } from "./keeping-device.ts";
 import { picturesProblem, type BotPictures } from "./use-bot-pictures.ts";
 import { useMicHold } from "./use-mic-hold.ts";
 
@@ -34,12 +43,16 @@ type Voice = ReturnType<typeof useVoiceDictation>;
 export interface BotChatComposerProps {
   readonly botName: string | undefined;
   /** Absent while the chat loads: a draft can be written, and waits. */
-  readonly top: Omit<BotChatTopProps, "ask"> | undefined;
+  readonly top: Omit<BotChatTopProps, "ask" | "question"> | undefined;
   readonly asks: readonly BotAsk[];
   readonly tasks: Pick<LocalTaskCards, "answer" | "outcomeOf">;
   readonly inputRef: Ref<TextInputInstance>;
-  readonly draft: string;
-  readonly onDraftChange: (text: string) => void;
+  /** What the field holds, and the messages that wait. */
+  readonly waiting: WaitingMessagesView;
+  /** Something waits already, and says itself for what. */
+  readonly waits: boolean;
+  /** What keeps the next message on this phone while the computer is away. */
+  readonly waitsFor: MessageWait;
   readonly pictures: BotPictures;
   readonly target: BotActionTarget;
   /** The result whose `Request changes…` was pressed: the next words are for it. */
@@ -48,7 +61,6 @@ export interface BotChatComposerProps {
   /** Sends the words with the pictures, and empties the field when they go. */
   readonly onSend: (words: string) => void;
   readonly onReplyCard: (cardId: string, words: string) => void;
-  readonly sending: boolean;
   /** Absent while there is no answer to stop. */
   readonly onStop: (() => void) | undefined;
   readonly stopping: boolean;
@@ -73,15 +85,15 @@ export function BotChatComposer({
   asks,
   tasks,
   inputRef,
-  draft,
-  onDraftChange,
+  waiting: messages,
+  waits,
+  waitsFor,
   pictures,
   target,
-  changesTo,
+  changesTo: resultToChange,
   onChangesTo,
   onSend,
   onReplyCard,
-  sending,
   onStop,
   stopping,
   voice,
@@ -93,8 +105,12 @@ export function BotChatComposer({
   after,
 }: BotChatComposerProps) {
   const typing = useKeyboardState((keyboard) => keyboard.isVisible);
+  const { draft, onDraftChange, editing } = messages;
   const words = draft.trim();
-  const ask = !top || top.block === "quota" || changesTo ? undefined : asks[0];
+  // A message that is changed has the field to itself.
+  const changesTo = editing ? undefined : resultToChange;
+  const ask = !top || top.block === "quota" || changesTo || editing ? undefined : asks[0];
+  const question = ask || top?.proposal || changesTo ? undefined : messages.question;
   const reply = useBotReply({
     ask,
     tasks,
@@ -109,17 +125,15 @@ export function BotChatComposer({
   const { answers, ticked } = reply;
   const proposing = ask?.from === "bot" && ask.card.kind === "new_bot" && !top?.proposal;
   const away = !top?.live || top.block === "quota" || top.block === "offline";
-  // An answer needs no model of the Bot; a message does.
-  const held =
-    away ||
-    sending ||
-    top.busy ||
-    (!answers &&
-      (top.block === "paused" ||
-        (top.modelReadiness !== undefined && top.modelReadiness.state !== "ready")));
+  // Words wait on this phone while the computer is away. An answer and a file need it. Without a model, or while the
+  // Bot is paused, a message waits on the computer.
+  const held = !editing && (!top || (away ? answers || pictures.some : top.busy));
+  // A limit ends by itself, so it is a line and no card (0277).
+  const limit = away ? undefined : limitBeforeItWaits(top?.modelReadiness);
+  const limited = limit !== undefined && !waits && !editing && !answers ? limit : undefined;
   const recording = voice.phase === "recording";
   const { waiting } = pictures;
-  const some = pictures.some && !answers;
+  const some = pictures.some && !answers && !editing;
   const written = words !== "" || some || ticked > 0;
   const stops = words === "" && !some && !answers && top?.live;
   /** A line above the card, which leaves no room for the light. */
@@ -129,8 +143,26 @@ export function BotChatComposer({
     voice.notice !== null ||
     voice.phase === "transcribed";
 
+  // Once something waits, the line under it says so. While the phone connects, nobody knows yet that it has to wait.
+  const ahead =
+    top &&
+    away &&
+    !connecting &&
+    top.block !== "quota" &&
+    !editing &&
+    !answers &&
+    (!waits || pictures.some)
+      ? beforeItWaits(waitsFor, {
+          computerName: top.environmentName,
+          device: keepingDevice(),
+          files: pictures.some,
+        })
+      : undefined;
+
   function send() {
     voice.clearTranscribedHint();
+    const how = { asked: question !== undefined, withFiles: pictures.some };
+    if (!answers && messages.take(words, how)) return;
     // A message leaves the field by itself: its words wait there for its pictures.
     if (answers) onDraftChange("");
     reply.send(words);
@@ -155,10 +187,22 @@ export function BotChatComposer({
       }
       light={ask !== undefined && !noted}
       upper={
-        changesTo ? (
-          <ChangesTo title={changesTo.task.title} onClear={() => onChangesTo(undefined)} />
+        editing ? (
+          <EditingMessage onClear={messages.stopEditing} />
+        ) : changesTo ? (
+          <FieldAbout
+            text={`Changes to ${changesTo.task.title}`}
+            clear="Do not request changes"
+            testID="bot-chat-changes-to"
+            onClear={() => onChangesTo(undefined)}
+          />
         ) : (
-          top && botChatTop({ ...top, ask }, reply, typing)
+          top &&
+          botChatTop(
+            { ...top, ask, question, ...(limit && { modelReadiness: undefined }) },
+            reply,
+            typing,
+          )
         )
       }
       problem={problem}
@@ -168,6 +212,34 @@ export function BotChatComposer({
         <Text testID="bot-chat-archived" className="px-[18px] pt-[14px] text-body text-fg-muted">
           {ARCHIVED_CONVERSATION_LINE}
         </Text>
+      )}
+      {ahead !== undefined && (
+        <Text
+          testID="bot-chat-ahead"
+          accessibilityLiveRegion="polite"
+          className="px-[18px] pt-[14px] text-body text-fg-muted"
+        >
+          {ahead}
+        </Text>
+      )}
+      {limited !== undefined && (
+        <View className="flex-row flex-wrap items-center px-[18px] pt-[14px]">
+          <Text
+            testID="bot-chat-limit"
+            accessibilityLiveRegion="polite"
+            className="text-body text-fg-muted"
+          >
+            {limited}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            testID="bot-chat-other-model"
+            onPress={top?.onOpenModel}
+            className="min-h-12 justify-center active:opacity-70"
+          >
+            <Text className="text-body text-fg">{MESSAGE_ACTIONS.use_another_model}</Text>
+          </Pressable>
+        </View>
       )}
       <ChatField
         inputRef={inputRef}
@@ -179,7 +251,9 @@ export function BotChatComposer({
         placeholder={
           proposing
             ? "Or say what to change"
-            : (reply.placeholder ?? (botName ? `Message ${botName}` : "Message"))
+            : (reply.placeholder ??
+              (question && INSTEAD_OF_OLD) ??
+              (botName ? `Message ${botName}` : "Message"))
         }
         ticked={ticked}
         // What was written stays while it cannot be sent.
@@ -188,14 +262,14 @@ export function BotChatComposer({
         onStop={stops && !stopping ? onStop : undefined}
         waiting={stops && stopping ? "Stopping" : undefined}
         locked={waiting}
-        leading={top && <ChatFieldAttach files onAdd={pictures.add} />}
+        leading={top && !editing && <ChatFieldAttach files onAdd={pictures.add} />}
         beforeSend={
-          voice.available ? <HoldToTalk voice={voice} disabled={away || waiting} /> : undefined
+          voice.available ? <HoldToTalk voice={voice} disabled={!top || waiting} /> : undefined
         }
         hidesSend={voice.available && !written}
         pictures={
           <>
-            {top && (
+            {top && !editing && (
               <BotPictureTray
                 items={pictures.items}
                 live={top.live}
@@ -221,27 +295,6 @@ export function BotChatComposer({
       />
       {pictures.sheet}
     </ChatBottomCard>
-  );
-}
-
-/** The next words say what should change about this result. */
-function ChangesTo({ title, onClear }: { readonly title: string; readonly onClear: () => void }) {
-  const colors = useThemeColors();
-  return (
-    <View testID="bot-chat-changes-to" className="min-h-[50px] flex-row items-center pl-[18px]">
-      <Text numberOfLines={1} className="min-w-0 flex-1 text-body text-fg-muted">
-        {`Changes to ${title}`}
-      </Text>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Do not request changes"
-        testID="bot-chat-changes-clear"
-        onPress={onClear}
-        className="size-[50px] items-center justify-center active:opacity-70"
-      >
-        <Icon accessible={false} name="close" size={16} color={colors.fgMuted} />
-      </Pressable>
-    </View>
   );
 }
 

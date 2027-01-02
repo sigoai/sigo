@@ -22,6 +22,7 @@ export interface DesktopBridgeEventBus {
   onToggleRightPanel(listener: (tabId: string) => void): () => void;
   onDesktopUpdate(listener: (update: DesktopBridgeUpdate) => void): () => void;
   onConnectorSignInReturned(listener: (answer: string) => void): () => void;
+  onSendKeptMessages(listener: () => void): () => void;
   onSyncPreferences(listener: (prefs: DesktopBridgePreferences) => void): () => void;
   onSyncShortcuts(listener: (event: DesktopBridgeShortcutsSyncEvent) => void): () => void;
   onFocusSurface(listener: (event: DesktopBridgeFocusEvent) => void): () => void;
@@ -63,6 +64,7 @@ export function createDesktopBridgeEventBus(): DesktopBridgeEventBus {
   const toggleRightPanelListeners = new Set<(tabId: string) => void>();
   const updateListeners = new Set<(update: DesktopBridgeUpdate) => void>();
   const signInReturnedListeners = new Set<(answer: string) => void>();
+  const sendKeptListeners = new Set<() => void>();
   const preferencesListeners = new Set<(prefs: DesktopBridgePreferences) => void>();
   const shortcutsListeners = new Set<(event: DesktopBridgeShortcutsSyncEvent) => void>();
   const focusListeners = new Set<(event: DesktopBridgeFocusEvent) => void>();
@@ -94,6 +96,8 @@ export function createDesktopBridgeEventBus(): DesktopBridgeEventBus {
       } else if (envelope.payload.case === "connectorSignInReturned") {
         const answer = envelope.payload.value.answer;
         for (const listener of signInReturnedListeners) listener(answer);
+      } else if (envelope.payload.case === "sendKeptMessages") {
+        for (const listener of sendKeptListeners) listener();
       } else if (envelope.payload.case === "syncPreferences") {
         const sync = envelope.payload.value;
         const prefs: DesktopBridgePreferences = {
@@ -188,6 +192,12 @@ export function createDesktopBridgeEventBus(): DesktopBridgeEventBus {
         updateListeners.delete(listener);
       };
     },
+    onSendKeptMessages(listener) {
+      sendKeptListeners.add(listener);
+      return () => {
+        sendKeptListeners.delete(listener);
+      };
+    },
     onConnectorSignInReturned(listener) {
       signInReturnedListeners.add(listener);
       return () => {
@@ -239,6 +249,7 @@ export function createDesktopBridgeEventBus(): DesktopBridgeEventBus {
       toggleRightPanelListeners.clear();
       updateListeners.clear();
       signInReturnedListeners.clear();
+      sendKeptListeners.clear();
       preferencesListeners.clear();
       shortcutsListeners.clear();
       focusListeners.clear();

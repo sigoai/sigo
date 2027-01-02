@@ -145,7 +145,7 @@ async fn a_longer_turn_has_one_card_with_its_step_that_shrinks_when_the_answer_c
     );
     model.calls("list_routines");
     model.calls("bot_read_tasks");
-    app.wait_for_status(&card.id, "Reading the Tasks").await;
+    app.wait_for_status(&card.id, "Looking at its Tasks").await;
     paired.setup.clock.advance(Duration::from_secs(42));
     model.says("The webhook was slow.");
     app.wait_for_status(&card.id, "Done in 42 seconds").await;
@@ -155,7 +155,7 @@ async fn a_longer_turn_has_one_card_with_its_step_that_shrinks_when_the_answer_c
     // The step before the last one was over before the card could change again.
     assert_eq!(
         lines(&paired, &card.id).await,
-        ["Reading the Tasks", "Done in 42 seconds"]
+        ["Looking at its Tasks", "Done in 42 seconds"]
     );
     paired.end().await;
 }
@@ -373,7 +373,7 @@ async fn after_a_restart_a_card_says_what_is_true() {
     model.says("Lost.");
     model.calls("bot_read_tasks");
     let app = paired.lark();
-    app.wait_for_status(&card, "Reading the Tasks").await;
+    app.wait_for_status(&card, "Looking at its Tasks").await;
     assert_eq!(app.sent().await.len(), 2);
 
     // Now something was done, which cannot be repeated, so Sigo ended the turn with itself.
