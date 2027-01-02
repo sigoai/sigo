@@ -560,7 +560,7 @@ test.describe("native NSH desktop updates @desktop-native", () => {
     const { activeTabId: defaultTab, tabs } = await session.client.layoutSnapshot();
     const tab = tabs.find(({ id }) => id !== defaultTab)?.id ?? firstTab;
     await session.client.layoutDispatchIntent({ type: "selectTab", tabId: tab });
-    const route = (await session.client.webviewOpenTab({ route: "/?tab=documents" })).activeRoute;
+    const route = (await session.client.webviewOpenTab({ route: "/explainers" })).activeRoute;
     // The shell reports a change once it settles.
     await new Promise((resolveWait) => setTimeout(resolveWait, 1_000));
 
