@@ -160,7 +160,7 @@ pub(crate) fn run_in_state_dir(state: &Path, args: &[String], stdout: &mut dyn W
     if prefix.len() > MAX_PREFIX_LEN {
         return 0;
     }
-    let candidates = if let Some(options) = task_assignee_options(words, prefix) {
+    let candidates = if let Some(options) = task_options(words, prefix) {
         options
     } else if let Some(request) = parse_target(words) {
         collect_candidates(state, &request, prefix)
@@ -205,7 +205,7 @@ fn cli_state_dir() -> PathBuf {
     sigo_host_state::default_state_dir()
 }
 
-fn task_assignee_options(words: &[String], prefix: &str) -> Option<Vec<Candidate>> {
+fn task_options(words: &[String], prefix: &str) -> Option<Vec<Candidate>> {
     let [noun, verb, rest @ ..] = words else {
         return None;
     };
@@ -215,23 +215,34 @@ fn task_assignee_options(words: &[String], prefix: &str) -> Option<Vec<Candidate
     {
         return None;
     }
-    let values: &[&str] = if rest.last().is_some_and(|word| word == "--assignee") {
-        &["me", "none"]
-    } else if prefix.starts_with('-')
-        && !rest
-            .iter()
-            .any(|word| word == "--assignee" || word.starts_with("--assignee="))
-    {
-        &["--assignee"]
+    let last = rest.last().map_or("", String::as_str);
+    let has = |flag: &str| {
+        rest.iter().any(|word| {
+            word.strip_prefix(flag)
+                .is_some_and(|value| value.is_empty() || value.starts_with('='))
+        })
+    };
+    let values = if last == "--assignee" {
+        vec!["me", "none"]
+    } else if prefix.starts_with('-') && !VALUE_OPTIONS.contains(&last) {
+        let mut flags = vec!["--assignee"];
+        if verb == "list" {
+            flags.push("--search");
+            if has("--search") {
+                flags.push("--descriptions");
+            }
+        }
+        flags.retain(|flag| !has(flag));
+        flags
     } else {
         return None;
     };
     Some(
         values
-            .iter()
+            .into_iter()
             .map(|value| Candidate {
-                value: (*value).to_owned(),
-                label: (*value).to_owned(),
+                value: value.to_owned(),
+                label: value.to_owned(),
             })
             .collect(),
     )

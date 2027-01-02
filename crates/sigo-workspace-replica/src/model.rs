@@ -57,6 +57,8 @@ pub struct UnsentChange {
 pub struct TaskListSnapshot {
     pub workspace: Workspace,
     pub tasks: Vec<TaskRow>,
+    /// How many Tasks are found only in their description, listed or not. `None` without a search.
+    pub description_count: Option<u32>,
     pub relations: TaskRelations,
     pub statuses: Vec<TaskStatusRow>,
     pub labels: Vec<TaskLabel>,

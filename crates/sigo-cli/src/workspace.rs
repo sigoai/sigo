@@ -91,6 +91,9 @@ pub struct TaskListData {
     pub statuses: Vec<TaskStatusRow>,
     pub labels: Vec<TaskLabel>,
     pub relations: TaskRelations,
+    /// How many Tasks are found only in their description, listed or not. `None` without a search,
+    /// and from a Host daemon that is too old to count them.
+    pub description_count: Option<u32>,
     pub cache: Option<CacheInfo>,
 }
 

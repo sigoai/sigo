@@ -40,13 +40,21 @@ pub struct TaskFilters {
     pub status: Option<String>,
     pub priority: Option<TaskPriority>,
     pub assignee: Option<String>,
-    pub search: Option<String>,
+    pub search: Option<TaskSearch>,
     /// Only the direct Sub-tasks of this Task.
     pub parent: Option<TaskId>,
     /// The name or the ID of a label.
     pub label: Option<String>,
     /// Only what an agent can take now.
     pub ready: bool,
+}
+
+/// The text to find Tasks by.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskSearch {
+    pub text: String,
+    /// Also list the Tasks that are found only in their description.
+    pub descriptions: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

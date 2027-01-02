@@ -193,7 +193,8 @@ fn task_list_filter_and_grouping_resolve_merged_status_names() {
             ..TaskFilters::default()
         },
         &"acct-1".parse().unwrap(),
-    );
+    )
+    .tasks;
     let mut ids: Vec<&str> = staging.iter().map(|task| task.id.as_str()).collect();
     ids.sort_unstable();
     assert_eq!(ids, vec!["direct", "merged"]);
@@ -207,7 +208,8 @@ fn task_list_filter_and_grouping_resolve_merged_status_names() {
             ..TaskFilters::default()
         },
         &"acct-1".parse().unwrap(),
-    );
+    )
+    .tasks;
     assert_eq!(planned.len(), 1);
     assert_eq!(planned[0].id, "planned".parse().unwrap());
 }
