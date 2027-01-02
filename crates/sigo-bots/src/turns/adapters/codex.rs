@@ -51,9 +51,8 @@ const SERVER_SETTINGS: [&str; 13] = [
     "thread_unload_delay_secs=0",
 ];
 
-/// What the model writes is kept in `CliOutput::unfinished` until its message is complete. Until that is
-/// said as it comes, the owner gets the text with the finished answer (SIGO-1585).
-pub(super) const SHOWS_TEXT_AS_WRITTEN: bool = false;
+/// Codex reports no call that it refused, so every tool in its events that is not Sigo's is one that ran.
+pub(super) const SHOWS_TEXT_AS_WRITTEN: bool = true;
 
 /// Without a place to run commands Codex has nothing to read files with. It also watches no folder
 /// then: on a busy Mac each resumed thread waited 3 to 24 s until `fseventsd` took its watch.
@@ -258,6 +257,17 @@ fn refused_message(event: &Value) -> Option<Uuid> {
     (event["method"] == REFUSED).then(|| Uuid::try_parse(id).ok())?
 }
 
+/// The message that Codex writes. When the connection to the model breaks, or a message of the owner joins,
+/// Codex drops what it has of it and writes another version from the start. No event says so: the first
+/// version never completes.
+#[derive(Default)]
+pub(super) struct Message {
+    /// What the owner has read of it.
+    shown: String,
+    /// What another version has so far, while it only repeats `shown`.
+    again: Option<String>,
+}
+
 /// What an event means for the turn.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Meaning {
@@ -323,21 +333,31 @@ impl CliOutput {
                 self.open_calls = self.open_calls.saturating_sub(1);
             }
             "item/started" if item["type"] == "userMessage" => {
-                // What the model was writing is cut off. It reads the message and writes anew.
-                self.unfinished.clear();
                 let id = item["clientId"].as_str();
                 if let Some(id) = id.and_then(|id| Uuid::try_parse(id).ok()) {
                     return Meaning::Taken(id);
                 }
             }
-            "item/agentMessage/delta" => {
+            "item/started" if item["type"] == "agentMessage" => {
                 self.saw_first_content_event = true;
+                let message = &mut self.message;
+                message.again = (!message.shown.is_empty()).then(String::new);
+            }
+            "item/agentMessage/delta" => {
                 let delta = params["delta"].as_str().unwrap_or_default();
-                self.unfinished.push_str(delta);
+                match self.message.again.take() {
+                    Some(again) => self.write_again(again + delta),
+                    None => self.write(delta),
+                }
             }
             "item/completed" if item["type"] == "agentMessage" => {
-                self.unfinished.clear();
-                self.say_message(item["text"].as_str().unwrap_or_default());
+                let text = item["text"].as_str().unwrap_or_default();
+                if self.message.again.is_some() {
+                    self.write_again(text.to_owned());
+                } else if let Some(rest) = text.strip_prefix(&self.message.shown) {
+                    self.write(rest);
+                }
+                self.message = Message::default();
             }
             "thread/tokenUsage/updated" => {
                 let count = |path: &str| {
@@ -352,10 +372,7 @@ impl CliOutput {
                 let turn = &params["turn"];
                 match turn["status"].as_str() {
                     Some("completed") => self.terminal_done = true,
-                    Some("interrupted") => {
-                        let cut = std::mem::take(&mut self.unfinished);
-                        self.say_message(&cut);
-                    }
+                    Some("interrupted") => {}
                     _ => self.terminal_error = Some(failure(&turn["error"])),
                 }
                 return Meaning::Over;
@@ -365,12 +382,30 @@ impl CliOutput {
         Meaning::GoesOn
     }
 
-    /// One message of several in a turn.
-    fn say_message(&mut self, text: &str) {
-        if !text.is_empty() {
-            self.saw_first_content_event = true;
+    /// More of the message. Each one is a paragraph of the answer.
+    fn write(&mut self, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        if self.message.shown.is_empty() {
             self.begin_paragraph();
-            self.say(text);
+        }
+        self.message.shown.push_str(text);
+        self.say(text);
+    }
+
+    /// Another version of a message that was cut off. The owner reads on where it goes beyond the first
+    /// one. One with other words is a paragraph of its own, because what was shown stays.
+    fn write_again(&mut self, text: String) {
+        let message = &mut self.message;
+        if message.shown.starts_with(&text) {
+            message.again = Some(text);
+        } else if let Some(rest) = text.strip_prefix(&message.shown) {
+            self.before_next_text = "";
+            self.write(rest);
+        } else {
+            message.shown.clear();
+            self.write(&text);
         }
     }
 }
@@ -540,28 +575,53 @@ mod tests {
     }
 
     #[test]
-    fn a_stop_keeps_what_was_written_and_an_answer_has_only_whole_messages() {
-        let write = |output: &mut CliOutput| {
-            let whole = json!({ "item": { "type": "agentMessage", "text": "First." } });
-            take(output, "item/completed", &whole);
-            take(
-                output,
-                "item/agentMessage/delta",
-                &json!({ "delta": "Sec" }),
-            );
-            // Of a turn before this one.
-            let late = json!({ "turnId": "before", "delta": "late" });
-            take(output, "item/agentMessage/delta", &late);
-        };
-        let mut stopped = CliOutput::default();
-        write(&mut stopped);
-        ends(&mut stopped, "interrupted", &Value::Null);
-        assert_eq!(stopped.accumulated_text, "First.\n\nSec");
-        let mut done = CliOutput::default();
-        write(&mut done);
-        ends(&mut done, "completed", &Value::Null);
-        assert!(done.terminal_done);
-        assert_eq!(done.accumulated_text, "First.");
+    fn what_was_shown_stays_and_is_said_once() {
+        const CUT: &str = "<cut>";
+        // The parts of each message in turn, and the whole one unless it was cut off.
+        let cases: [(&str, &[(&[&str], &str)]); 9] = [
+            ("One two", &[(&["One", " two"], "One two")]),
+            ("One two", &[(&["One"], "One two")]),
+            ("One.\n\nTwo.", &[(&[], "One."), (&["Two", "."], "Two.")]),
+            ("One.\n\nOne.", &[(&["One."], "One."), (&["One."], "One.")]),
+            // Another wording of what is on the screen already.
+            ("One", &[(&["One"], "Two")]),
+            // Cut off and written again, with the same words, fewer or other ones.
+            (
+                "One two",
+                &[(&["One"], CUT), (&["O", "ne t", "wo"], "One two")],
+            ),
+            (
+                "One two",
+                &[(&["One two"], CUT), (&["One"], CUT), (&["One"], "One")],
+            ),
+            (
+                "On a\n\nOn the",
+                &[(&["On a"], CUT), (&["On ", "the"], "On the")],
+            ),
+            ("One\n\nTwo", &[(&["One"], CUT), (&[], "Two")]),
+        ];
+        for (said, messages) in cases {
+            for status in ["completed", "interrupted"] {
+                let mut output = CliOutput::default();
+                for (parts, whole) in messages {
+                    let item = |text| json!({ "item": { "type": "agentMessage", "text": text } });
+                    take(&mut output, "item/started", &item(""));
+                    for part in *parts {
+                        let delta = json!({ "delta": part });
+                        take(&mut output, "item/agentMessage/delta", &delta);
+                    }
+                    // Of a turn before this one.
+                    let late = json!({ "turnId": "before", "delta": "late" });
+                    take(&mut output, "item/agentMessage/delta", &late);
+                    if *whole != CUT {
+                        take(&mut output, "item/completed", &item(whole));
+                    }
+                }
+                ends(&mut output, status, &Value::Null);
+                assert_eq!(output.accumulated_text, said, "{messages:?}");
+                assert_eq!(output.terminal_done, status == "completed");
+            }
+        }
     }
 
     #[test]

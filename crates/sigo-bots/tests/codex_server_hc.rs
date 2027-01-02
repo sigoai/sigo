@@ -369,7 +369,7 @@ fn messages_reach_codex_while_a_tool_runs_and_wait_while_it_writes() {
 
             // The thread knows them. What comes while it writes is answered next.
             let story = Reply::when("Tell me a story").write("Once upon").hang();
-            let script = chat.bench.brain_replies(&story.say("Once upon a time."));
+            let script = chat.bench.brain_replies(&story.write(" a time."));
             let next = chat
                 .bench
                 .brain_replies(&Reply::when("Shorter").say("Once."));
