@@ -99,7 +99,13 @@ impl TurnEngine {
             Some(cursor.cli_session_id)
         });
         let sessions = self.core.sessions_of_turn(conversation, &pictures, true);
-        prepare_session(launch, resume.as_ref(), &sessions, &self.core.codex).await;
+        Box::pin(prepare_session(
+            launch,
+            resume.as_ref(),
+            &sessions,
+            &self.core.codex,
+        ))
+        .await;
         Ok(())
     }
 
@@ -123,7 +129,7 @@ impl TurnEngine {
         let pictures = self.core.attachments.pictures_seen();
         if let Some((launch, ..)) = self.owner_launch(bot, conversation, kind).await? {
             let sessions = self.core.sessions_of_turn(conversation, &pictures, true);
-            prepare_session(launch, None, &sessions, &self.core.codex).await;
+            Box::pin(prepare_session(launch, None, &sessions, &self.core.codex)).await;
         }
         Ok(())
     }
