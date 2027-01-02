@@ -12,6 +12,7 @@ import {
   outcomeIdentitySchema,
   outcomeResultSchema,
   updateOutcomeInputSchema,
+  outcomeInterval,
   type OutcomePosition,
   type ProjectOutcome,
 } from "../project-outcome-contract.ts";
@@ -30,22 +31,14 @@ type OutcomeCommand =
   | { type: typeof MARK_MET_MUTATION; input: Identity; accountId: string };
 
 function optimisticKey(session: WorkspaceSyncSession, position: OutcomePosition) {
-  const { projectId, id, beforeId, afterId } = position;
+  const { projectId, id } = position;
   const siblings = session
     .getCollection(projectOutcomesCollectionDescriptor)
     .list()
     .filter((row) => row.projectId === projectId && row.deletedAt === null && row.id !== id)
     .sort((a, b) => (a.orderKey < b.orderKey ? -1 : a.orderKey > b.orderKey ? 1 : 0));
-  const index = beforeId
-    ? siblings.findIndex((row) => row.id === beforeId)
-    : afterId
-      ? siblings.findIndex((row) => row.id === afterId) + 1
-      : siblings.length;
-  if (index < 0 || (afterId && siblings[index - 1]?.id !== afterId)) return;
-  const low = siblings[index - 1]?.orderKey;
-  const high = siblings[index]?.orderKey;
-  if (low && high && low >= high) return;
-  return generateManualOrderKey(low, high);
+  const interval = outcomeInterval(siblings, position);
+  if (interval) return generateManualOrderKey(interval.low, interval.high);
 }
 
 function patch(id: string, fields: Partial<ProjectOutcome>): WorkspaceOptimisticOp {

@@ -225,6 +225,51 @@ it("keeps the last sentence and its predecessor when two Members edit together",
   });
 });
 
+it("serializes two Members moving different outcomes before the same anchor", async () => {
+  const second = crypto.randomUUID();
+  const third = crypto.randomUUID();
+  const initial = [];
+  for (const [index, outcomeId] of [id, second, third].entries()) {
+    const created = await mutate("projects.addOutcome", {
+      projectId,
+      id: outcomeId,
+      sentence: "Outcome " + String(index + 1),
+    });
+    initial.push(projectOutcomeSchema.parse(created.changes[0]?.payload));
+  }
+  const before = await kernel.pull({ accountId: "guest", sinceSeq: 0 });
+  await Promise.all([
+    mutate("projects.moveOutcome", { projectId, id: second, beforeId: id }, "owner"),
+    mutate("projects.moveOutcome", { projectId, id: third, beforeId: id }, "member"),
+  ]);
+  const delta = await kernel.pull({ accountId: "guest", sinceSeq: before.seq });
+  if (delta.mode !== "delta") throw new Error("Expected changes.");
+  const [first, firstEvent, last, lastEvent] = delta.changes.map(({ payload }) => payload);
+  expect(delta.changes).toHaveLength(4);
+  expect(first).toMatchObject({ id: second });
+  expect(last).toMatchObject({ id: third });
+  const moved = z.object({ fromValue: z.string(), toValue: z.string() });
+  for (const [event, actorAccountId, previous, current, from, to] of [
+    [firstEvent, "owner", initial[1], first, 2, 1],
+    [lastEvent, "member", initial[2], last, 3, 2],
+  ] as const) {
+    expect(event).toMatchObject({
+      kind: "outcome_moved",
+      actorAccountId,
+      details: { kind: "move", from, to },
+    });
+    const values = moved.parse(event);
+    expect(JSON.parse(values.fromValue)).toEqual(previous);
+    expect(JSON.parse(values.toValue)).toEqual(current);
+  }
+  const snapshot = await kernel.pull({ accountId: "guest", sinceSeq: 0 });
+  if (snapshot.mode !== "snapshot") throw new Error("Expected a snapshot.");
+  const collection = (name: string) =>
+    snapshot.collections.find(({ collection }) => collection === name)?.items;
+  expect(collection("project_outcomes")).toEqual([first, last, initial[0]]);
+  expect(collection("project_events")?.slice(0, 2)).toEqual([lastEvent, firstEvent]);
+});
+
 it("moves outcomes between current neighbors and rejects stale or foreign anchors", async () => {
   const second = crypto.randomUUID();
   const third = crypto.randomUUID();

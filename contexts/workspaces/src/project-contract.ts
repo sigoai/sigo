@@ -4,7 +4,11 @@ import { workspaceColorSchema, type WorkspaceColor } from "./domain/workspace-co
 import { findLinkedProject } from "./project-links.ts";
 
 export const PROJECTS_COLLECTION = "projects";
-export const PROJECT_EVENTS_COLLECTION = "project_events";
+export {
+  PROJECT_EVENTS_COLLECTION,
+  projectEventSchema,
+  type ProjectEvent,
+} from "./project-event-contract.ts";
 export const CREATE_PROJECT_MUTATION = "projects.create";
 export const UPDATE_PROJECT_MUTATION = "projects.update";
 export const DELETE_PROJECT_MUTATION = "projects.delete";
@@ -280,55 +284,6 @@ export const workspaceProjectSchema: z.ZodType<WorkspaceProject> = projectRecord
     deletedByName: projectRecordSchema.shape.deletedByName.default(null),
   })
   .transform((project) => ({ ...project, shortId: project.shortId ?? projectShortId(project.id) }));
-
-const projectEventKinds = [
-  "decision_added",
-  "decision_updated",
-  "decision_taken_back",
-  "decision_restored",
-  "evidence_added",
-  "evidence_removed",
-  "outcome_met",
-  "outcome_reopened",
-  "outcome_updated",
-  "outcome_moved",
-  "outcome_deleted",
-  "outcome_added",
-  "status",
-  "lead",
-  "target_date",
-  "name",
-  "goal",
-  "repositories",
-  "deleted",
-  "restored",
-] as const;
-
-export type ProjectEvent = {
-  id: string;
-  projectId: string;
-  kind: (typeof projectEventKinds)[number];
-  actorAccountId: string | null;
-  actorName: string | null;
-  /** System lead-clear events keep the former lead's name here, with their Account ID as fallback. */
-  fromValue: string | null;
-  toValue: string | null;
-  createdAt: number;
-  /** Orders Project events committed in the same millisecond. */
-  ordinal?: number | undefined;
-};
-
-export const projectEventSchema: z.ZodType<ProjectEvent> = z.object({
-  id: z.uuid(),
-  projectId: z.uuid(),
-  kind: z.enum(projectEventKinds),
-  actorAccountId: projectAccountIdSchema.nullable(),
-  actorName: z.string().nullable(),
-  fromValue: z.string().nullable(),
-  toValue: z.string().nullable(),
-  createdAt: projectTimeSchema,
-  ordinal: z.number().int().nonnegative().optional(),
-});
 
 export const createProjectInputSchema: z.ZodType<CreateProjectInput> = z.strictObject({
   id: z.uuid(),

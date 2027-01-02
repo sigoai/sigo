@@ -946,6 +946,67 @@
           "minimum": 0,
           "type": "integer"
         },
+        "details": {
+          "oneOf": [
+            {
+              "properties": {
+                "from": {
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991,
+                  "type": "integer"
+                },
+                "kind": {
+                  "const": "move",
+                  "type": "string"
+                },
+                "to": {
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "kind",
+                "from",
+                "to"
+              ],
+              "type": "object"
+            },
+            {
+              "properties": {
+                "fromName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "kind": {
+                  "const": "lead",
+                  "type": "string"
+                },
+                "reason": {
+                  "enum": [
+                    "removed",
+                    "demoted"
+                  ],
+                  "type": "string"
+                },
+                "toName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "kind",
+                "fromName",
+                "toName"
+              ],
+              "type": "object"
+            }
+          ]
+        },
         "fromValue": {
           "type": [
             "string",

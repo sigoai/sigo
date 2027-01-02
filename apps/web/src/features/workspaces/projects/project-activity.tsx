@@ -96,8 +96,13 @@ function formatProjectEvent(event: ProjectEvent, memberNames: ReadonlyMap<string
       return `Added the outcome ${outcomeText(toValue)}`;
     case "outcome_updated":
       return outcomeChange(fromValue, toValue);
-    case "outcome_moved":
-      return `Moved the outcome ${outcomeText(fromValue)}`;
+    case "outcome_moved": {
+      const moved = `Moved the outcome ${outcomeText(fromValue)}`;
+      const details = event.details;
+      return details?.kind === "move"
+        ? `${moved} from position ${details.from} to ${details.to}`
+        : moved;
+    }
     case "outcome_deleted":
       return `Deleted the outcome ${outcomeText(fromValue)}`;
     case "outcome_met":
@@ -111,13 +116,20 @@ function formatProjectEvent(event: ProjectEvent, memberNames: ReadonlyMap<string
       return `${verb} ${PROJECT_STATUS_LABELS[status.data]}`;
     }
     case "lead": {
-      if (event.actorAccountId === null)
-        return `Cleared the lead when ${fromValue ?? "a former member"} left the Workspace`;
-      const name = (id: string) => memberNames.get(id) ?? "Former member";
-      if (!toValue) return `Cleared the lead (${fromValue && name(fromValue)})`;
+      const details = event.details?.kind === "lead" ? event.details : undefined;
+      const previous = details?.fromName ?? (fromValue && memberNames.get(fromValue));
+      const next = details?.toName ?? (toValue && memberNames.get(toValue));
+      if (event.actorAccountId === null) {
+        const former = previous ?? fromValue ?? "a former member";
+        if (details?.reason === "demoted") return `Cleared the lead when ${former} became a Guest`;
+        if (details?.reason === "removed")
+          return `Cleared the lead when ${former} left the Workspace`;
+        return `Cleared the lead (${former})`;
+      }
+      if (!toValue) return `Cleared the lead (${previous ?? "Former member"})`;
       return fromValue
-        ? `Changed the lead from ${name(fromValue)} to ${name(toValue)}`
-        : `Gave the lead to ${name(toValue)}`;
+        ? `Changed the lead from ${previous ?? "Former member"} to ${next ?? "Former member"}`
+        : `Gave the lead to ${next ?? "Former member"}`;
     }
     case "target_date":
       if (!toValue) return `Cleared the target date (${fromValue})`;

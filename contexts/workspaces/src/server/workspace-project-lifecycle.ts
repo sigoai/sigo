@@ -98,6 +98,7 @@ export async function clearProjectLead(
   ctx: WorkspaceHookContext,
   accountId: string,
   previousName: string | null,
+  reason: "removed" | "demoted",
 ): Promise<void> {
   await ctx.runSystemTransaction((system) => {
     removeProjectPins(system, { accountId });
@@ -117,7 +118,8 @@ export async function clearProjectLead(
         kind: "lead",
         actorAccountId: null,
         actorName: null,
-        fromValue: previousName ?? accountId,
+        fromValue: accountId,
+        details: { kind: "lead", fromName: previousName, toName: null, reason },
         toValue: null,
       });
     }

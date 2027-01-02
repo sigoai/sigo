@@ -1,4 +1,5 @@
 import { SyncUpgradeRequiredError } from "@sigo/sync-client";
+import { UPDATE_OUTCOME_MUTATION, updateOutcomeInputSchema } from "@sigo/workspaces/contract";
 import { useCallback, useRef, useState, type RefCallback } from "react";
 
 import { Button, Textarea, cn } from "../../../ui/index.ts";
@@ -87,6 +88,35 @@ export function ProjectTextField({
     >
       {value || placeholder}
     </button>
+  );
+}
+
+export function ProjectReopenNote({
+  actions,
+}: {
+  actions: ReturnType<typeof import("./use-project-outcomes.ts").useProjectOutcomes>;
+}) {
+  const { showInfoToast } = useWorkspaceTasksSession();
+  const { note } = actions;
+  if (!note) return null;
+  return (
+    <ProjectDraft
+      key={note.id}
+      label="What is missing?"
+      noteDraft={actions.noteDraft}
+      onCancel={actions.dismissNote}
+      onSave={(value, onQueued) => {
+        const input = { projectId: note.projectId, id: note.id, note: value };
+        if (!updateOutcomeInputSchema.safeParse(input).success) {
+          showInfoToast("Keep the note to 300 characters.");
+          return;
+        }
+        return actions.send({ type: UPDATE_OUTCOME_MUTATION, input }, () => {
+          onQueued();
+          actions.dismissNote();
+        })?.confirmed;
+      }}
+    />
   );
 }
 

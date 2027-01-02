@@ -153,11 +153,20 @@ export const PROJECT_OUTCOMES_STEP: SyncContractStep = {
           row.kind.startsWith("decision_")
         )
           return null;
-        const { ordinal: _ordinal, ...older } = row;
+        const { ordinal: _ordinal, details, ...older } = row;
+        if (details?.kind === "lead" && details.reason) {
+          return { ...older, fromValue: details.fromName ?? row.fromValue };
+        }
         return older;
       },
       examples: [
         { ...event, kind: "name", toValue: "Payments", ordinal: 2 },
+        {
+          ...event,
+          kind: "lead",
+          toValue: "ada",
+          details: { kind: "lead", fromName: null, toName: "Ada" },
+        },
         { ...event, kind: "goal", toValue: "No duplicate charges" },
         { ...event, kind: "outcome_added", toValue: "Receipt" },
         { ...event, kind: "evidence_added", toValue: "Receipt" },

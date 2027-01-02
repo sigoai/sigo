@@ -1,9 +1,5 @@
 import { useWorkspaceTasks } from "@sigo/tasks/headless";
-import {
-  UPDATE_OUTCOME_MUTATION,
-  updateOutcomeInputSchema,
-  type WorkspaceProject,
-} from "@sigo/workspaces/contract";
+import type { WorkspaceProject } from "@sigo/workspaces/contract";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ChevronLeft, X } from "lucide-react";
 import { use, useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
@@ -24,7 +20,7 @@ import type { ProjectDetailSlotProps } from "./project-detail-slot-props.ts";
 import { ProjectDocumentsSlot, useProjectDocuments } from "./project-documents-slot.tsx";
 import { ProjectOutcomes, outcomeRow } from "./project-outcomes.tsx";
 import { ProjectAppearancePicker } from "./project-pickers.tsx";
-import { ProjectDraft, ProjectTextField } from "./project-text-field.tsx";
+import { ProjectReopenNote, ProjectTextField } from "./project-text-field.tsx";
 import { ProjectIcon } from "./project-visuals.tsx";
 import { useProjectOutcomes } from "./use-project-outcomes.ts";
 import {
@@ -66,6 +62,7 @@ function ProjectPage(
 ) {
   const { project, metrics, workspaceContext, updateProject } = props;
   const { workspace, canMutate, session, newTaskOpen } = workspaceContext;
+  const stopped = isStoppedProject(project.status);
   const navigate = useNavigate();
   const page = useRef<HTMLDivElement>(null);
   const actions = useProjectOutcomes(metrics.outcomes, (id) => {
@@ -230,6 +227,7 @@ function ProjectPage(
               metrics={metrics}
               actions={actions}
               quiet={active === "Task"}
+              inlineNote={stopped}
               openTask={(target, source) => {
                 setTaskKey(target.id);
                 openPanel("Task", source);
@@ -303,6 +301,10 @@ function ProjectPage(
   );
 }
 
+function isStoppedProject(status: WorkspaceProject["status"]) {
+  return status === "paused" || status === "completed" || status === "canceled";
+}
+
 function ProjectBottom({
   project,
   metrics,
@@ -316,7 +318,7 @@ function ProjectBottom({
   const { completed, total } = metrics.progress;
   const canManage = mayManageProject(project, workspaceContext);
   const { status } = project;
-  const stopped = status === "paused" || status === "completed" || status === "canceled";
+  const stopped = isStoppedProject(status);
   const complete = total > 0 && completed === total;
   const note = actions.note;
   if (!workspaceContext.canMutate && !stopped) return null;
@@ -349,23 +351,7 @@ function ProjectBottom({
         <>
           <h2 className="m-0 text-title font-semibold">What is missing?</h2>
           <p className="m-0 text-body-lg text-fg-muted">Add a note to this outcome.</p>
-          <ProjectDraft
-            key={note.id}
-            label="What is missing?"
-            noteDraft={actions.noteDraft}
-            onCancel={actions.dismissNote}
-            onSave={(value, onQueued) => {
-              const input = { projectId: project.id, id: note.id, note: value };
-              if (!updateOutcomeInputSchema.safeParse(input).success) {
-                workspaceContext.showInfoToast("Keep the note to 300 characters.");
-                return;
-              }
-              return actions.send({ type: UPDATE_OUTCOME_MUTATION, input }, () => {
-                onQueued();
-                actions.dismissNote();
-              })?.confirmed;
-            }}
-          />
+          <ProjectReopenNote actions={actions} />
         </>
       ) : complete ? (
         <>

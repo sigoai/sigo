@@ -245,6 +245,36 @@ describe("Workspace sync contract version", () => {
         ]),
       },
     });
+    const noLead = await mutate(CURRENT, "projects.update", { id: projectId, leadAccountId: null });
+    const lead = await mutate(CURRENT, "projects.update", {
+      id: projectId,
+      leadAccountId: owner.accountId,
+    });
+    const leadChange = { kind: "lead", fromValue: null, toValue: owner.accountId };
+    const latest = await pull(target, workspaceId, token, String(CURRENT), noLead.seq);
+    expect(await latest.json()).toMatchObject({
+      json: {
+        changes: [
+          { collection: "projects" },
+          {
+            collection: "project_events",
+            payload: { ...leadChange, details: { kind: "lead", toName: owner.name } },
+          },
+        ],
+      },
+    });
+    const old = await pull(target, workspaceId, token, "8", noLead.seq);
+    const oldDelta = await old.json();
+    expect(oldDelta).toMatchObject({
+      json: {
+        changes: [
+          { collection: "projects" },
+          { collection: "project_events", payload: leadChange },
+        ],
+      },
+    });
+    expect(JSON.stringify(oldDelta)).not.toContain("details");
+    expect(lead.seq).toBeGreaterThan(noLead.seq);
     const outcomeId = crypto.randomUUID();
     await mutate(CURRENT, "projects.addOutcome", {
       projectId,
@@ -293,6 +323,7 @@ describe("Workspace sync contract version", () => {
     });
     const snapshot = await pull(target, workspaceId, token, "8");
     const olderSnapshot = await snapshot.json();
+    expect(JSON.stringify(olderSnapshot)).not.toContain("details");
     expect(JSON.stringify(olderSnapshot)).not.toContain("evidence_added");
     // v8 ignores collections it does not subscribe to. Its Activity must contain only v8 kinds.
     expect(JSON.stringify(olderSnapshot)).not.toContain("evidence_removed");
@@ -314,14 +345,14 @@ describe("Workspace sync contract version", () => {
         ]),
       },
     });
-    const delta = await pull(target, workspaceId, token, "8", updated.seq);
+    const delta = await pull(target, workspaceId, token, "8", lead.seq);
     expect(await delta.json()).toMatchObject({
       json: {
         changes: [
-          { collection: "project_outcomes", seq: updated.seq + 1 },
-          { collection: "project_events", op: "delete", payload: null, seq: updated.seq + 2 },
-          { collection: "project_evidence", op: "upsert", seq: updated.seq + 3 },
-          { collection: "project_events", op: "delete", payload: null, seq: updated.seq + 4 },
+          { collection: "project_outcomes", seq: lead.seq + 1 },
+          { collection: "project_events", op: "delete", payload: null, seq: lead.seq + 2 },
+          { collection: "project_evidence", op: "upsert", seq: lead.seq + 3 },
+          { collection: "project_events", op: "delete", payload: null, seq: lead.seq + 4 },
           { collection: "project_decisions", seq: decision.seq - 1 },
           { collection: "project_events", op: "delete", payload: null, seq: decision.seq },
           {

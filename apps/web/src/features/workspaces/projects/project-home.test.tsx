@@ -219,6 +219,59 @@ it("shows both repository orders when adding a repository changes the default", 
   );
 });
 
+it("shows recorded lead names, role changes and positions after the roster changes", async () => {
+  const previous = { ...a, orderKey: "a" };
+  const next = { ...a, orderKey: "b" };
+  const event = {
+    projectId: project.id,
+    actorAccountId: "acc-zio",
+    actorName: "Zio",
+    createdAt: NOW,
+  };
+  const user = await page([first], [a, b], undefined, [
+    {
+      ...event,
+      id: crypto.randomUUID(),
+      kind: "lead",
+      fromValue: "gone",
+      toValue: "acc-mei",
+      details: { kind: "lead", fromName: "Leen", toName: "Mei" },
+    },
+    {
+      ...event,
+      actorAccountId: null,
+      actorName: null,
+      id: crypto.randomUUID(),
+      kind: "lead",
+      fromValue: "acc-mei",
+      toValue: null,
+      details: { kind: "lead", fromName: "Mei", toName: null, reason: "demoted" },
+    },
+    {
+      ...event,
+      id: crypto.randomUUID(),
+      kind: "outcome_moved",
+      fromValue: JSON.stringify(previous),
+      toValue: JSON.stringify(next),
+      details: { kind: "move", from: 1, to: 2 },
+    },
+    {
+      ...event,
+      id: crypto.randomUUID(),
+      kind: "outcome_moved",
+      fromValue: JSON.stringify(next),
+      toValue: JSON.stringify(previous),
+    },
+  ]);
+  await user.click(button("Project actions"));
+  await user.click(screen.getByRole("menuitem", { name: "Activity" }));
+  const activity = await screen.findByRole("complementary", { name: "Activity" });
+  expect(activity).toHaveTextContent("Changed the lead from Leen to Mei");
+  expect(activity).toHaveTextContent("Cleared the lead when Mei became a Guest");
+  expect(activity).toHaveTextContent("Moved the outcome A from position 1 to 2");
+  expect(within(activity).getByText("Moved the outcome A")).toBeVisible();
+});
+
 it("returns focus to Project actions when Escape restores About", async () => {
   const user = await page();
   const trigger = button("Project actions");
@@ -407,6 +460,28 @@ it("keeps a single row in the tab order when waiting Tasks fold", async () => {
   await user.keyboard("{ArrowLeft}");
   expect(outcome).toHaveFocus();
   expect(screen.queryByRole("button", { name: "Waiting 0" })).toBeNull();
+});
+
+it.each([
+  ["paused", "Project paused"],
+  ["completed", "Project finished"],
+  ["canceled", "Project canceled"],
+] as const)("lets a Member explain a reopened outcome on a %s Project", async (status, heading) => {
+  const user = await page([first], [a, b], new IDBFactory(), [], "member");
+  applyProjectChange({ status, leadAccountId: "acc-zio" });
+  await screen.findByRole("heading", { name: heading });
+  await user.click(button("Outcome actions: A"));
+  await user.click(screen.getByRole("menuitem", { name: "Not met yet" }));
+  const section = screen.getByRole("region", { name: "A" });
+  const field = await within(section).findByRole("textbox", { name: "What is missing?" });
+  expect(field).toHaveFocus();
+  expect(screen.getByRole("heading", { name: heading })).toBeVisible();
+  await user.type(field, "Missing refund test{Enter}");
+  await waitFor(() => expect(field).not.toBeInTheDocument());
+  expect(section).toHaveTextContent("Missing refund test");
+  await user.click(button(/Undo/));
+  expect(button(/^A\s*Met$/)).toHaveFocus();
+  expect(screen.getByRole("heading", { name: heading })).toBeVisible();
 });
 
 it("preserves a reopen draft when another outcome is reopened", async () => {

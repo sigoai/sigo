@@ -205,7 +205,12 @@ it("syncs Project property history exactly once per mutation", async () => {
     const changes = delta.changes.filter(({ collection }) => collection === "project_events");
     expect(changes.map(({ payload }) => payload)).toMatchObject([
       { kind: "status", fromValue: "planned", toValue: "in_progress" },
-      { kind: "lead", fromValue: lead.accountId, toValue: null },
+      {
+        kind: "lead",
+        fromValue: lead.accountId,
+        toValue: null,
+        details: { kind: "lead", fromName: "Leen", toName: null },
+      },
       { kind: "target_date", fromValue: "2027-01-15", toValue: null },
       { kind: "name", fromValue: "Payments", toValue: "Payments v2" },
       { kind: "goal", fromValue: "Pay by card", toValue: "Pay by bank transfer" },
@@ -290,11 +295,18 @@ it.each(["removed", "demoted"])(
               kind: "lead",
               actorAccountId: null,
               actorName: null,
-              fromValue: "Leen",
+              fromValue: lead.accountId,
               toValue: null,
+              details: { kind: "lead", fromName: "Leen", toName: null, reason: action },
             },
           },
         ],
+      });
+      const snapshot = await kernel.pull({ accountId: owner.accountId, sinceSeq: 0 });
+      expect(projectEvents(snapshot)?.[0]).toMatchObject({
+        kind: "lead",
+        fromValue: lead.accountId,
+        details: { kind: "lead", fromName: "Leen", reason: action },
       });
       const assign = (accountId: string) =>
         kernel.executeMutation({

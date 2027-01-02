@@ -5,6 +5,7 @@ import {
   PROJECT_OUTCOMES_COLLECTION,
   addOutcomeInputSchema,
   moveOutcomeInputSchema,
+  outcomeInterval,
   type OutcomePosition,
   updateOutcomeInputSchema,
   outcomeIdentitySchema,
@@ -44,12 +45,8 @@ export function readProjectOutcomes(tx: SqliteExecutor): ProjectOutcome[] {
     .map((row) => projectOutcomeSchema.parse(row));
 }
 
-function insertKey(
-  ctx: WorkspaceMutationContext,
-  position: OutcomePosition,
-  current?: string,
-): string {
-  const { projectId, id, beforeId, afterId } = position;
+function insertKey(ctx: WorkspaceMutationContext, position: OutcomePosition, current?: string) {
+  const { projectId, id } = position;
   const siblings = ctx.tx
     .all(
       `SELECT ${columns} FROM project_outcomes WHERE project_id = ? AND deleted_at IS NULL AND id <> ? ORDER BY order_key`,
@@ -57,22 +54,20 @@ function insertKey(
       id,
     )
     .map((row) => projectOutcomeSchema.parse(row));
-  const index = beforeId
-    ? siblings.findIndex((row) => row.id === beforeId)
-    : afterId
-      ? siblings.findIndex((row) => row.id === afterId) + 1
-      : siblings.length;
-  if (index < 0 || (afterId && siblings[index - 1]?.id !== afterId)) {
+  const interval = outcomeInterval(siblings, position);
+  if (!interval) {
     throw new WorkspaceStoreError(
       "CONFLICT",
       "The outcome order changed. Refresh and choose its position again.",
     );
   }
-  const low = siblings[index - 1]?.orderKey;
-  const high = siblings[index]?.orderKey;
-  if (current && (!low || low < current) && (!high || current < high)) return current;
+  const { index, low, high } = interval;
+  const from = current ? siblings.filter((row) => row.orderKey < current).length + 1 : 0;
+  const to = index + 1;
+  if (current && (!low || low < current) && (!high || current < high))
+    return { orderKey: current, from, to };
   const key = generateManualOrderKey(low, high);
-  if (key.length <= 64) return key;
+  if (key.length <= 64) return { orderKey: key, from, to };
 
   // Leave the requested slot open and publish only the siblings whose keys changed.
   const keys = allocateManualOrderKeys(siblings.length + 1);
@@ -82,7 +77,7 @@ function insertKey(
     ctx.tx.run("UPDATE project_outcomes SET order_key = ? WHERE id = ?", orderKey, sibling.id);
     emitOutcome(ctx, { ...sibling, orderKey });
   }
-  return keys[index]!;
+  return { orderKey: keys[index]!, from, to };
 }
 
 export function addOutcome(
@@ -99,7 +94,7 @@ export function addOutcome(
   if (ctx.tx.get("SELECT 1 FROM project_outcomes WHERE id = ?", id)) {
     throw new WorkspaceStoreError("CONFLICT", "That outcome already exists.");
   }
-  const orderKey = insertKey(ctx, input.data);
+  const { orderKey } = insertKey(ctx, input.data);
   const outcome = {
     projectId,
     id,
@@ -160,10 +155,10 @@ export function changeOutcome(
     return publish(ctx, kind, previous, outcome);
   }
   if (kind === "outcome_moved") {
-    const orderKey = insertKey(ctx, input.data, previous.orderKey);
+    const { orderKey, from, to } = insertKey(ctx, input.data, previous.orderKey);
     if (orderKey === previous.orderKey) return { outcome: previous };
     ctx.tx.run("UPDATE project_outcomes SET order_key = ? WHERE id = ?", orderKey, id);
-    return publish(ctx, kind, previous, { ...previous, orderKey });
+    return publish(ctx, kind, previous, { ...previous, orderKey }, { kind: "move", from, to });
   }
   if (kind === "outcome_deleted") {
     ctx.tx.run("UPDATE project_outcomes SET deleted_at = ? WHERE id = ?", ctx.now, id);
@@ -191,6 +186,7 @@ function publish(
   kind: "outcome_added" | OutcomeChange,
   previous: ProjectOutcome | null,
   outcome: ProjectOutcome,
+  details?: { kind: "move"; from: number; to: number },
 ) {
   emitOutcome(ctx, outcome);
   writeProjectEvent(ctx, {
@@ -198,6 +194,7 @@ function publish(
     kind,
     actorAccountId: ctx.actorAccountId,
     actorName: ctx.actorName,
+    ...(details && { details }),
     fromValue: previous && JSON.stringify(previous),
     toValue: JSON.stringify(outcome),
   });

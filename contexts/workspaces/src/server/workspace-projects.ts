@@ -276,6 +276,11 @@ export function createProjectsWorkspaceModule(
             CREATE INDEX project_pins_project_idx ON project_pins (project_id);
           `,
         },
+        {
+          version: 14,
+          name: "preserve_project_event_details",
+          sql: "ALTER TABLE project_events ADD COLUMN details TEXT",
+        },
       ],
     },
     mutations: {
@@ -321,9 +326,9 @@ export function createProjectsWorkspaceModule(
     onAlarm: purgeExpiredProjects,
     hooks: {
       onMemberRemoved: (ctx, { accountId, previousName }) =>
-        clearProjectLead(ctx, accountId, previousName),
+        clearProjectLead(ctx, accountId, previousName, "removed"),
       onMemberRoleChanged: async (ctx, { accountId, nextRole, previousName }) => {
-        if (nextRole === "guest") await clearProjectLead(ctx, accountId, previousName);
+        if (nextRole === "guest") await clearProjectLead(ctx, accountId, previousName, "demoted");
       },
     },
   };

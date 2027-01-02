@@ -79,6 +79,14 @@ it.each([8, 9])(
         now,
         markdown,
       );
+      const oldEvent = crypto.randomUUID();
+      store.run(
+        `INSERT INTO project_events (id, project_id, kind, actor_account_id, actor_name, from_value, to_value, created_at)
+          VALUES (?, ?, 'lead', 'owner', 'Mei', 'former', 'owner', ?)`,
+        oldEvent,
+        projectId,
+        now,
+      );
       store.run(
         `INSERT INTO ws_changes(seq,collection,op,entity_id,payload,created_at)
       VALUES (4,'projects','upsert',?,?,?)`,
@@ -111,6 +119,16 @@ it.each([8, 9])(
       expect(JSON.stringify(retry)).not.toContain("briefMarkdown");
       const snapshot = await open().pull({ accountId, sinceSeq: 0 });
       if (snapshot.mode !== "snapshot") throw new Error("Expected a Workspace snapshot.");
+      const events = snapshot.collections.find((c) => c.collection === "project_events")?.items;
+      expect(events).toEqual([
+        expect.objectContaining({
+          id: oldEvent,
+          kind: "lead",
+          fromValue: "former",
+          toValue: "owner",
+        }),
+      ]);
+      expect(events?.[0]).not.toHaveProperty("details");
       const rows = snapshot.collections.find((c) => c.collection === "documents")?.items;
       const documents = z
         .array(

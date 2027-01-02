@@ -57,8 +57,8 @@ export function writeProjectEvent(
   const event: ProjectEvent = { ...input, id: uuidv7(ctx.now), createdAt: ctx.now, ordinal };
   ctx.tx.run(
     `INSERT INTO project_events (
-      id, project_id, kind, actor_account_id, actor_name, from_value, to_value, created_at, ordinal
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id, project_id, kind, actor_account_id, actor_name, from_value, to_value, created_at, ordinal, details
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     event.id,
     event.projectId,
     event.kind,
@@ -68,6 +68,7 @@ export function writeProjectEvent(
     event.toValue,
     event.createdAt,
     ordinal,
+    event.details ? JSON.stringify(event.details) : null,
   );
   ctx.emitChange({
     collection: PROJECT_EVENTS_COLLECTION,
@@ -101,6 +102,13 @@ export function writeProjectPropertyEvents(
       kind,
       actorAccountId: ctx.actorAccountId,
       actorName: ctx.actorName,
+      ...(kind === "lead" && {
+        details: {
+          kind: "lead",
+          fromName: fromValue ? (ctx.getMember(fromValue)?.name ?? null) : null,
+          toName: toValue ? (ctx.getMember(toValue)?.name ?? null) : null,
+        },
+      }),
       fromValue,
       toValue,
     });
@@ -136,7 +144,12 @@ export function readProjects(tx: SqliteExecutor): WorkspaceProject[] {
 export function readProjectEvents(tx: SqliteExecutor): ProjectEvent[] {
   return tx
     .all(`SELECT id, project_id AS projectId, kind, actor_account_id AS actorAccountId,
-      actor_name AS actorName, from_value AS fromValue, to_value AS toValue, created_at AS createdAt, ordinal
+      actor_name AS actorName, from_value AS fromValue, to_value AS toValue, created_at AS createdAt, ordinal, details
       FROM project_events ORDER BY project_id, created_at DESC, ordinal DESC, id DESC`)
-    .map((row) => projectEventSchema.parse(row));
+    .map(({ details, ...row }) =>
+      projectEventSchema.parse({
+        ...row,
+        ...(typeof details === "string" && { details: JSON.parse(details) }),
+      }),
+    );
 }

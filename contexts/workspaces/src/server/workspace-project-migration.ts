@@ -3,8 +3,12 @@ import type { SqliteExecutor } from "@sigo/sqlite-store";
 import { appendChange } from "@sigo/sync-store";
 import { z } from "zod";
 
-import { PROJECTS_COLLECTION, PROJECT_EVENTS_COLLECTION } from "../project-contract.ts";
-import { projectColumns, readProjectEvents, readStoredProject } from "./workspace-project-rows.ts";
+import {
+  PROJECTS_COLLECTION,
+  PROJECT_EVENTS_COLLECTION,
+  projectEventSchema,
+} from "../project-contract.ts";
+import { projectColumns, readStoredProject } from "./workspace-project-rows.ts";
 
 /** Migration 7 rewrote status values in place. Old cursors still need the corrected rows. */
 export function publishPlannedProjects(tx: SqliteExecutor): string {
@@ -20,9 +24,12 @@ export function publishPlannedProjects(tx: SqliteExecutor): string {
       now,
     );
   }
-  for (const event of readProjectEvents(tx)) {
-    if (event.kind !== "status" || (event.fromValue !== "planned" && event.toValue !== "planned"))
-      continue;
+  // Migration 8 runs before the event details column exists.
+  for (const row of tx.all(`SELECT id, project_id AS projectId, kind, actor_account_id AS actorAccountId,
+    actor_name AS actorName, from_value AS fromValue, to_value AS toValue, created_at AS createdAt, ordinal
+    FROM project_events WHERE kind = 'status' AND (from_value = 'planned' OR to_value = 'planned')
+    ORDER BY project_id, created_at DESC, ordinal DESC, id DESC`)) {
+    const event = projectEventSchema.parse(row);
     appendChange(
       tx,
       tables,

@@ -12,15 +12,14 @@ import { Circle, CircleCheck, Plus } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 
 import { Button, cn } from "../../../ui/index.ts";
-import { assigneeName } from "../../tasks/task-detail-helpers.ts";
-import { TaskAssigneeAvatar, TaskStatusGlyph } from "../../tasks/task-glyphs.tsx";
 import { isTaskComposingKey } from "../../tasks/task-undo-stack.ts";
 import { useWorkspaceTasksSession } from "../../tasks/workspace-tasks-sync-context.tsx";
 import type { ProjectDetailSlotProps } from "./project-detail-slot-props.ts";
 import { EvidenceDialog, EvidenceRows } from "./project-evidence.tsx";
 import { projectGroups, type ProjectTask } from "./project-outcome-groups.ts";
-import { OutcomeMenu, ProjectTaskMenu } from "./project-outcome-menu.tsx";
-import { ProjectDraft } from "./project-text-field.tsx";
+import { OutcomeMenu } from "./project-outcome-menu.tsx";
+import { TaskLine, rowClass, taskRow } from "./project-task-line.tsx";
+import { ProjectDraft, ProjectReopenNote } from "./project-text-field.tsx";
 import type { useProjectOutcomes } from "./use-project-outcomes.ts";
 
 type Draft = { kind: "add" } | { kind: "edit" | "task" | "evidence"; id: string };
@@ -28,69 +27,6 @@ const unsorted = "Not sorted yet";
 
 export function outcomeRow(id: string) {
   return "outcome:" + id;
-}
-
-function taskRow(id: string) {
-  return "task:" + id;
-}
-const rowClass =
-  "flex min-h-8 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-inner text-left focus-visible:ring-2 focus-visible:ring-line-focus";
-
-function TaskLine({
-  row,
-  open,
-  quiet,
-  tabIndex,
-  outcomes,
-}: {
-  row: ProjectTask;
-  open: (task: TaskRow, source: HTMLElement) => void;
-  quiet: boolean;
-  tabIndex: number;
-  outcomes: ProjectDetailSlotProps["metrics"]["outcomes"];
-}) {
-  const { canMutate, members } = useWorkspaceTasksSession();
-  const { task, status, depth } = row;
-  const trigger = useRef<HTMLButtonElement>(null);
-  const name = assigneeName(
-    task.assignee,
-    new Map(members.map((member) => [member.accountId, member.name])),
-  );
-  return (
-    <div className="group flex min-w-0 items-center gap-1 rounded-inner hover:bg-fill-faint">
-      <button
-        type="button"
-        ref={trigger}
-        data-project-row={taskRow(task.id)}
-        tabIndex={tabIndex}
-        className={cn(
-          rowClass,
-          "text-body-lg",
-          status?.category === "started" ? "text-fg" : "text-fg-muted",
-        )}
-        onClick={(event) => open(task, event.currentTarget)}
-      >
-        {depth > 0 && <span className="w-2 shrink-0" aria-hidden="true" />}
-        <TaskStatusGlyph status={status} size="sm" />
-        <span className="min-w-0 flex-1 truncate">{task.title}</span>
-      </button>
-      {!quiet && (
-        <span className="flex shrink-0 items-center gap-2.5 text-label text-fg-muted">
-          {name || task.work || status?.category === "started" ? status?.name : "Unassigned"}
-          {name && <TaskAssigneeAvatar name={name} size="sm" />}
-        </span>
-      )}
-      {canMutate && (
-        <ProjectTaskMenu
-          task={task}
-          outcomes={outcomes}
-          open={() => {
-            if (trigger.current) open(task, trigger.current);
-          }}
-        />
-      )}
-    </div>
-  );
 }
 
 function isWaiting({ task, status }: ProjectTask) {
@@ -103,12 +39,14 @@ export function ProjectOutcomes({
   actions,
   openTask,
   quiet,
+  inlineNote,
 }: {
   projectId: string;
   metrics: ProjectDetailSlotProps["metrics"];
   actions: ReturnType<typeof useProjectOutcomes>;
   openTask: (task: TaskRow, trigger: HTMLElement) => void;
   quiet: boolean;
+  inlineNote: boolean;
 }) {
   const { canMutate, session, createTask, showInfoToast } = useWorkspaceTasksSession();
   const { items: statuses } = useWorkspaceTaskStatuses(session);
@@ -330,6 +268,7 @@ export function ProjectOutcomes({
                 close={() => finishDraft(outcomeRow(id))}
               />
             )}
+            {inlineNote && actions.note?.id === id && <ProjectReopenNote actions={actions} />}
             {!folded && (
               <>
                 {outcome?.note && (
