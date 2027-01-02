@@ -4,6 +4,7 @@ import {
   createWorkspaceProject,
   deletedProjectMessage,
   projectLifecycleInputSchema,
+  projectGoalError,
   projectRestoreDeadline,
   updateProjectInputSchema,
   updateWorkspaceProject,
@@ -46,12 +47,20 @@ function requireProjectManager(
   }
 }
 
+function validateGoalWrite(ctx: WorkspaceMutationContext, summary: string | undefined) {
+  // v8 allowed free-form summaries. The two-sentence rule applies to new v9 goals only.
+  if (ctx.contractVersion < 9 || summary === undefined) return;
+  const error = projectGoalError(summary);
+  if (error) throw new WorkspaceStoreError("INVALID_MUTATION", error);
+}
+
 export function handleCreateProject(
   ctx: WorkspaceMutationContext,
   raw: unknown,
 ): { project: WorkspaceProject } {
   const input = createProjectInputSchema.safeParse(raw);
   if (!input.success) throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid Project fields.");
+  validateGoalWrite(ctx, input.data.summary);
   if (isRestrictedProjectCreation(input.data)) requirePerson(input.data.via);
   const project = createWorkspaceProject(input.data, ctx.actorAccountId, ctx.now);
   assertValidLead(ctx, project.leadAccountId);
@@ -146,6 +155,7 @@ export function handleUpdateProject(
   if (isProjectManagement(input.data)) {
     requireProjectManager(ctx, previous, input.data.via);
   }
+  if (input.data.summary !== previous.summary) validateGoalWrite(ctx, input.data.summary);
   if (leadAccountId !== undefined) assertValidLead(ctx, leadAccountId);
   const project = updateWorkspaceProject(previous, input.data, ctx.now);
   persistProjectUpdate(ctx, project);

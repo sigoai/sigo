@@ -1,13 +1,17 @@
 import { SyncMutationNotQueuedError, SyncUpgradeRequiredError } from "@sigo/sync-client";
 import { createProjectOptimistically, projectsCollectionDescriptor } from "@sigo/workspaces/client";
-import { createProjectInputSchema, type WorkspaceProject } from "@sigo/workspaces/contract";
+import {
+  createProjectInputSchema,
+  projectGoalError,
+  type WorkspaceProject,
+} from "@sigo/workspaces/contract";
 import { ArrowUp, ChevronLeft } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 
 import { Button, Textarea } from "../../../ui/index.ts";
 import { isTaskComposingKey } from "../../tasks/task-undo-stack.ts";
 import { useWorkspaceTasksSession } from "../../tasks/workspace-tasks-sync-context.tsx";
-import { projectGoalError, useProjectLifecycleActions } from "./workspace-projects.ts";
+import { useProjectLifecycleActions } from "./workspace-projects.ts";
 
 function projectName(goal: string) {
   const sentence = goal.split(/[.!?](?=\s|$)|[。！？]/u, 1)[0]?.trim() || goal;

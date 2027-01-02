@@ -186,7 +186,18 @@ describe("Workspace sync contract version", () => {
     });
     expect(legacy.status).toBe(400);
     expect(await legacy.text()).toContain("Update Sigo");
+    const legacyGoal = "First. Second. Third.";
+    expect(
+      (
+        await send(CURRENT, "projects.create", {
+          id: projectId,
+          name: "Payments",
+          summary: legacyGoal,
+        })
+      ).status,
+    ).toBe(400);
     const created = await mutate(8, "projects.create", {
+      summary: legacyGoal,
       briefMarkdown: "",
       id: projectId,
       name: "Payments",
@@ -195,6 +206,29 @@ describe("Workspace sync contract version", () => {
     expect(created.result).toMatchObject({
       project: { id: projectId, status: "planned", briefMarkdown: "" },
     });
+    const renamed = await mutate(CURRENT, "projects.update", { id: projectId, name: "Checkout" });
+    expect(renamed.result).toMatchObject({ project: { name: "Checkout", summary: legacyGoal } });
+    expect(
+      (await send(CURRENT, "projects.update", { id: projectId, summary: "一。二。三。" })).status,
+    ).toBe(400);
+    const olderGoal = await mutate(8, "projects.update", {
+      id: projectId,
+      summary: "一。二。三。",
+    });
+    expect(olderGoal.result).toMatchObject({ project: { summary: "一。二。三。" } });
+    for (const version of ["8", String(CURRENT)]) {
+      const snapshot = await pull(target, workspaceId, token, version);
+      expect(await snapshot.json()).toMatchObject({
+        json: {
+          collections: expect.arrayContaining([
+            {
+              collection: "projects",
+              items: [expect.objectContaining({ id: projectId, summary: "一。二。三。" })],
+            },
+          ]),
+        },
+      });
+    }
     await mutate(8, "projects.update", { id: projectId, status: "in_progress" });
     const updated = await mutate(8, "projects.update", { id: projectId, status: "backlog" });
     expect(updated.result).toMatchObject({

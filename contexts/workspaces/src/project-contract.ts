@@ -62,6 +62,25 @@ const projectNameSchema = z
   .min(1)
   .max(120)
   .regex(/^[^\p{Cc}\p{Cf}]+$/u);
+const sentences = new Intl.Segmenter("en", { granularity: "sentence" });
+
+export function projectGoalSentences(summary: string): Intl.Segments {
+  return sentences.segment(summary);
+}
+
+export function projectGoalError(summary: string): string | undefined {
+  if (!summary) return;
+  if (/[\p{Cc}\p{Cf}]/u.test(summary)) {
+    return "Remove control or format characters, including those in joined emoji.";
+  }
+  if (!/[^\p{White_Space}\p{Default_Ignorable_Code_Point}]/u.test(summary)) {
+    return "Write a goal with visible characters.";
+  }
+  if ([...projectGoalSentences(summary)].length > 2) {
+    return "Keep the goal to two sentences.";
+  }
+}
+
 const projectSummarySchema = z
   .string()
   .trim()

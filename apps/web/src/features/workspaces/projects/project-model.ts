@@ -6,12 +6,6 @@ export function projectProgressLabel({ completed, total }: ProjectProgress) {
   return total ? `${String(completed)} of ${String(total)} outcomes met` : "No outcomes yet";
 }
 
-const sentences = new Intl.Segmenter("en", { granularity: "sentence" });
-
-export function projectGoalSentences(summary: string) {
-  return sentences.segment(summary);
-}
-
 export function isClosedProject(status: ProjectStatus): status is "completed" | "canceled" {
   return status === "completed" || status === "canceled";
 }

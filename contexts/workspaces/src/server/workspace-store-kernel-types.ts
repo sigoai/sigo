@@ -102,6 +102,7 @@ export interface WorkspaceMutationContext {
   readonly actorName: string | null;
   readonly mutationId: string;
   readonly internal: boolean;
+  readonly contractVersion: number;
   readonly now: number;
   readonly tx: SqliteExecutor;
   clearOutcomeReferences(outcomeId: string): void;

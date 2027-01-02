@@ -11,6 +11,7 @@ import {
   canManageProject,
   canRestoreProject,
   deletedProjectMessage,
+  projectGoalError,
   updateProjectInputSchema,
   type UpdateProjectInput,
   type ProjectOutcome,
@@ -26,7 +27,6 @@ import {
   useWorkspaceTasksSession,
   type WorkspaceTasksContextValue,
 } from "../../tasks/workspace-tasks-sync-context.tsx";
-import { projectGoalSentences } from "./project-model.ts";
 
 export function mayManageProject(
   project: WorkspaceProject,
@@ -96,19 +96,6 @@ function projectRevertPatch(project: WorkspaceProject, patch: ProjectPatch): Upd
     ...(patch.targetDate !== undefined && { targetDate: project.targetDate }),
     ...(patch.repositories !== undefined && { repositories: project.repositories }),
   };
-}
-
-export function projectGoalError(summary: string) {
-  if (!summary) return;
-  if (/[\p{Cc}\p{Cf}]/u.test(summary)) {
-    return "Remove control or format characters, including those in joined emoji.";
-  }
-  if (!/[^\p{White_Space}\p{Default_Ignorable_Code_Point}]/u.test(summary)) {
-    return "Write a goal with visible characters.";
-  }
-  if ([...projectGoalSentences(summary)].length > 2) {
-    return "Keep the goal to two sentences.";
-  }
 }
 
 function projectUndoError(

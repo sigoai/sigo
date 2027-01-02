@@ -1,5 +1,6 @@
 import type { SqliteExecutor } from "@sigo/sqlite-store";
 
+import { WORKSPACE_SYNC_CONTRACT_VERSION } from "../contract/sync-contract-version.ts";
 import type { WorkspaceMutateOutput } from "../sync-contract.ts";
 import { readWorkspaceAccess } from "./workspace-store-kernel-reads.ts";
 import {
@@ -23,6 +24,7 @@ export async function executeWorkspaceMutation(
     readonly type: string;
     readonly payload: unknown;
     readonly internal?: boolean;
+    readonly contractVersion?: number;
     readonly excludeSocketId?: string | undefined;
   },
 ): Promise<WorkspaceMutateOutput> {
@@ -68,6 +70,7 @@ export async function executeWorkspaceMutation(
         actorRole: access.role,
         actorName: access.actorName,
         internal: input.internal === true,
+        contractVersion: input.contractVersion ?? WORKSPACE_SYNC_CONTRACT_VERSION,
         mutationId: input.mutationId,
         hasPendingEntityPurge: (entityType, entityId) =>
           runtime.sync.hasAlarm(entityPurgeAlarmOwner({ entityType, entityId }), tx),

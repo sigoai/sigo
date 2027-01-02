@@ -101,6 +101,8 @@ export {
   createWorkspaceProject,
   matchingWorkspaceProjects,
   projectEventSchema,
+  projectGoalError,
+  projectGoalSentences,
   pinnedProjectSchema,
   type PinnedProject,
   projectLifecycleInputSchema,

@@ -1,5 +1,6 @@
 import {
   PROJECT_STATUS_LABELS,
+  projectGoalSentences,
   type WorkspaceMember,
   type WorkspaceProject,
 } from "@sigo/workspaces/contract";
@@ -22,7 +23,6 @@ import {
   groupProjects,
   isClosedProject,
   isProjectOverdue,
-  projectGoalSentences,
   projectGroups,
   projectProgressLabel,
 } from "./project-model.ts";
