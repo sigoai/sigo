@@ -70,7 +70,8 @@ impl RpcCallStream {
 
     /// Sends a protobuf request message.
     pub async fn send_request<M: Message>(&self, message: &M) -> Result<(), RpcError> {
-        self.send_request_bytes(message.encode_to_vec()).await
+        self.send_request_bytes(crate::generated::encode_message(message))
+            .await
     }
 
     /// Half-closes the client request direction (`CLOSE`).
@@ -303,7 +304,7 @@ impl RpcClient {
         options: RpcCallOptions,
     ) -> Result<O, RpcError> {
         let raw = self
-            .unary_bytes(method, request.encode_to_vec(), options)
+            .unary_bytes(method, crate::generated::encode_message(request), options)
             .await?;
         decode_response(&raw)
     }
@@ -328,7 +329,7 @@ impl RpcClient {
         request: &I,
         options: RpcCallOptions,
     ) -> Result<ServerResponseStream<O>, RpcError> {
-        self.server_stream_bytes(method, request.encode_to_vec(), options)
+        self.server_stream_bytes(method, crate::generated::encode_message(request), options)
             .await
             .map(ServerResponseStream::new)
     }

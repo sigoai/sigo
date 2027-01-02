@@ -11,6 +11,12 @@ use sigo_types::BoxFuture;
 pub use crate::server::decode_request;
 pub use prost::Message;
 
+/// Share one protobuf encoder per message type across client and server calls.
+#[inline(never)]
+pub fn encode_message<M: Message>(message: &M) -> Vec<u8> {
+    message.encode_to_vec()
+}
+
 /// Reads the only request message of a unary or server-streaming call.
 pub async fn read_request(requests: &RpcRequestReader) -> Result<Vec<u8>, Trailer> {
     requests.recv_single_bytes().await
