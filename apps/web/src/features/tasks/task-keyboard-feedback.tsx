@@ -16,7 +16,7 @@ export function TaskKeyboardFeedback({
         <div
           aria-hidden="true"
           data-slot="task-keyboard-hint"
-          className="ring-hairline absolute inset-x-0 bottom-5 z-30 mx-auto flex w-fit items-center gap-4 rounded-capsule bg-surface-popover px-4 py-2 text-label text-fg-on-popover shadow-overlay ring-line-overlay"
+          className="ring-hairline absolute inset-x-0 bottom-[calc(--spacing(5)+var(--waiting-card,0rem))] z-30 mx-auto flex w-fit items-center gap-4 rounded-capsule bg-surface-popover px-4 py-2 text-label text-fg-on-popover shadow-overlay ring-line-overlay"
         >
           <span className="font-semibold">Moving {name}</span>
           {[
