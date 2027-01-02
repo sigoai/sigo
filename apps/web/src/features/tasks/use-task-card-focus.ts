@@ -1,26 +1,21 @@
-import { useState, type FocusEvent, type RefObject } from "react";
+import type { RefObject } from "react";
 
 import { useTaskMoveFocus } from "./task-keyboard-feedback.tsx";
 
 /** Gives a card of a Kanban the focus after its column drew it again, which can be far down a long column. */
 export function useTaskCardFocus(board: RefObject<HTMLElement | null>) {
-  const [target, setTarget] = useState<{ readonly columnId: string; readonly taskId: string }>();
-  const restoreFocus = useTaskMoveFocus(board);
+  const { pending, moveFocus } = useTaskMoveFocus<{
+    readonly occurrence: string;
+    readonly taskId: string;
+    readonly columnId: string;
+  }>(board);
   return {
     /** The card that waits for the focus. Its column has to bring it into view. */
-    target,
+    target: pending,
     move: (card: {
       readonly id: string;
       readonly columnId: string;
       readonly task: { readonly id: string };
-    }) => {
-      const taskId = card.task.id;
-      setTarget({ columnId: card.columnId, taskId });
-      restoreFocus({ occurrence: card.id, taskId });
-    },
-    onFocusCapture: (event: FocusEvent<HTMLElement>) => {
-      const card = event.target.closest<HTMLElement>("[data-task-board-card]");
-      if (target && card?.dataset["taskId"] === target.taskId) setTarget(undefined);
-    },
+    }) => moveFocus({ occurrence: card.id, taskId: card.task.id, columnId: card.columnId }),
   };
 }

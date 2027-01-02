@@ -73,7 +73,7 @@ export function useTaskListRowState(initial: string | null = null) {
 
 export type TaskListRowState = ReturnType<typeof useTaskListRowState>;
 
-/** Whether `occurrence` is the active row; `resolveActive` falls back to the first row. */
+/** Whether `occurrence` is the active row; `resolveActive` takes the first row before any was selected. */
 export function useIsActiveTaskRow(
   { store }: TaskListRowState,
   resolveActive: (selected: string | null) => ActiveTaskRow | null,

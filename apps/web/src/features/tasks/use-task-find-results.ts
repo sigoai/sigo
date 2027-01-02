@@ -22,6 +22,7 @@ export function useTaskFindResults({
   canvas,
   isBoard,
   view,
+  keepOpen,
   onOpenTask,
 }: {
   readonly find: TaskFind;
@@ -31,6 +32,8 @@ export function useTaskFindResults({
   readonly canvas: RefObject<TaskListCanvasHandle | null>;
   readonly isBoard: boolean;
   readonly view: OpenTaskView;
+  /** Leaves the group of this Task open when the others fold again. */
+  readonly keepOpen: (taskId: string) => void;
   readonly onOpenTask: (task: TaskRow) => void;
 }): {
   readonly field: TaskFindFieldProps;
@@ -40,12 +43,13 @@ export function useTaskFindResults({
   const input = useRef<HTMLInputElement>(null);
   const searchEverywhere = useSearchEverywhere();
   const board = useRef<TaskFindResults>(null);
-  const active = () => resolveActive(rowState.selected())?.occurrence;
+  const activeRow = () => resolveActive(rowState.selected());
+  const active = () => activeRow()?.occurrence;
   const list: TaskFindResults = {
     step(delta) {
       const { visibleOccurrences } = getRowOrder();
       const index = visibleOccurrences.indexOf(active() ?? "");
-      const next = index < 0 ? undefined : visibleOccurrences[index + delta];
+      const next = visibleOccurrences[index < 0 ? 0 : index + delta];
       if (next === undefined) return;
       rowState.selectFromKeyboard(next);
       canvas.current?.scrollToTask(next);
@@ -59,8 +63,9 @@ export function useTaskFindResults({
     },
     focus() {
       // The Task that was found stays the active one in the whole list.
-      const occurrence = active();
-      if (occurrence !== undefined) rowState.selectFromKeyboard(occurrence);
+      const row = activeRow();
+      if (row) rowState.selectFromKeyboard(row.occurrence);
+      if (row && found) keepOpen(row.taskId);
       canvas.current?.focus();
     },
   };
@@ -79,11 +84,16 @@ export function useTaskFindResults({
     const occurrence = active();
     if (occurrence !== undefined) canvas.current?.scrollToTask(occurrence);
   });
+  // Another View begins at its first row, unless it has the active Task too.
+  const beginView = useEffectEvent(() => {
+    if (!activeRow()) rowState.reset();
+  });
   // The rows for the new text are in the list only now.
   useLayoutEffect(() => {
     const before = shown.current;
     shown.current = { viewId, text: find.text };
     if (before?.viewId === viewId && before.text === find.text) return;
+    if (before && before.viewId !== viewId) beginView();
     // The keys go on from the active Task when the find ends, so it must be in sight then too.
     const ended = before?.viewId === viewId && before.text.trim() !== "";
     if (find.active || ended) revealActive();

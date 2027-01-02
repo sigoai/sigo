@@ -36,15 +36,16 @@ date: 2027-01-02
 - **A magnifier stands left of `Filter`.** It, or `⌘F` (`Ctrl+F` on Windows and Linux), opens the field in its place. `⌘F` again selects the text. In a terminal the same key still finds in the terminal.
 - **The list follows each letter,** with no delay and no spinner. While an input method composes, the list waits for the word.
 - **The first result is active as soon as there is text,** or the Task whose number is exactly the query. `↑` and `↓` move, `↵` opens, and the field keeps the focus.
-- **`Esc` clears and closes at once,** and the focus goes to the list, or to the card of a Kanban. The Task that was active stays in sight and is the one that the next keys act on. Keys that an input method uses stay with it.
+- **`Esc` clears and closes at once,** and the focus goes to the list, or to the card of a Kanban. The Task that was active stays in sight and is the one that the next keys act on. Its group in a List stays open, and the others fold again. Keys that an input method uses stay with it.
 
 ### The results
 
 - **Nothing is sorted again.** Groups, columns and order stay as the View has them. What matched is marked in the number, the title or the label.
 - **Counts say how many of how many:** `6 / 89` in the toolbar, `3 / 38` on a group.
-- **A folded group of the List opens while it holds a result,** and so does a folded parent Task. They fold again afterwards. An empty group is left out.
+- **A folded group of the List opens while it holds a result,** and so does a folded parent Task. They fold again afterwards, except for the group of the active Task after `Esc`. An empty group is left out.
 - **The columns of a Kanban stay where they are,** also without a result. A folded column stays folded and shows its count.
 - **A Sub-task found without its parent** stands alone and names the parent, as with a filter.
+- **When the active Task leaves the List, no row is active** until an arrow key or a click, also after the find. A key must never act on a Task that nobody chose.
 - **A selected Task that is no longer shown is no longer selected,** as with a filter.
 
 ### The line below the toolbar
@@ -60,7 +61,7 @@ date: 2027-01-02
 - **What matched is never cut off.** A label that matched is shown where there is no room for labels, and takes the place of who works on the Task. The part of a description has a line of its own under the title.
 - **The mark is a neutral fill behind the letters,** not a weight or a color: the title of an unread Task is bold already, and letters that change their weight would move at each key.
 - **A first result outside of the Kanban is scrolled into view.** The columns keep their order.
-- **In a narrow window the field takes the room of Views,** which go behind `More`. The open View keeps its tab. Below 40rem the field has a line of its own.
+- **In a narrow window the field takes the room of Views,** which go behind `More`. The open View keeps its tab. Below 40rem the field has a line of its own. Below 28rem `Filter` and `Display` show only their icons.
 - **A Kanban by label can gain a column:** that of a finished Task that was found and has a label no open Task has.
 - **A Task with exactly that number in a folded column opens with `↵`,** although no card is active.
 

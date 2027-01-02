@@ -124,6 +124,8 @@ export function useTaskView(projectId?: string) {
   return {
     tabs,
     open,
+    /** What the address calls the View. A saved one that has not loaded yet keeps its place there. */
+    addressId: projectId === undefined ? requested : open.id,
     definition,
     changed: !sameTaskViewDefinition(definition, open.definition),
     /** A View that was asked for is not there, and the replica is up to date. */

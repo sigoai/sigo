@@ -339,7 +339,7 @@ it("no longer selects a finished Task when its group folds again", async () => {
   expect(rows()).toEqual(["t-49"]);
   await user.click(screen.getByRole("checkbox", { name: /PAY-49/u }));
   expect(screen.getByText(/1 selected/u)).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "Close Find in view" }));
+  await user.clear(field());
   expect(screen.queryByText(/1 selected/u)).toBeNull();
 });
 
@@ -453,4 +453,35 @@ it("has the key only in the tab in front", async () => {
   renderList({ session, inFront: false });
   await userEvent.setup().keyboard("{Control>}f{/Control}");
   expect(screen.getAllByRole("searchbox", { name: "Find in view" })).toHaveLength(1);
+});
+
+it("does not select the word that an input method composes when the key is pressed again", async () => {
+  const { user } = await open();
+  await user.click(screen.getByRole("button", { name: "Find in view" }));
+  await user.keyboard("pay");
+  const input = screen.getByRole<HTMLInputElement>("searchbox", { name: "Find in view" });
+  const selected = () => input.value.slice(input.selectionStart ?? 0, input.selectionEnd ?? 0);
+  fireEvent.compositionStart(input);
+  await user.keyboard("{Control>}f{/Control}");
+  expect(selected()).toBe("");
+  fireEvent.compositionEnd(input);
+  await user.keyboard("{Control>}f{/Control}");
+  expect(selected()).toBe("pay");
+});
+
+it("writes to the address of a saved View that has not loaded yet, and not to that of All tasks", async () => {
+  const keepFindText = vi.fn();
+  const viewLink: TaskViewLink = {
+    viewId: "not-loaded",
+    position: undefined,
+    remember: vi.fn(),
+    findText: "",
+    findScope: undefined,
+    keepFindText,
+    open: () => Promise.resolve(),
+  };
+  const { user } = await open(undefined, viewLink);
+  await user.click(screen.getByRole("button", { name: "Find in view" }));
+  await user.type(field(), "p");
+  expect(keepFindText.mock.lastCall?.slice(0, 2)).toEqual(["not-loaded", "p"]);
 });

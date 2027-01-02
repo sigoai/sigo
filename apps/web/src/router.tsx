@@ -40,6 +40,7 @@ const pageTextFields = [
   "decision",
   "task",
   "message",
+  "find",
 ] as const;
 
 /** Router factory shared by app entrypoint and tests; tests inject a mock context and memory history. */

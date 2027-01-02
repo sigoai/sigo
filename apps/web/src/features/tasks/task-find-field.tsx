@@ -1,6 +1,6 @@
 import { useStore } from "@sigo/state/react";
 import { Search, X } from "lucide-react";
-import { use, useEffect, useState, type KeyboardEvent, type RefObject } from "react";
+import { use, useEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 
 import { TabInFrontContext } from "../desktop-host/page-on-screen.ts";
 import { useShortcut, useShortcutHint } from "../keyboard/shortcuts.ts";
@@ -36,6 +36,7 @@ export interface TaskFindFieldProps extends Pick<
 /** A magnifier, and in its place the field of `Find in view` once it is open (DeskTaskList, `find-*`). */
 export function TaskFindField(props: TaskFindFieldProps) {
   const { input } = props;
+  const isComposingRef = useRef(false);
   const hint = useShortcutHint("find-in-view");
   // Desktop keeps the lists of other tabs in the page.
   const isInFront = use(TabInFrontContext);
@@ -43,13 +44,14 @@ export function TaskFindField(props: TaskFindFieldProps) {
     "find-in-view",
     () => {
       // Opening it gives it the focus.
-      if (props.open) input.current?.select();
+      // Selecting would end the word that an input method composes.
+      if (props.open && !isComposingRef.current) input.current?.select();
       props.show();
       input.current?.focus();
     },
     { registered: isInFront },
   );
-  if (props.open) return <OpenField {...props} />;
+  if (props.open) return <OpenField {...props} isComposingRef={isComposingRef} />;
   return (
     <button
       type="button"
@@ -63,12 +65,27 @@ export function TaskFindField(props: TaskFindFieldProps) {
   );
 }
 
-function OpenField({ input, text, setText, close, results, rowState, status }: TaskFindFieldProps) {
+function OpenField({
+  input,
+  text,
+  setText,
+  close,
+  results,
+  rowState,
+  status,
+  isComposingRef,
+}: TaskFindFieldProps & { readonly isComposingRef: RefObject<boolean> }) {
   const resultDrawn = useStore(rowState.store, (state) => state.resultDrawn);
   // What an input method is composing. The list waits for the word.
   const [composing, setComposing] = useState<string | null>(null);
   // On the way back from a Task too, so the keyboard goes on where it was.
-  useEffect(() => input.current?.focus({ preventScroll: true }), [input]);
+  useEffect(() => {
+    input.current?.focus({ preventScroll: true });
+    // The button that closes the field can end it in the middle of a word.
+    return () => {
+      isComposingRef.current = false;
+    };
+  }, [input, isComposingRef]);
 
   function onKeyDown(event: KeyboardEvent) {
     if (composing !== null || isTaskComposingKey(event.nativeEvent)) return;
@@ -109,8 +126,12 @@ function OpenField({ input, text, setText, close, results, rowState, status }: T
             setText(target.value);
           }
         }}
-        onCompositionStart={({ currentTarget }) => setComposing(currentTarget.value)}
+        onCompositionStart={({ currentTarget }) => {
+          isComposingRef.current = true;
+          setComposing(currentTarget.value);
+        }}
         onCompositionEnd={({ currentTarget }) => {
+          isComposingRef.current = false;
           setComposing(null);
           setText(currentTarget.value);
         }}
