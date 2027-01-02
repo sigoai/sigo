@@ -21,23 +21,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { TaskDeletedView } from "./task-deleted-view.tsx";
 import { buildTaskShareUrl } from "./task-detail-helpers.ts";
 import { TaskDetailView, type TaskDetailViewProps } from "./task-detail-view.tsx";
+import { WORKSPACE as payments } from "./task-list-test-fixture.tsx";
 import { WorkspaceTasksSyncProvider } from "./workspace-tasks-sync-context.tsx";
 
 const NOW = Date.UTC(2026, 11, 10, 12, 0, 0);
 
-const WORKSPACE: Workspace = {
-  id: "ws-pay",
-  name: "Payments",
-  key: "PAY",
-  color: "tile-1",
-  role: "owner",
-  memberCount: 3,
-  membersCanInvite: true,
-  canInvite: true,
-  version: 1,
-  createdAt: NOW - 10 * 86_400_000,
-  updatedAt: NOW - 86_400_000,
-};
+const WORKSPACE: Workspace = { ...payments, createdAt: NOW - 10 * 86_400_000 };
 
 const MEMBERS: readonly WorkspaceMember[] = [
   {

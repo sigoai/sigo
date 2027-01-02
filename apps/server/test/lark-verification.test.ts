@@ -309,9 +309,6 @@ async function verifiedWorkspace(recordEmail = false) {
   const colleague = await createTestAccount(db);
   await seedWorkspaces(db, owner, [{ id, name: "Payments", key: "PAY" }]);
   await connect(owner, id);
-  expect(
-    (await request(owner, path + "/lark/address", "PUT", { address: "payments" })).status,
-  ).toBe(200);
   const review = await request(owner, verification, "PUT", { pending: [] });
   expect(review.status).toBe(200);
   return { owner, colleague, review };
@@ -563,9 +560,6 @@ test("Connecting with automatic joining lets a colleague in at once and gives Me
   expect(review.deadline).toBeGreaterThanOrEqual(started + 7 * 86400000);
   expect(review).toMatchObject({ members: [{ accountId: member.accountId, status: "pending" }] });
   expect((await request(member, path)).status).toBe(200);
-  expect(
-    (await request(owner, path + "/lark/address", "PUT", { address: "payments" })).status,
-  ).toBe(200);
   const join = await prepareVerification(colleague, undefined, "payments");
   expect((await join()).status).toBe(200);
   expect(await (await request(colleague, path)).json()).toMatchObject({ role: "member" });

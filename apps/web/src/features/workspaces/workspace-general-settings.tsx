@@ -9,6 +9,7 @@ import { Lock, Users } from "lucide-react";
 import { useState, type ComponentProps } from "react";
 
 import { Button, cn, SettingsGroup, SettingsRow, SettingsSection } from "../../ui/index.ts";
+import { workspaceUrlParts } from "./workspace-address-field.tsx";
 import { WORKSPACE_SWATCH } from "./workspace-color-radios.tsx";
 import { WORKSPACE_KEY_HELP, workspaceFailureMessage } from "./workspace-copy.ts";
 import { DeleteWorkspaceDialog } from "./workspace-delete-dialog.tsx";
@@ -54,13 +55,13 @@ export function WorkspaceGeneralSettings({
       {!owner && (
         <p className="m-0 -mb-1.5 ml-3 flex items-center gap-1.5 text-label text-fg-subtle">
           <Lock aria-hidden="true" className="size-3" />
-          Only Workspace Owners can change the name, key, and color, or delete the Workspace.
+          Only Workspace Owners can change the name, key, URL, and color, or delete the Workspace.
         </p>
       )}
       {owner ? (
         <OwnerIdentity api={api} workspace={workspace} workspaces={workspaces} />
       ) : (
-        <MemberIdentity workspace={workspace} />
+        <MemberIdentity workspace={workspace} origin={api.origin} />
       )}
 
       <SettingsSection title="Visibility" aria-label="Visibility">
@@ -167,13 +168,21 @@ function CapsuleButton({
   );
 }
 
-function MemberIdentity({ workspace }: { workspace: Workspace }) {
+function MemberIdentity({ workspace, origin }: { workspace: Workspace; origin: string }) {
+  const { prefix, suffix } = workspaceUrlParts(origin);
   return (
     <SettingsSection title="Workspace" aria-label="Workspace">
       <SettingsGroup>
         <SettingsRow label="Name">{workspace.name}</SettingsRow>
         <SettingsRow label="Workspace key" description={WORKSPACE_KEY_HELP} className="items-start">
           <span className="font-mono text-label">{workspace.key}</span>
+        </SettingsRow>
+        <SettingsRow label="Workspace URL">
+          <span className="text-label break-all">
+            {prefix}
+            {workspace.address}
+            {suffix}
+          </span>
         </SettingsRow>
         <SettingsRow label="Color">
           <span

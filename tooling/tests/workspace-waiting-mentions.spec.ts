@@ -221,7 +221,12 @@ test("a mention in a Workspace that is not open says where, and goes with it", a
         Authorization: `Bearer ${member.sessionToken}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ name: "Design Crit", key: "CRIT", color: "tile-2" }),
+      body: JSON.stringify({
+        name: "Design Crit",
+        key: "CRIT",
+        address: "design-crit",
+        color: "tile-2",
+      }),
     });
     const crit = workspaceSchema.parse(await created.json());
     await addWorkspaceMember(await service.d1(), crit.id, owner, { invitedBy: member });

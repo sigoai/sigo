@@ -1,5 +1,5 @@
 import type { HasDefault, IsPrimaryKey, NotNull } from "drizzle-orm";
-import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 import type { Int, Table, Text } from "./schema-types.ts";
 import { workspaces } from "./schema.ts";
@@ -31,7 +31,11 @@ export const workspaceAddresses: Table<
     address: IsPrimaryKey<NotNull<Text<"address">>>;
     workspaceId: NotNull<Text<"workspace_id">>;
   }
-> = sqliteTable("workspace_addresses", {
-  address: text("address").primaryKey(),
-  workspaceId: text("workspace_id").notNull(),
-});
+> = sqliteTable(
+  "workspace_addresses",
+  {
+    address: text("address").primaryKey(),
+    workspaceId: text("workspace_id").notNull(),
+  },
+  (table) => [index("workspace_addresses_workspace_idx").on(table.workspaceId)],
+);

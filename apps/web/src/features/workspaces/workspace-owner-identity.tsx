@@ -7,6 +7,7 @@ import {
 import { useState, type KeyboardEvent } from "react";
 
 import { Input, SettingsGroup, SettingsRow, SettingsSection } from "../../ui/index.ts";
+import { useWorkspaceAddress, WorkspaceAddressField } from "./workspace-address-field.tsx";
 import { WorkspaceColorRadios } from "./workspace-color-radios.tsx";
 import {
   ownedWorkspaceKeys,
@@ -16,13 +17,13 @@ import {
   workspaceKeyProblemMessage,
 } from "./workspace-copy.ts";
 
-// The Owner's editable name, Workspace key, and color in Workspace settings > General (board DeskWorkspaceGeneral). Text fields
+// The Owner's editable name, Workspace key, URL, and color in Workspace settings > General (board DeskWorkspaceGeneral). Text fields
 // save on Enter or when they lose focus, a color saves on click, and each save sends only the changed field with the
 // version last seen, so a concurrent change answers VERSION_CONFLICT and the page shows the latest values instead of
 // overwriting them.
 
 type Notice = { kind: "conflict" } | { kind: "failure"; message: string };
-type Change = Partial<Pick<Workspace, "name" | "key" | "color">>;
+type Change = Partial<Pick<Workspace, "name" | "key" | "color" | "address">>;
 
 /** Drafts for the text fields, reset to the server's values whenever a new version of the Workspace arrives. */
 function useDrafts(workspace: Workspace) {
@@ -40,12 +41,14 @@ function useDrafts(workspace: Workspace) {
 /** Saves one change at the version last seen and tracks what the page should say about the outcome. */
 function useSaveWorkspace(api: WorkspacesApi, workspace: Workspace) {
   const update = useUpdateWorkspace(api);
+  const address = useWorkspaceAddress(api, workspace.address, workspace);
   const [serverTaken, setServerTaken] = useState<string | undefined>(undefined);
   const [notice, setNotice] = useState<Notice | undefined>(undefined);
 
   async function save(change: Change) {
     const unchanged =
       (change.name ?? workspace.name) === workspace.name &&
+      (change.address ?? workspace.address) === workspace.address &&
       (change.key ?? workspace.key) === workspace.key &&
       (change.color ?? workspace.color) === workspace.color;
     if (unchanged) return;
@@ -54,13 +57,14 @@ function useSaveWorkspace(api: WorkspacesApi, workspace: Workspace) {
       await update.mutateAsync({ id: workspace.id, version: workspace.version, ...change });
     } catch (error) {
       const code = workspaceErrorCode(error);
-      if (code === WORKSPACE_ERROR_CODES.keyTaken && change.key) setServerTaken(change.key);
+      if (code === WORKSPACE_ERROR_CODES.addressTaken) address.reportConflict(error);
+      else if (code === WORKSPACE_ERROR_CODES.keyTaken && change.key) setServerTaken(change.key);
       else if (code === WORKSPACE_ERROR_CODES.versionConflict) setNotice({ kind: "conflict" });
       else setNotice({ kind: "failure", message: workspaceFailureMessage(error, "change") });
     }
   }
 
-  return { save, saving: update.isPending, serverTaken, setServerTaken, notice };
+  return { address, save, saving: update.isPending, serverTaken, setServerTaken, notice };
 }
 
 /** Runs `commit` on Enter, except while an IME composition is in progress. */
@@ -81,7 +85,10 @@ export function OwnerIdentity({
   workspace: Workspace;
   workspaces: readonly Workspace[];
 }) {
-  const { save, saving, serverTaken, setServerTaken, notice } = useSaveWorkspace(api, workspace);
+  const { address, save, saving, serverTaken, setServerTaken, notice } = useSaveWorkspace(
+    api,
+    workspace,
+  );
   const drafts = useDrafts(workspace);
   const key = drafts.key;
   const keyProblem =
@@ -132,6 +139,14 @@ export function OwnerIdentity({
           }}
           onCommit={commitKey}
         />
+        <div className="px-3 py-2">
+          <WorkspaceAddressField
+            api={api}
+            address={address}
+            disabled={saving}
+            onCommit={() => void save({ address: address.value })}
+          />
+        </div>
         <SettingsRow label="Color">
           <WorkspaceColorRadios
             aria-label="Workspace color"

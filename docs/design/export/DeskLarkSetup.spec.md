@@ -3,7 +3,7 @@
 # Desktop · Workspace settings · Lark (DeskLarkSetup)
 
 - Source: [DeskLarkSetup.dc.html](../DeskLarkSetup.dc.html)
-- Source hash: `sha256:f3e99b0e7ee6569b`
+- Source hash: `sha256:6a7cea0ee8bc1025`
 - Page title: Desktop · Workspace settings · Lark
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,16 +17,16 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | empty / copied / filling / checking / badId / badSecret / callback / disabled / unpublished / waiting / cancelled / expired / failed / offline / company / approval / connected / joiningOff / replace / rejected / saved / selfHosted / linkCopied / noLink | "empty" |
+| `state` | enum | empty / copied / filling / checking / badId / badSecret / callback / disabled / unpublished / waiting / cancelled / expired / failed / offline / company / approval / connected / joiningOff / replace / rejected / saved / selfHosted / linkCopied | "empty" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | platform=desktop, state=empty / copied / filling / checking / badId / badSecret / callback / disabled / unpublished / waiting / cancelled / expired / failed / offline / company / approval / connected / joiningOff / replace / rejected / saved / selfHosted | desktop | partial | 1 |
-| platform=desktop, state=linkCopied / noLink | desktop | partial | 1 |
+| platform=desktop, state=linkCopied | desktop | partial | 1 |
 | platform=web, state=empty / copied / filling / checking / badId / badSecret / callback / disabled / unpublished / waiting / cancelled / expired / failed / offline / company / approval / connected / joiningOff / replace / rejected / saved / selfHosted | web | partial | 3 |
-| platform=web, state=linkCopied / noLink | web | partial | 1 |
+| platform=web, state=linkCopied | web | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskLarkSetup` into `docs/design/export/DeskLarkSetup/`, 2×, not committed):
 
@@ -78,8 +78,6 @@ State screenshots (run `pnpm design:render DeskLarkSetup` into `docs/design/expo
 | platform=desktop, state=selfHosted | light | `DeskLarkSetup/platform-desktop__state-selfHosted.light.png` |
 | platform=desktop, state=linkCopied | dark | `DeskLarkSetup/platform-desktop__state-linkCopied.dark.png` |
 | platform=desktop, state=linkCopied | light | `DeskLarkSetup/platform-desktop__state-linkCopied.light.png` |
-| platform=desktop, state=noLink | dark | `DeskLarkSetup/platform-desktop__state-noLink.dark.png` |
-| platform=desktop, state=noLink | light | `DeskLarkSetup/platform-desktop__state-noLink.light.png` |
 | platform=web, state=empty | dark | `DeskLarkSetup/platform-web__state-empty.dark.png` |
 | platform=web, state=empty | light | `DeskLarkSetup/platform-web__state-empty.light.png` |
 | platform=web, state=copied | dark | `DeskLarkSetup/platform-web__state-copied.dark.png` |
@@ -126,8 +124,6 @@ State screenshots (run `pnpm design:render DeskLarkSetup` into `docs/design/expo
 | platform=web, state=selfHosted | light | `DeskLarkSetup/platform-web__state-selfHosted.light.png` |
 | platform=web, state=linkCopied | dark | `DeskLarkSetup/platform-web__state-linkCopied.dark.png` |
 | platform=web, state=linkCopied | light | `DeskLarkSetup/platform-web__state-linkCopied.light.png` |
-| platform=web, state=noLink | dark | `DeskLarkSetup/platform-web__state-noLink.dark.png` |
-| platform=web, state=noLink | light | `DeskLarkSetup/platform-web__state-noLink.light.png` |
 
 ## Shared components
 
@@ -183,18 +179,12 @@ Only semantic elements, control flow (if / each) and component references are ke
         - “App Secret”
         - button type=“button” “Replace App Secret…”
       - section aria-label=“Sign-in”
-        - if `{{hasLink}}`
-          - “Sign-in link”
-          - “{{link}}”
-          - button type=“button” “Change…”
-          - button type=“button” “{{linkCopy}}”
-          - “Lark Workplace”
-          - “Paste this URL as the Web app homepage in Lark and publish a new version. Colleagues can then open Sigo from Workplace.”
-          - button type=“button” “Copy homepage URL”
-        - if `{{noLink}}`
-          - “Sign-in link”
-          - “Choose a short name for the link your colleagues will use.”
-          - button type=“button” “Set up link…”
+        - “Sign-in link”
+        - “{{link}}”
+        - button type=“button” “{{linkCopy}}”
+        - “Lark Workplace”
+        - “Paste this URL as the Web app homepage in Lark and publish a new version. Colleagues can then open Sigo from Workplace.”
+        - button type=“button” “Copy homepage URL”
       - if `{{joiningOff}}`
         - p role=“alert” “Acme is connected, but automatic joining did not turn on. Check Lark verification below.”
       - section aria-label=“Access”
@@ -277,12 +267,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Replace App Secret…”
 - “Sign-in”
 - “Sign-in link”
-- “Change…”
 - “Lark Workplace”
 - “Paste this URL as the Web app homepage in Lark and publish a new version. Colleagues can then open Sigo from Workplace.”
 - “Copy homepage URL”
-- “Choose a short name for the link your colleagues will use.”
-- “Set up link…”
 - “Acme is connected, but automatic joining did not turn on. Check Lark verification below.”
 - “Access”
 - “Lark verification”
@@ -318,7 +305,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “You are offline. Reconnect and try again.”
 - “Lark could not find this app. Check the App ID in Lark.”
 - “Lark rejected this App Secret. Copy the current one from Lark and try again.”
-- “https://sigo.sh/lark/acme”
+- “https://sigo.sh/lark/payments”
 - “Copied”
 - “Copy link”
 - “Anyone at Acme can join as a Member without approval. Members already here have 7 days to verify in Lark. On a paid plan, each Member is billed.”

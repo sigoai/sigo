@@ -35,7 +35,12 @@ test("compiled Web links open the exact Workspace, Task, Document, and Project w
     const response = await service.fetch("/v1/workspaces", {
       method: "POST",
       headers,
-      body: JSON.stringify({ name: "Operations", key: "OPS", color: "tile-1" }),
+      body: JSON.stringify({
+        name: "Operations",
+        key: "OPS",
+        address: "operations",
+        color: "tile-1",
+      }),
     });
     expect(response.status).toBe(201);
     const workspace = workspaceSchema.parse(await response.json());

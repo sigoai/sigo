@@ -172,9 +172,19 @@ test.describe("Workspaces: settings General", () => {
           (await (
             await api(service, owner.sessionToken, "/v1/workspaces", { method: "POST", body })
           ).json()) as { id: string; version: number };
-        const workspace = await post({ name: "Payments", key: "PAY", color: "tile-2" });
-        await post({ name: "Platform", key: "PLT", color: "tile-1" });
-        const launch = await post({ name: "Launch", key: "LCH", color: "tile-3" });
+        const workspace = await post({
+          name: "Payments",
+          key: "PAY",
+          address: "payments",
+          color: "tile-2",
+        });
+        await post({ name: "Platform", key: "PLT", address: "platform", color: "tile-1" });
+        const launch = await post({
+          name: "Launch",
+          key: "LCH",
+          address: "launch",
+          color: "tile-3",
+        });
         await addWorkspaceMember(d1, workspace.id, member, { invitedBy: owner });
         // Launch was deleted six and a half days ago, so it is in its last restorable day.
         const removed = await api(service, owner.sessionToken, `/v1/workspaces/${launch.id}`, {
@@ -267,7 +277,7 @@ test.describe("Workspaces: settings General", () => {
         const owner = await createTestAccount(await service.d1(), { name: "Zio" });
         const created = await api(service, owner.sessionToken, "/v1/workspaces", {
           method: "POST",
-          body: { name: "Payments", key: "PAY", color: "tile-1" },
+          body: { name: "Payments", key: "PAY", address: "payments", color: "tile-1" },
         });
         expect(created.ok).toBe(true);
         let releaseCheck = () => {};
@@ -303,7 +313,7 @@ test.describe("Workspaces: settings General", () => {
         const member = await createTestAccount(d1, { name: "Ada", email: "ada@example.com" });
         const created = await api(service, owner.sessionToken, "/v1/workspaces", {
           method: "POST",
-          body: { name: "Payments", key: "PAY", color: "tile-1" },
+          body: { name: "Payments", key: "PAY", address: "payments", color: "tile-1" },
         });
         const workspace = (await created.json()) as { id: string };
         await addWorkspaceMember(d1, workspace.id, member, { invitedBy: owner });
@@ -314,9 +324,10 @@ test.describe("Workspaces: settings General", () => {
         const dialog = page.getByRole("dialog", { name: "Workspace settings: Payments" });
         await expect(
           dialog.getByText(
-            "Only Workspace Owners can change the name, key, and color, or delete the Workspace.",
+            "Only Workspace Owners can change the name, key, URL, and color, or delete the Workspace.",
           ),
         ).toBeVisible();
+        await expect(dialog.getByText("Workspace URL", { exact: true })).toBeVisible();
         await expect(dialog.getByRole("textbox")).toHaveCount(0);
         await expect(dialog.getByRole("radio")).toHaveCount(0);
         await expect(dialog.getByRole("img", { name: "Color 1" })).toBeVisible();
@@ -351,7 +362,7 @@ test.describe("Workspaces: settings General", () => {
         const guest = await createTestAccount(d1, { name: "Sam", email: "sam@studio.dev" });
         const created = await api(service, owner.sessionToken, "/v1/workspaces", {
           method: "POST",
-          body: { name: "Payments", key: "PAY", color: "tile-1" },
+          body: { name: "Payments", key: "PAY", address: "payments", color: "tile-1" },
         });
         const workspace = (await created.json()) as { id: string };
         await addWorkspaceMember(d1, workspace.id, member, { invitedBy: owner });
@@ -468,7 +479,12 @@ test.describe("Workspaces: topbar Share popover and Members can invite", () => {
           Authorization: `Bearer ${owner.sessionToken}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
+        body: JSON.stringify({
+          name: "Payments",
+          key: "PAY",
+          address: "payments",
+          color: "tile-1",
+        }),
       });
       expect(created.status).toBe(201);
       const workspace = (await created.json()) as { id: string };
@@ -484,7 +500,12 @@ test.describe("Workspaces: topbar Share popover and Members can invite", () => {
           Authorization: `Bearer ${owner.sessionToken}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ name: "Platform", key: "PLT", color: "tile-2" }),
+        body: JSON.stringify({
+          name: "Platform",
+          key: "PLT",
+          address: "platform",
+          color: "tile-2",
+        }),
       });
       expect(otherWorkspace.status).toBe(201);
       const otherWorkspaceData = (await otherWorkspace.json()) as { id: string };

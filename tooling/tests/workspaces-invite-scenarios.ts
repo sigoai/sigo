@@ -30,7 +30,7 @@ export async function inviteLinkScenario(
     const ana = await createTestAccount(d1, { name: "Ana", email: "ana@example.com" });
     const created = await deps.api(service, owner.sessionToken, "/v1/workspaces", {
       method: "POST",
-      body: { name: "Payments", key: "PAY", color: "tile-1" },
+      body: { name: "Payments", key: "PAY", address: "payments", color: "tile-1" },
     });
     expect(created.ok).toBe(true);
     const workspacesUrl = `${localEnv.href}?service=${encodeURIComponent(service.origin.origin)}&workspaces=open`;

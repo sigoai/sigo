@@ -441,7 +441,12 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
     const created = await service.fetch("/v1/workspaces", {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ name: "Payments Platform", key: "PAY", color: "tile-1" }),
+      body: JSON.stringify({
+        name: "Payments Platform",
+        key: "PAY",
+        address: "payments-platform",
+        color: "tile-1",
+      }),
     });
     expect(created.status).toBe(201);
     const workspace = workspaceSchema.parse(await created.json());
@@ -545,7 +550,12 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
         Authorization: `Bearer ${jwt.token}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ name: "Payments Platform", key: "PAY", color: "tile-1" }),
+      body: JSON.stringify({
+        name: "Payments Platform",
+        key: "PAY",
+        address: "payments-platform",
+        color: "tile-1",
+      }),
     });
     expect(wsRes.status).toBe(201);
     const workspace = workspaceSchema.parse(await wsRes.json());

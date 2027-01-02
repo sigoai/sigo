@@ -19,6 +19,8 @@ const WORKSPACE = {
   id: "01930000-0000-7000-8000-000000000001",
   name: "Payments",
   key: "PAY",
+  address: "pay",
+  formerAddresses: [],
   color: "tile-2",
   version: 1,
   role: "owner",
@@ -42,12 +44,22 @@ describe("createWorkspacesApi", () => {
   it("creates a Workspace with POST /v1/workspaces on the Service origin", async () => {
     const { requests, fetch } = recordingFetch(() => Response.json(WORKSPACE, { status: 201 }));
     const api = createWorkspacesApi({ origin: ORIGIN, fetch });
-    const workspace = await api.client.create({ name: "Payments", key: "PAY", color: "tile-2" });
+    const workspace = await api.client.create({
+      name: "Payments",
+      key: "PAY",
+      address: "payments",
+      color: "tile-2",
+    });
     expect(workspace).toEqual(WORKSPACE);
     const [request] = requests;
     expect(request?.method).toBe("POST");
     expect(request?.url).toBe(`${ORIGIN}/v1/workspaces`);
-    expect(await request?.json()).toEqual({ name: "Payments", key: "PAY", color: "tile-2" });
+    expect(await request?.json()).toEqual({
+      name: "Payments",
+      key: "PAY",
+      address: "payments",
+      color: "tile-2",
+    });
   });
 
   it("polls and cancels the same Lark setup attempt", async () => {
@@ -199,7 +211,7 @@ describe("createWorkspacesApi", () => {
     );
     const api = createWorkspacesApi({ origin: ORIGIN, fetch });
     const error: unknown = await api.client
-      .create({ name: "Payments", key: "PAY", color: "tile-2" })
+      .create({ name: "Payments", key: "PAY", address: "payments", color: "tile-2" })
       .catch((caught: unknown) => caught);
     expect(workspaceErrorCode(error)).toBe("WORKSPACE_KEY_TAKEN");
     expect(workspaceErrorCode(new Error("offline"))).toBeUndefined();

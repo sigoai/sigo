@@ -10834,7 +10834,7 @@
     {
       "board": "DeskNewWorkspace",
       "state": {
-        "state": "blank|named|creating",
+        "state": "blank|named|checking|suggested|taken|creating",
         "platform": "desktop"
       },
       "platform": "desktop",
@@ -10854,7 +10854,7 @@
     {
       "board": "DeskNewWorkspace",
       "state": {
-        "state": "blank|named|creating",
+        "state": "blank|named|checking|suggested|taken|creating",
         "platform": "web"
       },
       "platform": "web",
@@ -11152,7 +11152,7 @@
     {
       "board": "DeskWorkspaceGeneral",
       "state": {
-        "state": "owner|member|keyTaken|delete",
+        "state": "owner|member|keyTaken|urlEdit|delete",
         "platform": "desktop"
       },
       "platform": "desktop",
@@ -11187,7 +11187,7 @@
     {
       "board": "DeskWorkspaceGeneral",
       "state": {
-        "state": "owner|member|keyTaken|delete",
+        "state": "owner|member|keyTaken|urlEdit|delete",
         "platform": "web"
       },
       "platform": "web",
@@ -21201,7 +21201,7 @@
       "board": "DeskLarkSetup",
       "state": {
         "platform": "desktop",
-        "state": "linkCopied|noLink"
+        "state": "linkCopied"
       },
       "platform": "desktop",
       "target": {
@@ -21212,7 +21212,7 @@
       "exceptions": [
         {
           "state": {
-            "state": "linkCopied|noLink"
+            "state": "linkCopied"
           },
           "what": "Desktop shows the company and App ID. Open in browser takes the Owner to the sign-in link",
           "reason": "Desktop uses an app JWT to read settings. Changes require the Owner's signed-in browser session."
@@ -21262,7 +21262,7 @@
       "board": "DeskLarkSetup",
       "state": {
         "platform": "web",
-        "state": "linkCopied|noLink"
+        "state": "linkCopied"
       },
       "platform": "web",
       "target": {
@@ -21273,7 +21273,7 @@
       "exceptions": [
         {
           "state": {
-            "state": "linkCopied|noLink"
+            "state": "linkCopied"
           },
           "what": "The settings frame uses the shared Workspace dialog, inset groups and capsule inputs",
           "reason": "The existing Workspace settings shell and controls follow decisions 0056 and 0143."

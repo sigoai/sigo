@@ -63,7 +63,12 @@ async function seedWorkspace(service: TestService, token: string) {
   const wsRes = await service.fetch("/v1/workspaces", {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ name: "Scratch WS", key: "SCR", color: "tile-1" }),
+    body: JSON.stringify({
+      name: "Scratch WS",
+      key: "SCR",
+      address: "scratch-ws",
+      color: "tile-1",
+    }),
   });
   expect(wsRes.status).toBe(201);
   const workspace = workspaceSchema.parse(await wsRes.json());

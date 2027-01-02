@@ -3,7 +3,11 @@
 // `via`, `invited_by`, and a `joined` event), so tests can move to the invitation and join APIs without changing callers.
 import { randomUUID } from "node:crypto";
 
-import type { WorkspaceMemberVia, WorkspaceRole } from "@sigo/workspaces/contract";
+import {
+  workspaceAddressFrom,
+  type WorkspaceMemberVia,
+  type WorkspaceRole,
+} from "@sigo/workspaces/contract";
 
 import type { TestAccount } from "./accounts.ts";
 import { certifyBaseline, certifyGrantChange } from "./grant-fixtures.ts";
@@ -74,6 +78,7 @@ export interface SeedWorkspaceInput {
   readonly id: string;
   readonly name: string;
   readonly key: string;
+  readonly address?: string;
   readonly deletedAt?: number;
 }
 
@@ -87,12 +92,21 @@ export async function seedWorkspaces(
   const now = Date.now();
   const withMembership = options.withOwnerMembership ?? true;
   await d1.batch(
-    seeds.flatMap(({ id, name, key, deletedAt }) => [
+    seeds.flatMap(({ id, name, key, deletedAt, address }) => [
       d1
         .prepare(
-          "INSERT INTO workspaces (id, owner_account_id, name, key, color, version, created_at, updated_at, deleted_at) VALUES (?, ?, ?, ?, 'tile-1', 1, ?, ?, ?)",
+          "INSERT INTO workspaces (id, owner_account_id, name, key, address, color, version, created_at, updated_at, deleted_at) VALUES (?, ?, ?, ?, ?, 'tile-1', 1, ?, ?, ?)",
         )
-        .bind(id, owner.accountId, name, key, now, now, deletedAt ?? null),
+        .bind(
+          id,
+          owner.accountId,
+          name,
+          key,
+          address ?? workspaceAddressFrom(name, key) ?? key.toLowerCase(),
+          now,
+          now,
+          deletedAt ?? null,
+        ),
       ...(withMembership
         ? [
             d1

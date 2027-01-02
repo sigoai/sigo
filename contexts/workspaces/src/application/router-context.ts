@@ -123,6 +123,8 @@ export function refusalError(
       return errors.GUEST_READ_ONLY();
     case "version_conflict":
       return errors.VERSION_CONFLICT({ data: refusal.latest });
+    case "address_taken":
+      return errors.WORKSPACE_ADDRESS_TAKEN({ data: { suggestion: refusal.suggestion } });
     case "key_taken":
       return errors.WORKSPACE_KEY_TAKEN();
     case "limit_reached":

@@ -1,13 +1,13 @@
 import { createPersistedStore } from "@sigo/state";
 import { useStore } from "@sigo/state/react";
-import { workspaceAddressSchema, workspaceNameSchema } from "@sigo/workspaces/contract";
+import { workspaceAddressValueSchema, workspaceNameSchema } from "@sigo/workspaces/contract";
 import { z } from "zod";
 
 import { localPreferenceStorage } from "../preferences/local-preference-storage.ts";
 import { saveLastUsedProvider } from "./last-used-provider.ts";
 
 export const rememberedAddressSchema = z.object({
-  address: workspaceAddressSchema,
+  address: workspaceAddressValueSchema,
   name: workspaceNameSchema,
 });
 

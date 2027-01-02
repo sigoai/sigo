@@ -1,5 +1,6 @@
 import type { ErrorMapItem, Schema } from "@orpc/contract";
 
+import { workspaceAddressSuggestionSchema } from "./workspace-address.ts";
 import { workspaceSchema } from "./workspace.ts";
 
 // Typed Workspace errors shared by the contract, the router, and clients that map error codes to copy.
@@ -13,6 +14,7 @@ import { workspaceSchema } from "./workspace.ts";
 export const WORKSPACE_ERROR_CODES = {
   notFound: "NOT_FOUND",
   memberPaused: "MEMBER_PAUSED",
+  addressTaken: "WORKSPACE_ADDRESS_TAKEN",
   keyTaken: "WORKSPACE_KEY_TAKEN",
   limitReached: "WORKSPACE_LIMIT_REACHED",
   memberLimitReached: "WORKSPACE_MEMBER_LIMIT_REACHED",
@@ -44,6 +46,7 @@ export const WORKSPACE_ERROR_CODES = {
 export type WorkspaceErrorMap = {
   MEMBER_PAUSED: ErrorMapItem<Schema<unknown, unknown>>;
   NOT_FOUND: ErrorMapItem<Schema<unknown, unknown>>;
+  WORKSPACE_ADDRESS_TAKEN: ErrorMapItem<typeof workspaceAddressSuggestionSchema>;
   WORKSPACE_KEY_TAKEN: ErrorMapItem<Schema<unknown, unknown>>;
   WORKSPACE_LIMIT_REACHED: ErrorMapItem<Schema<unknown, unknown>>;
   WORKSPACE_MEMBER_LIMIT_REACHED: ErrorMapItem<Schema<unknown, unknown>>;
@@ -75,6 +78,11 @@ export type WorkspaceErrorMap = {
 export const workspaceErrors: WorkspaceErrorMap = {
   NOT_FOUND: { status: 404, message: "Workspace not found" },
   MEMBER_PAUSED: { status: 404, message: "Workspace access paused." },
+  WORKSPACE_ADDRESS_TAKEN: {
+    status: 409,
+    message: "Workspace URL is taken",
+    data: workspaceAddressSuggestionSchema,
+  },
   WORKSPACE_KEY_TAKEN: {
     status: 409,
     message: "Workspace key is already used by another of your Workspaces",

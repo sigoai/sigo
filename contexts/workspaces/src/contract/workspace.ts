@@ -7,6 +7,7 @@ import {
   workspaceKeySchema,
   workspaceRoleSchema,
 } from "./foundation.ts";
+import { workspaceAddressSchema, workspaceAddressValueSchema } from "./workspace-address.ts";
 
 // Workspace identity and lifecycle: the Workspace as the requesting Account sees it, its editable
 // fields, and deleted Workspaces inside the restore window.
@@ -21,6 +22,8 @@ export const workspaceNameSchema: z.ZodString = z.string().trim().min(1).max(64)
 export const workspaceSchema: z.ZodObject<{
   id: z.ZodString;
   name: z.ZodString;
+  address: z.ZodString;
+  formerAddresses: z.ZodArray<z.ZodString>;
   key: z.ZodString;
   color: typeof workspaceColorSchema;
   version: z.ZodNumber;
@@ -33,6 +36,8 @@ export const workspaceSchema: z.ZodObject<{
 }> = z.object({
   id: workspaceIdSchema,
   name: z.string(),
+  address: workspaceAddressValueSchema,
+  formerAddresses: z.array(workspaceAddressValueSchema),
   key: z.string(),
   color: workspaceColorSchema,
   version: z.number().int(),
@@ -45,11 +50,41 @@ export const workspaceSchema: z.ZodObject<{
 });
 export type Workspace = z.infer<typeof workspaceSchema>;
 
+export const addressInputSchema: z.ZodObject<{
+  address: z.ZodString;
+  id: z.ZodOptional<z.ZodString>;
+}> = z.object({ address: workspaceAddressSchema, id: workspaceIdSchema.optional() });
+export const addressAvailabilitySchema: z.ZodObject<{
+  available: z.ZodBoolean;
+  suggestion: z.ZodString;
+}> = z.object({ available: z.boolean(), suggestion: workspaceAddressSchema });
+export const resolveAddressInputSchema: z.ZodObject<{ address: z.ZodString }> = z.object({
+  address: workspaceAddressValueSchema,
+});
+export const resolvedAddressSchema: z.ZodDiscriminatedUnion<
+  [
+    z.ZodObject<{ kind: z.ZodLiteral<"member">; workspace: typeof workspaceSchema }>,
+    z.ZodObject<{ kind: z.ZodLiteral<"request">; workspaceId: z.ZodString }>,
+    z.ZodObject<{ kind: z.ZodLiteral<"missing"> }>,
+  ]
+> = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("member"), workspace: workspaceSchema }),
+  z.object({ kind: z.literal("request"), workspaceId: workspaceIdSchema }),
+  z.object({ kind: z.literal("missing") }),
+]);
+export type ResolvedAddress = z.infer<typeof resolvedAddressSchema>;
+
 export const createWorkspaceInputSchema: z.ZodObject<{
   name: z.ZodString;
+  address: z.ZodString;
   key: z.ZodString;
   color: typeof workspaceColorSchema;
-}> = z.object({ name: workspaceNameSchema, key: workspaceKeySchema, color: workspaceColorSchema });
+}> = z.object({
+  name: workspaceNameSchema,
+  address: workspaceAddressSchema,
+  key: workspaceKeySchema,
+  color: workspaceColorSchema,
+});
 export type CreateWorkspaceInput = z.infer<typeof createWorkspaceInputSchema>;
 
 export const getWorkspaceInputSchema: z.ZodObject<{ id: z.ZodString }> = z.object({
@@ -58,11 +93,12 @@ export const getWorkspaceInputSchema: z.ZodObject<{ id: z.ZodString }> = z.objec
 
 /**
  * Partial update of a Workspace's editable fields, guarded by the version the client last saw (ADR-0045). Omitted fields
- * keep their value; an update that names none of `name`, `key`, `color`, and `membersCanInvite` is rejected as invalid input.
+ * keep their value; an update that names none of `name`, `address`, `key`, `color`, and `membersCanInvite` is rejected as invalid input.
  */
 export const updateWorkspaceInputSchema: z.ZodObject<{
   id: z.ZodString;
   name: z.ZodOptional<z.ZodString>;
+  address: z.ZodOptional<z.ZodString>;
   key: z.ZodOptional<z.ZodString>;
   color: z.ZodOptional<typeof workspaceColorSchema>;
   membersCanInvite: z.ZodOptional<z.ZodBoolean>;
@@ -71,18 +107,20 @@ export const updateWorkspaceInputSchema: z.ZodObject<{
   .object({
     id: workspaceIdSchema,
     name: workspaceNameSchema.optional(),
+    address: workspaceAddressSchema.optional(),
     key: workspaceKeySchema.optional(),
     color: workspaceColorSchema.optional(),
     membersCanInvite: z.boolean().optional(),
     version: z.number().int().min(1),
   })
   .refine(
-    ({ name, key, color, membersCanInvite }) =>
+    ({ name, address, key, color, membersCanInvite }) =>
+      address !== undefined ||
       name !== undefined ||
       key !== undefined ||
       color !== undefined ||
       membersCanInvite !== undefined,
-    { message: "An update must change name, key, color, or membersCanInvite" },
+    { message: "An update must change name, address, key, color, or membersCanInvite" },
   );
 export type UpdateWorkspaceInput = z.infer<typeof updateWorkspaceInputSchema>;
 

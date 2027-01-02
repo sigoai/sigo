@@ -1761,6 +1761,9 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
+      '@sigo/golden-vectors':
+        specifier: workspace:*
+        version: link:../golden-vectors
       '@sigo/typescript-config':
         specifier: workspace:*
         version: link:../../tooling/typescript-config

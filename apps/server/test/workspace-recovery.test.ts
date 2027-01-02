@@ -409,7 +409,7 @@ test("a grant commit interrupted after route initialization can resume the same 
       const id = crypto.randomUUID();
       await db
         .prepare(
-          "INSERT INTO workspaces (id, owner_account_id,name,key,color,version,created_at,updated_at) VALUES(?,?,'Existing','OLD','tile-1',1,1,1)",
+          "INSERT INTO workspaces (id, owner_account_id,name,key,address,color,version,created_at,updated_at) VALUES(?,?,'Existing','OLD','existing','tile-1',1,1,1)",
         )
         .bind(id, owner.accountId)
         .run();
