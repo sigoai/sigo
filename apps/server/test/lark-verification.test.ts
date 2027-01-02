@@ -159,7 +159,7 @@ test("Only the Owner can review the affected Members and enable a confirmed app"
   const browser = await service.fetch("/v1/lark/verify?workspaceId=" + id);
   const target = new URL(z.url().parse(browser.headers.get("location")));
   expect(target.origin).toBe(service.webOrigin);
-  expect(target.searchParams.get("workspaces")).toBe(id);
+  expect(target.pathname).toBe("/payments/tasks");
   expect(target.searchParams.get("service")).toBe(service.origin.origin);
   expect(await (await request(owner, verification)).json()).toMatchObject({
     members: [{ status: "verified" }],

@@ -12,6 +12,7 @@ import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.
 import { workspaceSchema } from "../../contexts/workspaces/src/contract.ts";
 import { signInAs, startAccountSite } from "./account-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
+import { pageUrl } from "./page-url.ts";
 
 // End-to-end acceptance tests for SIGO-793 (Document tree drag-and-drop, cycle rollback,
 // offline move replay, persisted expand state, icon setting, row context menu, and `tree-menu` shot).
@@ -189,21 +190,19 @@ test("Document tree drag-and-drop, cycle rollback, offline replay, expand persis
     await seedDoc({ title: "Storage", parentId: architectureId, sortKey: "a1" });
     const onboardingId = await seedDoc({ title: "Onboarding", sortKey: "d1" });
 
-    const runbookUrl = new URL("/", site.webOrigin);
-    runbookUrl.searchParams.set("service", service.origin.origin);
-    runbookUrl.searchParams.set("workspaces", workspace.id);
-    runbookUrl.searchParams.set(
-      "document",
-      documentLinkReference({
+    const runbookUrl = pageUrl(site.webOrigin, service, {
+      kind: "document",
+      address: workspace.address,
+      document: documentLinkReference({
         shortId: documentShortIdFromId(runbookId),
         title: "Checkout runbook",
       }),
-    );
+    });
 
-    const { page: leenPage } = await openAuthedContext(owner.sessionToken, runbookUrl.href);
+    const { page: leenPage } = await openAuthedContext(owner.sessionToken, runbookUrl);
     const { context: meiContext, page: meiPage } = await openAuthedContext(
       member.sessionToken,
-      runbookUrl.href,
+      runbookUrl,
     );
 
     // Wait for tree to hydrate on both clients and expand Checkout runbook so Safari drill notes is visible.

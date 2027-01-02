@@ -86,7 +86,7 @@ test("people name each other and link Tasks, and the linked Task says where", as
     await expect(mentions(mei)).toContainText("Mentioned in PAY-1 by Leen");
     await mentions(mei).getByRole("link", { name: "PAY-1" }).click();
     await expect(texts(mei).filter({ hasText: "see" })).toBeInViewport();
-    await expect(mei).toHaveURL(/taskComment=/);
+    await expect(mei).toHaveURL(/\/tasks\/[^?]+\?(?:.*&)?comment=/);
 
     // The title and the status of a linked Task are those of now.
     const link = texts(mei).getByRole("link").first();

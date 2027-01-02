@@ -1,6 +1,7 @@
 //! CLI Task commands: `sigo task list|view|next|start|create|edit|done|comment` (ADR-0063, ADR-0132).
 
 use sigo_types::id::{AccountId, TaskCommentId, TaskId};
+use sigo_types::page_address::Page;
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -554,9 +555,14 @@ pub async fn run_view(
             ));
         };
         return open_workspace_web(
-            &state_dir,
-            &result.workspace.id,
-            Some(("task", ident.as_str())),
+            &result.workspace,
+            |address| {
+                Ok(Page::Task {
+                    address,
+                    task_id: ident.as_str().parse()?,
+                    comment: None,
+                })
+            },
             output,
         )
         .await;

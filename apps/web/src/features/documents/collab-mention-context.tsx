@@ -8,7 +8,7 @@ import {
   documentLink,
   projectLink,
   taskLink,
-  workspaceMembersLink,
+  workspaceSettingsLink,
   workspaceExplainersLink,
 } from "../workspaces/workspaces-links.ts";
 
@@ -49,7 +49,7 @@ export function WorkspaceMentionNavigationProvider({
     ? {
         openExplainer: (id, entryId) =>
           void navigate(entryId ? workspaceExplainersLink(address, entryId) : explainerLink(id)),
-        openMember: () => void navigate(workspaceMembersLink(address)),
+        openMember: () => void navigate(workspaceSettingsLink("members")),
         openTask: (taskKey) => void navigate(taskLink(address, taskKey)),
         openDocument: (doc) => void navigate(documentLink(address, doc)),
         openProject: (project) => void navigate(projectLink(address, project)),

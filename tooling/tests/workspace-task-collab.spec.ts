@@ -12,6 +12,7 @@ import { signInAs, startLocalService } from "./account-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
+import { pageUrl } from "./page-url.ts";
 import { taskViewTab } from "./task-toolbar.ts";
 
 // Workspace Tasks v1 — Collaborative rich-text description editor E2E (SIGO-655, ADR-0060, Decision 0075, 0124).
@@ -34,16 +35,17 @@ async function openWorkspaceUrl(
   localEnv: LocalEnvironment,
   service: Awaited<ReturnType<typeof startLocalService>>["service"],
   sessionToken: string,
-  workspaceId: string,
+  address: string,
   taskKey?: string,
 ) {
   await localEnv.signIn(page);
   await signInAs(page, service, sessionToken);
-  const url = new URL(localEnv.href);
-  url.searchParams.set("service", service.origin.origin);
-  url.searchParams.set("workspaces", workspaceId);
-  if (taskKey) url.searchParams.set("task", taskKey);
-  await page.goto(url.href, { waitUntil: "domcontentloaded" });
+  const url = pageUrl(
+    localEnv.href,
+    service,
+    taskKey ? { kind: "task", address, taskId: taskKey } : { kind: "tasks", address },
+  );
+  await page.goto(url, { waitUntil: "domcontentloaded" });
 }
 
 async function createTaskViaRpc(
@@ -139,7 +141,7 @@ test.describe("Workspace Tasks: collaborative description editor (SIGO-655)", ()
         }),
       });
       expect(createdWs.status).toBe(201);
-      const workspace = (await createdWs.json()) as { id: string };
+      const workspace = (await createdWs.json()) as { id: string; address: string };
       await addWorkspaceMember(d1, workspace.id, mei, { invitedBy: leen });
 
       // Seed PAY-1 with empty client description.
@@ -153,7 +155,14 @@ test.describe("Workspace Tasks: collaborative description editor (SIGO-655)", ()
       expect(pay1.identifier).toBe("PAY-1");
 
       // Open PAY-1 in Context A (Leen) and Context B (Mei).
-      await openWorkspaceUrl(page, localEnv, service, leen.sessionToken, workspace.id, "PAY-1");
+      await openWorkspaceUrl(
+        page,
+        localEnv,
+        service,
+        leen.sessionToken,
+        workspace.address,
+        "PAY-1",
+      );
       const leenEditor = page.getByRole("textbox", { name: "Description" });
       await expect(leenEditor).toBeVisible({ timeout: 20_000 });
 
@@ -162,7 +171,14 @@ test.describe("Workspace Tasks: collaborative description editor (SIGO-655)", ()
         deviceScaleFactor: SHOT_DPR,
       });
       const meiPage = await meiContext.newPage();
-      await openWorkspaceUrl(meiPage, localEnv, service, mei.sessionToken, workspace.id, "PAY-1");
+      await openWorkspaceUrl(
+        meiPage,
+        localEnv,
+        service,
+        mei.sessionToken,
+        workspace.address,
+        "PAY-1",
+      );
       const meiEditor = meiPage.getByRole("textbox", { name: "Description" });
       await expect(meiEditor).toBeVisible({ timeout: 20_000 });
 
@@ -593,7 +609,7 @@ test.describe("Workspace Tasks: collaborative description editor (SIGO-655)", ()
         }),
       });
       expect(createdWs.status).toBe(201);
-      const workspace = (await createdWs.json()) as { id: string };
+      const workspace = (await createdWs.json()) as { id: string; address: string };
       await addWorkspaceMember(d1, workspace.id, mei, { invitedBy: leen });
       await addWorkspaceMember(d1, workspace.id, guest, { role: "guest", via: "link" });
 
@@ -616,7 +632,7 @@ test.describe("Workspace Tasks: collaborative description editor (SIGO-655)", ()
       });
 
       // Open Workspace list in Context A (Leen) — wait for tasks + background prefetch of open PAY-1.
-      await openWorkspaceUrl(page, localEnv, service, leen.sessionToken, workspace.id);
+      await openWorkspaceUrl(page, localEnv, service, leen.sessionToken, workspace.address);
       await expect(taskViewTab(page, "All tasks")).toBeVisible({ timeout: 20_000 });
       await taskViewTab(page, "All tasks").click();
       await expect(page.getByText("Open prefetched task")).toBeVisible({ timeout: 20_000 });
@@ -691,7 +707,7 @@ test.describe("Workspace Tasks: collaborative description editor (SIGO-655)", ()
       // Verify in Context B (Mei) that the offline-created Task AND its description arrived!
       meiContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
       const meiPage = await meiContext.newPage();
-      await openWorkspaceUrl(meiPage, localEnv, service, mei.sessionToken, workspace.id);
+      await openWorkspaceUrl(meiPage, localEnv, service, mei.sessionToken, workspace.address);
       await expect(taskViewTab(meiPage, "All tasks")).toBeVisible({
         timeout: 20_000,
       });
@@ -711,7 +727,7 @@ test.describe("Workspace Tasks: collaborative description editor (SIGO-655)", ()
         localEnv,
         service,
         guest.sessionToken,
-        workspace.id,
+        workspace.address,
         "PAY-1",
       );
       const guestEditor = guestPage.getByRole("textbox", { name: "Description" });

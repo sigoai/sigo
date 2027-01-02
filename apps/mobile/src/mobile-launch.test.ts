@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { resolveMobileLaunch } from "./mobile-launch.ts";
 import { initialMobileNavigation } from "./mobile-navigation.ts";
@@ -138,21 +138,33 @@ it("resolves universal and custom-scheme Workspace join links", () => {
   });
 });
 
-it("opens Account and Workspace Explainer links without accepting another Service", () => {
+describe("Explainer links", () => {
   const id = "3f1c9a2e-6b7d-4e5f-8a9b-0c1d2e3f4a5b";
-  const privateLink = `https://app.sigo.sh/?explainers=${id}&service=${service.origin}`;
-  expect(resolveMobileLaunch(privateLink, false, service).destination).toEqual({
-    kind: "explainer",
-    target: { id },
+  const official = new URL("https://api.sigo.sh");
+  const named = `service=${encodeURIComponent(service.origin)}`;
+  const open = (link: string, on = service) => resolveMobileLaunch(link, false, on).destination;
+
+  it.each([
+    ["the site of the Service", `https://sigo.sh/explainers/${id}`, official],
+    ["the former host of the site", `https://app.sigo.sh/explainers/${id}`, official],
+    ["a Service with its own site", `https://sigo.example/explainers/${id}`, service],
+    ["a Service that the link names", `https://sigo.sh/explainers/${id}?${named}`, service],
+    ["the scheme of the app", `sigo://workbench/explainers/${id}`, service],
+  ])("open a person's own Explainer from %s", (_from, link, on) => {
+    expect(open(link, on)).toEqual({ kind: "explainer", target: { id } });
+    const shared = link.replace("/explainers/", "/edgex/explainers/");
+    expect(open(shared, on)).toEqual({ kind: "explainer", target: { id, address: "edgex" } });
   });
-  const sharedLink = `sigo://explainers?workspaces=team&sharedExplainer=${id}`;
-  expect(resolveMobileLaunch(sharedLink, false, service).destination).toEqual({
-    kind: "explainer",
-    target: { id, workspaceId: "team" },
+
+  it.each([
+    ["another Service", `https://sigo.sh/explainers/${id}?${named}`, official],
+    ["the Service of the site", `https://sigo.sh/explainers/${id}`, service],
+    ["a foreign site", `https://evil.example/explainers/${id}?${named}`, service],
+    ["no Explainer", "https://sigo.sh/explainers/list", official],
+    ["the former grammar", `https://sigo.sh/?explainers=${id}`, official],
+  ])("open nothing when they name %s", (_named, link, on) => {
+    expect(open(link, on)).toBeUndefined();
   });
-  expect(
-    resolveMobileLaunch(privateLink, false, new URL("https://other.example")).destination,
-  ).toBeUndefined();
 });
 
 it("knows the answer of a sign-in that nobody waits for any more", () => {

@@ -1,8 +1,9 @@
-import { buildPageAddress, parsePageAddress } from "@sigo/commands";
+import { buildPageAddress } from "@sigo/commands";
 import { isRelayId } from "@sigo/relay/contract";
 import { terminalReferenceSchema, type TerminalReference } from "@sigo/terminals/contract";
 
 import { officialService } from "./account/service-choice.ts";
+import { readServicePage, WORKBENCH } from "./page-links.ts";
 
 export interface TerminalLink {
   service: URL;
@@ -32,8 +33,6 @@ export function terminalPlaceSubtitle(
   return place?.computer ? `${folder} · ${place.computer}` : folder;
 }
 
-const WORKBENCH = "sigo://workbench";
-
 /** Link to a terminal on a computer. The same href identifies the active observation stream. */
 export function terminalLink(service: URL, reference: TerminalReference): TerminalLink {
   const path = buildPageAddress(
@@ -50,12 +49,9 @@ export function terminalLink(service: URL, reference: TerminalReference): Termin
 
 /** A workbench link can only name a Computer on the active Service. */
 export function readWorkbenchLink(input: string, service: URL | undefined) {
-  if (!service) return;
-  const raw = input.trim();
-  if (!raw.startsWith(WORKBENCH)) return;
-  const page = parsePageAddress(raw.slice(WORKBENCH.length));
-  if (page.kind !== "computer" && page.kind !== "terminal") return;
-  if (page.service !== undefined && page.service !== service.origin) return;
+  if (!service || !input.trim().startsWith(WORKBENCH)) return;
+  const page = readServicePage(input, service);
+  if (page?.kind !== "computer" && page?.kind !== "terminal") return;
   if (!isRelayId(page.environmentId)) return;
   if (page.kind === "computer")
     return { kind: "computer", environmentId: page.environmentId } as const;

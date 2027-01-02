@@ -62,7 +62,7 @@ Decisions 0065-0075 describe the full Task surface. This decision fixes what shi
 
 ### Links
 
-- A Task opens over the workbench as `?workspaces=<id>&task=PAY-41`, keeping the workbench mounted. A link with a former key or an out-of-date Workspace id is rewritten to the canonical one after opening.
+- A Task opens at `/<address>/tasks/PAY-41` ([ADR-0136](../../adr/0136-the-path-names-the-page.md)), keeping the workbench mounted. A link with a former key or a former Workspace address is rewritten to the current one after opening.
 
 ### Performance budgets
 

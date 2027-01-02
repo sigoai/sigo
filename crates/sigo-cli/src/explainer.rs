@@ -1,4 +1,5 @@
 use sigo_types::id::{ExplainerId, ExplainerPublishId};
+use sigo_types::page_address::Page;
 use std::fs::{self, OpenOptions};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -20,7 +21,6 @@ use sigo_service_client::ServiceOrigin;
 use sigo_service_client::{
     ExplainerPublication, ExplainerPublishWarning, ExplainerRepository, MAX_EXPLAINER_HTML_BYTES,
 };
-use url::Url;
 use uuid::Uuid;
 
 use crate::account::read_service_origin;
@@ -29,7 +29,7 @@ use crate::codes::{ErrorCode, ExitCode};
 use crate::failure::{FailureContext, rpc_failure};
 use crate::local_state::cli_state_dir;
 use crate::output::{CliError, OutputWriter};
-use crate::workspace::resolve_service_web_origin;
+use crate::workspace::{resolve_service_web_origin, web_page_url};
 
 pub(crate) const HELP: &str = "sigo explainer publish --help";
 const SOURCE_NOTE_HELP: &str = "Add --source-note describing what you relied on, what you ruled out, and what you were unsure about.";
@@ -263,15 +263,11 @@ async fn publish(
                 .map_err(|_| unconfirmed())?;
             let service =
                 ServiceOrigin::parse(&response.service_origin).map_err(|_| unconfirmed())?;
-            let url = resolve_service_web_origin(&service)
-                .await
-                .and_then(|origin| {
-                    let mut url = Url::parse(&origin).ok()?;
-                    url.query_pairs_mut()
-                        .append_pair("explainers", id.as_str())
-                        .append_pair("service", service.as_str());
-                    Some(url)
-                });
+            let url = resolve_service_web_origin(&service).await.and_then(|web| {
+                let explainer_id = id.as_str().parse().ok()?;
+                let page = Page::Explainer { explainer_id };
+                Some(web_page_url(&web, service.as_str(), page))
+            });
             let receipt = ExplainerPublication {
                 id,
                 version: response.version,
@@ -287,9 +283,9 @@ async fn publish(
                 &PublishRecord {
                     record_type: "explainer_publish",
                     receipt,
-                    url: url.as_ref().map(Url::as_str),
+                    url: url.as_deref(),
                 },
-                url.as_ref().map_or("Explainer published.", Url::as_str),
+                url.as_deref().unwrap_or("Explainer published."),
             );
         }
         _ => return Err(unconfirmed()),

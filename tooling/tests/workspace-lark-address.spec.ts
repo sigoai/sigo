@@ -5,6 +5,7 @@ import { createDesktopPkce } from "../../apps/server/test/desktop.ts";
 import { routeGitHub, signInAs } from "./account-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { connectLark, startLarkService } from "./lark-fixture.ts";
+import { pageUrl } from "./page-url.ts";
 
 test.use({ deviceScaleFactor: 2 });
 
@@ -179,7 +180,13 @@ test("Sign in with a Workspace URL and remember it on this Service", async ({
     // The saved URL still points to the same Workspace after its Owner changes it.
     const owner = await browser.newPage();
     await signInAs(owner, service, setup.owner.sessionToken);
-    await owner.goto(home + "&workspaces=" + setup.id + "&workspaceSettings=general");
+    await owner.goto(
+      pageUrl(home, service, {
+        kind: "tasks",
+        address: "edgex-2",
+        workspaceSettings: "general",
+      }),
+    );
     await dismissSignInSuggestion(owner);
     const currentUrl = owner.getByLabel("Workspace URL", { exact: true });
     await expect(currentUrl).toHaveValue("edgex-2");

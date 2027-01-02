@@ -13,13 +13,14 @@ import {
   sharedExplainersPath,
 } from "@sigo/explainers/contract";
 import { queryKeys } from "@sigo/state/react";
+import { resolvedAddressSchema, WORKSPACES_PATH } from "@sigo/workspaces/contract";
 import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
 
 import { accountApi } from "../account/account-api.ts";
 import { readBearer } from "../account/account-client.ts";
 import { useNow } from "../inbox/use-now.ts";
-import type { MobileExplainerTarget } from "../mobile-launch.ts";
+import type { MobileExplainerPlace, MobileExplainerTarget } from "../mobile-launch.ts";
 import { clearMobileService, mobileAccess } from "../security/access-scopes.ts";
 import {
   deleteMobileOfflineSnapshot,
@@ -170,11 +171,63 @@ async function readLiveBody(
   return { audience: "owner", version };
 }
 
-async function readOfflineBody(
-  scope: Parameters<typeof readMobileOfflineSnapshot>[0],
-  topic: string,
+type OfflineScope = Parameters<typeof readMobileOfflineSnapshot>[0];
+
+/** The Workspace at an address, or nothing when the person is in none there. */
+async function readLiveWorkspace(service: URL, address: string, signal: AbortSignal) {
+  const response = await request(
+    service,
+    `${WORKSPACES_PATH}/resolve-address?${new URLSearchParams({ address })}`,
+    signal,
+  );
+  if (bodyAccessLost(response)) return;
+  const found = resolvedAddressSchema.parse(await response.json());
+  return found.kind === "member" ? found.workspace.id : undefined;
+}
+
+function bodyTopic({ workspaceId, id }: MobileExplainerTarget) {
+  return `explainer:${JSON.stringify([workspaceId, id])}`;
+}
+
+/**
+ * Names the Workspace of a link. What an address led to is kept beside the saved Explainers, so a
+ * known link also opens offline.
+ */
+async function resolveTarget(
+  service: URL,
+  target: MobileExplainerPlace,
+  scope: OfflineScope,
   signal: AbortSignal,
-) {
+  offlineOnly: boolean,
+): Promise<MobileExplainerTarget | undefined> {
+  if (!("address" in target)) return target;
+  const address = target.address.toLowerCase();
+  const topic = `workspace-address:${address}`;
+  const within = (workspaceId: string | undefined) =>
+    workspaceId ? { id: target.id, workspaceId } : undefined;
+  const readSaved = async () =>
+    within(await readMobileOfflineSnapshot(scope, topic).catch(() => undefined));
+  if (offlineOnly) return readSaved();
+  let workspaceId: string | undefined;
+  try {
+    workspaceId = await readLiveWorkspace(service, address, signal);
+  } catch (error) {
+    signal.throwIfAborted();
+    if (!isExplainerTransportFailure(error)) throw error;
+    return readSaved();
+  }
+  signal.throwIfAborted();
+  if (workspaceId)
+    await writeMobileOfflineSnapshot(scope, topic, workspaceId).catch(() => undefined);
+  else {
+    const saved = await readSaved();
+    if (saved) await deleteMobileOfflineSnapshot(scope, bodyTopic(saved));
+    await deleteMobileOfflineSnapshot(scope, topic);
+  }
+  return within(workspaceId);
+}
+
+async function readOfflineBody(scope: OfflineScope, topic: string, signal: AbortSignal) {
   const encoded = await readMobileOfflineSnapshot(scope, topic).catch(() => undefined);
   const parsed = cachedBody.safeParse(encoded ? JSON.parse(encoded) : undefined);
   signal.throwIfAborted();
@@ -184,7 +237,7 @@ async function readOfflineBody(
 export function useExplainerBody(
   service: URL,
   accountId: string | undefined,
-  target: MobileExplainerTarget,
+  target: MobileExplainerPlace,
   offlineOnly = false,
 ) {
   return useQuery({
@@ -192,7 +245,7 @@ export function useExplainerBody(
       service.origin,
       "explainer-body",
       accountId,
-      target.workspaceId,
+      "address" in target ? target.address : target.workspaceId,
       target.id,
       offlineOnly,
     ),
@@ -201,14 +254,17 @@ export function useExplainerBody(
       const scope = { origin: service.origin, accountId, environmentId: explainerAccountScope };
       const lease = mobileAccess.lease(scope);
       const combined = AbortSignal.any([signal, lease.signal]);
-      const topic = `explainer:${JSON.stringify([target.workspaceId, target.id])}`;
       return (
         (await mobileAccess.run(lease, async () => {
           combined.throwIfAborted();
+          const named = await resolveTarget(service, target, scope, combined, offlineOnly);
+          combined.throwIfAborted();
+          if (!named) return { offline: offlineOnly };
+          const topic = bodyTopic(named);
           if (offlineOnly) return readOfflineBody(scope, topic, combined);
           let body: Body | undefined;
           try {
-            body = await readLiveBody(service, target, combined);
+            body = await readLiveBody(service, named, combined);
           } catch (error) {
             combined.throwIfAborted();
             if (!isExplainerTransportFailure(error)) throw error;

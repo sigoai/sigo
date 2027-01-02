@@ -1,6 +1,8 @@
+use sigo_types::page_address::{Page, PageAddress, UnknownPage, build_page_address};
+
 use super::{
-    CliError, ErrorCode, LIVE_HTTP_TIMEOUT, OutputWriter, Path, Serialize, ServiceClient,
-    ServiceOrigin, Url, WorkspaceId, launch_browser, read_service_origin,
+    CliError, ErrorCode, LIVE_HTTP_TIMEOUT, OutputWriter, Serialize, ServiceClient, ServiceOrigin,
+    Workspace, launch_browser, read_service_origin,
 };
 
 #[derive(Serialize)]
@@ -13,7 +15,7 @@ struct WebOpenRecord<'a> {
 
 // ---- `--web` URL resolution & browser launching ----
 
-pub(crate) fn official_web_origin_for_service(service_origin: &str) -> Option<&'static str> {
+fn official_web_origin_for_service(service_origin: &str) -> Option<&'static str> {
     match service_origin {
         "https://api.sigo.sh" => Some("https://sigo.sh"),
         "https://api.staging.sigo.sh" => Some("https://staging.sigo.sh"),
@@ -32,40 +34,45 @@ pub(crate) async fn resolve_service_web_origin(service: &ServiceOrigin) -> Optio
     (parsed.as_str() == web).then_some(web)
 }
 
-pub async fn open_workspace_web(
-    _state_dir: &Path,
-    workspace_id: &WorkspaceId,
-    resource: Option<(&str, &str)>,
+/// The link to a page of the Web app at `web`. It names `service` unless that is the one of the site.
+pub(crate) fn web_page_url(web: &str, service: &str, page: Page) -> String {
+    let default = (official_web_origin_for_service(service) == Some(web)).then_some(service);
+    let address = PageAddress {
+        service: Some(service.to_owned()),
+        ..page.into()
+    };
+    format!("{web}{}", build_page_address(&address, default))
+}
+
+/// Opens a page of `workspace`, which `page` makes from the address of the Workspace.
+pub(crate) async fn open_workspace_web(
+    workspace: &Workspace,
+    page: impl FnOnce(String) -> Result<Page, UnknownPage>,
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
+    let Some(address) = workspace.address.clone() else {
+        return Err(CliError::new(
+            ErrorCode::Failed,
+            "This Computer does not have the Workspace URL yet.",
+            "Start the Computer service with `sigo daemon run` while you are online, then run the command again.",
+        ));
+    };
+    let page = page(address).map_err(|_| {
+        CliError::new(
+            ErrorCode::Failed,
+            "This resource has an invalid ID for a link.",
+            "Open it from the Workspace in Sigo.",
+        )
+    })?;
     let service = read_service_origin()?;
-    let origin = resolve_service_web_origin(&service).await;
-    let Some(origin) = origin else {
+    let Some(origin) = resolve_service_web_origin(&service).await else {
         return Err(CliError::new(
             ErrorCode::Failed,
             "No trusted Web origin is available for the resource.",
             "Check the Service configuration.",
         ));
     };
-
-    let mut url = Url::parse(&origin).map_err(|_| {
-        CliError::new(
-            ErrorCode::Failed,
-            "No trusted Web origin is available for the resource.",
-            "Check the Service configuration or start the local Computer service.",
-        )
-    })?;
-    url.set_path("/");
-    {
-        let mut pairs = url.query_pairs_mut();
-        pairs.append_pair("workspaces", workspace_id.as_str());
-        if let Some((key, value)) = resource {
-            pairs.append_pair(key, value);
-        }
-        pairs.append_pair("service", service.as_str());
-    }
-
-    let href = url.as_str().to_owned();
+    let href = web_page_url(&origin, service.as_str(), page);
     if !launch_browser(&href).await {
         return Err(CliError::new(
             ErrorCode::Failed,

@@ -213,17 +213,16 @@ export async function requireAccount({
         replace: true,
       });
     }
-    const workspace = await completeLarkLink(service, location.hash, token);
+    const address = await completeLarkLink(service, location.hash, token);
     clearSessionInviteLinkSecrets(queryClient, service.origin);
     await resetServiceAccountQueries(queryClient, service.origin);
     // A sign-in link leads to its Workspace, also for someone who still has to ask for access there.
-    if (workspace && (!back || back.startsWith("/lark/"))) {
+    if (address && (!back || back.startsWith("/lark/"))) {
       throw redirect({
         href: buildPageAddress(
-          { kind: "workspaces", service: service.origin },
+          { kind: "tasks", address, service: service.origin },
           officialService?.origin,
         ),
-        state: { workspaceId: workspace },
         replace: true,
       });
     }

@@ -12,6 +12,7 @@ pub use outcome::{OutcomeArgs, run_outcome};
 
 use sigo_types::id::ProjectId;
 use sigo_types::id::{WorkspaceId, WorkspaceMutationId};
+use sigo_types::page_address::Page;
 use std::io::{self, IsTerminal, Write};
 use std::path::Path;
 
@@ -487,9 +488,13 @@ pub async fn run_view(
     if web {
         let reference = project_link_reference(&project.name, &project.short_id);
         return open_workspace_web(
-            &state_dir,
-            &result.workspace.id,
-            Some(("project", reference.as_str())),
+            &result.workspace,
+            |address| {
+                Ok(Page::Project {
+                    address,
+                    project: reference.parse()?,
+                })
+            },
             output,
         )
         .await;

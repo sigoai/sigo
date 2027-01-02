@@ -123,8 +123,10 @@ function SignedInWorkspacesView({
   const position = useTaskListPosition(watchedId ?? "");
   const remember = useTaskListCapture(watchedId ?? "");
   const activeWorkspace = applyWorkspaceRoleOverride(baseWorkspace, liveRoleOverride);
-  useWorkspaceLocation(page, removed || access?.status === "paused" ? undefined : activeWorkspace);
-  if (access?.status === "paused") return <VerificationNotice access={access} />;
+  const pausedAccess = access?.status === "paused" ? access : undefined;
+  useWorkspaceLocation(page, removed || pausedAccess ? undefined : activeWorkspace);
+  // Without a requested Workspace the switcher stays, so that someone who cannot verify can still make or restore one.
+  if (pausedAccess && requested) return <VerificationNotice access={pausedAccess} />;
   if (checkingAccess) return <WorkspacesLoading />;
   if (isForeignLink) return <WorkspacesForeignLink api={api} lookup={lookup} offline={offline} />;
 
@@ -255,7 +257,8 @@ function SignedInWorkspacesView({
         className="ring-hairline isolate mr-2 mb-2 ml-3 flex min-h-0 flex-1 flex-col overflow-hidden rounded-panel bg-surface-card text-body text-fg-muted shadow-rest ring-line-hair"
       >
         {workspaces.isPending && !paused && !activeWorkspace && <WorkspacesLoading />}
-        {status && (
+        {pausedAccess && <VerificationNotice access={pausedAccess} />}
+        {status && !pausedAccess && (
           <WorkspacesStatus
             kind={status}
             retrying={workspaces.isFetching}

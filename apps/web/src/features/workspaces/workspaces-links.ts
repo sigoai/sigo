@@ -51,10 +51,6 @@ export function workspaceSettingsLink(page: WorkspaceSettingsPage = "general") {
   } as const;
 }
 
-export function workspaceMembersLink(address: string) {
-  return pageLink({ kind: "tasks", address, workspaceSettings: "members" });
-}
-
 export function closeWorkspaceSettingsLink() {
   return {
     to: ".",

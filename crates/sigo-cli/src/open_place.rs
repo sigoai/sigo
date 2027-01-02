@@ -7,14 +7,14 @@ use std::path::Path;
 use serde::Serialize;
 use sigo_service_client::ServiceOrigin;
 use sigo_types::id::{CoreId, EnvironmentId, SpaceId, TerminalId};
-use sigo_types::page_address::{Page, PageAddress, UnknownPage, build_page_address};
+use sigo_types::page_address::{Page, UnknownPage, build_page_address};
 
 use crate::account::{has_account_credential, read_service_origin};
 use crate::child_env::{Launch, launch_url};
 use crate::codes::ErrorCode;
 use crate::local_state::{read_active_account_link, read_environment_id_if_exists};
 use crate::output::{CliError, OutputWriter};
-use crate::workspace::{official_web_origin_for_service, resolve_service_web_origin};
+use crate::workspace::{resolve_service_web_origin, web_page_url};
 
 const DESKTOP_INSTALLS_HERE: bool = cfg!(target_os = "macos");
 
@@ -80,8 +80,8 @@ impl Place {
         }
     }
 
-    fn address(&self, service: Option<&ServiceOrigin>) -> Result<PageAddress, UnknownPage> {
-        let page = match self {
+    fn page(&self) -> Result<Page, UnknownPage> {
+        Ok(match self {
             Self::Home => Page::Home,
             Self::Computer { environment_id } => Page::Computer {
                 environment_id: environment_id.as_str().parse()?,
@@ -105,12 +105,6 @@ impl Place {
                 core_id: core_id.as_str().parse()?,
                 terminal_id: terminal_id.as_str().parse()?,
             },
-        };
-        Ok(PageAddress {
-            page,
-            service: service.map(|service| service.as_str().to_owned()),
-            settings: None,
-            workspace_settings: None,
         })
     }
 
@@ -118,15 +112,12 @@ impl Place {
         if matches!(self, Self::Home) {
             return Ok("sigo://open".to_owned());
         }
-        let path = build_page_address(&self.address(None)?, None);
+        let path = build_page_address(&self.page()?.into(), None);
         Ok(format!("sigo://workbench{path}"))
     }
 
     fn web_url(&self, web: &str, service: &ServiceOrigin) -> Result<String, UnknownPage> {
-        let default = (official_web_origin_for_service(service.as_str()) == Some(web))
-            .then_some(service.as_str());
-        let path = build_page_address(&self.address(Some(service))?, default);
-        Ok(format!("{web}{path}"))
+        Ok(web_page_url(web, service.as_str(), self.page()?))
     }
 }
 

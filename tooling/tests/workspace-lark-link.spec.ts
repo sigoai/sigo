@@ -60,7 +60,7 @@ test("A sign-in link takes a colleague through Lark into the Workspace", async (
     await page.getByRole("button", { name: "Continue with Lark" }).click();
     await page.getByRole("button", { name: "Create account" }).click();
     await page.getByRole("button", { name: "Skip", exact: true }).click();
-    const opened = new RegExp("workspaces=" + setup.id);
+    const opened = /\/payments\/tasks(?:\?|$)/;
     await expect(page).toHaveURL(opened);
     await expect(page.getByRole("heading", { name: "You need access" })).toBeHidden();
 
@@ -117,7 +117,7 @@ test("A sign-in link links Lark to the Account that is already signed in", async
       theme: "light",
     });
     await page.getByRole("button", { name: "Continue with Lark" }).click();
-    await expect(page).toHaveURL(new RegExp("workspaces=" + setup.id));
+    await expect(page).toHaveURL(/\/payments\/tasks(?:\?|$)/);
     await expect(page.getByRole("heading", { name: "You need access" })).toBeHidden();
     await expect(page.getByRole("heading", { name: "Continue to Payments" })).toBeHidden();
 

@@ -17,11 +17,12 @@ import { ExplainerDiscussion, type DiscussionSubject } from "./explainer-discuss
 import { useMobileFollowUpComputers, useMobileFollowUps } from "./explainer-follow-ups.ts";
 import { MobileExplainerReaderContent } from "./explainer-reader-content.tsx";
 import type { MobileExplainerAccess } from "./explainer-request.ts";
-import { ExplainerShareSheet, workspaceExplainerLink } from "./explainer-share-sheet.tsx";
+import { ExplainerShareSheet } from "./explainer-share-sheet.tsx";
 import {
   useMobileExplainerShare,
   useMobilePublicLink,
   useMobileShareWorkspaces,
+  useWorkspaceExplainerLink,
 } from "./explainer-sharing.ts";
 
 type Body =
@@ -63,8 +64,12 @@ export function MobileExplainerInteractions({
   const directory = useMobileFollowUpComputers(access, !!owner);
   const audiences = useMobileShareWorkspaces(access, !!owner || !!shared);
   const publicLink = useMobilePublicLink(access, id, !!owner);
-  const workspaceName =
-    audiences.data?.find((item) => item.id === share?.workspaceId)?.name ?? "Workspace";
+  const sharedWith = audiences.data?.find((item) => item.id === share?.workspaceId);
+  const workspaceLink = useWorkspaceExplainerLink(access.service, audiences, shared);
+  const workspaceName = sharedWith?.name ?? "Workspace";
+  const sharedLabel = shared?.formerMember
+    ? `By ${shared.authorName}, former member`
+    : workspaceName;
   const questions = owner && followUps.list.isSuccess ? followUps.list.data : [];
   const threads = share && comments.list.isSuccess ? comments.list.data : [];
   const availableComputers = directory.isSuccess ? directory.data : [];
@@ -138,15 +143,28 @@ export function MobileExplainerInteractions({
               {audience}
             </Button>
           ) : (
-            shared && (
+            shared &&
+            (workspaceLink.href ? (
               <ExplainerCopyButton
-                value={workspaceExplainerLink(access.service, shared.workspaceId, shared.entryId)}
+                value={workspaceLink.href}
                 copied="Link copied"
                 accessibilityLabel="Copy Workspace link"
               >
-                {shared.formerMember ? `By ${shared.authorName}, former member` : workspaceName}
+                {sharedLabel}
               </ExplainerCopyButton>
-            )
+            ) : workspaceLink.failed ? (
+              <Button
+                variant="ghost"
+                accessibilityLabel="Could not load the Workspace link. Try again"
+                onPress={workspaceLink.retry}
+              >
+                Try again
+              </Button>
+            ) : (
+              <Button variant="ghost" disabled>
+                {sharedLabel}
+              </Button>
+            ))
           )}
         </View>
       </MobileExplainerReaderContent>

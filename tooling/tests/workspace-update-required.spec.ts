@@ -7,6 +7,7 @@ import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { signInAs, startLocalService } from "./account-fixture.ts";
 import { cleanUp, evidenceDir, startCore } from "./core-fixture.ts";
 import { startLocalEnvironment } from "./local-environment.ts";
+import { pageUrl } from "./page-url.ts";
 
 // A browser page of a version that the Service refuses (ADR-0090, decision 0228): the Service itself
 // answers, and `Reload` brings the version that it accepts.
@@ -55,7 +56,7 @@ test("a page that the Service refuses offers Reload, with and without Tasks on t
       body: JSON.stringify({ name: "Payments", key: "PAY", address: "payments", color: "tile-1" }),
     });
     expect(created.status).toBe(201);
-    const workspace = (await created.json()) as { id: string };
+    const workspace = (await created.json()) as { id: string; address: string };
 
     await actAsOldVersion(page);
     await localEnv.signIn(page);
@@ -69,7 +70,7 @@ test("a page that the Service refuses offers Reload, with and without Tasks on t
     await page.goto(localEnv.href, { waitUntil: "domcontentloaded" });
     await markOld();
     await page.goto(
-      `${localEnv.href}?service=${encodeURIComponent(service.origin.origin)}&workspaces=${encodeURIComponent(workspace.id)}`,
+      pageUrl(localEnv.href, service, { kind: "tasks", address: workspace.address }),
       { waitUntil: "domcontentloaded" },
     );
 

@@ -26,6 +26,7 @@ import {
   writeClaudeFixture,
   writeCodexFixture,
 } from "./explainer-original-fixture.ts";
+import { pageUrl } from "./page-url.ts";
 import { fixtureSecureChannel, withComputers } from "./remote-computer-fixture.ts";
 
 test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
@@ -157,10 +158,9 @@ test("Claude Code delivers to original conversation without interrupting or wipi
           });
           await expect(page.getByText("Loading Inbox…")).toHaveCount(0, { timeout: 30_000 });
 
-          const explainerUrl = new URL(`/computers/${environmentId}`, webOrigin);
-          explainerUrl.searchParams.set("service", service.origin.origin);
-          explainerUrl.searchParams.set("explainers", explainerId);
-          await page.goto(explainerUrl.href);
+          await page.goto(
+            pageUrl(webOrigin, service, { kind: "explainer", explainerId: explainerId }),
+          );
           const content = page.frameLocator('iframe[title="Explainer content"]');
           await content.locator("strong").dblclick();
           await page.getByRole("button", { name: "Ask", exact: true }).click();
@@ -268,11 +268,7 @@ test("Claude Code delivers to original conversation without interrupting or wipi
           await saveThemedShots(page, "inbox-needs-you");
 
           await needsYouRow.click();
-          await expect(page).toHaveURL(
-            new RegExp(
-              `explainers=${explainerId}.*followUp=${followUp1}|followUp=${followUp1}.*explainers=${explainerId}`,
-            ),
-          );
+          await expect(page).toHaveURL((url) => url.pathname === `/explainers/${explainerId}`);
           const focusedThread = page.locator(
             `[data-slot="follow-up-thread"][data-follow-up-id="${followUp1}"][data-focused="true"]`,
           );

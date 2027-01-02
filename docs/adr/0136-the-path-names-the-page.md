@@ -4,7 +4,7 @@ status: accepted
 
 # The Path Names the Page
 
-Date: 2027-01-02. The owner approved the direction and delegated the remaining choices, under the brief "best possible user experience, no regard for history, no technical debt, no over-design, large changes are fine, best practice". Sigo has no existing users. Not implemented yet.
+Date: 2027-01-02. The owner approved the direction and delegated the remaining choices, under the brief "best possible user experience, no regard for history, no technical debt, no over-design, large changes are fine, best practice". Sigo has no existing users.
 
 A Task opens at `/?workspaces=01a2ccc6-5d76-7af1-99ca-d48214f7d7a4&task=EDG-1`. This started as a layer over the page of a Computer. Workspaces are now pages of their own, but the query still lets `task`, `project`, `document` and `tab` be set together, every link has to clear a dozen parameters, and nobody can read which Workspace a link belongs to. Desktop has a second grammar (`/?bot=<id>&env=<id>`) for pages that Web already opens by path.
 
@@ -41,6 +41,8 @@ A Task opens at `/?workspaces=01a2ccc6-5d76-7af1-99ca-d48214f7d7a4&task=EDG-1`. 
 - **Every old spelling ends at one.** A former Workspace address, a former Task number, another case, or an old slug opens the page and replaces the URL with the current one.
 - **The tab title names the page**: `EDG-1 Fix the login - edgeX`.
 - `sigo://` links to places carry the same paths.
+- **Desktop opens New Bot, a Local Task and a Connector in windows of its own.** Their paths are in the grammar and the browser has no route for them yet, so nothing makes a Web link to one.
+- **Mobile opens an Explainer and a terminal from a link that it receives.** The phone itself gives `https://` Explainer links to the browser. The app associates only the decisions of a Bot.
 - **One builder and one parser** in TypeScript, and one of each in Rust, held together by shared golden vectors. Nothing else writes or reads a route.
 
 ### Every Workspace has an address (P1, P2)
@@ -61,7 +63,7 @@ A Task opens at `/?workspaces=01a2ccc6-5d76-7af1-99ca-d48214f7d7a4&task=EDG-1`. 
 
 ### Old URLs stop working (exception to P4)
 
-The query forms are removed with no redirect, in Web, Desktop, the CLI, Mobile and the Service together. URLs are a contract, and P4 would ask for a redirect; with no users there is nobody to keep the promise to. Data is not part of the exception: a migration gives every existing Workspace an address from its key, with a number when it is taken, before the column becomes required.
+The query forms are removed with no redirect, in Web, Desktop, the CLI, Mobile and the Service together. An old URL opens the home page, and `tooling/page-address-rule.mjs` keeps the forms out of code and tests. URLs are a contract, and P4 would ask for a redirect; with no users there is nobody to keep the promise to. Data is not part of the exception: a migration gives every existing Workspace an address from its key, with a number when it is taken, before the column becomes required.
 
 ## Considered options
 

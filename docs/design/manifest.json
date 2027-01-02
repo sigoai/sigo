@@ -8349,7 +8349,7 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
-      "fixture": "e2e:tooling/tests/workspace-task-detail.spec.ts#Copy link/ID wait on pending number, former key & stale Workspace ID rewrite canonically, non-members see no-access parity, and Deleted Task restores with same number & permissions",
+      "fixture": "e2e:tooling/tests/workspace-task-detail.spec.ts#Copy link/ID wait on pending number, former key and case rewrite canonically, non-members see no-access parity, and Deleted Task restores with same number & permissions",
       "status": "partial",
       "exceptions": [
         {
@@ -8425,7 +8425,7 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
-      "fixture": "e2e:tooling/tests/workspace-task-detail.spec.ts#Copy link/ID wait on pending number, former key & stale Workspace ID rewrite canonically, non-members see no-access parity, and Deleted Task restores with same number & permissions",
+      "fixture": "e2e:tooling/tests/workspace-task-detail.spec.ts#Copy link/ID wait on pending number, former key and case rewrite canonically, non-members see no-access parity, and Deleted Task restores with same number & permissions",
       "status": "partial",
       "exceptions": [
         {

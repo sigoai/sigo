@@ -44,10 +44,14 @@ export function useWorkspaceResolution(api: WorkspacesApi, requested: string | u
     known ?? (lookup.data?.kind === "member" && !offline ? lookup.data.workspace : undefined);
   const verification = useVerificationAccess();
   const openId = current?.id ?? watching?.id;
-  // The list leaves a paused Workspace out, so its address is known from here only.
-  const access = verification.data?.find((item) =>
-    openId ? item.id === openId : !!address && item.address === address,
-  );
+  // The list leaves a paused Workspace out, so its address is known from here only. Someone who asked for no
+  // Workspace and has no other one sees why theirs is away, not how to make the first.
+  const access = verification.data?.find((item) => {
+    if (openId) return item.id === openId;
+    if (address) return item.address === address;
+    if (landingId && (item.id === landingId || workspaces.isFetching)) return item.id === landingId;
+    return workspaces.isSuccess && item.status === "paused";
+  });
   const watchedId = openId ?? access?.id;
   const pausedAccess = access?.status === "paused";
   const isForeignLink = !!address && !current && !watching;
