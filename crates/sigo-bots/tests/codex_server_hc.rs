@@ -8,7 +8,7 @@ mod test_bench;
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::{FakeActivity, open_state_keeping};
+use common::{FakeActivity, TWO_STEPS, open_state_keeping, said_steps};
 use serde_json::{Value, json};
 use sigo_bots::{BotsServiceState, KeepCliProcesses};
 use sigo_platform::memory::MemoryPressure;
@@ -296,6 +296,28 @@ fn after_a_stop_the_next_turn_knows_what_the_bot_wrote() {
             assert_eq!(pid(&next), pid(&first));
             assert!(is_rebuilt(&next));
             assert!(next["prompt"].as_str().unwrap().contains("Once upon"));
+            chat.close().await;
+        },
+    );
+}
+
+/// The same as with Claude Code.
+#[test]
+fn the_owner_reads_what_the_bot_does_until_it_is_over() {
+    isolated(
+        the_owner_reads_what_the_bot_does_until_it_is_over,
+        async |bench| {
+            let chat = Chat::open(bench).await;
+            let bot = chat.bot().await;
+            let mut events = chat.state.subscribe_events();
+            let reply = Reply::when("I like tea")
+                .call("bot_update_memory", json!({ "entry": "Likes tea" }))
+                .call("bot_read_tasks", json!({}));
+            chat.bench.brain_replies(&reply.say("Noted."));
+            let mut finished = chat.state.turns.owner_messages().subscribe();
+            chat.send(&bot, "I like tea").await;
+            chat.answered(&mut finished).await;
+            assert_eq!(said_steps(&mut events), TWO_STEPS);
             chat.close().await;
         },
     );

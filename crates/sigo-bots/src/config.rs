@@ -1,7 +1,7 @@
 //! Construction-time configuration and narrow constructor-injected Ports for `sigo-bots`.
 use sigo_types::id::{
-    BotId, CredentialId, DecisionCardId, EnvironmentId, ModelId, RoutineId, RoutineProposalId,
-    TurnId,
+    BotId, ConnectionId, CredentialId, DecisionCardId, EnvironmentId, ModelId, RoutineId,
+    RoutineProposalId, TurnId,
 };
 
 use std::collections::HashMap;
@@ -11,7 +11,7 @@ use std::sync::Arc;
 use rusqlite::Connection;
 use serde_json::Value;
 use sigo_connectors::{
-    AccessStanding, ConnectorsError, ConversationKind, MissingAccess, ProposalGrant,
+    AccessStanding, CalledService, ConnectorsError, ConversationKind, MissingAccess, ProposalGrant,
     ProposalRequest, ToolSearch, WantedAccess,
 };
 use sigo_connectors::{ConnectorToolInput, ConnectorToolResult};
@@ -157,6 +157,12 @@ pub trait SkillsPort: Send + Sync + 'static {
 
 /// Narrow port for Connector tool discovery and execution on the Bot brain path.
 pub trait ConnectorsPort: Send + Sync + 'static {
+    /// The service that a call of `tool` reaches, to tell the owner. `None` for no such connection.
+    fn called_service<'a>(
+        &'a self,
+        connection: &'a ConnectionId,
+        tool: &'a str,
+    ) -> BoxFuture<'a, Option<CalledService>>;
     /// The connections of a Bot, as text for its model.
     fn describe_connections<'a>(
         &'a self,

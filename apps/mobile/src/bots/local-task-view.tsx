@@ -44,6 +44,7 @@ import { LocalTaskFiles } from "./bot-file-row.tsx";
 import { HomeProblem, HomeSection, HomeText } from "./bot-home-parts.tsx";
 import { BotReplyBubble } from "./bot-reply-bubble.tsx";
 import { TellAboutTask } from "./tell-about-task.tsx";
+import { useForeground } from "./use-foreground.ts";
 
 /** The conversation of the Bot, as its Tasks need it. Each of these leaves the sheet first. */
 export interface LocalTaskPlace {
@@ -85,6 +86,7 @@ export function LocalTaskView({
   const said = useTaskConversation(target, bot.id, place.conversation, task, {
     online: !offline,
     newOperationId: randomUUID,
+    reading: useForeground(),
   });
   const page = localTaskPage(
     task,

@@ -65,6 +65,19 @@ struct FakeConnectors {
 }
 
 impl ConnectorsPort for FakeConnectors {
+    fn called_service<'a>(
+        &'a self,
+        _connection: &'a sigo_types::id::ConnectionId,
+        tool: &'a str,
+    ) -> BoxFuture<'a, Option<sigo_connectors::CalledService>> {
+        Box::pin(async move {
+            Some(sigo_connectors::CalledService {
+                name: "Linear".to_owned(),
+                reads: Some(tool.starts_with("List")),
+            })
+        })
+    }
+
     fn describe_proposal_connections(&self) -> BoxFuture<'_, Result<String, ConnectorsError>> {
         Box::pin(async { Ok(String::new()) })
     }

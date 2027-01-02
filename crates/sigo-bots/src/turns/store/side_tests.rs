@@ -102,15 +102,12 @@ impl Bench {
     async fn talk(&self, conversation: &str, turn: &str, opens: bool, now_ms: i64) {
         self.send(self.message(conversation, turn, opens, now_ms))
             .await;
+        self.finish(turn, now_ms + 10).await;
+    }
+
+    pub(super) async fn finish(&self, turn: &str, now_ms: i64) {
         self.store
-            .settle_turn_done(
-                &self.bot,
-                &turn.parse().unwrap(),
-                "Done.",
-                &[],
-                10,
-                now_ms + 10,
-            )
+            .settle_turn_done(&self.bot, &turn.parse().unwrap(), "Done.", &[], 10, now_ms)
             .await
             .unwrap()
             .unwrap();
@@ -215,6 +212,51 @@ async fn one_operation_creates_one_conversation_whatever_id_a_repeat_names() {
         .unwrap();
     assert!(!matches!(unknown, UserTurnAdmission::Accepted(_)));
     assert_eq!(bench.listed().await.len(), 2);
+    bench.close().await;
+}
+
+#[tokio::test]
+async fn an_answer_is_unread_until_a_device_has_shown_it() {
+    let bench = Bench::new().await;
+    let unread = async |since| {
+        let replies = bench.store.unread_replies(since).await.unwrap();
+        let named = |reply: super::UnreadReply| (reply.turn_id.to_string(), reply.title);
+        replies.into_iter().map(named).collect::<Vec<_>>()
+    };
+    bench.talk("bot_1", "turn_main", false, 2_000).await;
+    bench.talk("side_1", "turn_side", true, 3_000).await;
+    // Telegram shows the answer to what was written there.
+    let mut chat = bench.message("side_2", "turn_chat", true, 4_000);
+    chat.source = crate::MessageSource::ChatAccount {
+        label: "Telegram".to_owned(),
+    };
+    bench.send(chat).await;
+    bench.finish("turn_chat", 4_010).await;
+
+    let main = ("turn_main".to_owned(), None);
+    let side = ("turn_side".to_owned(), Some("About side_1".to_owned()));
+    assert_eq!(unread(0).await, [main, side.clone()]);
+    assert_eq!(unread(2_500).await, [side.clone()]);
+
+    bench
+        .store
+        .mark_bot_read(&bench.bot, &bench.main(), u32::MAX, 5_000)
+        .await
+        .unwrap();
+    assert_eq!(unread(0).await, [side]);
+
+    // A message that the turn took in is answered with it, so there is one answer to tell of.
+    bench
+        .send(bench.message("bot_1", "turn_first", false, 6_000))
+        .await;
+    bench
+        .send(bench.message("bot_1", "turn_joins", false, 6_001))
+        .await;
+    let first = "turn_first".parse().unwrap();
+    let taken = bench.store.take_waiting(&first, 6_002).await.unwrap();
+    assert_eq!(taken.len(), 1);
+    bench.finish("turn_first", 6_010).await;
+    assert_eq!(unread(5_000).await, [("turn_first".to_owned(), None)]);
     bench.close().await;
 }
 
