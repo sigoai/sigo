@@ -9,6 +9,7 @@ use sigo_environment_store::{EndedLink, LinkEnd};
 use sigo_host_state::now_ms_u64;
 use sigo_inbox::read_local_agents_cache;
 use sigo_inbox::{InboxGroup, entry_from_proto};
+use sigo_protocol::environment::v1::HostActivity;
 use sigo_service_client::EnvironmentLinkStatusRequest;
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_store::{HolderRecord, read_instance_holder};
@@ -35,6 +36,9 @@ struct StatusRecord<'a> {
     link: &'a str,
     service: Option<&'a str>,
     trusted_devices: usize,
+    /// Left out when no daemon runs, or when it does not report its activity.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    activity: Option<&'static str>,
 }
 
 #[derive(Serialize)]
@@ -69,7 +73,16 @@ struct DaemonCachedStatus {
     link_state: String,
     service_origin: Option<String>,
     trusted_devices: usize,
+    activity: Option<&'static str>,
     needs_you: Vec<String>,
+}
+
+fn activity_name(value: i32) -> Option<&'static str> {
+    match HostActivity::try_from(value).ok()? {
+        HostActivity::Unspecified => None,
+        HostActivity::Idle => Some("idle"),
+        HostActivity::BotTurnRunning => Some("bot_turn_running"),
+    }
 }
 
 fn format_needs_you_lines(needs_you: &[String]) -> Vec<String> {
@@ -156,6 +169,7 @@ async fn query_daemon_status(state_dir: &std::path::Path) -> Result<DaemonCached
         },
         service_origin,
         trusted_devices: status.trusted_devices as usize,
+        activity: status.activity.and_then(activity_name),
         needs_you,
     })
 }
@@ -315,6 +329,7 @@ async fn run_daemon_status(
             link: &cached.link_state,
             service: cached.service_origin.as_deref(),
             trusted_devices: cached.trusted_devices,
+            activity: cached.activity,
         },
         &text,
     );
@@ -333,6 +348,7 @@ fn write_local_status(link_state: LinkState, output: &mut OutputWriter<'_>) -> E
                     link: "not_linked",
                     service: None,
                     trusted_devices,
+                    activity: None,
                 },
                 &text,
             );
@@ -348,6 +364,7 @@ fn write_local_status(link_state: LinkState, output: &mut OutputWriter<'_>) -> E
                     link: "linked",
                     service: Some(&link.service),
                     trusted_devices,
+                    activity: None,
                 },
                 &text,
             );
@@ -364,6 +381,7 @@ fn write_local_status(link_state: LinkState, output: &mut OutputWriter<'_>) -> E
                     link: link.state(),
                     service: Some(&link.service),
                     trusted_devices,
+                    activity: None,
                 },
                 &text,
             );
@@ -461,6 +479,14 @@ pub fn run_overview(output: &mut OutputWriter<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_activity_that_this_build_does_not_know_is_left_out() {
+        assert_eq!(activity_name(1), Some("idle"));
+        assert_eq!(activity_name(2), Some("bot_turn_running"));
+        assert_eq!(activity_name(0), None);
+        assert_eq!(activity_name(99), None);
+    }
 
     #[test]
     fn formats_iso_utc_timestamps_matching_js_date_to_iso_string() {
