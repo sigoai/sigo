@@ -1,5 +1,4 @@
 import type { SignInMethodsList } from "@sigo/accounts/contract";
-import { workspaceAddressFrom } from "@sigo/workspaces/contract";
 import { useMutation } from "@tanstack/react-query";
 import { useLocation, useNavigate, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
@@ -15,6 +14,7 @@ import {
   SettingsRow,
 } from "../../ui/index.ts";
 import { useBrowserAccountSession } from "../account/account-session.ts";
+import { larkUrlProblem, readLarkUrl } from "../account/lark-link.ts";
 import {
   clearLark,
   larkResult,
@@ -22,7 +22,7 @@ import {
   LarkProblem,
   switchLarkAccount,
 } from "../account/lark-login.ts";
-import { LarkNameInput } from "../account/lark-name-input.tsx";
+import { LarkUrlInput } from "../account/lark-url-input.tsx";
 import {
   addMethod,
   MethodProblem,
@@ -40,7 +40,7 @@ const errors: Record<string, string> = {
     "The method was added. Another account uses that email, so your email stayed the same.",
   identity_taken:
     "That sign-in belongs to another account. Use a different account with this provider.",
-  unavailable: "Check the Workspace name or ask the Owner for the sign-in link.",
+  unavailable: larkUrlProblem,
   sign_in_again: "Sign in again before changing your methods.",
   last_method: "Add another method before you remove this one.",
   changed: "Your methods changed on another device. Review the list before removing a method.",
@@ -48,6 +48,7 @@ const errors: Record<string, string> = {
 };
 
 function MethodDialog({
+  service,
   selection,
   methods,
   onAdd,
@@ -55,6 +56,7 @@ function MethodDialog({
   close,
   pending,
 }: {
+  service: URL;
   selection: "add" | Method;
   methods: SignInMethodsList;
   onAdd: (provider: Provider) => void;
@@ -63,7 +65,7 @@ function MethodDialog({
   pending: boolean;
 }) {
   const [address, setAddress] = useState<string>();
-  const target = address && workspaceAddressFrom(address);
+  const target = address && readLarkUrl(service, address);
   const add = selection === "add";
   const multipleLark = methods.methods.filter((item) => item.provider === "lark").length > 1;
   const confirmationLabel = (method: Method) =>
@@ -137,11 +139,11 @@ function MethodDialog({
                 if (target && !pending) onAdd({ address: target });
               }}
             >
-              <LarkNameInput
+              <LarkUrlInput
                 autoFocus
                 value={address}
                 disabled={pending}
-                error={address && !target ? "Check the name or paste the sign-in link." : undefined}
+                error={address && !target ? larkUrlProblem : undefined}
                 onChange={setAddress}
               />
               <Button type="submit" loading={pending} disabled={!target}>
@@ -334,6 +336,7 @@ export function SignInMethods({ service }: { service: URL }) {
       )}
       {selection && (
         <MethodDialog
+          service={service}
           selection={selection}
           methods={methods}
           onAdd={change.mutate}

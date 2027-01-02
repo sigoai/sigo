@@ -1,19 +1,30 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { z } from "zod";
 
 import { createDesktopPkce } from "../../apps/server/test/desktop.ts";
-import { routeGitHub } from "./account-fixture.ts";
+import { routeGitHub, signInAs } from "./account-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { connectLark, startLarkService } from "./lark-fixture.ts";
 
 test.use({ deviceScaleFactor: 2 });
 
-test("Sign in with a Workspace name and remember it on this Service", async ({ page, context }) => {
+// The Owner starts with a test session and can be prompted to add a sign-in method.
+function dismissSignInSuggestion(page: Page) {
+  const skip = page.getByRole("button", { name: "Skip", exact: true });
+  return page.addLocatorHandler(skip, () => skip.click());
+}
+
+test("Sign in with a Workspace URL and remember it on this Service", async ({
+  browser,
+  page,
+  context,
+}) => {
   test.setTimeout(90000);
   const setup = await startLarkService(context);
   const { github, home, lark, service } = setup;
   try {
     const settings = await context.newPage();
+    await dismissSignInSuggestion(settings);
     const dialog = await connectLark(settings, setup);
     await dialog.getByRole("switch", { name: "Company members join automatically" }).click();
     await dialog.getByRole("button", { name: "Connect Acme" }).click();
@@ -21,12 +32,12 @@ test("Sign in with a Workspace name and remember it on this Service", async ({ p
     await dialog.getByText("General", { exact: true }).click();
     const url = settings.getByLabel("Workspace URL", { exact: true });
     await expect(url).toHaveValue("payments");
-    await url.fill("acme");
+    await url.fill("edgex-2");
     await expect(dialog.getByText("Available", { exact: true })).toBeVisible();
     await url.press("Enter");
     await expect(dialog.getByText("Earlier links keep working.")).toBeVisible();
     await dialog.getByText("Lark", { exact: true }).click();
-    await expect(dialog.getByText(setup.link("acme"))).toBeVisible();
+    await expect(dialog.getByText(setup.link("edgex-2"))).toBeVisible();
     await settings.evaluate(() => localStorage.clear());
     await settings.close();
     const desktop = await context.newPage();
@@ -45,7 +56,9 @@ test("Sign in with a Workspace name and remember it on this Service", async ({ p
     await desktop.goto(browserUrl);
     const desktopLark = desktop.getByRole("button", { name: "Continue with Lark" });
     await desktopLark.click();
-    await desktop.getByLabel("Workspace name").fill("acme");
+    const site = new URL(home);
+    site.pathname = "/edgex-2";
+    await desktop.getByLabel("Workspace URL").fill(site.href.slice(site.protocol.length + 2));
     await desktopLark.click();
     await desktop.getByRole("button", { name: "Create account" }).click();
     const approve = desktop.getByRole("button", { name: /^Continue as/ });
@@ -73,7 +86,7 @@ test("Sign in with a Workspace name and remember it on this Service", async ({ p
     await existing.goto(existingRequest.browserUrl);
     const existingLark = existing.getByRole("button", { name: "Continue with Lark" });
     await existingLark.click();
-    await existing.getByLabel("Workspace name").fill("acme");
+    await existing.getByLabel("Workspace URL").fill(site.href);
     await existingLark.click();
     await existing.getByRole("button", { name: "I already use Sigo" }).click();
     await existing.getByRole("button", { name: "Continue with GitHub" }).click();
@@ -106,7 +119,7 @@ test("Sign in with a Workspace name and remember it on this Service", async ({ p
     await cli.goto(cliStart.browserUrl);
     const cliLark = cli.getByRole("button", { name: "Continue with Lark" });
     await cliLark.click();
-    await cli.getByLabel("Workspace name").fill("acme");
+    await cli.getByLabel("Workspace URL").fill(setup.link("edgex-2"));
     await cliLark.click();
     await cli.getByRole("button", { name: "Create account" }).click();
     await cli.getByRole("button", { name: /^Continue as/ }).click();
@@ -122,7 +135,7 @@ test("Sign in with a Workspace name and remember it on this Service", async ({ p
     await page.goto(home);
     lark.setUser("ou_colleague");
     const continueLark = page.getByRole("button", { name: "Continue with Lark" });
-    const address = page.getByLabel("Workspace name");
+    const address = page.getByLabel("Workspace URL");
     await page.setViewportSize({ width: 1440, height: 900 });
     await expect(continueLark).toBeVisible();
     await recordDesignShot(page, {
@@ -137,12 +150,23 @@ test("Sign in with a Workspace name and remember it on this Service", async ({ p
       state: { state: "address" },
       theme: "light",
     });
+    for (const invalid of [
+      "Edgex 2",
+      "Edgex-2!",
+      "支付",
+      site.href.replace("/edgex-2", "/other/../edgex-2"),
+      setup.link("edgex-2").replace(site.host, "other.example"),
+      setup.link("edgex-2") + "&service=https://other.example",
+    ]) {
+      await address.fill(invalid);
+      await continueLark.click();
+      await expect(address).toHaveValue(invalid);
+      await expect(page.getByRole("alert")).toContainText("Workspace settings > General");
+    }
     await address.fill("missing");
     await continueLark.click();
-    await expect(
-      page.getByText("Sigo could not find this Workspace.", { exact: false }),
-    ).toBeVisible();
-    await address.fill("acme");
+    await expect(page.getByText("Check the Workspace URL", { exact: false })).toBeVisible();
+    await address.fill("edgex-2");
     await continueLark.click();
     await page.getByRole("button", { name: "Create account" }).click();
     await page.getByRole("button", { name: "Skip", exact: true }).click();
@@ -152,6 +176,18 @@ test("Sign in with a Workspace name and remember it on this Service", async ({ p
       (key) => localStorage.removeItem(key),
       "sigo-account:" + service.origin.origin,
     );
+    // The saved URL still points to the same Workspace after its Owner changes it.
+    const owner = await browser.newPage();
+    await signInAs(owner, service, setup.owner.sessionToken);
+    await owner.goto(home + "&workspaces=" + setup.id + "&workspaceSettings=general");
+    await dismissSignInSuggestion(owner);
+    const currentUrl = owner.getByLabel("Workspace URL", { exact: true });
+    await expect(currentUrl).toHaveValue("edgex-2");
+    await currentUrl.fill("payments-new");
+    await expect(owner.getByText("Available", { exact: true })).toBeVisible();
+    await currentUrl.press("Enter");
+    await expect(owner.getByText("Earlier links keep working.")).toBeVisible();
+    await owner.close();
     await page.setViewportSize({ width: 320, height: 640 });
     await page.goto(home);
     await expect(page.getByText("Lark signs you in to Payments.")).toBeVisible();
@@ -164,15 +200,15 @@ test("Sign in with a Workspace name and remember it on this Service", async ({ p
       theme: "light",
     });
     await page.getByRole("button", { name: "Use another Workspace" }).click();
-    await expect(address).toHaveValue("acme");
+    await expect(address).toHaveValue("edgex-2");
     await recordDesignShot(page, {
       board: "WebLarkNarrow",
       state: { state: "remembered" },
       theme: "light",
     });
-    // A pasted sign-in link becomes the name in it.
+    // Pasting a sign-in link keeps the whole link visible.
     await address.fill(setup.link("another"));
-    await expect(address).toHaveValue("another");
+    await expect(address).toHaveValue(setup.link("another"));
     await page.getByRole("button", { name: "Back" }).click();
     await continueLark.click();
     await expect(page.getByRole("heading", { name: "You need access" })).toBeVisible();

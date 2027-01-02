@@ -21344,8 +21344,8 @@
           "state": {
             "state": "address|remembered|checking|unknown|unavailable|limited|offline"
           },
-          "what": "The address form uses the shared brand mark and capsule input. Unknown and unavailable addresses show the same recovery message",
-          "reason": "Shared controls follow the Web sign-in style. The Service keeps disconnected, deleted and unknown Workspaces indistinguishable.",
+          "what": "The Workspace URL form uses the shared brand mark, capsule input and Back button",
+          "reason": "Shared controls follow the Web sign-in style.",
           "ticket": "SIGO-1563"
         },
         {
@@ -21431,8 +21431,8 @@
           "state": {
             "state": "address|remembered|checking|unknown|unavailable|limited|offline"
           },
-          "what": "The address form uses the shared brand mark and capsule input. Unknown and unavailable addresses show the same recovery message",
-          "reason": "Shared controls follow the Web sign-in style. The Service keeps disconnected, deleted and unknown Workspaces indistinguishable.",
+          "what": "The Workspace URL form uses the shared brand mark, capsule input and Back button",
+          "reason": "Shared controls follow the Web sign-in style.",
           "ticket": "SIGO-1563"
         }
       ]
@@ -21447,7 +21447,7 @@
         "component": "apps/web/src/features/account/sign-in-page.tsx#SignInPage"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-lark-address.spec.ts#Sign in with a Workspace name and remember it on this Service",
+      "fixture": "e2e:tooling/tests/workspace-lark-address.spec.ts#Sign in with a Workspace URL and remember it on this Service",
       "exceptions": [
         {
           "state": {
@@ -21468,7 +21468,7 @@
         "component": "apps/web/src/features/account/lark-link-page.tsx#LarkLinkPage"
       },
       "status": "partial",
-      "fixture": "e2e:tooling/tests/workspace-lark-address.spec.ts#Sign in with a Workspace name and remember it on this Service"
+      "fixture": "e2e:tooling/tests/workspace-lark-address.spec.ts#Sign in with a Workspace URL and remember it on this Service"
     },
     {
       "board": "IOSLarkLogin",
@@ -21477,8 +21477,21 @@
         "state": "welcome|link|cancelled|address|remembered|unknown|unavailable|checking|offline|browser|failed|mismatch|suggest"
       },
       "platform": "ios",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/account/lark-address.tsx#LarkAddress"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "state": "address|remembered|checking|unknown|unavailable|offline"
+          },
+          "what": "The shared sheet uses a capsule input and Back for dismissal",
+          "reason": "The mobile sheet already supports dismissal by gesture and Back.",
+          "ticket": "SIGO-1630"
+        }
+      ]
     },
     {
       "board": "IOSLarkLogin",
@@ -21487,8 +21500,21 @@
         "state": "welcome|link|cancelled|address|remembered|unknown|unavailable|checking|offline|browser|failed|mismatch|suggest"
       },
       "platform": "android",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/mobile/src/account/lark-address.tsx#LarkAddress"
+      },
+      "status": "partial",
+      "fixture": "manual:verify-mobile",
+      "exceptions": [
+        {
+          "state": {
+            "state": "address|remembered|checking|unknown|unavailable|offline"
+          },
+          "what": "The shared sheet uses a capsule input and Back for dismissal",
+          "reason": "The mobile sheet already supports dismissal by gesture and Back.",
+          "ticket": "SIGO-1630"
+        }
+      ]
     },
     {
       "board": "IOSSignInMethods",
