@@ -7,8 +7,8 @@ import { filesRailOpenStore, type FilesRailController } from "./right-rail-conte
 import { ONE_PANE_BELOW_PX } from "./shell-layout.ts";
 import { useViewportWidth } from "./viewport-width.ts";
 
-/** The 264px card of the DeskFiles board, and the space beside it. */
-const FILES_WIDTH = 272;
+/** The 264px card of the DeskFiles board, and the 4px beside it. */
+const FILES_WIDTH = 268;
 
 /** The right rail of the browser shell: the files of the Space in front. */
 export function useBrowserRightRail(

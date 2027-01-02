@@ -27,11 +27,11 @@ const root: LayoutNode = {
 };
 
 test("panes and dividers fill the tab with a gap between them", () => {
-  const { panes, dividers } = bindings.solveSplits(JSON.stringify(root), 1008, 608);
+  const { panes, dividers } = bindings.solveSplits(JSON.stringify(root), 1004, 604);
   expect(panes).toEqual([
-    { paneId: "a", rect: { x: 0, y: 0, width: 500, height: 608 } },
-    { paneId: "b", rect: { x: 508, y: 0, width: 500, height: 300 } },
-    { paneId: "c", rect: { x: 508, y: 308, width: 500, height: 300 } },
+    { paneId: "a", rect: { x: 0, y: 0, width: 500, height: 604 } },
+    { paneId: "b", rect: { x: 504, y: 0, width: 500, height: 300 } },
+    { paneId: "c", rect: { x: 504, y: 304, width: 500, height: 300 } },
   ]);
   expect(
     dividers.map(({ splitId, axis, containerExtent, share }) => [

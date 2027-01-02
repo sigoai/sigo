@@ -3,7 +3,7 @@
 # Desktop · Workspace · No access (DeskWorkspaceNoAccess)
 
 - Source: [DeskWorkspaceNoAccess.dc.html](../DeskWorkspaceNoAccess.dc.html)
-- Source hash: `sha256:d6cedc12b07ced3c`
+- Source hash: `sha256:e264f72b2df5e4ec`
 - Page title: Desktop · No access to a Workspace
 - Group: Desktop / Web
 - Preview size: 1440 × 900

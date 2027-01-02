@@ -34,7 +34,7 @@ body{margin:0}
   <header style="position: absolute; top: 8px; right: 8px; left: {{left}}; z-index: 10; height: 44px; display: flex; align-items: center; padding: 0 22px"><h1 style="margin: 0; font-size: 14px; line-height: 20px; font-weight: 600">Workspaces</h1></header>
   </sc-if>
 
-  <main aria-label="{{workspaceName}} Tasks" style="position: absolute; top: 8px; right: 8px; bottom: 8px; left: {{left}}; box-sizing: border-box; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line); padding-top: 44px">
+  <main aria-label="{{workspaceName}} Tasks" style="position: absolute; top: 4px; right: 4px; bottom: 4px; left: {{left}}; box-sizing: border-box; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line); padding-top: 44px">
     <sc-if value="{{hasTasks}}" hint-placeholder-val="{{ true }}">
     <!-- Row one: the Views, then how this one is shown. The Views of the Workspace come after the built-in ones, a person's own ones last, with a lock. What does not fit is behind More; the open View always has its tab -->
     <div role="toolbar" aria-label="Tasks" style="position: relative; z-index: 4; height: 44px; flex: none; display: flex; align-items: center; gap: 2px; padding: 0 12px 4px 12px">
@@ -585,7 +585,7 @@ class Component extends DCLogic {
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
       windowStyle: 'position: absolute; top: 0; bottom: 0; left: 0; overflow: hidden; ' + (narrow || small ? 'width: ' + (small ? 720 : 1100) + 'px; box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);' : 'right: 0;'),
-      shellWidth: small ? 'narrow' : 'wide', ground: small ? '0' : '264px', left: small ? '8px' : '264px', shellWrap: 'position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr);' + (small ? '' : ' isolation: isolate;'),
+      shellWidth: small ? 'narrow' : 'wide', ground: small ? '0' : '264px', left: small ? '4px' : '264px', shellWrap: 'position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr);' + (small ? '' : ' isolation: isolate;'),
       showBar: !message, message, barMenu: { switcher: 'workspaces', switcherDeleted: 'recentlyDeleted', members: 'members' }[state] ?? 'closed', barWorkspace: isEmpty ? 'design-crit' : 'payments', barPrimary: !isEmpty && !held, barOffline: state === 'offline-pending', barSync: held ? state : 'fine', guest,
       workspaceName: isEmpty ? 'Design Crit' : 'Payments', hasTasks, canOwn: !guest, arranges: !forUpdates, readAll: state === 'updates',
       views: shownViews.map((name) => { const on = name === openView, own = on && !BUILT_IN.includes(name) && !guest; return { name, count: name === 'Updates' && state !== 'updates-empty' ? '6' : '', on: String(on), lock: name === 'My week', menu: own, pad: own ? '0 2px 0 12px' : '0 12px', expanded: String(state === 'view-menu' && on), hover: on ? '' : 'ws-quiet', style: 'height: 28px; display: flex; align-items: center; border-radius: var(--radius-capsule); font-size: 12px; ' + (on ? 'background: var(--fill-selected); color: var(--fg); font-weight: 600;' : 'color: var(--fg-muted);'),

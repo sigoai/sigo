@@ -9,7 +9,7 @@ test("the title row names the pane, opens its menu, and updates alone", async ()
   });
 
   // Place and tools belong to the focused pane; the other one shows only its name.
-  expect(app.layout("id:pane-title-row-p1")?.height).toBe(44);
+  expect(app.layout("id:pane-title-row-p1")?.height).toBe(36);
   expect(app.shows("id:pane-place-p1")).toBe(true);
   expect(app.shows("id:pane-view-toggle-p1")).toBe(true);
   expect(app.shows("id:pane-place-p2")).toBe(false);

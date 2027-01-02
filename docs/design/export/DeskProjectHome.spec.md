@@ -3,7 +3,7 @@
 # Desktop · Project home (draft) (DeskProjectHome)
 
 - Source: [DeskProjectHome.dc.html](../DeskProjectHome.dc.html)
-- Source hash: `sha256:6f6c909925e3a571`
+- Source hash: `sha256:bfb25f8df584ecba`
 - Page title: Desktop · Project home
 - Group: Desktop / Web
 - Preview size: 1440 × 900

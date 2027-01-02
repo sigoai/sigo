@@ -13,8 +13,8 @@
  */
 
 export const SIDEBAR_OPEN_WIDTH = 264;
-/** Space around and between the cards of the work area (decision 0168). */
-export const CARD_GAP = 8;
+/** Space around and between the cards of the work area (decision 0276). */
+export const CARD_GAP = 4;
 /** The Files card before anybody drags its edge, and how far the edge goes. */
 export const FILES_WIDTH = 264;
 export const FILES_MIN_WIDTH = 220;
@@ -29,7 +29,7 @@ export const SIDEBAR_AUTO_COLLAPSE_BREAKPOINT = 820;
 export const TAB_STRIP_HEIGHT = 44;
 /** Where the cards of a Space start. It does not change while a page is in front of them. */
 export const PANES_TOP = TAB_STRIP_HEIGHT;
-/** The title row that a card starts with, and the middle of the one of a card at the top. */
+/** The title row that the card of a page starts with, and the middle of the one of a card at the top. */
 export const TITLE_ROW_HEIGHT = 44;
 const TITLE_ROW_LINE = CARD_GAP + TITLE_ROW_HEIGHT / 2;
 

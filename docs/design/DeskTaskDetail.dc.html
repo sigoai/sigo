@@ -24,7 +24,7 @@ body{margin:0}
   </div>
   <!-- The ground over the shell's panes, so they do not show around the Workspace card -->
   <div aria-hidden="true" style="position: absolute; top: 0; right: 0; bottom: 0; left: {{ground}}; background: var(--surface-ground)"></div>
-  <main aria-label="{{key}} {{title}}" style="position: absolute; top: 8px; right: 8px; bottom: 8px; left: {{left}}; box-sizing: border-box; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line)">
+  <main aria-label="{{key}} {{title}}" style="position: absolute; top: 4px; right: 4px; bottom: 4px; left: {{left}}; box-sizing: border-box; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line)">
     <!-- The page is the Task, so its title row says where it is; the Workspace tabs are one step back (rule M2) -->
     <header style="height: 44px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 10px 0 {{headPad}}">
       <button type="button" class="ws-quiet" aria-label="All Tasks of Payments" aria-keyshortcuts="Escape" style="height: 28px; flex: none; display: flex; align-items: center; gap: 7px; padding: 0 9px 0 6px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted); font: inherit"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;"><path d="M10 4L6 8l4 4"></path></svg>Payments</button>
@@ -385,7 +385,7 @@ class Component extends DCLogic {
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
       windowStyle: 'position: absolute; top: 0; bottom: 0; left: 0; overflow: hidden; ' + (narrow || small ? 'width: ' + (small ? 720 : 1100) + 'px; box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);' : 'right: 0;'),
-      shellWidth: small ? 'narrow' : 'wide', ground: small ? '0' : '264px', left: small ? '8px' : '264px', shellWrap: 'position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr);' + (small ? '' : ' isolation: isolate;'), headPad: small ? (this.props.platform === 'web' ? '46px' : '118px') : '10px',
+      shellWidth: small ? 'narrow' : 'wide', ground: small ? '0' : '264px', left: small ? '4px' : '264px', shellWrap: 'position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr);' + (small ? '' : ' isolation: isolate;'), headPad: small ? (this.props.platform === 'web' ? '46px' : '118px') : '10px',
       // The sidebar agrees with the page: Iris has a red dot only while it asks or its result waits for you
       // While Iris works it has the gray mark and is not counted
       inbox: ['running', 'changes'].includes(phase) ? { running: ['Iris'] } : { answered: WORK || LOOSE || PARENT && !allDone || ['question', 'reviewer'].includes(phase) || OWN && state !== 'answered' || !hasPage ? [] : ['Add an index to the orders table'] },

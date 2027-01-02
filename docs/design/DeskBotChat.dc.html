@@ -136,7 +136,7 @@ body{margin:0}
   </main>
 
   <!-- Under what lies over a page everything is veiled: a press there closes it and does nothing else, so a card that is half covered cannot be answered (rule M15) -->
-  <sc-if value="{{veil}}" hint-placeholder-val="{{ false }}"><div aria-hidden="true" style="position: absolute; top: 52px; right: 8px; bottom: 8px; left: 8px; border-radius: var(--radius-card); background: color-mix(in oklab, transparent, var(--surface-pane) 62%)"></div></sc-if>
+  <sc-if value="{{veil}}" hint-placeholder-val="{{ false }}"><div aria-hidden="true" style="position: absolute; top: 48px; right: 4px; bottom: 4px; left: 4px; border-radius: var(--radius-card); background: color-mix(in oklab, transparent, var(--surface-pane) 62%)"></div></sc-if>
   <sc-if value="{{home}}" hint-placeholder-val="{{ false }}">
     <div style="{{s.home}}">
       <sc-if value="{{materials}}" hint-placeholder-val="{{ true }}"><dc-import name="DeskBotMaterials" theme="{{theme}}" view="{{home}}" bare="{{ true }}" hint-size="332px,884px"></dc-import></sc-if>
@@ -412,14 +412,14 @@ class Component extends DCLogic {
         left: narrow ? '0' : '264px', header: 'position: relative; z-index: 1; height: 44px; flex: none; box-sizing: border-box; display: flex; align-items: center; justify-content: center; padding: 0 ' + (narrow ? 126 : 48) + 'px;' + (talk ? ' margin-bottom: -44px; background: linear-gradient(to bottom, var(--surface-pane) 30%, transparent);' : ''),
         title: 'min-width: 0; margin: 0; font: inherit;',
         name: 'min-width: 0; height: 32px; box-sizing: border-box; display: flex; align-items: center; margin: 0 0 0 6px; padding: 0 14px; border-radius: var(--radius-capsule); background: var(--surface-float); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay); font-size: 13px; line-height: 20px; white-space: nowrap;',
-        home: 'position: absolute; width: 332px; ' + (narrow ? 'top: 52px; right: 16px; bottom: 16px; border-radius: var(--radius-card); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay);' : 'top: 8px; right: 8px; bottom: 8px;'),
+        home: 'position: absolute; width: 332px; ' + (narrow ? 'top: 48px; right: 8px; bottom: 8px; border-radius: var(--radius-card); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay);' : 'top: 4px; right: 4px; bottom: 4px;'),
         panel: 'position: relative; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--radius-card); background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line);',
         icon: 'width: 28px; height: 28px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg-muted);',
         fold: 'width: 100%; min-height: 38px; flex: none; display: flex; align-items: center; gap: 6px; margin-top: 8px; padding: 4px 8px; border: 0; border-radius: var(--radius-row); color: var(--fg-subtle); font: inherit; text-align: left;',
         // A name that is being changed: the field of rule D5, as high as a menu row so that the row keeps its size
         nameField: 'min-width: 0; height: 28px; box-sizing: border-box; display: flex; align-items: center; margin: 0 -6px; padding: 0 8px; overflow: hidden; white-space: nowrap; border-radius: var(--radius-row); background: var(--fill-faint); box-shadow: inset 0 0 0 2px var(--line-focus);',
         picked: 'background: var(--accent-dim);',
-        main: 'position: absolute; top: 8px; bottom: 8px; left: ' + (narrow ? 8 : 264) + 'px; right: ' + (open && !narrow ? 348 : 8) + 'px; box-sizing: border-box; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line);',
+        main: 'position: absolute; top: 4px; bottom: 4px; left: ' + (narrow ? 4 : 264) + 'px; right: ' + (open && !narrow ? 340 : 4) + 'px; box-sizing: border-box; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line);',
         stream: 'width: 100%; max-width: 720px; box-sizing: border-box; margin: 0 auto; padding: 64px 20px 24px; display: flex; flex-direction: column; gap: 16px; font-size: 15px; line-height: 24px;',
         card: (state === 'mention' || state === 'plus' ? 'position: relative; ' : 'overflow: hidden; ') + 'border-radius: var(--radius-panel); background: var(--surface-float); box-shadow: var(--elevation-composer' + ((asked || offer) && !behind || blocks || model || tray || state === 'reviewNote' ? '-focus' : '') + ');',
         work: 'min-height: 30px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 2px; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg-muted); font: inherit; text-align: left;',

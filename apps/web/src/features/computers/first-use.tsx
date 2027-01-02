@@ -19,7 +19,7 @@ function FirstUsePage({
   children: ReactNode;
 }) {
   return (
-    <main className="workbench-cover ring-hairline m-2 max-w-none overflow-y-auto rounded-card bg-surface-pane! px-8 pt-8 pb-18 ring-line">
+    <main className="workbench-cover ring-hairline m-(--card-gap) max-w-none overflow-y-auto rounded-card bg-surface-pane! px-8 pt-8 pb-18 ring-line">
       <section
         aria-labelledby="first-title"
         className="m-auto flex w-full max-w-100 flex-col items-center text-center text-body leading-5 text-fg"

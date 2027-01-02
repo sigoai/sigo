@@ -10,7 +10,7 @@ One pane as a card ([PaneCard.dc.html](../../../../../docs/design/PaneCard.dc.ht
 ## Structure
 
 - **Card**: `radius-card` with `corner-squircle`, no border and no shadow. Full opacity without focus (`sigo/no-dim-unfocused-pane`). Focus shows in the surface only: `surface-pane` with focus, `surface-pane-dim` without. A lone pane uses `surface-pane`.
-- **Title row (`PaneTitleRow`, 44px)**: the name is one button with the agent icon, the name, and on the focused pane the Space (and the computer when it is not this one) and a chevron. A press focuses the pane; on the focused pane it opens the menu. The icon and name also move the pane, and the empty part of the row moves the window.
+- **Title row (`PaneTitleRow`, 36px)**: the name is one button with the agent icon, the name, and on the focused pane the Space (and the computer when it is not this one) and a chevron. A press focuses the pane; on the focused pane it opens the menu. The icon and name also move the pane, and the empty part of the row moves the window.
 - **Working** uses the shared `StateMark` between the agent icon and the name. It disappears during rename or resize and when the pane exits or goes offline. The title button announces the state.
 - **Tools at the right, focused pane only**: names of the tucked panes, a phone icon while a phone observes, `Only this one`, and one button for Terminal and Chat. A pane without focus has none; a red dot after its name says that it needs you.
 - **Rename**: from the menu. The field opens over the name, which keeps its place. `Enter` and blur save, `Escape` cancels.

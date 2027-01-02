@@ -95,22 +95,22 @@ test("Files keeps the width a person gave it, as far as the page can spare it", 
   // A smaller window takes from the card first and keeps 480px of page.
   expect(files(1100, 480)).toMatchObject({
     rightRailMode: "inline",
-    filesWidth: 348,
+    filesWidth: 352,
     stageWidth: 480,
   });
 });
 
-test("the panes start below the tabs, 8px from the other edges, and next to the open sidebar", () => {
+test("the panes start below the tabs, 4px from the other edges, and next to the open sidebar", () => {
   const size = { width: 1440, height: 900 };
   expect(resolveWorkArea({ ...size, sidebarInline: true })).toEqual({
     x: 264,
     y: 44,
-    width: 1168,
-    height: 848,
+    width: 1172,
+    height: 852,
   });
   expect(
     resolveWorkArea({ ...size, sidebarInline: false, rightRailInlineWidth: RIGHT_RAIL_WIDTH }),
-  ).toEqual({ x: 8, y: 44, width: 1152, height: 848 });
+  ).toEqual({ x: 4, y: 44, width: 1164, height: 852 });
   expect(resolveWorkArea({ width: 200, height: 900, sidebarInline: true })).toBe(undefined);
 });
 
@@ -121,8 +121,8 @@ test("a full Web page has the whole stage and draws its own cards on it", async 
   const shell = app.layout("id:desktop-shell-root");
   const page = () => app.layout("id:desk-web-surface-stage-host");
 
-  // It reaches 8px over the empty padding of the sidebar, so its card starts where a pane does.
-  expect(page()?.x).toBe(SIDEBAR_OPEN_WIDTH - 8);
+  // It reaches 4px over the empty padding of the sidebar, so its card starts where a pane does.
+  expect(page()?.x).toBe(SIDEBAR_OPEN_WIDTH - 4);
   expect((page()?.x ?? 0) + (page()?.width ?? 0)).toBe((shell?.x ?? 0) + (shell?.width ?? 0));
   expect(page()?.y).toBe(shell?.y);
   expect(page()?.height).toBe(shell?.height);
@@ -175,9 +175,9 @@ test("the buttons at the top are level with the tabs, or stand in the title row 
   await app.waitFor("id:web-surface-host");
   expect(middle(toggle)).toBe(22);
 
-  // The title row of its card is 8px from the top and 44px high.
+  // The title row of its card is 4px from the top and 44px high.
   await app.press(`id:${toggle}`);
-  await app.waitUntil(() => middle(toggle) === 30);
+  await app.waitUntil(() => middle(toggle) === 26);
   await app.press("id:btn-stage-workbench");
   await app.waitUntil(() => middle(toggle) === 22);
 });
@@ -200,7 +200,7 @@ test("DeskShell keeps the sidebar and panes mounted across stage switches and co
   const baselineMounts = app.workCounts().mountItems;
   const beforeCollapse = baselineMounts;
   await app.press("id:workbench-sidebar-toggle");
-  await app.waitUntil(() => app.layout("id:desktop-workbench-stage-host")?.x === 8);
+  await app.waitUntil(() => app.layout("id:desktop-workbench-stage-host")?.x === 4);
   // Hidden, yet mounted: opening it again does not build the list again.
   expect(app.shows("id:workbench-sidebar")).toBe(false);
   await app.press("id:workbench-sidebar-toggle");
@@ -281,16 +281,16 @@ test("the left edge of Files resizes both cards live while dragging and remember
   };
   const [cardBefore, panesBefore] = [card(), panes()];
   expect(cardBefore).toBe(FILES_WIDTH);
-  expect(gap()).toBe(8);
+  expect(gap()).toBe(4);
 
-  // Mid-drag (before release): both Files and the panes resize together and keep the 8px gap.
+  // Mid-drag (before release): both Files and the panes resize together and keep the 4px gap.
   await app.dragAndHold("label:Resize Files", { x: -60, y: 0 });
   await app.waitUntil(() => card() === cardBefore + 60);
   expect(panes()).toBe(panesBefore - 60);
-  expect(gap()).toBe(8);
+  expect(gap()).toBe(4);
   await app.drop();
   await app.waitUntil(() => card() === cardBefore + 60 && panes() === panesBefore - 60);
-  expect(gap()).toBe(8);
+  expect(gap()).toBe(4);
 
   // It stays this wide when it is opened again, and stops before the page gets too small.
   await app.press("id:btn-toggle-files");
@@ -300,7 +300,7 @@ test("the left edge of Files resizes both cards live while dragging and remember
   expect(card()).toBe(cardBefore + 60);
   await app.drag("label:Resize Files", { x: 400, y: 0 });
   await app.waitUntil(() => card() === FILES_MIN_WIDTH);
-  expect(gap()).toBe(8);
+  expect(gap()).toBe(4);
 });
 
 test("Files and Changes above the cards open the card, change its view and close it", async () => {

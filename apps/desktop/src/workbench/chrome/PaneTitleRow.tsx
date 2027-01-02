@@ -156,7 +156,7 @@ function TuckedName(props: {
 }
 
 /**
- * 44px title row of a pane card (`PaneCard.dc.html`, `DeskPaneName.dc.html`, decision 0168).
+ * 36px title row of a pane card (`PaneCard.dc.html`, `DeskPaneName.dc.html`, decisions 0168 and 0276).
  *
  * Each card says what it is. The name is a button: it focuses the pane, and on the focused pane
  * it opens the menu. The icon and name also move the pane (decision
@@ -203,7 +203,7 @@ export function PaneTitleRow(props: PaneTitleRowProps) {
   return (
     <View
       testID={`pane-title-row-${props.paneId}`}
-      class="h-11 shrink-0 flex-row items-center gap-1 pl-1.5 pr-2 select-none"
+      class="h-9 shrink-0 flex-row items-center gap-1 pl-1.5 pr-2 select-none"
       desktop={{ windowDrag: true }}
       onContextMenu={(event: ContextMenuEvent) => props.onOpenMenu(event.pagePosition)}
     >

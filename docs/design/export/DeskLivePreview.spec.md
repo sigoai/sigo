@@ -3,7 +3,7 @@
 # Desktop · Live preview window (DeskLivePreview)
 
 - Source: [DeskLivePreview.dc.html](../DeskLivePreview.dc.html)
-- Source hash: `sha256:a8f1dec05d97ac61`
+- Source hash: `sha256:2fdcc18b1af5aed9`
 - Page title: Desktop · Live preview window
 - Group: Desktop / Web
 - Preview size: 1120 × 760

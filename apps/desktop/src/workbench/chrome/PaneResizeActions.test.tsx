@@ -27,7 +27,7 @@ test("Cancel and Save stay in the title row at every width", async () => {
       expect(box.x + box.width).toBeLessThanOrEqual(card.x + card.width);
       expect(box.x).toBeGreaterThanOrEqual(card.x);
       // `resize_keys.rs` lets a click through only in the title row.
-      expect(title.height).toBe(44);
+      expect(title.height).toBe(36);
       expect(box.y + box.height).toBeLessThanOrEqual(title.y + title.height);
     }
     expect(app.shows("Cancel")).toBe(width === 260);

@@ -213,7 +213,7 @@ function PaneBody({
     );
   return (
     <section aria-label={title} className="flex min-h-0 min-w-0 flex-1 flex-col text-fg">
-      <div className="flex h-11 flex-none items-center gap-1 px-1.5">
+      <div className="flex h-9 flex-none items-center gap-1 px-1.5">
         {wrapTitle(
           <span data-slot="pane-title" className="m-0 min-w-0 truncate text-body font-semibold">
             {title}

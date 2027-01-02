@@ -176,7 +176,7 @@ body{margin:0}
 
   <sc-if value="{{sidebarOver}}" hint-placeholder-val="{{ false }}">
     <!-- What lies under the sidebar is veiled: a press there closes the sidebar and does nothing else (rule M15) -->
-    <div aria-hidden="true" style="position: absolute; z-index: 5; inset: 8px; border-radius: var(--radius-card); background: color-mix(in oklab, transparent, var(--surface-pane) 62%)"></div>
+    <div aria-hidden="true" style="position: absolute; z-index: 5; inset: 4px; border-radius: var(--radius-card); background: color-mix(in oklab, transparent, var(--surface-pane) 62%)"></div>
   </sc-if>
   <main style="{{mainStyle}}">
     <sc-if value="{{hasTabs}}" hint-placeholder-val="{{ true }}">
@@ -255,7 +255,7 @@ body{margin:0}
         </sc-if>
       </div>
     </sc-if>
-    <!-- Every pane is its own card on the ground with its own title row, 8px apart, the same as the window edges; focus by background alone (decisions 0138, 0168) -->
+    <!-- Every pane is its own card on the ground with its own title row, 4px apart, the same as the window edges; focus by background alone (decisions 0138, 0276) -->
     <div style="{{sheetStyle}}">
     <div style="{{gridStyle}}">
       <sc-for list="{{panes}}" as="p" hint-placeholder-count="3">
@@ -563,7 +563,7 @@ class Component extends DCLogic {
     if (front && !openHere.some((t) => t.name === front)) openHere.push({ name: front, agent: 'shell' });
     const hasTabs = !page && !this.props.botSelected && (bare || (!blank && focus !== 'none'));
     // Middle of the window controls and the buttons beside them: level with the tabs, or in the title row of a page that has neither tabs nor the sidebar beside it (decision 0263)
-    const barLine = !collapsed || hasTabs ? 22 : 30;
+    const barLine = !collapsed || hasTabs ? 22 : 26;
     // What fits at 132px each; the front one is always among them
     const room = ({ medium: 1000, narrow: 720 }[width] ?? 1440) - (collapsed ? 16 + (showTrafficLights ? 114 : 42) : 286) - (this.props.headerEnd ?? 0) - (width === 'narrow' ? 182 : 280);
     const fits = Math.max(1, Math.floor(room / 134));
@@ -754,7 +754,7 @@ class Component extends DCLogic {
       updateDownloading: this.props.platform !== 'web' && this.props.update === 'downloading',
       updateAvailable: this.props.platform !== 'web' && this.props.update === 'available',
       updateReady: this.props.platform !== 'web' && this.props.update === 'ready',
-      // dividers = [{ axis: 'x' | 'y', style: box of the 8px gap, at: middle of the edge of the pane being resized, a, b, active, limit: '' | 'prev' | 'next' }]
+      // dividers = [{ axis: 'x' | 'y', style: box of the 4px gap, at: middle of the edge of the pane being resized, a, b, active, limit: '' | 'prev' | 'next' }]
       dividers: (this.props.dividers ?? []).map((d) => {
         // At the smallest size the arrow runs into a bar: same width, so the shares stay on the divider
         const x = d.axis === 'x', stop = d.limit, side = (k) => 'flex: none; color: ' + (d.limit === k ? 'var(--fg-subtle)' : 'inherit') + ';';
@@ -767,7 +767,7 @@ class Component extends DCLogic {
           lineStyle: (x ? 'width: ' + (d.active ? 3 : 2) + 'px; height: calc(100% - 24px);' : 'height: ' + (d.active ? 3 : 2) + 'px; width: calc(100% - 24px);') + ' border-radius: var(--radius-capsule); background: ' + (d.active ? 'var(--accent)' : 'var(--line-control)') + ';',
           capStyle: 'position: absolute; z-index: 6; ' + d.at + ' transform: translate(-50%, -50%); height: 28px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 10px; border-radius: var(--radius-capsule); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px ' + (d.active ? 'var(--accent)' : 'var(--line-overlay)') + '; font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; ' + (d.active ? 'font-weight: 600; color: var(--fg-on-popover);' : 'font-weight: 400; color: var(--fg-muted);') };
       }),
-      mainStyle: 'flex: 1; min-width: 0; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; padding: ' + (hasTabs ? 0 : 8) + 'px 8px 8px ' + (collapsed ? 8 : 0) + 'px;',
+      mainStyle: 'flex: 1; min-width: 0; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; padding: ' + (hasTabs ? 0 : 4) + 'px 4px 4px ' + (collapsed ? 4 : 0) + 'px;',
       // A browser keeps these two keys for itself, so they are not shown there (rule M12)
       closeTip: onWeb ? 'Close' : 'Close ⌘W', newTip: 'New in ' + tabSpace + (onWeb ? '' : ' ⌘T'),
       hasTabs, tabs, tabSpace, createOpen, createMenu, createAt: small || moreTabs.length ? 'right' : 'left', toggleCreate: () => this.setState({ tabCreateOpen: !createOpen }),
@@ -775,10 +775,10 @@ class Component extends DCLogic {
       moreTabsTail: moreNeed || moreWork ? tailDots(moreWork > 0, 6) : '', moreTabsTailStyle: 'display: block; color: var(' + (moreNeed ? '--status-attention' : '--status-active') + ')', moreTabsOpen: tabsMode === 'list',
       moreTabsStyle: 'height: 28px; display: flex; align-items: center; gap: 5px; padding: 0 8px; border: 0; border-radius: var(--radius-row); background: ' + (tabsMode === 'list' ? 'var(--fill-selected)' : 'transparent') + '; color: var(--fg-muted); font: inherit; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums;',
       stripFiles, railTabs,
-      tabStripStyle: 'position: relative; z-index: 4; height: 44px; flex: none; display: flex; align-items: center; gap: 4px;' + ' padding-left: ' + (collapsed ? (showTrafficLights ? 122 : 50) : 14) + 'px;' + (this.props.headerEnd ? ' padding-right: ' + (this.props.headerEnd + 8) + 'px;' : ''),
+      tabStripStyle: 'position: relative; z-index: 4; height: 44px; flex: none; display: flex; align-items: center; gap: 4px;' + ' padding-left: ' + (collapsed ? (showTrafficLights ? 122 : 50) : 14) + 'px;' + (this.props.headerEnd ? ' padding-right: ' + (this.props.headerEnd + 4) + 'px;' : ''),
       sheetStyle: 'flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column;' + (blank ? ' border-radius: var(--radius-card); background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line);' : ''),
-      // Default split: 2 columns × 2 rows; grid = { cols, rows } overrides. The 8px gap shows the ground between panes
-      gridStyle: 'position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: ' + ((this.props.grid && this.props.grid.cols) || (panes.length > 1 ? 'minmax(0, 1.4fr) minmax(0, 1fr)' : 'minmax(0, 1fr)')) + '; grid-template-rows: ' + ((this.props.grid && this.props.grid.rows) || (panes.length > 2 ? 'minmax(0, 1fr) minmax(0, 1fr)' : 'minmax(0, 1fr)')) + ';' + ' gap: 8px;' + (railOpen && !small ? ' margin-right: 272px;' : '') + (this.props.dimMain ? ' opacity: .75; pointer-events: none;' : ''),
+      // Default split: 2 columns × 2 rows; grid = { cols, rows } overrides. The 4px gap shows the ground between panes
+      gridStyle: 'position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: ' + ((this.props.grid && this.props.grid.cols) || (panes.length > 1 ? 'minmax(0, 1.4fr) minmax(0, 1fr)' : 'minmax(0, 1fr)')) + '; grid-template-rows: ' + ((this.props.grid && this.props.grid.rows) || (panes.length > 2 ? 'minmax(0, 1fr) minmax(0, 1fr)' : 'minmax(0, 1fr)')) + ';' + ' gap: 4px;' + (railOpen && !small ? ' margin-right: 268px;' : '') + (this.props.dimMain ? ' opacity: .75; pointer-events: none;' : ''),
       // The ground of the first page runs on behind its words
       hasWorkEmpty: blank, emptyArtStyle: blank && workEmpty.shape === 'mark' ? 'flex: none; width: 480px; height: 480px; margin: -108px 0 -128px;' : 'flex: none; width: 184px; height: 184px; margin-bottom: 16px;', emptyChoices: bare ? [...['claude', 'codex', 'agy'].map((key) => ({ label: agentIcons[key].name, img: agentIcons[key].img, icon: '' })), { label: 'Terminal', img: '', icon: icons.shell }] : null,
       workEmpty: blank ? Object.assign({ primaryStyle: 'height: 32px; padding: 0 16px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-primary); color: var(--fg-on-primary); font: inherit; font-weight: 600;', hasPrimary: !!workEmpty.primary, hasSecondary: !!workEmpty.secondary }, workEmpty) : { title: '', detail: '', primary: '', secondary: '', primaryStyle: '', hasPrimary: false, hasSecondary: false },
@@ -786,8 +786,8 @@ class Component extends DCLogic {
       showTrafficLights, lightsTop: barLine - 6,
       windowShadow: small ? 'box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);' : '', sidebarOver: over,
       windowWidth: { medium: '1000px', narrow: '720px' }[width] ?? '100%',
-      sidebarStyle: 'width: 264px; box-sizing: border-box; flex-direction: column; overflow: hidden; display: flex; ' + (over ? 'position: absolute; z-index: 6; top: 8px; bottom: 8px; left: 8px; padding: 0 10px 8px; border-radius: var(--radius-card); background: var(--surface-ground); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay);' : 'flex: none; height: 100%; padding: 0 10px 10px;'),
-      stripHeight: 2 * (barLine - (over ? 8 : 0)) + 'px', stripTop: '0',
+      sidebarStyle: 'width: 264px; box-sizing: border-box; flex-direction: column; overflow: hidden; display: flex; ' + (over ? 'position: absolute; z-index: 6; top: 4px; bottom: 4px; left: 4px; padding: 0 10px 8px; border-radius: var(--radius-card); background: var(--surface-ground); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay);' : 'flex: none; height: 100%; padding: 0 10px 10px;'),
+      stripHeight: 2 * (barLine - (over ? 4 : 0)) + 'px', stripTop: '0',
       sidebarToggleLabel: collapsed && !over ? 'Show sidebar' : 'Hide sidebar', sidebarToggleTooltip: collapsed && !over ? 'Show sidebar' : 'Hide sidebar',
       sidebarToggleStyle: iconBtn.replace('position: relative', 'position: absolute; z-index: 7; top: ' + (barLine - 14) + 'px; left: ' + (over ? 232 : collapsed ? (showTrafficLights ? 86 : 14) : 226) + 'px'),
       sidebarOpen: !collapsed || over, toggleDot: collapsed && !over && needsCount > 0,

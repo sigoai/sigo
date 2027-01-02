@@ -14,7 +14,7 @@ import {
 import type { PaneFocusSurface } from "./pane-chrome-model.ts";
 
 /** Near the card edge, so the grid keeps its columns in a split (`PaneCard.dc.html`). */
-const PANE_TERMINAL_PADDING = { x: 8, top: 4, bottom: 20 };
+const PANE_TERMINAL_PADDING = { x: 8, top: 4, bottom: 8 };
 
 export interface PaneChromeBodyProps {
   readonly paneId: string;

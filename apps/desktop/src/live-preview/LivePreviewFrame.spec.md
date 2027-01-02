@@ -10,7 +10,7 @@ Sigo's frame around the page of a Live Preview, in a window of its own (`DeskLiv
 ## Structure
 
 - 44px title row that moves the window: Back, Forward, title, computer, status, Reload.
-- Card, 8px from the sides and the bottom. It holds the page (`sigo.livePreview`), or a message in its place.
+- Card, 4px from the sides and the bottom. It holds the page (`sigo.livePreview`), or a message in its place.
 
 ## Variants
 

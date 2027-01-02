@@ -60,7 +60,7 @@ export function LivePreviewFrame(props: LivePreviewFrameProps) {
       testID="live-preview"
       role="group"
       accessibilityLabel="Live preview window"
-      class="flex-1 flex-col px-2 pb-2 bg-surface-ground antialiased"
+      class="flex-1 flex-col px-1 pb-1 bg-surface-ground antialiased"
     >
       <View
         class="shrink-0 flex-row items-center gap-0.5 pl-[84px] pr-1"

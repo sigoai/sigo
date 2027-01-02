@@ -35,15 +35,15 @@ class Component extends DCLogic {
       limit: { x: 12, y: 50, pane: 'claude', moved: 'x', limit: 'prev' },
       changed: { x: 40, y: 50 }
     }[state];
-    const col = 'calc((100% - 8px) * ' + S.x / 100 + ')', colMid = 'calc((100% - 8px) * ' + S.x / 100 + ' + 4px)';
-    const rowTop = 'calc((100% - 8px) * ' + S.y / 100 + ')', rowMid = 'calc((100% - 8px) * ' + S.y / 100 + ' + 4px)';
+    const col = 'calc((100% - 4px) * ' + S.x / 100 + ')', colMid = 'calc((100% - 4px) * ' + S.x / 100 + ' + 2px)';
+    const rowTop = 'calc((100% - 4px) * ' + S.y / 100 + ')', rowMid = 'calc((100% - 4px) * ' + S.y / 100 + ' + 2px)';
     // The shares sit at the middle of the edge that the pane being resized has there, so they are next to it
     const dividers = !S.pane ? [] : [
       { axis: 'x', a: S.x, b: 100 - S.x, active: S.moved === 'x', limit: S.moved === 'x' ? S.limit ?? '' : '',
-        style: 'top: 0; bottom: 0; width: 8px; left: ' + col + ';', at: 'left: ' + colMid + '; top: ' + (S.pane === 'claude' ? '50%' : S.y / 2 + '%') + ';' },
+        style: 'top: 0; bottom: 0; width: 4px; left: ' + col + ';', at: 'left: ' + colMid + '; top: ' + (S.pane === 'claude' ? '50%' : S.y / 2 + '%') + ';' },
       // Left has no pane above or below it, so only a pane of the right column shows Up and Down
       ...(S.pane === 'claude' ? [] : [{ axis: 'y', a: S.y, b: 100 - S.y, active: S.moved === 'y', limit: '',
-        style: 'right: 0; height: 8px; left: calc((100% - 8px) * ' + S.x / 100 + ' + 8px); top: ' + rowTop + ';', at: 'left: ' + (S.x + (100 - S.x) / 2) + '%; top: ' + rowMid + ';' }])
+        style: 'right: 0; height: 4px; left: calc((100% - 4px) * ' + S.x / 100 + ' + 4px); top: ' + rowTop + ';', at: 'left: ' + (S.x + (100 - S.x) / 2) + '%; top: ' + rowMid + ';' }])
     ];
     const more = { chat: 'normal', font: 13, on: 'resize' };
     return {
