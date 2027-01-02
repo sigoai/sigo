@@ -5,24 +5,25 @@ use sigo_store::{StoreError, row_id};
 use sigo_types::id::{BotId, ConversationId, ConversationItemId, TurnId};
 
 use super::turns::message_id;
+use super::waits::held;
 use super::{TurnMessageRecord, TurnStore, query_turn_by_id};
 use crate::records::BotConversationItem;
 use crate::store::{item_columns, map_item_row};
 
-/// Messages that wait in the conversation of the turn `?1`, over `bot_turns w`. A turn that waits for
+/// Messages that wait in the conversation of the turn `?1`, over `bot_turns t`. A turn that waits for
 /// another reason has no message that could go anywhere else.
-const WAITS: &str = "w.conversation_id = (SELECT conversation_id FROM bot_turns WHERE id = ?1)
-    AND w.status = 'queued' AND w.during_turn_id IS NOT NULL AND w.joined IS NULL
-    AND NOT EXISTS (SELECT 1 FROM bot_turn_waits b
-        WHERE b.turn_id = w.id AND b.state IN ('blocked', 'asks'))
-    AND NOT EXISTS (SELECT 1 FROM bot_turn_messages e
-        WHERE e.turn_id = w.id AND e.editing_until IS NOT NULL)
-    AND EXISTS (SELECT 1 FROM bot_turns r WHERE r.id = ?1 AND r.status = 'running')";
+const WAITS: &str = concat!(
+    "t.conversation_id = (SELECT conversation_id FROM bot_turns WHERE id = ?1)
+    AND t.status = 'queued' AND t.during_turn_id IS NOT NULL AND t.joined IS NULL
+    AND NOT ",
+    held!("t"),
+    " AND EXISTS (SELECT 1 FROM bot_turns r WHERE r.id = ?1 AND r.status = 'running')"
+);
 
 fn first_waiting(conn: &Connection, turn: &TurnId) -> Result<Option<TurnId>, StoreError> {
     Ok(conn
         .query_row(
-            &format!("SELECT w.id FROM bot_turns w WHERE {WAITS} ORDER BY w.rowid LIMIT 1"),
+            &format!("SELECT t.id FROM bot_turns t WHERE {WAITS} ORDER BY t.rowid LIMIT 1"),
             [turn.as_str()],
             |row| row_id(row, 0),
         )

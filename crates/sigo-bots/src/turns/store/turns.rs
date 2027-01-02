@@ -1,6 +1,7 @@
 use super::helpers::{append_item_with_id_tx, name_attachments_tx};
+use super::old_messages::{ask_tx, is_old};
 use super::slots::{SlotGroup, StartedBy, must_wait};
-use super::waits::{ask_tx, held, is_old, mark_asked_tx, name_item_tx, wait_tx};
+use super::waits::{held, mark_asked_tx, name_item_tx, wait_tx};
 use super::{
     BotConversationItem, BotSummary, CompactionMirrorRecord, EarlierTurn, InsertQuietTurnInput,
     InsertUserTurnInput, InsertUserTurnOutcome, QuietTurnOutcome, StoreError, TurnMessageRecord,
@@ -794,16 +795,14 @@ impl TurnStore {
         self.sqlite
             .read_async(move |conn| {
                 Ok(conn.query_row(
-                    "SELECT NOT EXISTS (SELECT 1 FROM bot_turns
-                         WHERE conversation_id = (SELECT id FROM bot_conversations WHERE bot_id = ?1 AND task_id = ?2)
-                           AND status IN ('running', 'compacting', 'parked_decision', 'queued')
-                           AND NOT EXISTS (SELECT 1 FROM bot_turn_waits w
-                               WHERE w.turn_id = bot_turns.id AND w.state IN ('blocked', 'asks')
-                                 AND bot_turns.status = 'queued'))
+                    concat!("SELECT NOT EXISTS (SELECT 1 FROM bot_turns t
+                         WHERE t.conversation_id = (SELECT id FROM bot_conversations WHERE bot_id = ?1 AND task_id = ?2)
+                           AND (t.status IN ('running', 'compacting', 'parked_decision')
+                             OR (t.status = 'queued' AND NOT ", held!("t"), ")))
                      AND NOT EXISTS (SELECT 1 FROM bot_decision_cards
                          WHERE scope_id = ?1 AND status = 'pending'
                            AND (json_extract(payload_json, '$.taskId') = ?2 OR conversation_id =
-                                (SELECT id FROM bot_conversations WHERE bot_id = ?1 AND task_id = ?2)))",
+                                (SELECT id FROM bot_conversations WHERE bot_id = ?1 AND task_id = ?2)))"),
                     [bot.as_str(), task.as_str()],
                     |row| row.get(0),
                 )?)

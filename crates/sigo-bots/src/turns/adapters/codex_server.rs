@@ -712,7 +712,7 @@ mod tests {
     use super::super::prompt::Prompt;
     use super::super::session::{CliSession, SessionEvent};
     use super::*;
-    use crate::turns::provider::{BrainToolSpec, ProviderStepOutcome};
+    use crate::turns::provider::{BrainToolSpec, FailureCode, ProviderStepOutcome};
 
     struct Folder(PathBuf);
 
@@ -871,7 +871,7 @@ echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":
         let ProviderStepOutcome::Failed(failure) = ends(&mut session).await else {
             panic!("the turn went on");
         };
-        assert_eq!(failure.failure_code, super::super::UNEXPECTED_TOOL);
+        assert_eq!(failure.failure_code, FailureCode::UnexpectedTool);
         assert!(!other.is_ready());
     }
 

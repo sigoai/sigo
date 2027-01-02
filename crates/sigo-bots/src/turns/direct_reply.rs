@@ -7,7 +7,7 @@ use sigo_types::{
 };
 
 use super::{
-    OwnerMessages, TurnCommandError,
+    FailureCode, OwnerMessages, TurnCommandError,
     progress::{THINKING, words_for},
 };
 use crate::turn_machine::TurnStatus;
@@ -80,16 +80,16 @@ impl From<Row> for DirectReply {
             TurnStatus::Aborted => Self::Stopped,
             TurnStatus::Failed | TurnStatus::Interrupted => {
                 let (card, code) = row.card.unzip();
-                let cause = match (row.status, code.flatten().as_deref()) {
+                let code = code.flatten();
+                let cause = match (row.status, code.as_deref()) {
                     (TurnStatus::Interrupted, _) | (_, Some("interrupted")) => {
                         FailureCause::Interrupted
                     }
-                    (
-                        _,
-                        Some("model_access" | "limit_reached" | "invalid_key" | "out_of_credit")
-                        | None,
-                    ) => FailureCause::ModelUnavailable,
-                    _ => FailureCause::NoAnswer,
+                    (_, None) => FailureCause::ModelUnavailable,
+                    (_, Some(code)) => match FailureCode::parse(code) {
+                        Some(code) if code.is_about_access() => FailureCause::ModelUnavailable,
+                        _ => FailureCause::NoAnswer,
+                    },
                 };
                 Self::Failed(TurnFailure { cause, card })
             }
@@ -251,6 +251,11 @@ mod tests {
             (
                 TurnStatus::Failed,
                 Some("model_access"),
+                (ModelUnavailable, true),
+            ),
+            (
+                TurnStatus::Failed,
+                Some("auth_failed"),
                 (ModelUnavailable, true),
             ),
             // Such as a key that no longer works, which has no card.

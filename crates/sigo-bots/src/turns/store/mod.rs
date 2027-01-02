@@ -8,6 +8,7 @@ mod connections;
 mod helpers;
 mod joining;
 mod machine;
+mod old_messages;
 mod outside;
 mod reading;
 mod recovery;

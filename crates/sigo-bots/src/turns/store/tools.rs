@@ -6,6 +6,7 @@ use super::{
     query_card_by_id, query_tool_call, recompute_needs_you_count_tx, short_hex_12,
     truncate_preview,
 };
+use crate::turn_machine::outcome_unknown;
 use rusqlite::params;
 use sigo_types::BoxFuture;
 use sigo_types::id::{BotId, DecisionCardId, ToolCallId, TurnId};
@@ -28,19 +29,15 @@ pub(super) fn give_up_calls_tx(
         rows.collect::<rusqlite::Result<_>>()?
     };
     for (call, tool) in calls {
-        let text = format!(
-            "Tool '{tool}' outcome is unknown (outcome_unknown) because the model stopped while it ran; it was not re-executed."
-        );
-        let result = serde_json::json!({
-            "text": text, "isError": true, "details": { "code": "outcome_unknown" },
-        });
+        let result = outcome_unknown(&tool, "the model stopped while it ran");
+        let stored = serde_json::to_string(&result).map_err(std::io::Error::other)?;
         conn.execute(
             "UPDATE bot_tool_idempotency SET status = 'uncertain', result_json = ?3, updated_at = ?4
              WHERE conversation_id = ?1 AND pi_tool_call_id = ?2",
             params![
                 turn.conversation_id.as_str(),
                 call.as_str(),
-                result.to_string(),
+                stored,
                 now_ms
             ],
         )?;
@@ -51,7 +48,7 @@ pub(super) fn give_up_calls_tx(
             "toolResult",
             Some(&tool),
             Some(&call),
-            &text,
+            &result.text,
             false,
             now_ms,
         )?;

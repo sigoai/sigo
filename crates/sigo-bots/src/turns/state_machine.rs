@@ -12,7 +12,7 @@ use super::http_tools::{name_calls, reason_not_to_run};
 use super::joining::TurnJoining;
 use super::system_prompt::SystemPrompt;
 use super::{
-    Arc, AsyncMutex, BrainMessage, BrainToolSpec, CliCursorRecord, FinishedCliSession,
+    Arc, AsyncMutex, BrainMessage, BrainToolSpec, CliCursorRecord, FailureCode, FinishedCliSession,
     JUDGE_TURN_KIND, MAX_TOOL_STEPS_PER_TURN, McpToolExecutor, ModelToolCall, ProviderFailure,
     ProviderInvokeRequest, ProviderStepOutcome, ProviderStreamEvent, ResolvedBrainTarget,
     ToolCallFlow, ToolIdempotencyRecord, ToolRunError, TurnContextError, TurnEngine,
@@ -172,9 +172,9 @@ impl TurnEngine {
             retry_item_id,
             local_failure(
                 if matches!(err, ToolRunError::RoutineConnection { .. }) {
-                    "routine_connection"
+                    FailureCode::RoutineConnection
                 } else {
-                    "model_error"
+                    FailureCode::ModelError
                 },
                 err.to_string(),
             ),
@@ -286,7 +286,10 @@ impl TurnEngine {
                 &turn.id,
                 turn.started_at,
                 None,
-                local_failure("model_error", "Conversation unavailable.".to_owned()),
+                local_failure(
+                    FailureCode::ModelError,
+                    "Conversation unavailable.".to_owned(),
+                ),
             )
             .await;
             return None;
@@ -354,7 +357,7 @@ impl TurnEngine {
                     started_at,
                     retry_item_id.as_ref(),
                     local_failure(
-                        "model_error",
+                        FailureCode::ModelError,
                         "Bot exceeded maximum tool execution steps in a single turn.".to_owned(),
                     ),
                 )
@@ -365,8 +368,8 @@ impl TurnEngine {
             let pictures = self.core.attachments.pictures_seen();
             let prepared = async {
                 let target = target.as_ref();
-                let target =
-                    target.map_err(|error| local_failure("model_access", error.to_string()))?;
+                let target = target
+                    .map_err(|error| local_failure(FailureCode::ModelAccess, error.to_string()))?;
                 let turn = self.turn_progress(&turn_id).await;
                 let turn = turn.map_err(TurnContextError::from)?;
                 let prompt = self
@@ -454,7 +457,7 @@ impl TurnEngine {
             let stopped_by_user = matches!(step_outcome, ProviderStepOutcome::Aborted { .. })
                 && !turn_token.is_cancelled();
             let rejected_tool = matches!(&step_outcome, ProviderStepOutcome::Failed(failure)
-                if failure.failure_code == super::adapters::UNEXPECTED_TOOL);
+                if failure.failure_code == FailureCode::UnexpectedTool);
             if *run_parked.lock().await && !stopped_by_user && !rejected_tool {
                 if let ProviderStepOutcome::Completed { cli_session_id, .. } = step_outcome {
                     self.save_step_cursor(
@@ -657,7 +660,7 @@ impl TurnEngine {
                 }
             }
             ResolvedBrainTarget::SubscriptionCli { .. }
-                if failure.failure_code == "auth_failed" =>
+                if failure.failure_code == FailureCode::AuthFailed =>
             {
                 self.report_signed_out(target).await;
             }
@@ -674,13 +677,16 @@ impl TurnEngine {
             }
             ResolvedBrainTarget::HttpApi { credential_id, .. }
                 if matches!(
-                    failure.failure_code.as_str(),
-                    "invalid_key" | "out_of_credit"
+                    failure.failure_code,
+                    FailureCode::InvalidKey | FailureCode::OutOfCredit
                 ) =>
             {
                 if let Some(ref ma) = self.ports.model_access {
-                    ma.report_credential_runtime_failure(credential_id, &failure.failure_code)
-                        .await;
+                    ma.report_credential_runtime_failure(
+                        credential_id,
+                        failure.failure_code.as_str(),
+                    )
+                    .await;
                 }
             }
             _ => {}
@@ -788,7 +794,10 @@ impl TurnEngine {
             _ => Ok(()),
         };
         if let Err(error) = recorded {
-            return ProviderStepOutcome::Failed(local_failure("model_error", error.to_string()));
+            return ProviderStepOutcome::Failed(local_failure(
+                FailureCode::ModelError,
+                error.to_string(),
+            ));
         }
         let messages = request.messages.clone();
         // A model that begins with the whole conversation has heard of no change of the memory.
@@ -824,7 +833,7 @@ impl TurnEngine {
                         .is_err()
                     {
                         return ProviderStepOutcome::Failed(local_failure(
-                            "model_error",
+                            FailureCode::ModelError,
                             "Sigo could not reset the agent session. Try again.".to_owned(),
                         ));
                     }
@@ -899,9 +908,9 @@ impl TurnEngine {
             if !retried_after_resume_error
                 && !was_read.load(Ordering::Relaxed)
                 && let ProviderStepOutcome::Failed(ref failure) = step_outcome
-                && (request.mode_delta || failure.failure_code == super::adapters::SESSION_LOST)
+                && (request.mode_delta || failure.failure_code == FailureCode::SessionLost)
                 && !failure.is_quota_exhausted
-                && failure.failure_code != "auth_failed"
+                && failure.failure_code != FailureCode::AuthFailed
                 && is_session_resume_failure(failure)
                 && let ResolvedBrainTarget::SubscriptionCli { adapter, .. } = target
             {
@@ -1037,8 +1046,10 @@ impl From<TurnContextError> for ProviderFailure {
     fn from(error: TurnContextError) -> Self {
         match error {
             TurnContextError::Model(failure) => *failure,
-            full @ TurnContextError::Full => local_failure(CONTEXT_FULL, full.to_string()),
-            other => local_failure("model_error", other.to_string()),
+            full @ TurnContextError::Full => {
+                local_failure(FailureCode::ContextFull, full.to_string())
+            }
+            other => local_failure(FailureCode::ModelError, other.to_string()),
         }
     }
 }
@@ -1063,9 +1074,9 @@ fn resumes_after_shutdown(
     retryable && !matches!(outcome, ProviderStepOutcome::Completed { .. })
 }
 
-fn local_failure(code: &str, summary: String) -> ProviderFailure {
+fn local_failure(code: FailureCode, summary: String) -> ProviderFailure {
     ProviderFailure {
-        failure_code: code.to_owned(),
+        failure_code: code,
         summary,
         agent_name: None,
         agent_label: None,

@@ -30,11 +30,13 @@ use super::launch::{PrivateDirectory, provider_command};
 use super::mcp_bridge::{CliMcpBridge, McpToolExecutor};
 use super::prompt::Prompt;
 use super::{
-    CliExit, CliOutput, CliTurnDeadlines, MAX_CLAUDE_EVENT_BYTES, STDERR_TAIL_LINES,
-    UNEXPECTED_TOOL, WhenLost, build_cli_args, claude, codex, deadline_message, denied_message,
-    keep_no_session, kill_child_group, shows_text_as_written, signal_child, unexpected_tool,
+    CliExit, CliOutput, CliTurnDeadlines, MAX_CLAUDE_EVENT_BYTES, STDERR_TAIL_LINES, WhenLost,
+    build_cli_args, claude, codex, deadline_message, denied_message, keep_no_session,
+    kill_child_group, shows_text_as_written, signal_child, unexpected_tool,
 };
-use crate::turns::provider::{BrainToolSpec, ProviderStepOutcome, ProviderStreamEvent};
+use crate::turns::provider::{
+    BrainToolSpec, FailureCode, ProviderStepOutcome, ProviderStreamEvent,
+};
 
 /// How long a CLI may take to end a turn that was stopped, or to exit after its last output.
 pub(super) const END_LIMIT: Duration = Duration::from_secs(3);
@@ -418,7 +420,8 @@ impl CliSession {
     async fn end_turn(&mut self) -> ProviderStepOutcome {
         let mut exit = CliExit::default();
         if self.turn.foreign.any_open() {
-            self.turn.breaks(UNEXPECTED_TOOL, UNEXPECTED_TOOL_WORDS);
+            self.turn
+                .breaks(FailureCode::UnexpectedTool, UNEXPECTED_TOOL_WORDS);
         }
         if let Some(mut running) = self.running.take() {
             if let Some(bridge) = running.bridge() {
@@ -482,7 +485,7 @@ struct Turn {
     began: Option<CliSessionId>,
     phase: Phase,
     heard_at: Instant,
-    timed_out: Option<(&'static str, String)>,
+    timed_out: Option<(FailureCode, String)>,
     stopped_at: Option<Instant>,
     /// The ID of the request to interrupt the turn, until the CLI answered it.
     interrupt: Option<String>,
@@ -516,7 +519,7 @@ impl Turn {
     }
 
     /// When to give up, and what to say then.
-    fn deadline(&self) -> (Instant, Option<(&'static str, String)>) {
+    fn deadline(&self) -> (Instant, Option<(FailureCode, String)>) {
         if let Some(at) = self.stopped_at {
             return (at + END_LIMIT, None);
         }
@@ -526,9 +529,9 @@ impl Turn {
         let deadlines = CliTurnDeadlines::from_env();
         let is_idle = self.output.saw_first_content_event;
         let (code, wait_ms) = if is_idle {
-            ("idle_timeout", deadlines.idle_ms)
+            (FailureCode::IdleTimeout, deadlines.idle_ms)
         } else {
-            ("first_event_timeout", deadlines.first_event_ms)
+            (FailureCode::FirstEventTimeout, deadlines.first_event_ms)
         };
         let message = deadline_message(is_idle, wait_ms);
         let at = self.heard_at + Duration::from_millis(wait_ms);
@@ -575,8 +578,10 @@ impl Turn {
                     exit.when_lost = WhenLost::EndedByAnother;
                 }
                 match &self.output.terminal_error {
-                    Some((UNEXPECTED_TOOL, ..)) => thread.kill_server(),
-                    Some(("auth_failed" | "limit_reached", ..)) => thread.retire_server(),
+                    Some((FailureCode::UnexpectedTool, ..)) => thread.kill_server(),
+                    Some((FailureCode::AuthFailed | FailureCode::LimitReached, ..)) => {
+                        thread.retire_server();
+                    }
                     _ if exits => (exit.status, exit.output_tail) = thread.server_ended().await,
                     _ => {}
                 }
@@ -602,9 +607,13 @@ impl Turn {
             codex::Meaning::GoesOn => {}
             codex::Meaning::Taken(id) => self.takes_up(id),
             codex::Meaning::Refused(id) => self.sent.retain(|(sent, _)| *sent != id),
-            codex::Meaning::UnexpectedTool => self.breaks(UNEXPECTED_TOOL, UNEXPECTED_TOOL_WORDS),
+            codex::Meaning::UnexpectedTool => {
+                self.breaks(FailureCode::UnexpectedTool, UNEXPECTED_TOOL_WORDS);
+            }
             codex::Meaning::Over => {
-                if let Some(("limit_reached", .., resets_at)) = &mut self.output.terminal_error {
+                if let Some((FailureCode::LimitReached, .., resets_at)) =
+                    &mut self.output.terminal_error
+                {
                     let met = thread.met_limit();
                     *resets_at = met.resets_at;
                     self.output.met_limit = met;
@@ -614,7 +623,7 @@ impl Turn {
         }
     }
 
-    fn breaks(&mut self, code: &'static str, message: &str) {
+    fn breaks(&mut self, code: FailureCode, message: &str) {
         self.output.terminal_error = Some((code, message.to_owned(), false, None));
         self.over = Some(Over::Broken);
     }
@@ -631,7 +640,7 @@ impl Turn {
         let Some(event) = event else {
             if is_claude {
                 let message = "Claude CLI produced an invalid or oversized stream event.";
-                self.breaks("model_error", message);
+                self.breaks(FailureCode::ModelError, message);
             } else {
                 self.output.saw_first_content_event = true;
                 self.output.say(text);
@@ -668,7 +677,7 @@ impl Turn {
             ForeignTool::Nothing
         };
         if foreign == ForeignTool::Ran || unexpected_tool(&launch.adapter, &event, &allowed) {
-            self.breaks(UNEXPECTED_TOOL, UNEXPECTED_TOOL_WORDS);
+            self.breaks(FailureCode::UnexpectedTool, UNEXPECTED_TOOL_WORDS);
             return;
         }
         // The Bot does nothing with such a tool, so its name is no progress.

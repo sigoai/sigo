@@ -22,6 +22,7 @@ pub(crate) use helpers::card_payload_for_turn;
 pub use lifecycle::compaction_cut;
 pub(crate) use lifecycle::compaction_input;
 pub use reconcile::reconcile_on_startup;
+pub(crate) use types::outcome_unknown;
 pub use types::*;
 pub use views::{pending_intent_counts, sorted_cards, sorted_tool_calls, sorted_turns};
 

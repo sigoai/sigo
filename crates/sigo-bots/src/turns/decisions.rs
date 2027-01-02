@@ -163,14 +163,14 @@ impl TurnEngine {
                 .want_again(&card.conversation_id, &item, now_ms)
                 .await?;
         }
-        self.settle_card(
+        Box::pin(self.settle_card(
             bot_id,
             card_id,
             expected_version,
             answer,
             device_label,
             source,
-        )
+        ))
         .await
     }
 

@@ -114,6 +114,18 @@ impl ToolCallStatus {
     }
 }
 
+/// What the model reads of a call that began and whose end nobody knows. It is not run again. `because` says
+/// what cut it off.
+pub(crate) fn outcome_unknown(tool: &str, because: &str) -> ToolExecutionResultState {
+    ToolExecutionResultState {
+        text: format!(
+            "Tool '{tool}' outcome is unknown (outcome_unknown) because {because}; it was not re-executed."
+        ),
+        is_error: true,
+        details: Some(serde_json::json!({ "code": "outcome_unknown" })),
+    }
+}
+
 /// Durable Decision card status (`bot_decision_cards.status`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

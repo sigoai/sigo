@@ -400,7 +400,7 @@ mod tests {
             said("The owner said: release on Fridays"),
             ["Release on Fridays"]
         );
-        assert!(said("Ken likes tea until late. January is away").is_empty());
+        assert_eq!(said("Ken likes tea until late. January is away").len(), 0);
     }
 
     #[test]

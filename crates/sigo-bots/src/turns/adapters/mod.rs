@@ -34,7 +34,8 @@ use self::prompt::Prompt;
 use self::session::{CliSession, Launch, SessionEvent};
 use crate::cli_sessions::{SessionsOfTurn, UsedSessions};
 use crate::turns::provider::{
-    ModelToolCall, ProviderFailure, ProviderInvokeRequest, ProviderStepOutcome, ProviderStreamEvent,
+    FailureCode, ModelToolCall, ProviderFailure, ProviderInvokeRequest, ProviderStepOutcome,
+    ProviderStreamEvent,
 };
 
 /// The minimum verified [major, minor, patch] for an Outside conversation.
@@ -80,10 +81,6 @@ pub(crate) fn shows_text_as_written(adapter: &str) -> bool {
     }
 }
 
-pub(crate) const UNEXPECTED_TOOL: &str = "unexpected_tool";
-/// The process that a session had from an earlier turn is gone, and nothing of this turn was done. The
-/// caller gives the turn to a new session, so no person reads this.
-pub(crate) const SESSION_LOST: &str = "session_lost";
 pub(crate) const STDERR_TAIL_LINES: usize = 20;
 pub(crate) const DISABLED_NATIVE_TOOLS: &str =
     "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,KillShell,Task";
@@ -285,13 +282,13 @@ fn deadline_message(is_idle: bool, wait_ms: u64) -> String {
     }
 }
 
-fn classify_error_code(msg: &str) -> (&'static str, bool) {
+fn classify_error_code(msg: &str) -> (FailureCode, bool) {
     if is_quota_text(msg) {
-        ("limit_reached", true)
+        (FailureCode::LimitReached, true)
     } else if is_auth_text(msg) {
-        ("auth_failed", false)
+        (FailureCode::AuthFailed, false)
     } else {
-        ("model_error", false)
+        (FailureCode::ModelError, false)
     }
 }
 
@@ -304,7 +301,7 @@ struct CliOutput {
     captured_usage: Option<CliTurnUsage>,
     saw_first_content_event: bool,
     saw_claude_partial: bool,
-    terminal_error: Option<(&'static str, String, bool, Option<i64>)>,
+    terminal_error: Option<(FailureCode, String, bool, Option<i64>)>,
     /// What Codex knows of the limit in `terminal_error`.
     met_limit: codex_server::MetLimit,
     terminal_done: bool,
@@ -576,7 +573,7 @@ impl CliOutput {
     fn refuse_denied(&mut self, denied: &[String]) {
         if !denied.is_empty() {
             let message = denied_message(denied);
-            self.terminal_error = Some(("model_error", message, false, None));
+            self.terminal_error = Some((FailureCode::ModelError, message, false, None));
         }
     }
 }
@@ -652,7 +649,7 @@ pub(crate) async fn invoke_coding_plan_cli(
         Box::pin(sessions.end(session)).await;
         let (agent_name, agent_label) = agent_names(adapter, executable_path);
         return ProviderStepOutcome::Failed(ProviderFailure {
-            failure_code: "model_error".to_owned(),
+            failure_code: FailureCode::ModelError,
             summary: format!("Failed to start {agent_name}: {err}"),
             agent_name: Some(agent_name),
             agent_label: Some(agent_label),
@@ -775,7 +772,7 @@ struct CliExit {
     output_tail: Vec<String>,
     /// `None` while the process goes on, and when Sigo does not know it.
     status: Option<ExitStatus>,
-    timed_out: Option<(&'static str, String)>,
+    timed_out: Option<(FailureCode, String)>,
     stopped: bool,
     when_lost: WhenLost,
     /// The next turn can go on in the session.
@@ -806,34 +803,35 @@ impl CliOutput {
             terminal_done,
             ..
         } = self;
-        if stopped && !matches!(terminal_error, Some((UNEXPECTED_TOOL, ..))) {
+        if stopped && !matches!(terminal_error, Some((FailureCode::UnexpectedTool, ..))) {
             return ProviderStepOutcome::Aborted {
                 partial_text: accumulated_text,
                 cli_session_id: captured_session_id.filter(|_| session_stays),
             };
         }
 
-        let failed = |code: &str, summary: String, is_quota_exhausted, resets_at, output_tail| {
-            ProviderStepOutcome::Failed(ProviderFailure {
-                failure_code: code.to_owned(),
-                summary,
-                agent_name: Some(agent_name.clone()),
-                agent_label: Some(agent_label),
-                output_tail,
-                is_quota_exhausted,
-                limit_is_of_model: met_limit.is_of_model,
-                resets_at,
-                target: None,
-            })
-        };
+        let failed =
+            |code: FailureCode, summary: String, is_quota_exhausted, resets_at, output_tail| {
+                ProviderStepOutcome::Failed(ProviderFailure {
+                    failure_code: code,
+                    summary,
+                    agent_name: Some(agent_name.clone()),
+                    agent_label: Some(agent_label),
+                    output_tail,
+                    is_quota_exhausted,
+                    limit_is_of_model: met_limit.is_of_model,
+                    resets_at,
+                    target: None,
+                })
+            };
         // Since its last turn the process can have died, and the owner can have signed in again.
         let is_stale = match &terminal_error {
             None => !terminal_done && timed_out.is_none(),
-            Some((code, ..)) => *code == "auth_failed",
+            Some((code, ..)) => *code == FailureCode::AuthFailed,
         };
         if when_lost == WhenLost::StartsAgain && is_stale {
             let summary = format!("{agent_name} did not go on with its session.");
-            return failed(SESSION_LOST, summary, false, None, output_tail);
+            return failed(FailureCode::SessionLost, summary, false, None, output_tail);
         }
 
         if let Some((code, msg)) = timed_out {
@@ -841,7 +839,7 @@ impl CliOutput {
         }
 
         if let Some((code, msg, is_quota, resets_at)) = terminal_error {
-            let output_tail = if code == UNEXPECTED_TOOL {
+            let output_tail = if code == FailureCode::UnexpectedTool {
                 Vec::new()
             } else {
                 output_tail
@@ -854,7 +852,7 @@ impl CliOutput {
                 "{agent_name} was stopped because of a problem in another conversation. Look at what was \
                  done here before you try again."
             );
-            return failed("process_exit", summary, false, None, Vec::new());
+            return failed(FailureCode::ProcessExit, summary, false, None, Vec::new());
         }
 
         if !terminal_done && let Some(status) = status.filter(|status| !status.success()) {
@@ -867,11 +865,11 @@ impl CliOutput {
             let quota = is_quota_text(&stderr_text);
             let auth = !quota && is_auth_text(&stderr_text);
             let failure_code = if quota {
-                "limit_reached"
+                FailureCode::LimitReached
             } else if auth {
-                "auth_failed"
+                FailureCode::AuthFailed
             } else {
-                "process_exit"
+                FailureCode::ProcessExit
             };
             let summary = match status.code() {
                 Some(code) => format!("{agent_name} exited with code {code}{when}."),
@@ -882,7 +880,7 @@ impl CliOutput {
 
         if !terminal_done && saw_claude_partial {
             let summary = "Claude CLI stream ended before its result.".to_owned();
-            return failed("model_error", summary, false, None, output_tail);
+            return failed(FailureCode::ModelError, summary, false, None, output_tail);
         }
 
         if let Some(ref usage) = captured_usage {
