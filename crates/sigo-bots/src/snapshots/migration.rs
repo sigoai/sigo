@@ -46,6 +46,7 @@ use sigo_routines::{
 /// version 14 the topics of the owner's direct chat in a chat app: which conversation each one is, where
 /// a reply goes, and which conversation every delivered part came from (ADR-0116). Any other version is
 /// refused with the computer to update, because a part that nobody reads would be lost without a word.
+/// Version 16 carries the history of the memory and what the tools gave back (ADR-0133).
 const BUNDLE_VERSION: u32 = 16;
 
 /// How long a move waits for the turns at work before it asks the owner.
@@ -205,6 +206,7 @@ pub struct BotCoreMigrationData {
     pub task_conversations: Vec<super::moved_tasks::TaskConversationMigrationData>,
     /// Those of every conversation above. No item names them.
     pub attachments: Vec<MovedAttachment>,
+    pub tool_summaries: Vec<super::moved_summaries::MovedToolSummary>,
     pub work: MovedRows,
     pub context: ContextMigrationData,
 }
@@ -405,6 +407,7 @@ pub(super) async fn build_migration_bundle(
                 side_conversations: sides,
                 task_conversations,
                 attachments,
+                tool_summaries: super::moved_summaries::MovedToolSummary::read_all(conn, &bid)?,
             };
             Ok((core, skills, grants, extensions))
         })

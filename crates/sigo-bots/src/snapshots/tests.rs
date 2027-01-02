@@ -2047,6 +2047,55 @@ async fn a_move_keeps_where_notes_came_from_what_can_be_undone_and_what_was_forg
 }
 
 #[tokio::test]
+async fn a_moved_bot_still_finds_what_its_tools_gave_back() {
+    use crate::turns::store::{SearchWords, Speaker};
+    let source = Computer::new(&"env-source".parse().unwrap()).await;
+    let target = Computer::new(&"env-target".parse().unwrap()).await;
+    let bot = source.create_bot().await;
+    let turn = "turn_1".parse().unwrap();
+    source.talk(&bot, &turn, "Look", "Done", false).await;
+    source
+        .bots
+        .core
+        .store
+        .sqlite()
+        .write_async(|conn| {
+            conn.execute_batch(
+                "INSERT INTO bot_tool_summaries (bot_id, conversation_id, call_id, turn_id,
+                    tool_name, summary, created_at)
+                 SELECT bot_id, conversation_id, 'call_1', turn_id, 'linear_list_issues',
+                    'PAY-7 waits for Ada', 9 FROM bot_conversation_items
+                 WHERE turn_id = 'turn_1' LIMIT 1;",
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+    let bundle = source.bundle(&bot).await;
+    target.import(&bundle, &bot).await.unwrap();
+
+    let words = SearchWords::parse("PAY-7").unwrap();
+    let other = "turn_now".parse().unwrap();
+    let store = &target.bots.core.turn_store;
+    let found = store.search(&bot, &other, &words, 8).await.unwrap().found;
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].by, Speaker::Tool("linear_list_issues".to_owned()));
+    assert_eq!(found[0].excerpt, "PAY-7 waits for Ada");
+    assert!(found[0].untrusted, "its turn stayed behind");
+    assert_eq!(
+        target.bundle(&bot).await["core"]["toolSummaries"],
+        bundle["core"]["toolSummaries"]
+    );
+
+    // A result of a conversation that is not in the bundle stops the move.
+    let mut foreign = bundle;
+    foreign["core"]["toolSummaries"][0]["conversationId"] = json!("conv_elsewhere");
+    let refused = Computer::new(&"env-third".parse().unwrap()).await;
+    assert!(refused.import(&foreign, &bot).await.is_err());
+}
+
+#[tokio::test]
 async fn a_move_keeps_side_conversations_and_the_offline_snapshot_shows_them() {
     let source = Computer::new(&"env-source".parse().unwrap()).await;
     let target = Computer::new(&"env-target".parse().unwrap()).await;

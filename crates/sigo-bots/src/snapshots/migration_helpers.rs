@@ -441,6 +441,9 @@ fn import_bot_history(
     for attachment in &core.attachments {
         attachment.restore(tx, bot_id, bytes_here)?;
     }
+    for summary in &core.tool_summaries {
+        summary.restore(tx, bot_id)?;
+    }
     write_moved_rows(tx, bot_id, &core.work, timestamp)?;
     insert_context(tx, bot_id, &owner, &core.context, max_seq, timestamp)?;
     Ok(max_seq)
