@@ -2,7 +2,20 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { startProjectAcceptance } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
-import { card, deliveries, ITEMS, result, settled, shots, step } from "./task-review-fixture.ts";
+import {
+  card,
+  deliveries,
+  expectPictureFits,
+  ITEMS,
+  largePicture,
+  PICTURE_IN_VIEWER,
+  REPORT,
+  result,
+  settled,
+  shots,
+  step,
+  TALL,
+} from "./task-review-fixture.ts";
 
 // One checklist and the way from one result to the next (Design Decision 0273): what only a real browser shows.
 
@@ -28,7 +41,7 @@ test("a person goes from one result to the next until nothing waits", async ({ b
     await made.close();
     const files = [
       await agent.upload("safari-17.png", "image/png", picture),
-      await agent.upload("chrome.png", "image/png", picture),
+      await agent.upload("tall.png", "image/png", largePicture(TALL.width, TALL.height)),
       await agent.upload("recording.webm", "video/webm", recording),
     ];
     for (const [id, title] of [
@@ -109,7 +122,8 @@ test("a person goes from one result to the next until nothing waits", async ({ b
       await expect(viewer.locator("video")).toBeVisible();
       await page.keyboard.press("ArrowRight");
       await page.keyboard.press("ArrowRight");
-      await expect(viewer).toHaveAccessibleName("chrome.png");
+      await expect(viewer).toHaveAccessibleName("tall.png");
+      await expectPictureFits(() => page.evaluate(PICTURE_IN_VIEWER), TALL);
       await page.keyboard.press("Escape");
       await expect(viewer).toHaveCount(0);
       await expect(opener).toBeFocused();
@@ -161,6 +175,80 @@ test("a person goes from one result to the next until nothing waits", async ({ b
       await expect(card(page)).not.toContainText("It is sent");
       await card(page).getByRole("button", { name: "All Tasks" }).click();
       await expect(page.getByRole("region", { name: "Task groups" })).toBeVisible();
+    });
+  } finally {
+    await fixture.dispose();
+  }
+});
+
+test("a round that is reviewed with its parent is one step of the walk", async ({ browser }) => {
+  const fixture = await startProjectAcceptance(browser);
+  try {
+    const agent = await deliveries(fixture);
+    await agent.create("webhooks", "Retry webhook deliveries with backoff");
+    await agent.deliver("webhooks");
+    await agent.create("checkout", "Safari checkout fixes", [ITEMS[0]]);
+    await agent.create("click", "Fix Safari pay click", ITEMS, "checkout");
+    await agent.create("errors", "Show an error when the window is blocked", [], "checkout");
+    const round = await agent.start("checkout");
+    await agent.deliver("click");
+    await agent.deliver("errors", { findings: [] });
+
+    const page = await fixture.openOwner();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+    const asked = page.getByRole("img", { name: "Waits for your review" });
+
+    await test.step("no result of a round that goes on is the next one", async () => {
+      // The Inbox counts one: what belongs to the round is not asked about by itself.
+      await expect(asked).toHaveCount(1);
+      await page.getByRole("link", { name: "Retry webhook deliveries" }).click();
+      await card(page).getByRole("button", { name: "Accept" }).click();
+      await expect(card(page)).toContainText("Nothing else waits for your review");
+      await card(page).getByRole("button", { name: "All Tasks" }).click();
+      await expect(asked).toHaveCount(0);
+    });
+
+    await test.step("the whole is next, and what it settles is not", async () => {
+      await agent.deliver("checkout", { findings: [REPORT.findings[0]] }, round);
+      await agent.create("notes", "Write the release notes");
+      await agent.deliver("notes");
+      await expect(asked).toHaveCount(2);
+      await page.getByRole("link", { name: "Safari checkout fixes" }).first().click();
+      const says = "Accept also settles 2 sub-tasks. Not everything is met and verified in PAY-3.";
+      await expect(card(page)).toContainText(says);
+      for (const width of [1440, 720]) {
+        await page.setViewportSize({ width, height: 900 });
+        const line = card(page).getByText(says);
+        // Every word is on the screen: the line wraps, and nothing of it is cut.
+        expect(
+          await line.evaluate(
+            (element) =>
+              element.scrollWidth <= element.clientWidth &&
+              element.scrollHeight <= element.clientHeight,
+          ),
+        ).toBe(true);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await settled(page);
+      await page.context().setOffline(true);
+      await card(page).focus();
+      await page.keyboard.press("ControlOrMeta+Enter");
+      await expect(card(page)).toContainText(
+        "It is sent when you are online. Next in review: PAY-5 Write the release notes",
+      );
+      await page.context().setOffline(false);
+      for (const id of ["checkout", "click", "errors"])
+        await expect
+          .poll(async () => (await agent.task(id)).delivery?.state, { timeout: 30_000 })
+          .toBe("accepted");
+      await settled(page);
+      await card(page)
+        .getByRole("button", { name: /^Review next/ })
+        .click();
+      await expect(page.getByRole("heading", { name: "Write the release notes" })).toBeVisible();
+      await card(page).getByRole("button", { name: "Accept" }).click();
+      await expect(card(page)).toContainText("Nothing else waits for your review");
     });
   } finally {
     await fixture.dispose();

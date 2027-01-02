@@ -156,22 +156,28 @@ export async function shots(page: Page) {
     '<body style="margin:0;padding:24px;font:600 20px sans-serif">Checkout<p style="font:16px sans-serif">Total 24.00</p><button style="font:16px sans-serif;padding:12px 32px">Pay</button>',
   );
   const picture = await page.screenshot({ clip: { x: 0, y: 0, width: 480, height: 280 } });
-  const recorded = await page.evaluate(async () => {
-    const canvas = Object.assign(document.createElement("canvas"), { width: 320, height: 180 });
-    const context = canvas.getContext("2d");
-    const recorder = new MediaRecorder(canvas.captureStream(20), { mimeType: "video/webm" });
-    const parts: Blob[] = [];
-    recorder.addEventListener("dataavailable", ({ data }) => parts.push(data));
-    const stopped = new Promise((done) => recorder.addEventListener("stop", done));
-    recorder.start();
-    for (let frame = 0; frame < 12; frame += 1) {
-      if (context) context.fillStyle = `hsl(${String(frame * 30)} 60% 60%)`;
-      context?.fillRect(0, 0, 320, 180);
-      await new Promise((next) => setTimeout(next, 50));
-    }
-    recorder.stop();
-    await stopped;
-    return [...new Uint8Array(await new Blob(parts).arrayBuffer())];
-  });
-  return { picture, recording: Buffer.from(recorded) };
+  const record = () =>
+    page.evaluate(async () => {
+      const canvas = Object.assign(document.createElement("canvas"), { width: 320, height: 180 });
+      const context = canvas.getContext("2d");
+      const recorder = new MediaRecorder(canvas.captureStream(20), { mimeType: "video/webm" });
+      const parts: Blob[] = [];
+      recorder.addEventListener("dataavailable", ({ data }) => parts.push(data));
+      const stopped = new Promise((done) => recorder.addEventListener("stop", done));
+      recorder.start();
+      for (let frame = 0; frame < 12; frame += 1) {
+        if (context) context.fillStyle = `hsl(${String(frame * 30)} 60% 60%)`;
+        context?.fillRect(0, 0, 320, 180);
+        await new Promise((next) => setTimeout(next, 50));
+      }
+      recorder.stop();
+      await stopped;
+      return [...new Uint8Array(await new Blob(parts).arrayBuffer())];
+    });
+  // A busy computer can record no frame at all, and such a file plays nowhere.
+  let recording = Buffer.from(await record());
+  for (let again = 0; again < 5 && recording.length < 1000; again += 1)
+    recording = Buffer.from(await record());
+  expect(recording.length).toBeGreaterThan(1000);
+  return { picture, recording };
 }

@@ -10,16 +10,19 @@ import {
   startDesktopWorkspace,
   type Stops,
 } from "./desktop-native-workspace-fixture.ts";
-import { deliveries, ITEMS } from "./task-review-fixture.ts";
+import {
+  deliveries,
+  expectPictureFits,
+  ITEMS,
+  largePicture,
+  PICTURE_IN_VIEWER,
+  TALL,
+  WIDE,
+} from "./task-review-fixture.ts";
 
 // The page of a Task in the WKWebView of the Desktop app (Design Decision 0273): what WebKit lays out and scrolls, native
 // keys, and an input method, which a browser test does not go through.
 
-/** One pixel, drawn large. */
-const PNG = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M/wHwAEBgIApD5fRAAAAABJRU5ErkJggg==",
-  "base64",
-);
 const TITLE = "\u4fee\u590d Safari \u652f\u4ed8\u6309\u94ae";
 const ABOUT = [
   "\u5728 Safari 17 \u91cc\u70b9\u51fb\u652f\u4ed8\u6309\u94ae\u6ca1\u6709\u53cd\u5e94\u3002",
@@ -57,12 +60,13 @@ test("reads and reviews a Task with native keys and an input method @desktop-nat
       owner: { accountId: user.id, sessionToken },
       workspace,
     });
-    const files = await Promise.all(
-      ["safari-17.png", "chrome.png"].map((name) => agent.upload(name, "image/png", PNG)),
-    );
+    const files = [
+      await agent.upload("wide.png", "image/png", largePicture(WIDE.width, WIDE.height)),
+      await agent.upload("tall.png", "image/png", largePicture(TALL.width, TALL.height)),
+    ];
     await agent.create("retry", "Retry webhook deliveries with backoff");
     await agent.deliver("retry");
-    await agent.create("pay", TITLE, ITEMS, ABOUT);
+    await agent.create("pay", TITLE, ITEMS, null, ABOUT);
     await agent.deliver("pay", { files });
 
     await client.webviewOpenTab({
@@ -186,16 +190,19 @@ test("reads and reviews a Task with native keys and an input method @desktop-nat
 
     await test.step("the viewer goes to the next picture and gives the focus back", async () => {
       const named = `document.querySelector('[role="dialog"] h2')?.textContent ?? ""`;
-      const tile = `document.querySelector('[aria-label="Open safari-17.png"]')`;
+      const tile = `document.querySelector('[aria-label="Open wide.png"]')`;
       await click(tile);
-      await expect.poll(() => read(named)).toBe("safari-17.png");
+      await expect.poll(() => read(named)).toBe("wide.png");
       await expect
         .poll(() => read(`getComputedStyle(document.querySelector('[role="dialog"]')).opacity`))
         .toBe("1");
-      await shot("viewer");
+      await expectPictureFits(() => read(PICTURE_IN_VIEWER), WIDE);
+      await shot("viewer-wide");
       // The automation of the app sends no arrow keys. The browser spec presses them.
       await click(`document.querySelector('[aria-label="Next file"]')`);
-      await expect.poll(() => read(named)).toBe("chrome.png");
+      await expect.poll(() => read(named)).toBe("tall.png");
+      await expectPictureFits(() => read(PICTURE_IN_VIEWER), TALL);
+      await shot("viewer-tall");
       await press(KEYS.escape);
       await expect.poll(() => read(named)).toBe("");
       await expect.poll(() => read(`document.activeElement === ${tile}`)).toBe(true);
