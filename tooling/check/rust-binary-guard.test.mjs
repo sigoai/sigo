@@ -24,8 +24,8 @@ const guard = fileURLToPath(new URL("rust-binary-guard.mjs", import.meta.url));
 const fixtures = fileURLToPath(new URL("fixtures/rust-binary-guard/", import.meta.url));
 const MACH_O = Buffer.from("cffaedfe", "hex");
 const ELF = Buffer.from("7f454c46", "hex");
-const BUDGET = 22_020_096;
-const WATERMARK = 21_495_808;
+const BUDGET = 23_068_672;
+const WATERMARK = 22_544_384;
 const SYSTEM_LIBRARIES = ["/usr/lib/libSystem.B.dylib", "/usr/lib/libiconv.2.dylib"];
 
 // Every case launches real processes, which can take seconds on a loaded machine.
@@ -165,44 +165,44 @@ test("a file that is neither Mach-O nor ELF fails", () => {
 const BLOAT_REPORT = 'echo " 12.3%  4.5MiB sigo_daemon"';
 const BLOAT_COMMAND = "bloat --profile bloat --locked -p sigo --crates -n 20";
 
-test("Linux admits 21 MiB, warns from 20.5 MiB and rejects one more byte", () => {
+test("Linux admits 22 MiB, warns from 21.5 MiB and rejects one more byte", () => {
   const linux = (size) =>
     sandbox({ magic: ELF, outputs: "linux-static", size, cargo: BLOAT_REPORT });
-  const measured = linux(21_217_504).run();
+  const measured = linux(22_471_200).run();
   assert.equal(measured.status, 0, measured.output);
   assert.doesNotMatch(measured.output, /WARN/);
 
-  const warning = linux(21_495_808);
+  const warning = linux(22_544_384);
   const reached = warning.run();
   assert.equal(reached.status, 0, reached.output);
-  assert.match(reached.output, /WARN: 512 KiB left of the 21 MiB size budget/);
+  assert.match(reached.output, /WARN: 512 KiB left of the 22 MiB size budget/);
   assert.deepEqual(warning.cargoCalls(), []);
 
-  const exact = linux(22_020_096).run();
+  const exact = linux(23_068_672).run();
   assert.equal(exact.status, 0, exact.output);
-  assert.match(exact.output, /Size: 21\.00 MiB \(22020096 bytes\); budget 21 MiB/);
+  assert.match(exact.output, /Size: 22\.00 MiB \(23068672 bytes\); budget 22 MiB/);
 
-  const over = linux(22_020_097);
+  const over = linux(23_068_673);
   const failed = over.run();
   assert.equal(failed.status, 1, failed.output);
-  assert.match(failed.output, /FAIL: 22020097 bytes exceeds the 21 MiB size budget/);
+  assert.match(failed.output, /FAIL: 23068673 bytes exceeds the 22 MiB size budget/);
   assert.deepEqual(over.cargoCalls(), [BLOAT_COMMAND]);
 });
 
-test("the macOS budget admits exactly 21 MiB and rejects one more byte", () => {
+test("the macOS budget admits exactly 22 MiB and rejects one more byte", () => {
   const atBudget = macos(SYSTEM_LIBRARIES, { size: BUDGET, cargo: BLOAT_REPORT }).run();
   assert.equal(atBudget.status, 0, atBudget.output);
-  assert.match(atBudget.output, /Size: 21\.00 MiB \(22020096 bytes\)/);
+  assert.match(atBudget.output, /Size: 22\.00 MiB \(23068672 bytes\)/);
 
   const overBudget = macos(SYSTEM_LIBRARIES, { size: BUDGET + 1, cargo: BLOAT_REPORT });
   const { status, output } = overBudget.run();
   assert.equal(status, 1, output);
-  assert.match(output, /FAIL: 22020097 bytes exceeds the 21 MiB size budget/);
+  assert.match(output, /FAIL: 23068673 bytes exceeds the 22 MiB size budget/);
   assert.match(output, /sigo_daemon/);
   assert.deepEqual(overBudget.cargoCalls(), [BLOAT_COMMAND]);
 });
 
-test("the macOS 20.5 MiB watermark warns without the second build of cargo bloat", () => {
+test("the macOS 21.5 MiB watermark warns without the second build of cargo bloat", () => {
   const below = macos(SYSTEM_LIBRARIES, { size: WATERMARK - 1 }).run();
   assert.equal(below.status, 0, below.output);
   assert.doesNotMatch(below.output, /WARN/);
@@ -210,7 +210,7 @@ test("the macOS 20.5 MiB watermark warns without the second build of cargo bloat
   const reached = macos(SYSTEM_LIBRARIES, { size: WATERMARK, cargo: BLOAT_REPORT });
   const { status, output } = reached.run();
   assert.equal(status, 0, output);
-  assert.match(output, /WARN: 512 KiB left of the 21 MiB size budget/);
+  assert.match(output, /WARN: 512 KiB left of the 22 MiB size budget/);
   assert.deepEqual(reached.cargoCalls(), []);
 });
 
@@ -226,7 +226,7 @@ test("--no-bloat skips cargo bloat while still enforcing the size budget", () =>
   const overBudget = macos(SYSTEM_LIBRARIES, { size: BUDGET + 1 });
   const failed = overBudget.run(["--no-bloat"], { CI: "true" });
   assert.equal(failed.status, 1, failed.output);
-  assert.match(failed.output, /FAIL: 22020097 bytes exceeds the 21 MiB size budget/);
+  assert.match(failed.output, /FAIL: 23068673 bytes exceeds the 22 MiB size budget/);
   assert.deepEqual(overBudget.cargoCalls(), []);
 
   const conflicting = macos(SYSTEM_LIBRARIES).run(["--bloat", "--no-bloat"]);

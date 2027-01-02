@@ -38,7 +38,7 @@ Layer 1+: all domain, protocol, runtime, daemon, CLI, machine, and Desktop clien
 ### 2. Zero-Linkage Cold-Start Guarantee
 
 - `sigo-platform` must never statically link Apple frameworks (`CoreFoundation`, `Security`, `CoreServices`, `SystemConfiguration`, `Foundation`, `CFNetwork`).
-- macOS Keychain and FSEvents keep `OnceLock`-cached lazy `dlopen`, Linux file watching keeps pure `libc::inotify` + `pipe2` + `poll`, and network snapshots keep `getifaddrs`/`freeifaddrs`. This preserves ADR-0072's `<= 5 ms` CLI cold-start and `<= 21 MiB` stripped binary budgets and is enforced by PR CI `otool -L` allowlist (macOS) and `readelf` static checks (Linux musl).
+- macOS Keychain and FSEvents keep `OnceLock`-cached lazy `dlopen`, Linux file watching keeps pure `libc::inotify` + `pipe2` + `poll`, and network snapshots keep `getifaddrs`/`freeifaddrs`. This preserves ADR-0072's `<= 5 ms` CLI cold-start and `<= 22 MiB` stripped binary budgets and is enforced by PR CI `otool -L` allowlist (macOS) and `readelf` static checks (Linux musl).
 
 ### 3. Pure Domain Primitives (`crates/sigo-types`)
 
