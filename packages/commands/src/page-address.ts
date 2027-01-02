@@ -35,30 +35,32 @@ export type Page = Common &
     | (Computer & { kind: "connector"; connectionId: string })
   );
 
-const id = z
+const text = z
   .string()
   .min(1)
   .refine((value) => !/[\p{Cc}\p{Cs}]/u.test(value));
+const id = text.refine((value) => value !== "." && value !== "..");
 const address = z
   .string()
   .min(2)
   .max(63)
-  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/i);
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/i)
+  .refine((value) => !pageRouteRoots.some((root) => value.toLowerCase() === root));
 const botId = id.refine((value) => value !== "new");
-const common = { service: id.optional(), settings: id.optional() };
-const workspace = { ...common, address, workspaceSettings: id.optional() };
+const common = { service: text.optional(), settings: text.optional() };
+const workspace = { ...common, address, workspaceSettings: text.optional() };
 const computer = { ...common, environmentId: id };
 export const pageSchema: z.ZodType<Page> = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("home"), ...common }),
   z.strictObject({ kind: z.literal("workspaces"), ...common }),
   z.strictObject({ kind: z.literal("workspace"), ...workspace }),
-  z.strictObject({ kind: z.literal("task"), ...workspace, taskId: id, comment: id.optional() }),
+  z.strictObject({ kind: z.literal("task"), ...workspace, taskId: id, comment: text.optional() }),
   z.strictObject({
     kind: z.literal("tasks"),
     ...workspace,
-    view: id.optional(),
-    label: id.optional(),
-    status: id.optional(),
+    view: text.optional(),
+    label: text.optional(),
+    status: text.optional(),
   }),
   z.strictObject({ kind: z.literal("projects"), ...workspace }),
   z.strictObject({ kind: z.literal("project"), ...workspace, project: id }),
@@ -67,7 +69,7 @@ export const pageSchema: z.ZodType<Page> = z.discriminatedUnion("kind", [
     kind: z.literal("document"),
     ...workspace,
     document: id,
-    comment: id.optional(),
+    comment: text.optional(),
   }),
   z.strictObject({ kind: z.literal("sharedExplainers"), ...workspace }),
   z.strictObject({ kind: z.literal("sharedExplainer"), ...workspace, explainerId: id }),
@@ -79,7 +81,7 @@ export const pageSchema: z.ZodType<Page> = z.discriminatedUnion("kind", [
     ...computer,
     coreId: id,
     spaceId: id,
-    tab: id.optional(),
+    tab: text.optional(),
   }),
   z.strictObject({ kind: z.literal("terminal"), ...computer, coreId: id, terminalId: id }),
   z.strictObject({ kind: z.literal("bot"), ...computer, botId }),
@@ -186,7 +188,6 @@ function readPath(parts: string[]) {
     if (parts.length === 2) return { kind: "explainer", explainerId: section };
     return;
   }
-  if (pageRouteRoots.some((root) => address?.toLowerCase() === root)) return;
   if (parts.length === 1) return { kind: "workspace", address };
   if (parts.length === 2) {
     if (section === "tasks" || section === "projects" || section === "documents")
@@ -217,7 +218,8 @@ const queryKeys = new Set([
 export function parsePageAddress(input: string): Page | { kind: "unknown" } {
   const unknown = { kind: "unknown" } as const;
   const [path, search = "", extra] = input.split("?");
-  if (!path?.startsWith("/") || extra !== undefined || input.includes("#")) return unknown;
+  if (!path?.startsWith("/") || extra !== undefined || input.includes("#") || /\p{Cs}/u.test(input))
+    return unknown;
   let parts: string[];
   try {
     parts = path === "/" ? [] : path.slice(1).split("/").map(decodeURIComponent);
@@ -226,7 +228,6 @@ export function parsePageAddress(input: string): Page | { kind: "unknown" } {
   } catch {
     return unknown;
   }
-  if (parts.some((part) => part === "." || part === "..")) return unknown;
   const page = readPath(parts);
   if (!page) return unknown;
   const query = new URLSearchParams(search);

@@ -21,6 +21,23 @@ test.each(vectors.unknown)("rejects %s", (address) => {
   expect(parsePageAddress(address)).toEqual({ kind: "unknown" });
 });
 
+test("rejects page values whose paths would resolve to a different page", () => {
+  for (const page of [
+    { kind: "computer", environmentId: ".." },
+    { kind: "task", address: "edgex", taskId: "." },
+    { kind: "tasks", address: "computers" },
+    { kind: "workspace", address: "EXPLAINERS" },
+    { kind: "documents", address: "Workspaces" },
+  ]) {
+    expect(pageSchema.safeParse(page).success).toBe(false);
+  }
+});
+
+test("rejects unpaired UTF-16 surrogates before query decoding can replace them", () => {
+  expect(parsePageAddress("/?settings=\ud800")).toEqual({ kind: "unknown" });
+  expect(parsePageAddress("/?settings=\udc00")).toEqual({ kind: "unknown" });
+});
+
 test("omits the site's Service while keeping the other query values", () => {
   expect(
     buildPageAddress(
