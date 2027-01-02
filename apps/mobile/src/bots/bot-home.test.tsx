@@ -66,7 +66,7 @@ function open(props: Partial<BotHomeProps> = {}) {
     cards: [],
     onCorrect: vi.fn(),
     offline: false,
-    waitsFor: { kind: "computer" },
+    waitsFor: { kind: "computer" as const },
     onTell: vi.fn(),
     onShowInChat: vi.fn(),
     openTerminal: () => undefined,
