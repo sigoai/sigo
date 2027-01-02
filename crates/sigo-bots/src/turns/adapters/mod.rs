@@ -660,6 +660,7 @@ pub(crate) async fn invoke_coding_plan_cli(
             is_quota_exhausted: false,
             limit_is_of_model: false,
             resets_at: None,
+            target: None,
         });
     }
     let mut stopped = false;
@@ -819,6 +820,7 @@ impl CliOutput {
                 is_quota_exhausted,
                 limit_is_of_model: met_limit.is_of_model,
                 resets_at,
+                target: None,
             })
         };
         // Since its last turn the process can have died, and the owner can have signed in again.

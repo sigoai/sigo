@@ -9,7 +9,7 @@ use sigo_types::sync::MutexExt;
 
 use super::background::{Outcome, Stage};
 use super::{
-    BrainMessage, ProviderFailure, ResolvedBrainTarget, TurnContextError, TurnEngine, TurnRecord,
+    BrainMessage, ProviderFailure, TurnContextError, TurnEngine, TurnRecord,
     compaction_trigger_tokens, estimate_tokens, request_images,
 };
 use crate::turns::provider::PromptUsage;
@@ -134,7 +134,6 @@ impl TurnEngine {
     pub(super) async fn make_room(
         &self,
         turn: &TurnRecord,
-        target: &ResolvedBrainTarget,
         context: (&str, &[BrainMessage], u32),
         stop: impl Future<Output = ()> + Send,
     ) -> Result<bool, TurnContextError> {
@@ -162,8 +161,7 @@ impl TurnEngine {
             Stage::Ended(Outcome::InPlace(_)) => Ok(true),
             // While the message fits, its own request tells what it waits for.
             Stage::Ended(Outcome::Model(failure)) if room.is_full() => {
-                self.report_model_failure(&turn.bot_id, target, &failure)
-                    .await;
+                self.report_model_failure(&turn.bot_id, &failure).await;
                 Err(TurnContextError::Model(failure))
             }
             _ if room.is_full() => Err(TurnContextError::Full),

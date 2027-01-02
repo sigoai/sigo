@@ -491,8 +491,9 @@ impl TurnEngine {
                         .await;
                     return;
                 }
-                ProviderStepOutcome::Failed(failure) => {
-                    self.report_model_failure(&bot_id, target, &failure).await;
+                ProviderStepOutcome::Failed(mut failure) => {
+                    failure.target = Some(Box::new(target.clone()));
+                    self.report_model_failure(&bot_id, &failure).await;
                     let failure = self.name_full_context(conversation, failure).await;
                     self.finish_failed(
                         &bot_id,
@@ -634,12 +635,10 @@ impl TurnEngine {
     }
 
     /// Tells Model access what the provider said about the quota or the key.
-    async fn report_model_failure(
-        &self,
-        bot_id: &BotId,
-        target: &ResolvedBrainTarget,
-        failure: &ProviderFailure,
-    ) {
+    async fn report_model_failure(&self, bot_id: &BotId, failure: &ProviderFailure) {
+        let Some(target) = failure.target.as_deref() else {
+            return;
+        };
         match target {
             ResolvedBrainTarget::SubscriptionCli {
                 cli_kind, model_id, ..
@@ -725,12 +724,7 @@ impl TurnEngine {
         // invalidated.
         if let Some(stop) = stop
             && self
-                .make_room(
-                    turn,
-                    target,
-                    (&system_prompt.to_string(), &messages, epoch),
-                    stop,
-                )
+                .make_room(turn, (&system_prompt.to_string(), &messages, epoch), stop)
                 .await?
         {
             (system_prompt, messages, epoch) = self
@@ -1074,5 +1068,6 @@ fn local_failure(code: &str, summary: String) -> ProviderFailure {
         is_quota_exhausted: false,
         limit_is_of_model: false,
         resets_at: None,
+        target: None,
     }
 }

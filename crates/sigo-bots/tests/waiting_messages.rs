@@ -7,7 +7,7 @@ mod common;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -132,6 +132,8 @@ struct Access {
     plan: &'static str,
     executable: PathBuf,
     now: Mutex<ModelReadiness>,
+    /// The owner chose another model. What a turn still meets with the one before says nothing of it.
+    switched: AtomicBool,
     looks: AtomicUsize,
 }
 
@@ -176,6 +178,11 @@ impl ModelAccessPort for Access {
         _: &'a BotId,
     ) -> BoxFuture<'a, Result<ResolvedModelTarget, ModelTargetError>> {
         Box::pin(async {
+            let model = if self.switched.load(Ordering::SeqCst) {
+                "other"
+            } else {
+                "default"
+            };
             let adapter = match self.plan {
                 "codex" => "codex-app-server",
                 _ => "claude-agent-sdk",
@@ -184,7 +191,7 @@ impl ModelAccessPort for Access {
                 adapter: adapter.to_owned(),
                 cli_kind: self.plan.to_owned(),
                 executable_path: self.executable.to_string_lossy().into_owned(),
-                model_id: "default".parse().unwrap(),
+                model_id: model.parse().unwrap(),
                 effort: None,
                 sees_images: false,
             })
@@ -198,7 +205,9 @@ impl ModelAccessPort for Access {
         resets_at: Option<UnixMs>,
         _: Vec<BotId>,
     ) -> BoxFuture<'a, ()> {
-        self.set(limit(resets_at.map(|at| at.0)));
+        if !self.switched.load(Ordering::SeqCst) {
+            self.set(limit(resets_at.map(|at| at.0)));
+        }
         Box::pin(async {})
     }
     fn report_credential_runtime_failure<'a>(
@@ -290,6 +299,7 @@ impl Talk {
             plan,
             executable,
             now: Mutex::new(ready()),
+            switched: AtomicBool::new(false),
             looks: AtomicUsize::new(0),
         });
         let (connectors, clock) = (Arc::new(FakeConnectors::default()), clock());
@@ -1167,6 +1177,55 @@ async fn a_message_behind_an_answer_can_change_and_waits_with_it() {
     assert_eq!(prompt.matches("Second, but shorter").count(), 1, "{prompt}");
     assert!(!prompt.contains("Third"));
     a_moment().await;
+    assert_eq!(talk.prompts().len(), 2);
+}
+
+/// A turn ends with the model that it began with. When that one meets its limit, the new one goes on.
+#[tokio::test]
+async fn another_model_goes_on_with_a_turn_that_met_the_limit_of_the_one_before() {
+    let talk = Talk::new().await;
+    talk.next_run(&json!([{ "say": "Half" }, { "wait": "go" }, { "fail": "usage limit" }]));
+    talk.say("First").await;
+    talk.prompted(1).await;
+    talk.say("Second").await;
+    talk.access.switched.store(true, Ordering::SeqCst);
+    fs::write(talk.root.join("go"), "").unwrap();
+    talk.reads_at_last(&["> First", "Half", "> Second", "Done."])
+        .await;
+    assert_eq!(talk.cards().await, Vec::<Value>::new());
+    let prompt = talk.prompted(2).await;
+    assert!(
+        prompt.contains("Go on from there") && prompt.contains("Second"),
+        "{prompt}"
+    );
+    a_moment().await;
+    assert_eq!(talk.prompts().len(), 2);
+}
+
+/// `Try again` on the card of a failed answer, and the answer to a message that gets its room, come while
+/// the Bot is paused. Neither loses the message.
+#[tokio::test]
+async fn a_message_that_is_sent_again_waits_for_a_paused_bot() {
+    let talk = Talk::new().await;
+    talk.next_run(&json!([{ "fail": "The model broke" }]));
+    talk.say("Hello").await;
+    let card = eventually("the card", async || talk.cards().await.pop()).await;
+    talk.update("pause").await;
+    let answer = sigo_protocol::bots::v1::AnswerDecisionCardRequest {
+        bot_id: talk.bot.clone(),
+        card_id: card["id"].as_str().unwrap().to_owned(),
+        expected_version: 1,
+        answer_json: r#"{"decision":"retry"}"#.to_owned(),
+        device_label: "Test".to_owned(),
+    };
+    talk.state.turns.answer_decision(answer).await.unwrap();
+    talk.wait_is("the pause", |wait| {
+        wait.reason == "paused" && wait.messages.len() == 1
+    })
+    .await;
+    assert_eq!(talk.prompts().len(), 1);
+    talk.update("resume").await;
+    talk.reads_at_last(&["> Hello", "Done."]).await;
     assert_eq!(talk.prompts().len(), 2);
 }
 
