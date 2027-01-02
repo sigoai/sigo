@@ -1,6 +1,8 @@
 //! A Bot on the fake Claude Code or Codex of the test bench, spoken to through its RPC.
 #![allow(
     dead_code,
+    unused_imports,
+    unused_macros,
     reason = "shared by several test targets; each target uses a different subset"
 )]
 

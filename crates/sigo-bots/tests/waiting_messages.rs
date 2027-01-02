@@ -977,8 +977,16 @@ async fn an_old_message_asks_first_when_there_is_room_for_it() {
         talk.summary_does(3_999, &json!([{ "fail": "The model broke" }]))
             .await;
         breaks();
-        talk.prompted(4).await;
-        (breaks(), breaks());
+        let listed = ListBotConversationsRequest {
+            bot_id: talk.bot.clone(),
+        };
+        eventually("the failed summary", async || {
+            let listed = talk.state.list_bot_conversations(&listed).await.unwrap();
+            listed.conversations[0].summary_failed.then_some(())
+        })
+        .await;
+        breaks();
+        breaks();
         let old = talk.say("Third").await;
         let card = eventually("the card", async || talk.cards().await.pop()).await;
         assert_eq!(card["payload"]["cause"], "context_full");
@@ -1608,6 +1616,15 @@ async fn a_question_about_an_old_message_holds_up_no_summary() {
     let summary = json!([{ "say": "{\"summary\":\"They said First.\",\"constraints\":[]}" }]);
     talk.summary_does(2_500, &summary).await;
     assert!(!talk.prompted(3).await.contains("the build"));
+    let request = GetBotConversationRequest {
+        bot_id: talk.bot.clone(),
+        conversation_id: talk.bot.clone(),
+    };
+    eventually("the checkpoint", async || {
+        let read = talk.state.get_bot_conversation(&request).await.unwrap();
+        (read.compacted_through_seq > 0).then_some(())
+    })
+    .await;
     talk.say("Third").await;
     let prompt = talk.prompted(4).await;
     assert!(prompt.contains("They said First.") && !prompt.contains("the build"));

@@ -2,11 +2,12 @@ use super::state_machine::{CONTEXT_FULL, full_context_words};
 use super::store::FailureNotice;
 use super::{
     BOT_CONVERSATION_PROTOCOL_VERSION, BotDocument, BotSummary, BrainTargetError, CliCursorRecord,
-    DecisionCardView, FinishedCliSession, JUDGE_TURN_KIND, MAX_SUMMARY_CHARS, MAX_TAIL_LINE_CHARS,
-    ModelNotReady, MutexExt, ProviderFailure, ProviderStreamEvent, ResolvedBrainTarget,
-    ResolvedModelTarget, StartupRecoveryReport, StoreError, StreamEventEnvelope, TurnEngine, Value,
-    WAKE_TURN_KIND, bot_document_to_json, bot_item_to_json, bot_summary_to_json, clip_str, codes,
-    compute_cli_cursor_prefix_hash, model_readiness_to_json, request_images,
+    DecisionCardView, FailureCode, FinishedCliSession, JUDGE_TURN_KIND, MAX_SUMMARY_CHARS,
+    MAX_TAIL_LINE_CHARS, ModelNotReady, MutexExt, ProviderFailure, ProviderStreamEvent,
+    ResolvedBrainTarget, ResolvedModelTarget, StartupRecoveryReport, StoreError,
+    StreamEventEnvelope, TurnEngine, Value, WAKE_TURN_KIND, bot_document_to_json, bot_item_to_json,
+    bot_summary_to_json, clip_str, codes, compute_cli_cursor_prefix_hash, model_readiness_to_json,
+    request_images,
 };
 use crate::records::reply_text;
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
@@ -881,30 +882,30 @@ impl TurnEngine {
         }
         let is_kind = |kind| turn.as_ref().is_some_and(|turn| turn.kind == kind);
         let is_wake = is_kind(WAKE_TURN_KIND);
-        let full = failure.failure_code == CONTEXT_FULL;
+        let full = failure.failure_code == FailureCode::ContextFull;
         // A judgement that failed goes to the owner as a Request.
         let opens_card = !is_kind(JUDGE_TURN_KIND);
-        let failure_code = failure.failure_code.clone();
+        let failure_code = failure.failure_code;
         let notice = if is_kind("routine") {
             // Provider summaries may contain arbitrary HTTP response bodies. Keep push text local.
-            let (reason, next_step) = match failure.failure_code.as_str() {
-                "routine_connection" => (
+            let (reason, next_step) = match failure.failure_code {
+                FailureCode::RoutineConnection => (
                     failure.summary,
                     "Open Connectors to restore access, then choose Start now.",
                 ),
-                "invalid_key" => (
+                FailureCode::InvalidKey => (
                     "The provider rejected the Bot model key.".into(),
                     "Reconnect the Bot model in Settings, then choose Start now.",
                 ),
-                "out_of_credit" => (
+                FailureCode::OutOfCredit => (
                     "The Bot model is out of credit.".into(),
                     "Add credit or choose another Bot model, then choose Start now.",
                 ),
-                "limit_reached" => (
+                FailureCode::LimitReached => (
                     "The Bot model reached its usage limit.".into(),
                     "Wait for the model limit to reset, then choose Start now.",
                 ),
-                CONTEXT_FULL => (
+                FailureCode::ContextFull => (
                     "The older messages could not be summed up, so there was no room.".into(),
                     "Choose Start now.",
                 ),
@@ -942,7 +943,7 @@ impl TurnEngine {
                 "tried": [],
                 "cause": cause,
                 "turnId": turn_id,
-                "failureCode": failure.failure_code,
+                "failureCode": failure.failure_code.as_str(),
             });
             if let Some(obj) = p.as_object_mut() {
                 if let Some(item_id) = retry_item_id {
@@ -971,7 +972,7 @@ impl TurnEngine {
                 turn_id,
                 &activities,
                 duration_ms,
-                (notice, failure_code == super::adapters::UNEXPECTED_TOOL),
+                (notice, failure_code == FailureCode::UnexpectedTool),
                 finished_at,
             )
             .await

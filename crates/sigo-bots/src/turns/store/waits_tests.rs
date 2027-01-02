@@ -270,3 +270,33 @@ async fn a_message_that_is_taken_up_again_is_as_untrusted_as_before() {
     assert_eq!(turn.taint_source.as_deref(), Some("quoted_message"));
     bench.close().await;
 }
+
+/// Nobody works on a message whose words its owner changes, so the review of its Task does not wait for it.
+#[tokio::test]
+async fn a_message_about_a_task_holds_up_no_review_while_its_words_change() {
+    let bench = Bench::new().await;
+    let (bot, task): (_, sigo_types::id::TaskId) = (bench.bot.clone(), "task_1".parse().unwrap());
+    let (of_bot, of_task) = (bot.clone(), task.clone());
+    let opened = bench
+        .store
+        .sqlite()
+        .write_async(move |conn| super::open_task_tx(conn, &of_bot, &of_task, 1_000));
+    let conversation = opened.await.unwrap();
+    let through = async || bench.store.is_through_with(&bot, &task).await.unwrap();
+    for name in ["turn_runs", "turn_next"] {
+        bench
+            .send(bench.message(conversation.as_str(), name, false, 2_000))
+            .await;
+    }
+    bench.finish("turn_runs", 3_000).await;
+    assert!(!through().await);
+    let next = bench.store.messages_of(&turn("turn_next")).await.unwrap();
+    let items = vec![next[0].id.clone()];
+    let hold = WaitingChange::StartEdit { until: 99_000 };
+    let held = bench
+        .store
+        .change_waiting(&bot, &conversation, items, hold, 3_500);
+    assert!(held.await.unwrap().is_some());
+    assert!(through().await);
+    bench.close().await;
+}

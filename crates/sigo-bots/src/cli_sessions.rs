@@ -654,6 +654,9 @@ mod tests {
         assert!(bench.sessions.kept.take(&gone).is_none());
         // The fake wrote a file there when it opened the thread.
         assert!(fs::read_dir(&folder).unwrap().next().is_some());
-        assert!(files_below(&folder, 3, |_| true).await.is_empty());
+        assert_eq!(
+            files_below(&folder, 3, |_| true).await,
+            Vec::<PathBuf>::new()
+        );
     }
 }

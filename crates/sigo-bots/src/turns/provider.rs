@@ -22,6 +22,7 @@ use super::adapters::mcp_bridge::McpToolExecutor;
 use super::adapters::{invoke_coding_plan_cli, is_quota_text};
 use super::http_tools::{HttpApi, StreamedCalls, message_text};
 use super::joining::Joining;
+use super::state_machine::CONTEXT_FULL;
 
 /// Normalized transcript message passed to a model provider.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -98,10 +99,86 @@ pub(crate) struct ModelToolCall {
     pub arguments: Value,
 }
 
+/// Why a model gave no answer. Cards keep its name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FailureCode {
+    ModelError,
+    /// The Bot has no model that can be asked.
+    ModelAccess,
+    LimitReached,
+    AuthFailed,
+    InvalidKey,
+    OutOfCredit,
+    ProcessExit,
+    IdleTimeout,
+    FirstEventTimeout,
+    /// The model used a tool that it was not given.
+    UnexpectedTool,
+    /// The process that a session had from an earlier turn is gone, and nothing of this turn was done. The
+    /// caller gives the turn to a new session, so no person reads this.
+    SessionLost,
+    /// The context has no room for the message.
+    ContextFull,
+    RoutineConnection,
+}
+
+impl FailureCode {
+    const ALL: [Self; 13] = [
+        Self::ModelError,
+        Self::ModelAccess,
+        Self::LimitReached,
+        Self::AuthFailed,
+        Self::InvalidKey,
+        Self::OutOfCredit,
+        Self::ProcessExit,
+        Self::IdleTimeout,
+        Self::FirstEventTimeout,
+        Self::UnexpectedTool,
+        Self::SessionLost,
+        Self::ContextFull,
+        Self::RoutineConnection,
+    ];
+
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::ModelError => "model_error",
+            Self::ModelAccess => "model_access",
+            Self::LimitReached => "limit_reached",
+            Self::AuthFailed => "auth_failed",
+            Self::InvalidKey => "invalid_key",
+            Self::OutOfCredit => "out_of_credit",
+            Self::ProcessExit => "process_exit",
+            Self::IdleTimeout => "idle_timeout",
+            Self::FirstEventTimeout => "first_event_timeout",
+            Self::UnexpectedTool => "unexpected_tool",
+            Self::SessionLost => "session_lost",
+            Self::ContextFull => CONTEXT_FULL,
+            Self::RoutineConnection => "routine_connection",
+        }
+    }
+
+    pub(crate) fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|code| code.as_str() == name)
+    }
+
+    /// Whether no message can be answered until the limit ends or the owner does something about the plan
+    /// or the key.
+    pub(crate) const fn is_about_access(self) -> bool {
+        matches!(
+            self,
+            Self::ModelAccess
+                | Self::LimitReached
+                | Self::AuthFailed
+                | Self::InvalidKey
+                | Self::OutOfCredit
+        )
+    }
+}
+
 /// Structured failure report from a model invocation.
 #[derive(Debug, Clone)]
 pub(crate) struct ProviderFailure {
-    pub failure_code: String,
+    pub failure_code: FailureCode,
     pub summary: String,
     pub agent_name: Option<String>,
     pub agent_label: Option<String>,
@@ -373,7 +450,7 @@ async fn invoke_http_provider(
         Ok(client) => client,
         Err(err) => {
             return ProviderStepOutcome::Failed(ProviderFailure {
-                failure_code: "model_error".to_owned(),
+                failure_code: FailureCode::ModelError,
                 summary: format!("Model request failed: {err}"),
                 agent_name: Some(provider.to_owned()),
                 agent_label: None,
@@ -476,7 +553,7 @@ async fn invoke_http_provider(
                         break first;
                     }
                     return ProviderStepOutcome::Failed(ProviderFailure {
-                        failure_code: "model_error".to_owned(),
+                        failure_code: FailureCode::ModelError,
                         summary: format!("Model request to {url} failed: {err}"),
                         agent_name: Some(provider.to_owned()),
                         agent_label: None,
@@ -496,7 +573,7 @@ async fn invoke_http_provider(
                 break first;
             }
             return ProviderStepOutcome::Failed(ProviderFailure {
-                failure_code: "model_error".to_owned(),
+                failure_code: FailureCode::ModelError,
                 summary: format!("HTTP redirect ({status}) rejected for model endpoint."),
                 agent_name: Some(provider.to_owned()),
                 agent_label: None,
@@ -550,16 +627,16 @@ async fn invoke_http_provider(
         || lower_body.contains("authentication_error");
     let quota = !is_out_of_credit && (status.as_u16() == 429 || is_quota_text(&body_text));
     let failure_code = if is_invalid_key {
-        "invalid_key"
+        FailureCode::InvalidKey
     } else if is_out_of_credit {
-        "out_of_credit"
+        FailureCode::OutOfCredit
     } else if quota {
-        "limit_reached"
+        FailureCode::LimitReached
     } else {
-        "model_error"
+        FailureCode::ModelError
     };
     ProviderStepOutcome::Failed(ProviderFailure {
-        failure_code: failure_code.to_owned(),
+        failure_code,
         summary: format!(
             "Provider returned HTTP {}: {}",
             status.as_u16(),
@@ -583,7 +660,7 @@ const MAX_EVENT_BYTES: usize = 4 * 1024 * 1024;
 
 fn model_error(provider: &str, summary: &str) -> ProviderStepOutcome {
     ProviderStepOutcome::Failed(ProviderFailure {
-        failure_code: "model_error".to_owned(),
+        failure_code: FailureCode::ModelError,
         summary: summary.to_owned(),
         agent_name: Some(provider.to_owned()),
         agent_label: None,

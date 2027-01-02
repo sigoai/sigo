@@ -12,6 +12,7 @@ use super::mcp_bridge::{CliMcpBridge, MCP_SERVER_NAME};
 use super::prompt::{Prompt, PromptPart};
 use super::session::Launch;
 use super::{CliOutput, classify_error_code, is_default_model_placeholder};
+use crate::turns::provider::FailureCode;
 use crate::turns::provider::ProviderStreamEvent;
 
 pub(super) const MINIMUM_ISOLATED_VERSION: Option<[u32; 3]> = None;
@@ -410,7 +411,7 @@ impl CliOutput {
     }
 }
 
-fn failure(error: &Value) -> (&'static str, String, bool, Option<i64>) {
+fn failure(error: &Value) -> (FailureCode, String, bool, Option<i64>) {
     let message = error["message"].as_str().unwrap_or("Codex turn failed");
     let info = &error["codexErrorInfo"];
     // Inside an object, which has the kind as its only key.
@@ -423,14 +424,14 @@ fn failure(error: &Value) -> (&'static str, String, bool, Option<i64>) {
             | "projectSpendLimitExceeded"
             | "organizationSpendLimitExceeded"
             | "gatewaySpendLimitExceeded",
-        ) => ("limit_reached", true),
-        Some("unauthorized") => ("auth_failed", false),
-        None if status == Some(401) => ("auth_failed", false),
+        ) => (FailureCode::LimitReached, true),
+        Some("unauthorized") => (FailureCode::AuthFailed, false),
+        None if status == Some(401) => (FailureCode::AuthFailed, false),
         // Only without a kind do the words decide. A limit or a sign-out holds every conversation back,
         // and the other kinds are about this one or pass by themselves.
         Some("other") => classify_error_code(message),
         None if info.is_null() => classify_error_code(message),
-        _ => ("model_error", false),
+        _ => (FailureCode::ModelError, false),
     };
     (code, message.to_owned(), is_quota, None)
 }
@@ -629,28 +630,44 @@ mod tests {
     #[test]
     fn a_failure_says_what_the_owner_can_do() {
         for (info, message, code) in [
-            (json!("usageLimitExceeded"), "You are out.", "limit_reached"),
-            (json!("unauthorized"), "Sign in.", "auth_failed"),
-            (json!("other"), "401 Unauthorized", "auth_failed"),
-            (Value::Null, "Your usage limit", "limit_reached"),
+            (
+                json!("usageLimitExceeded"),
+                "You are out.",
+                FailureCode::LimitReached,
+            ),
+            (json!("unauthorized"), "Sign in.", FailureCode::AuthFailed),
+            (json!("other"), "401 Unauthorized", FailureCode::AuthFailed),
+            (Value::Null, "Your usage limit", FailureCode::LimitReached),
             (
                 json!("organizationSpendLimitExceeded"),
                 "No.",
-                "limit_reached",
+                FailureCode::LimitReached,
             ),
             (
                 json!({ "responseStreamConnectionFailed": { "httpStatusCode": 401 } }),
                 "No way.",
-                "auth_failed",
+                FailureCode::AuthFailed,
             ),
             // These hold no other conversation back, whatever their words are.
-            (json!("rateLimitExceeded"), "usage limit", "model_error"),
-            (json!("serverOverloaded"), "usage limit", "model_error"),
-            (json!("modelNotFound"), "unauthorized", "model_error"),
+            (
+                json!("rateLimitExceeded"),
+                "usage limit",
+                FailureCode::ModelError,
+            ),
+            (
+                json!("serverOverloaded"),
+                "usage limit",
+                FailureCode::ModelError,
+            ),
+            (
+                json!("modelNotFound"),
+                "unauthorized",
+                FailureCode::ModelError,
+            ),
             (
                 json!({ "httpConnectionFailed": {} }),
                 "No way.",
-                "model_error",
+                FailureCode::ModelError,
             ),
         ] {
             let mut output = CliOutput::default();
@@ -658,7 +675,7 @@ mod tests {
             ends(&mut output, "failed", &error);
             let (found, said, is_quota, _) = output.terminal_error.unwrap();
             assert_eq!((found, said.as_str()), (code, message));
-            assert_eq!(is_quota, code == "limit_reached");
+            assert_eq!(is_quota, code == FailureCode::LimitReached);
         }
     }
 }
