@@ -70,9 +70,11 @@ test("two offline members converge label creation, merge, deletion, and assignme
     ]) {
       await mutate("tasks.create", { id, title });
     }
+    // The Service withholds a Workspace while its members change, so the Guest joins before a page loads.
+    const guestAccount = await fixture.addGuest();
     const owner = await fixture.openOwner();
     const member = await fixture.openMember();
-    const guest = await fixture.openGuest();
+    const guest = await fixture.openGuest(guestAccount);
     const replicas = [owner, member, guest];
     for (const page of replicas) {
       await page.getByRole("tab", { name: "Tasks", exact: true }).click();

@@ -73,7 +73,7 @@ test("reads and reviews a Task with native keys and an input method @desktop-nat
 
     await client.webviewOpenTab({
       tabId: "task",
-      route: `/?workspaces=${workspace.id}&task=PAY-2`,
+      route: `/${workspace.address}/tasks/PAY-2`,
       title: "PAY-2",
     });
     const read = (expression: string) => client.webviewEval(expression);

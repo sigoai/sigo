@@ -6,6 +6,7 @@ import { startService } from "../../apps/server/test/service.ts";
 import { seedWorkspaces, addWorkspaceMember } from "../../apps/server/test/workspaces.ts";
 import { signInAs } from "./account-fixture.ts";
 import { startAccountWebHost } from "./account-web-host.ts";
+import { pageUrl } from "./page-url.ts";
 import { relayPort } from "./relay-port.ts";
 
 test.use({ deviceScaleFactor: 2 });
@@ -49,12 +50,11 @@ test("A paused Member can verify with Lark and return to the same Workspace", as
       });
     });
     await page.goto(
-      webOrigin +
-        "/?service=" +
-        encodeURIComponent(service.origin.origin) +
-        "&workspaces=" +
-        id +
-        "&workspaceSettings=general",
+      pageUrl(webOrigin, service, {
+        kind: "tasks",
+        address: "payments",
+        workspaceSettings: "general",
+      }),
     );
     const dialog = page.getByRole("dialog", { name: "Workspace settings: Payments" });
     await dialog.getByRole("link", { name: "Lark" }).click();
@@ -78,8 +78,7 @@ test("A paused Member can verify with Lark and return to the same Workspace", as
     await expect(dialog.getByText("Lark verification is on")).toBeVisible();
     const colleague = await context.newPage();
     await signInAs(colleague, service, member.sessionToken);
-    const url =
-      webOrigin + "/?service=" + encodeURIComponent(service.origin.origin) + "&workspaces=" + id;
+    const url = pageUrl(webOrigin, service, { kind: "tasks", address: "payments" });
     await colleague.goto(url);
     await expect(colleague.getByText("Verify with Acme in Lark", { exact: false })).toBeVisible();
     const worker = await service.miniflare.getWorker();
@@ -96,9 +95,18 @@ test("A paused Member can verify with Lark and return to the same Workspace", as
     const otherDevice = await device.newPage();
     await signInAs(otherDevice, service, member.sessionToken);
     await otherDevice.clock.install();
-    await otherDevice.goto(home + "&workspaces=open");
+    await otherDevice.goto(pageUrl(home, service, { kind: "workspaces" }));
     await expect(otherDevice.getByText(paused)).toBeVisible();
     await otherDevice.getByRole("button", { name: "Skip", exact: true }).click();
+    // Someone who cannot verify can still make a Workspace of their own.
+    await otherDevice
+      .locator('[data-slot="workspace-top-bar"]')
+      .getByRole("button")
+      .first()
+      .click();
+    await otherDevice.getByRole("menuitem", { name: "New Workspace…" }).click();
+    await expect(otherDevice.getByRole("dialog", { name: "New Workspace" })).toBeVisible();
+    await otherDevice.keyboard.press("Escape");
 
     await colleague.bringToFront();
     // A fixture session has no provider until the Member links Lark.

@@ -3,7 +3,6 @@ import {
   classifyTaskDueDate,
   shouldShowDueDateInRow,
   TASK_PRIORITY_LABELS,
-  type SubTaskProgress,
   type TaskMatch,
   type TaskPriority,
   type TaskRow,
@@ -38,7 +37,7 @@ import {
 } from "./task-pickers.tsx";
 import { TaskProjectChip } from "./task-project-picker.tsx";
 import { TaskRowNumber } from "./task-row-number.tsx";
-import { TaskRowText } from "./task-row-text.tsx";
+import { TaskRowText, type TaskRowHierarchy } from "./task-row-text.tsx";
 import { TaskSelectionCheckbox } from "./task-selection-checkbox.tsx";
 import { TaskWaitingMark, waitingLabel } from "./task-waiting.tsx";
 import { TaskWorkSummary } from "./task-work-summary.tsx";
@@ -52,15 +51,10 @@ const GLYPH_BUTTON =
 export interface TaskListRowProps {
   readonly task: TaskRow;
   readonly workspaceKey: string;
+  readonly href?: string | undefined;
   /** See `widestTaskNumber`. */
   readonly widestNumber: string;
-  readonly hierarchy?: {
-    readonly depth: number;
-    readonly parent?: Pick<TaskRow, "title" | "identifier"> | undefined;
-    readonly expanded?: boolean | undefined;
-    readonly onToggle: () => void;
-    readonly progress: SubTaskProgress | undefined;
-  };
+  readonly hierarchy?: TaskRowHierarchy;
   readonly status: TaskStatusRow | undefined;
   /** The Tasks that hold this one now. */
   readonly waitingOn?: readonly TaskRow[] | undefined;
@@ -106,6 +100,7 @@ export interface TaskListRowProps {
 export function TaskListRow({
   task,
   workspaceKey,
+  href,
   widestNumber,
   hierarchy,
   status,
@@ -281,10 +276,11 @@ export function TaskListRow({
         aria-description={onMoveKeyDown ? "Press Space to move." : undefined}
         onKeyDown={onMoveKeyDown}
         onBlur={onMoveBlur}
-        href={`#${encodeURIComponent(task.identifier ?? task.id)}`}
+        href={href}
         aria-label={rowAriaLabel}
         onFocus={onSelectRow}
         onClick={(event) => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
           event.preventDefault();
           onSelectRow();
           onOpenTask();

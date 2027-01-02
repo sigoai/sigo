@@ -2,7 +2,7 @@ import { terminalPaneNodes, type LayoutSnapshot } from "@sigo/layout/contract";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { z } from "zod";
 
-import { computerLink } from "./computer-links.ts";
+import { spaceLink } from "./computer-links.ts";
 
 // Where a terminal is shown. The address of a page names a tab; which pane of it has the focus is in
 // the history state, so a reload and the back button show the same terminal of a split.
@@ -73,7 +73,7 @@ export function terminalPlaceLink(
   if (place) {
     const { space, layoutTab, pane } = place;
     return {
-      ...computerLink(environmentId, { core: coreId, space, layoutTab }),
+      ...spaceLink(environmentId, coreId, space, layoutTab),
       state: { focusedPane: pane, restored },
       replace: true,
     };
@@ -83,7 +83,7 @@ export function terminalPlaceLink(
   const under = spaces.find(({ id }) => id === last) ?? spaces[0];
   if (!under) return undefined;
   return {
-    ...computerLink(environmentId, { core: coreId, space: under.id }),
+    ...spaceLink(environmentId, coreId, under.id),
     state: { peekedTerminal: terminalId, restored },
     replace: true,
   };

@@ -57,16 +57,21 @@ export function useTaskCommentActions(
     const href = pageHrefOr("https://sigo.sh/");
     let url: string;
     if (subject.kind === "document") {
-      url = buildWorkspaceResourceShareUrl(href, workspace.id, subject, {
+      url = buildWorkspaceResourceShareUrl(href, workspace.address, subject, {
         documentComment: commentId,
         serviceOrigin,
       });
     } else {
       if (task.number == null) return;
-      url = buildTaskShareUrl(href, workspace.id, formatTaskIdentifier(workspaceKey, task.number), {
-        commentId,
-        serviceOrigin,
-      });
+      url = buildTaskShareUrl(
+        href,
+        workspace.address,
+        formatTaskIdentifier(workspaceKey, task.number),
+        {
+          commentId,
+          serviceOrigin,
+        },
+      );
     }
     const copied = await copyTextToClipboard(url).catch(() => false);
     showInfoToast(copied ? "Copied link to the comment" : "Could not copy the link");

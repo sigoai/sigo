@@ -23,7 +23,7 @@ use crate::projects::{DELETE_OUTCOME_MUTATION, WorkspaceProject};
 use crate::relations::{TaskRelationEntry, TaskRelationRow, optimistic_relations};
 use crate::store::WorkspaceReplicaStore;
 use crate::task_graph::TaskGraph;
-use crate::task_list::TaskTable;
+use crate::task_list::{TaskListing, TaskTable};
 use crate::types::{
     CHANGE_TASK_RELATIONS_MUTATION, CREATE_MANY_TASKS_MUTATION, CREATE_TASK_MUTATION,
     MOVE_TASK_MUTATION, TASKS_COLLECTION, TaskRow, TaskStatusRow, UPDATE_TASK_MUTATION,
@@ -187,10 +187,15 @@ impl WorkspaceReplicaStore {
                     labels: read_task_labels(conn, &scope_id, &workspace_id)?,
                     statuses,
                 };
-                let (tasks, relations) = table.list(&filters, &account_id);
+                let TaskListing {
+                    tasks,
+                    description_count,
+                    relations,
+                } = table.list(&filters, &account_id);
                 Ok(Ok(TaskListSnapshot {
                     workspace,
                     tasks,
+                    description_count,
                     relations,
                     statuses: table.statuses,
                     labels: table.labels,

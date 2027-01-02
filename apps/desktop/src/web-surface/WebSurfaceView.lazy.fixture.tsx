@@ -55,12 +55,12 @@ mount(() => (
               ...cur,
               presentation: { kind: "page" },
               activeTabId: "tab-workspaces",
-              activeRoute: "/?workspaces=ws-1",
+              activeRoute: "/sigo-team/tasks",
               activeTitle: "Workspaces",
               openTabs: [
                 {
                   tabId: "tab-workspaces",
-                  route: "/?workspaces=ws-1",
+                  route: "/sigo-team/tasks",
                   title: "Workspaces",
                   active: true,
                   rightPanel: { kind: "none" },

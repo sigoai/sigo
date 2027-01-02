@@ -72,7 +72,8 @@ async function openWork(browser: Browser): Promise<Page> {
 async function open(page: Page, address: string) {
   const { pathname, searchParams } = new URL(page.url());
   const service = new URLSearchParams({ service: searchParams.get("service") ?? "" });
-  const path = `${pathname}/terminals/${searchParams.get("core")}/${address}?${service}`;
+  const [computer, space] = pathname.split("/spaces/");
+  const path = `${computer}/terminals/${space?.split("/")[0]}/${address}?${service}`;
   await page.evaluate((to) => {
     window.history.pushState({}, "", to);
     window.dispatchEvent(new PopStateEvent("popstate"));

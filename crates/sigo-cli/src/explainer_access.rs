@@ -8,7 +8,8 @@ use sigo_daemon_client::LocalClientError;
 use sigo_protocol::conversations::v1::{
     NativeExplainerAction, NativeExplainerServiceExecuteRequest,
 };
-use url::Url;
+use sigo_types::page_address::{Page, parse_page_address};
+use url::{Position, Url};
 use uuid::Uuid;
 
 use crate::account::resolve_account;
@@ -16,7 +17,7 @@ use crate::codes::{ErrorCode, ExitCode};
 use crate::failure::{FailureContext, local_client_failure};
 use crate::local_state::cli_state_dir;
 use crate::output::{CliError, OutputWriter};
-use crate::workspace::resolve_service_web_origin;
+use crate::workspace::{resolve_service_web_origin, web_page_url};
 
 const TIMEOUT: Duration = Duration::from_secs(45);
 
@@ -36,14 +37,12 @@ pub(crate) async fn run(
                 .as_ref()
                 .is_some_and(|value| Uuid::parse_str(value).is_err())
         {
-            resolve_service_web_origin(&account.service)
-                .await
-                .and_then(|origin| Url::parse(&origin).ok())
+            resolve_service_web_origin(&account.service).await
         } else {
             None
         };
         let id = reference
-            .map(|reference| explainer_id(reference, web.as_ref(), account.service.as_str()))
+            .map(|reference| explainer_id(reference, web.as_deref(), account.service.as_str()))
             .transpose()?;
         let client = CliDaemonClient::connect(&state_dir, TIMEOUT)
             .await
@@ -126,7 +125,7 @@ async fn call(
 
 fn explainer_id(
     reference: &str,
-    web: Option<&Url>,
+    web: Option<&str>,
     service: &str,
 ) -> Result<ExplainerId, CliError> {
     let invalid = || {
@@ -140,23 +139,15 @@ fn explainer_id(
         return id.to_string().parse().map_err(|_| invalid());
     }
     if let Ok(url) = Url::parse(reference)
-        && web.is_some_and(|web| web.origin() == url.origin())
+        && web.is_some_and(|web| web == url.origin().ascii_serialization())
         && url.username().is_empty()
         && url.password().is_none()
-        && url.path() == "/"
+        && let Ok(link) = parse_page_address(&url[Position::BeforePath..Position::AfterQuery])
+        && link.service.is_none_or(|named| named == service)
+        && let Page::Explainer { explainer_id } = link.page
+        && let Ok(id) = Uuid::parse_str(&explainer_id)
     {
-        let origin_matches = url
-            .query_pairs()
-            .filter(|(name, _)| name == "service")
-            .all(|(_, value)| value == service);
-        let mut explainers = url.query_pairs().filter(|(name, _)| name == "explainers");
-        if origin_matches
-            && let Some((_, id)) = explainers.next()
-            && explainers.next().is_none()
-            && let Ok(id) = Uuid::parse_str(&id)
-        {
-            return id.to_string().parse().map_err(|_| invalid());
-        }
+        return id.to_string().parse().map_err(|_| invalid());
     }
     Err(invalid())
 }
@@ -164,7 +155,7 @@ fn explainer_id(
 fn write_result(
     action: NativeExplainerAction,
     value: &Value,
-    web: Option<Url>,
+    web: Option<String>,
     service: &str,
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
@@ -176,19 +167,28 @@ fn write_result(
         }
         NativeExplainerAction::Delete => ("explainer_delete", "Explainer deleted.".to_owned()),
         NativeExplainerAction::Public => {
-            let mut url = web.ok_or_else(|| {
+            let web = web.ok_or_else(|| {
                 CliError::new(
                     ErrorCode::Failed,
                     "No Account Web origin is configured for this Service.",
                     "Open Explainers in Sigo and review the public link.",
                 )
             })?;
-            url.set_path("/");
-            url.query_pairs_mut()
-                .clear()
-                .append_pair("explainers", value["id"].as_str().unwrap_or_default())
-                .append_pair("service", service);
-            output.result(&json!({ "type": "explainer_public_review", "url": url.as_str(), "explainer": value }), url.as_str());
+            let explainer_id = value["id"]
+                .as_str()
+                .and_then(|id| id.parse().ok())
+                .ok_or_else(|| {
+                    CliError::new(
+                        ErrorCode::Failed,
+                        "Invalid Explainer response.",
+                        "Check the Computer service and try again.",
+                    )
+                })?;
+            let url = web_page_url(&web, service, Page::Explainer { explainer_id });
+            output.result(
+                &json!({ "type": "explainer_public_review", "url": url, "explainer": value }),
+                &url,
+            );
             return Ok(());
         }
         NativeExplainerAction::Unspecified => return Ok(()),
@@ -243,7 +243,6 @@ fn cli_error(error: LocalClientError) -> CliError {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
-    use url::Url;
 
     use super::{explainer_id, view_text};
 
@@ -287,26 +286,31 @@ mod tests {
     #[test]
     fn explainer_id_accepts_uuid_or_matching_private_service_link() {
         let id = "11111111-1111-4111-8111-111111111111";
-        let web = Url::parse("https://app.sigo.sh").expect("web url");
+        let web = "https://sigo.sh";
         let service = "https://api.sigo.sh";
         assert_eq!(
-            explainer_id(id, Some(&web), service)
-                .expect("uuid")
-                .as_str(),
+            explainer_id(id, Some(web), service).expect("uuid").as_str(),
             id
         );
-        let link =
-            format!("https://app.sigo.sh/?explainers={id}&service=https%3A%2F%2Fapi.sigo.sh");
-        assert_eq!(
-            explainer_id(&link, Some(&web), service)
-                .expect("private link")
-                .as_str(),
-            id
-        );
-        let wrong_service =
-            format!("https://app.sigo.sh/?explainers={id}&service=https%3A%2F%2Fevil.example");
-        assert!(explainer_id(&wrong_service, Some(&web), service).is_err());
-        let wrong_origin = format!("https://evil.example/?explainers={id}");
-        assert!(explainer_id(&wrong_origin, Some(&web), service).is_err());
+        for link in [
+            format!("https://sigo.sh/explainers/{id}"),
+            format!("https://sigo.sh/explainers/{id}#notes"),
+            format!("https://sigo.sh/explainers/{id}?service=https%3A%2F%2Fapi.sigo.sh"),
+        ] {
+            assert_eq!(
+                explainer_id(&link, Some(web), service)
+                    .expect("private link")
+                    .as_str(),
+                id
+            );
+        }
+        for link in [
+            format!("https://sigo.sh/explainers/{id}?service=https%3A%2F%2Fevil.example"),
+            format!("https://evil.example/explainers/{id}"),
+            format!("https://sigo.sh/edgex/explainers/{id}"),
+            "https://sigo.sh/explainers".to_owned(),
+        ] {
+            assert!(explainer_id(&link, Some(web), service).is_err(), "{link}");
+        }
     }
 }

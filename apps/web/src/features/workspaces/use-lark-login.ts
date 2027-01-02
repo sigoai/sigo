@@ -1,11 +1,10 @@
-import { workspaceAddressFrom } from "@sigo/workspaces/contract";
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import { readAccountBearerToken } from "../account/account-api.ts";
 import { saveReturnPath } from "../account/account-session.ts";
 import { useLastLarkAddress } from "../account/lark-address.ts";
-import { larkLink } from "../account/lark-link.ts";
+import { larkLink, readLarkUrl } from "../account/lark-link.ts";
 import {
   clearLark,
   decideLark,
@@ -46,7 +45,7 @@ export interface OpenedLarkLink {
 export interface LarkLoginTarget {
   service: URL;
   link?: OpenedLarkLink | undefined;
-  /** The name in a sign-in link that leads nowhere. The corrected name opens as a link again. */
+  /** A sign-in link that leads nowhere. The corrected URL opens as a link again. */
   unknownLink?: string | undefined;
   /** Why the sign-in page could not go to Lark by itself. */
   failed?: LarkPageProblem | undefined;
@@ -57,9 +56,9 @@ export interface LarkLoginTarget {
 
 type Action = "start" | "create" | "switch" | "existing" | "link";
 
-/** What was typed as an address. A name no Workspace can have fails like one that nobody uses. */
-function addressOrThrow(name: string): string {
-  const address = workspaceAddressFrom(name);
+/** Only look up an exact Workspace address, including a former one. */
+function addressOrThrow(service: URL, input: string): string {
+  const address = readLarkUrl(service, input);
   if (!address) throw new LarkProblem("unavailable");
   return address;
 }
@@ -69,7 +68,7 @@ async function openLark(
   typed: string,
 ) {
   if (token) return startLark(service, token, path);
-  const address = addressOrThrow(link?.address ?? typed);
+  const address = addressOrThrow(service, link?.address ?? typed);
   if (unknownLink !== undefined) {
     // Opening the corrected link keeps the Account of someone who is signed in.
     if (!(await findLark(service, address)).available) throw new LarkProblem("unavailable");
@@ -100,7 +99,7 @@ export function useLarkLogin(target: LarkLoginTarget) {
     mutationFn: async ({ action, other = "" }: { action: Action; other?: string }) => {
       saveReturnPath(service, path);
       if (action === "existing") {
-        leaveApp(await linkWithExistingLark(service, addressOrThrow(other)));
+        leaveApp(await linkWithExistingLark(service, addressOrThrow(service, other)));
         return;
       }
       if (action === "start") {

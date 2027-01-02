@@ -3,7 +3,7 @@
 use crate::AccountPlace;
 use serde::Deserialize;
 use sigo_environment_client::DesktopRelay;
-use sigo_types::id::{CoreId, EnvironmentId, PaneId, SpaceId, TerminalId};
+use sigo_types::id::{CoreId, EnvironmentId, PaneId, SpaceId, TabId, TerminalId};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -65,6 +65,8 @@ pub struct OpenComputerTerminalRequest {
     pub core_id: Option<CoreId>,
     #[serde(default)]
     pub space_id: Option<SpaceId>,
+    #[serde(default)]
+    pub tab_id: Option<TabId>,
     #[serde(default)]
     pub terminal_id: Option<TerminalId>,
     #[serde(default)]

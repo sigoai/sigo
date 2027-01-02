@@ -1,5 +1,5 @@
 import type { TerminalDirectory } from "@sigo/terminals/contract";
-import { Link, useSearch } from "@tanstack/react-router";
+import { Link, useParams } from "@tanstack/react-router";
 import { lazy, Suspense } from "react";
 
 import { AgentMark } from "../../ui/index.ts";
@@ -11,6 +11,7 @@ import { findSpace, useComputerPlaces } from "../environment/use-computer-places
 import { useEnvironment } from "../environment/use-environment.ts";
 import { useRestoredFallback } from "../shell/restore-location.ts";
 import { spaceTerminals, type SpaceTerminal } from "../shell/sidebar/places.ts";
+import { useWorkbenchTitle } from "../workbench/use-workbench-title.ts";
 import { offlineFor } from "./offline-for.ts";
 import { useWorkbenchUpdate, WorkbenchNeedsUpdate } from "./workbench-update.tsx";
 
@@ -89,12 +90,12 @@ function listed(
 }
 
 /**
- * The Space that `?core=&space=` names, with its tabs, or else the computer with its running
+ * The Space that the path names, with its tabs, or else the computer with its running
  * terminals. A Space of a computer that this browser cannot reach is the list of what ran in it.
  */
 export function ComputerIndexView() {
   const { client, environmentId, service } = useEnvironmentContext();
-  const { core: coreId, space: spaceId } = useSearch({ strict: false });
+  const { coreId, spaceId } = useParams({ strict: false });
   const { environment } = useEnvironment("terminals");
   const directory = environment.data?.kind === "directory" ? environment.data.directory : undefined;
   const offline = environment.isError || environment.offlineSnapshotAt !== undefined;
@@ -116,6 +117,8 @@ export function ComputerIndexView() {
   else if (live && (coreGone || layoutRead)) target = "gone";
   useRestoredFallback(target);
   const name = computer?.name || directory?.name || "Computer";
+  // A Space names itself.
+  useWorkbenchTitle(wanted ? undefined : name);
   const update = useWorkbenchUpdate(client, live);
   if (update)
     return <WorkbenchNeedsUpdate client={client} computer={name} canUpdate={update.canUpdate} />;

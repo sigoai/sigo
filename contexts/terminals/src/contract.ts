@@ -332,49 +332,6 @@ export const terminalControlEventSchema: z.ZodObject<{
 });
 export type TerminalControlEvent = z.infer<typeof terminalControlEventSchema>;
 
-export function terminalHref(reference: TerminalReference): string {
-  const query = new URLSearchParams({
-    environment: reference.environmentId,
-    core: reference.coreId,
-    terminal: reference.terminalId,
-  });
-  return `/?${query.toString()}`;
-}
-
-export function readTerminalLink(search: string):
-  | {
-      readonly kind: "directory";
-      readonly reference?: never;
-    }
-  | {
-      readonly kind: "terminal";
-      readonly reference: {
-        environmentId: string;
-        coreId: string;
-        terminalId: string;
-      };
-    }
-  | {
-      readonly kind: "invalid";
-      readonly reference?: never;
-    } {
-  const query = new URLSearchParams(search);
-  const environment = query.getAll("environment");
-  const core = query.getAll("core");
-  const terminal = query.getAll("terminal");
-  if (!environment.length && !core.length && !terminal.length)
-    return { kind: "directory" } as const;
-
-  const parsed = terminalReferenceSchema.safeParse({
-    environmentId: environment.length === 1 ? environment[0] : undefined,
-    coreId: core.length === 1 ? core[0] : undefined,
-    terminalId: terminal.length === 1 ? terminal[0] : undefined,
-  });
-  return parsed.success
-    ? ({ kind: "terminal", reference: parsed.data } as const)
-    : ({ kind: "invalid" } as const);
-}
-
 export * from "./image-paste-contract.ts";
 
 export * from "./file-upload-contract.ts";

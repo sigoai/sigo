@@ -66,7 +66,7 @@ export interface WorkspaceStatusSettingsRowModel {
   readonly status: TaskStatusRow;
   readonly statuses: readonly TaskStatusRow[];
   readonly count: number;
-  readonly workspaceId: string;
+  readonly address: string;
   readonly rolesText: string;
 }
 
@@ -101,7 +101,7 @@ export function WorkspaceStatusSettingsRow({
   readonly actions: WorkspaceStatusSettingsRowActions;
   readonly deletePicker?: ReactNode | undefined;
 }) {
-  const { status, statuses, count, workspaceId, rolesText } = model;
+  const { status, statuses, count, address, rolesText } = model;
   const {
     colorOpen,
     deleteOpen,
@@ -204,7 +204,7 @@ export function WorkspaceStatusSettingsRow({
           {rolesText}
         </span>
         <Link
-          {...workspaceStatusTasksLink(workspaceId, status.id)}
+          {...workspaceStatusTasksLink(address, status.id)}
           aria-label={`${String(count)} ${taskLabel} in ${status.name}, open in All tasks`}
           className="w-14.5 flex-none rounded-row text-right text-label text-fg-muted tabular-nums outline-none hover:underline focus-visible:ring-2 focus-visible:ring-line-focus"
         >

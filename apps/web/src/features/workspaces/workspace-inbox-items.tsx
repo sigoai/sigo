@@ -266,7 +266,7 @@ export function WorkspaceInboxNeedsYouRows({
       invitationId,
       accept: (input) => acceptInvitation.mutateAsync(input),
       onJoined: (workspace) => {
-        void navigate(workspacesLink(workspace.id));
+        void navigate(workspacesLink(workspace.address));
       },
       onStale: refreshInbox,
       onDone: () => {
@@ -348,7 +348,7 @@ export function WorkspaceInboxNeedsYouRows({
             if (!open) setActiveTransfer(undefined);
           }}
           onAccepted={(workspace) => {
-            void navigate(workspacesLink(workspace.id));
+            void navigate(workspacesLink(workspace.address));
           }}
           onUpgrade={handleUpgrade}
           onStale={refreshInbox}
@@ -401,7 +401,7 @@ export function WorkspaceInboxDoneRows({
       notification.kind === "access_request_approved"
     ) {
       void queryClient.invalidateQueries({ queryKey: workspacesQueryKeys.list(api.origin) });
-      void navigate(workspacesLink(notification.workspace.id));
+      void navigate({ ...workspacesLink(), state: { workspaceId: notification.workspace.id } });
     }
   }
 

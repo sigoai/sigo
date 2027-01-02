@@ -20,12 +20,15 @@ import {
   useUnsavedTaskView,
   type TaskViewPlace,
 } from "./task-display-preferences.ts";
+import type { ListPosition } from "./task-list-history.ts";
 import { useTaskUpdateList } from "./use-task-update-list.ts";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 /** What the page address asks the Task list to show, and how to change it. */
 export interface TaskViewLink {
   readonly viewId?: string | undefined;
+  readonly position: ListPosition | undefined;
+  readonly remember: (view: string, findText: string) => void;
   /** One label or status picked in Workspace settings or Search, shown on `All tasks`. */
   readonly labelId?: string | undefined;
   readonly statusId?: string | undefined;
@@ -80,8 +83,11 @@ export function useTaskView(projectId?: string) {
   ];
   const link = projectId === undefined ? viewLink : undefined;
   const linked = linkedFilters(link);
+  const position = link?.position;
   const remembered = useRememberedTaskViewId(linked || link?.viewId ? undefined : place);
-  const requested = linked ? ALL_TASKS_VIEW.id : (link?.viewId ?? remembered ?? ALL_TASKS_VIEW.id);
+  const requested = linked
+    ? ALL_TASKS_VIEW.id
+    : (link?.viewId ?? position?.view ?? remembered ?? ALL_TASKS_VIEW.id);
   const found = projectId === undefined ? tabs.find(({ id }) => id === requested) : undefined;
   const open: TaskViewTab = found ?? ALL_TASKS_VIEW;
   const unsaved = useUnsavedTaskView(place, open.id);

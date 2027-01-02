@@ -97,7 +97,7 @@ test("Project pins follow the account across devices, pages and Project restorat
     await toggle(second, "Pin to sidebar").click();
     await expect(pinned(first)).toBeVisible();
     await openExplainers(first);
-    await expect(first).toHaveURL(/explainers=/);
+    await expect(first).toHaveURL(/\/explainers(?:\?|$)/);
     await expect(first.getByRole("tab", { name: "Projects", exact: true })).toHaveCount(0);
     await expect(pinned(first)).toBeVisible();
     await first.reload();

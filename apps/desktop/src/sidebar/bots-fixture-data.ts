@@ -23,7 +23,7 @@ export function makeFixtureBotsSlice(
       activeBots: [],
       pausedBots: [],
       hiddenBotIds: [],
-      newBotRoute: "/?bot=new&env=env-local",
+      newBotRoute: "/computers/env-local/bots/new",
       mentionWaiting: false,
       workspaces: [],
       explainer: {
@@ -49,7 +49,7 @@ export function makeFixtureBotsSlice(
     offlineComputerName: null,
     quotaExhausted: false,
     lastMessagePreview: "Paused",
-    route: "/?bot=bot-deps&env=env-local",
+    route: "/computers/env-local/bots/bot-deps",
   };
 
   let activeBots: SidebarBotItemSliceVm[] = [];
@@ -69,7 +69,7 @@ export function makeFixtureBotsSlice(
         offlineComputerName: null,
         quotaExhausted: false,
         lastMessagePreview: "#43 guardrail awaiting approval",
-        route: "/?bot=bot-iris&env=env-local",
+        route: "/computers/env-local/bots/bot-iris",
       },
       {
         botId: "bot-sentry",
@@ -85,7 +85,7 @@ export function makeFixtureBotsSlice(
         offlineComputerName: null,
         quotaExhausted: false,
         lastMessagePreview: "Checking Sentry #88213",
-        route: "/?bot=bot-sentry&env=env-local",
+        route: "/computers/env-local/bots/bot-sentry",
       },
       {
         botId: "bot-pr",
@@ -101,7 +101,7 @@ export function makeFixtureBotsSlice(
         offlineComputerName: "MacBook Pro",
         quotaExhausted: false,
         lastMessagePreview: "MacBook Pro offline · 2 queued",
-        route: "/?bot=bot-pr&env=env-local",
+        route: "/computers/env-local/bots/bot-pr",
       },
     ];
   } else if (botsMode === "localOffline") {
@@ -120,7 +120,7 @@ export function makeFixtureBotsSlice(
         offlineComputerName: "MacBook Pro",
         quotaExhausted: false,
         lastMessagePreview: "MacBook Pro offline · 2 queued",
-        route: "/?bot=bot-iris&env=env-local",
+        route: "/computers/env-local/bots/bot-iris",
       },
       {
         botId: "bot-sentry",
@@ -136,7 +136,7 @@ export function makeFixtureBotsSlice(
         offlineComputerName: null,
         quotaExhausted: false,
         lastMessagePreview: "Checking Sentry #88213",
-        route: "/?bot=bot-sentry&env=env-local",
+        route: "/computers/env-local/bots/bot-sentry",
       },
     ];
   } else if (botsMode === "quotaExhausted") {
@@ -155,7 +155,7 @@ export function makeFixtureBotsSlice(
         offlineComputerName: null,
         quotaExhausted: true,
         lastMessagePreview: "Paused · cloud time used up today",
-        route: "/?bot=bot-iris&env=env-local",
+        route: "/computers/env-local/bots/bot-iris",
       },
       {
         botId: "bot-sentry",
@@ -171,7 +171,7 @@ export function makeFixtureBotsSlice(
         offlineComputerName: null,
         quotaExhausted: true,
         lastMessagePreview: "Paused · cloud time used up today",
-        route: "/?bot=bot-sentry&env=env-local",
+        route: "/computers/env-local/bots/bot-sentry",
       },
     ];
   }
@@ -185,7 +185,7 @@ export function makeFixtureBotsSlice(
               workspaceId: "ws-personal",
               name: "Personal",
               shared: false,
-              route: "/?workspaces=ws-personal",
+              route: "/personal/tasks",
             },
           ]
         : [
@@ -193,13 +193,13 @@ export function makeFixtureBotsSlice(
               workspaceId: "ws-personal",
               name: "Personal",
               shared: false,
-              route: "/?workspaces=ws-personal",
+              route: "/personal/tasks",
             },
             {
               workspaceId: "ws-payments",
               name: "Payments",
               shared: true,
-              route: "/?workspaces=ws-payments",
+              route: "/payments/tasks",
             },
           ];
 
@@ -209,7 +209,7 @@ export function makeFixtureBotsSlice(
     activeBots,
     pausedBots: botsMode === "empty" ? [] : [pausedBot],
     hiddenBotIds: [],
-    newBotRoute: "/?bot=new&env=env-local",
+    newBotRoute: "/computers/env-local/bots/new",
     mentionWaiting: false,
     workspaces: workspacesMode === "unread" ? null : workspaces,
     explainer: {

@@ -1253,6 +1253,19 @@
             "additionalProperties": false
           }
         },
+        "descriptionCount": {
+          "description": "How many Tasks are found only in their description, listed or not. Null without a search, and from a Host daemon that is too old to count them.",
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "cache": {
           "anyOf": [
             {
@@ -1278,7 +1291,15 @@
           ]
         }
       },
-      "required": ["schemaVersion", "type", "workspace", "tasks", "statuses", "cache"],
+      "required": [
+        "schemaVersion",
+        "type",
+        "workspace",
+        "tasks",
+        "statuses",
+        "descriptionCount",
+        "cache"
+      ],
       "additionalProperties": false
     },
     {

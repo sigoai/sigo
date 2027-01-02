@@ -6,6 +6,7 @@ use crate::feed::{FeedAnswer, FeedError, Release, RequiredVersion};
 use crate::files::{UpdateHandoffReceipt, UpdatePreferences, WindowBounds};
 use crate::relaunch::Relaunch;
 use crate::snapshot::{UnsyncedChanges, UpdateItem, UpdateState, UpdateStep, UpdaterSnapshot};
+use sigo_types::page_address::{Page, build_page_address};
 
 /// Who asked for a check, and for what.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -107,7 +108,7 @@ impl Machine {
             installed_notes_url: handoff.map(|receipt| receipt.release_notes_url.clone()),
             last_check: None,
             window: WindowContext {
-                route: String::from("/computers/local"),
+                route: build_page_address(&Page::Home.into(), None),
                 active_tab: String::from("main"),
                 bounds: None,
             },

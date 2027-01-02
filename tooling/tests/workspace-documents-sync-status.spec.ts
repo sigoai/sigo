@@ -19,6 +19,7 @@ import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.
 import { workspaceSchema } from "../../contexts/workspaces/src/contract.ts";
 import { signInAs, startAccountSite } from "./account-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
+import { pageUrl } from "./page-url.ts";
 
 // End-to-end acceptance tests for always-visible sync status, local-first sync-error recovery,
 // local persistence save-error pause/resume, and 512 KB approaching + over-limit guards (SIGO-798,
@@ -150,10 +151,11 @@ test("Documents sync status: online pending, offline, non-blocking sync-error + 
     }
 
     const runbookShortId = documentShortIdFromId(runbookId);
-    const runbookUrl = new URL("/", site.webOrigin);
-    runbookUrl.searchParams.set("service", service.origin.origin);
-    runbookUrl.searchParams.set("workspaces", workspace.id);
-    runbookUrl.searchParams.set("document", `checkout-runbook-${runbookShortId}`);
+    const runbookUrl = pageUrl(site.webOrigin, service, {
+      kind: "document",
+      address: workspace.address,
+      document: `checkout-runbook-${runbookShortId}`,
+    });
 
     const { context: leenContext, page: leenPage } = await createAuthedPage(owner.sessionToken);
     const { page: meiPage } = await createAuthedPage(member.sessionToken);
@@ -182,8 +184,8 @@ test("Documents sync status: online pending, offline, non-blocking sync-error + 
       });
     });
 
-    await leenPage.goto(runbookUrl.href);
-    await meiPage.goto(runbookUrl.href);
+    await leenPage.goto(runbookUrl);
+    await meiPage.goto(runbookUrl);
 
     const titleBox = leenPage.getByRole("textbox", { name: "Document title" });
     const bodyBox = leenPage.getByRole("textbox", { name: "Document body" });

@@ -2,19 +2,19 @@
 //! flags of the view commands (ADR-0098): in the Desktop app where it is installed, in the browser
 //! where it is not or when `--web` asks for it. Links carry ids only.
 
-use sigo_types::id::{CoreId, EnvironmentId, SpaceId, TerminalId};
 use std::path::Path;
 
 use serde::Serialize;
 use sigo_service_client::ServiceOrigin;
-use url::Url;
+use sigo_types::id::{CoreId, EnvironmentId, SpaceId, TerminalId};
+use sigo_types::page_address::{Page, UnknownPage, build_page_address};
 
 use crate::account::{has_account_credential, read_service_origin};
 use crate::child_env::{Launch, launch_url};
 use crate::codes::ErrorCode;
 use crate::local_state::{read_active_account_link, read_environment_id_if_exists};
 use crate::output::{CliError, OutputWriter};
-use crate::workspace::resolve_service_web_origin;
+use crate::workspace::{resolve_service_web_origin, web_page_url};
 
 const DESKTOP_INSTALLS_HERE: bool = cfg!(target_os = "macos");
 
@@ -80,63 +80,44 @@ impl Place {
         }
     }
 
-    /// Appends the path and ids, which Desktop and Web links share.
-    fn address(&self, base: &str) -> Result<Url, url::ParseError> {
-        let mut url = Url::parse(base)?;
-        if let (Some(environment_id), Ok(mut path)) =
-            (self.environment_id(), url.path_segments_mut())
-        {
-            path.pop_if_empty().extend(["computers", environment_id]);
-            if let Self::Terminal {
+    fn page(&self) -> Result<Page, UnknownPage> {
+        Ok(match self {
+            Self::Home => Page::Home,
+            Self::Computer { environment_id } => Page::Computer {
+                environment_id: environment_id.as_str().parse()?,
+            },
+            Self::Space {
+                environment_id,
+                core_id,
+                space_id,
+            } => Page::Space {
+                environment_id: environment_id.as_str().parse()?,
+                core_id: core_id.as_str().parse()?,
+                space_id: space_id.as_str().parse()?,
+                tab: None,
+            },
+            Self::Terminal {
+                environment_id,
                 core_id,
                 terminal_id,
-                ..
-            } = self
-            {
-                path.extend(["terminals", core_id.as_str(), terminal_id.as_str()]);
-            }
-        }
-        Ok(url)
+            } => Page::Terminal {
+                environment_id: environment_id.as_str().parse()?,
+                core_id: core_id.as_str().parse()?,
+                terminal_id: terminal_id.as_str().parse()?,
+            },
+        })
     }
 
-    fn desktop_url(&self) -> Result<String, url::ParseError> {
-        let mut url = match self {
-            Self::Home => Url::parse("sigo://open")?,
-            _ => self.address("sigo://workbench")?,
-        };
-        if let Self::Space {
-            core_id, space_id, ..
-        } = self
-        {
-            url.query_pairs_mut()
-                .append_pair("core", core_id.as_str())
-                .append_pair("space", space_id.as_str());
+    fn desktop_url(&self) -> Result<String, UnknownPage> {
+        if matches!(self, Self::Home) {
+            return Ok("sigo://open".to_owned());
         }
-        Ok(url.into())
+        let path = build_page_address(&self.page()?.into(), None);
+        Ok(format!("sigo://workbench{path}"))
     }
 
-    fn web_url(&self, web: &str, service: &ServiceOrigin) -> Result<String, url::ParseError> {
-        let mut url = self.address(web)?;
-        if let Self::Space {
-            core_id, space_id, ..
-        } = self
-        {
-            url.query_pairs_mut()
-                .append_pair("core", &web_search_text(core_id.as_str()))
-                .append_pair("space", &web_search_text(space_id.as_str()));
-        }
-        url.query_pairs_mut()
-            .append_pair("service", service.as_str());
-        Ok(url.into())
-    }
-}
-
-/// The Web router reads search values as JSON where it can, so an id such as `1e5` needs quotes to stay text.
-fn web_search_text(id: &str) -> String {
-    if serde_json::from_str::<serde_json::Value>(id).is_ok() {
-        serde_json::Value::from(id).to_string()
-    } else {
-        id.to_owned()
+    fn web_url(&self, web: &str, service: &ServiceOrigin) -> Result<String, UnknownPage> {
+        Ok(web_page_url(web, service.as_str(), self.page()?))
     }
 }
 
@@ -204,9 +185,13 @@ pub(crate) async fn open_place(
                 )
             })
     };
-    let desktop_url = place
-        .desktop_url()
-        .map_err(|error| CliError::new(ErrorCode::Failed, error.to_string(), "sigo open --web"))?;
+    let desktop_url = place.desktop_url().map_err(|_| {
+        CliError::new(
+            ErrorCode::Failed,
+            "This place has an invalid ID for a link.",
+            "Choose another place from the workbench.",
+        )
+    })?;
     open_with(
         &desktop_url,
         web_url,
@@ -308,12 +293,33 @@ mod tests {
         );
         assert_eq!(
             space("core-local", "space/a").desktop_url().unwrap(),
-            "sigo://workbench/computers/env-1?core=core-local&space=space%2Fa"
+            "sigo://workbench/computers/env-1/spaces/core-local/space%2Fa"
         );
         assert_eq!(
             terminal("env-1", "t7").desktop_url().unwrap(),
             "sigo://workbench/computers/env-1/terminals/core-1/t7"
         );
+    }
+
+    #[tokio::test]
+    async fn web_and_desktop_share_the_space_path_and_omit_the_default_service() {
+        let place = space("c/1", "A %2F");
+        let desktop = place.desktop_url().unwrap();
+        for (web, api) in [
+            ("https://sigo.sh", "https://api.sigo.sh"),
+            ("https://staging.sigo.sh", "https://api.staging.sigo.sh"),
+        ] {
+            let service = ServiceOrigin::parse(api).unwrap();
+            let link = place.web_url(web, &service).unwrap();
+            assert_eq!(
+                link,
+                format!("{web}/computers/env-1/spaces/c%2F1/A%20%252F")
+            );
+            assert_eq!(
+                link.strip_prefix(web),
+                desktop.strip_prefix("sigo://workbench")
+            );
+        }
     }
 
     #[tokio::test]
@@ -324,16 +330,15 @@ mod tests {
         assert_eq!(link(Place::Home), format!("https://self.example/?{named}"));
         assert_eq!(
             link(space("core-local", "space a")),
-            format!("https://self.example/computers/env-1?core=core-local&space=space+a&{named}")
+            format!("https://self.example/computers/env-1/spaces/core-local/space%20a?{named}")
         );
         assert_eq!(
             link(terminal("env-1", "t7")),
             format!("https://self.example/computers/env-1/terminals/core-1/t7?{named}")
         );
-        // Read as JSON by the router, so these must stay text.
         assert_eq!(
             link(space("1e5", "null")),
-            format!("https://self.example/computers/env-1?core=%221e5%22&space=%22null%22&{named}")
+            format!("https://self.example/computers/env-1/spaces/1e5/null?{named}")
         );
     }
 

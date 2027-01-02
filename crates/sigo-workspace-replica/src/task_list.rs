@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use sigo_types::id::{AccountId, TaskId, TaskLabelId};
 
 use crate::mutations::TaskFilters;
-use crate::optimistic::select_task_rows;
+use crate::optimistic::{TaskSelection, select_task_rows};
 use crate::relations::{TaskRelationEntry, TaskRelationRow};
 use crate::task_graph::TaskGraph;
 use crate::types::{
@@ -24,13 +24,16 @@ pub struct TaskTable {
 /// The relations of each Task that has any.
 pub type TaskRelations = HashMap<TaskId, Vec<TaskRelationEntry>>;
 
+/// The Tasks that match, with their relations.
+pub struct TaskListing {
+    pub tasks: Vec<TaskRow>,
+    /// How many Tasks are found only in their description, listed or not. `None` without a search.
+    pub description_count: Option<u32>,
+    pub relations: TaskRelations,
+}
+
 impl TaskTable {
-    /// The Tasks that match, in the order of the list, with their relations.
-    pub fn list(
-        &mut self,
-        filters: &TaskFilters,
-        account: &AccountId,
-    ) -> (Vec<TaskRow>, TaskRelations) {
+    pub fn list(&mut self, filters: &TaskFilters, account: &AccountId) -> TaskListing {
         inherit_projects(&mut self.tasks);
         let defaults;
         let statuses = if self.statuses.is_empty() {
@@ -44,7 +47,13 @@ impl TaskTable {
             None => None,
             Some(raw) => match find_task_label(raw, &self.labels) {
                 Some(label) => Some(&label.id),
-                None => return (Vec::new(), TaskRelations::new()),
+                None => {
+                    return TaskListing {
+                        tasks: Vec::new(),
+                        description_count: filters.search.as_ref().map(|_| 0),
+                        relations: TaskRelations::new(),
+                    };
+                }
             },
         };
         let candidates = self
@@ -60,13 +69,20 @@ impl TaskTable {
             .filter(|task| !filters.ready || graph.is_ready(task))
             .cloned()
             .collect();
-        let selected = select_task_rows(candidates, statuses, &self.labels, filters, account);
-        let relations = selected
+        let TaskSelection {
+            tasks,
+            description_count,
+        } = select_task_rows(candidates, statuses, &self.labels, filters, account);
+        let relations = tasks
             .iter()
             .map(|task| (task.id.clone(), graph.entries(&task.id)))
             .filter(|(_, entries)| !entries.is_empty())
             .collect();
-        (selected, relations)
+        TaskListing {
+            tasks,
+            description_count,
+            relations,
+        }
     }
 }
 

@@ -455,7 +455,7 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
 
     await client.webviewOpenTab({
       tabId: "ws-projects",
-      route: `/?workspaces=${encodeURIComponent(workspace.id)}&tab=projects`,
+      route: `/${workspace.address}/projects`,
       title: "Projects",
     });
     // The web surface mounts after the tab opens; until then evaluating in it is an error.
@@ -472,9 +472,7 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
     // The address ends with the short id of the Project, which the server gives it.
     await expect
       .poll(async () => (await client.webviewState()).activeRoute, { timeout: 15_000 })
-      .toMatch(
-        new RegExp(`^/\\?workspaces=${workspace.id}&project=checkout-refresh-[0-9a-f]{12}$`),
-      );
+      .toMatch(new RegExp(`^/${workspace.address}/projects/checkout-refresh-[0-9a-f]{12}$`));
   });
 
   test("DP-143 + DP-161 + DP-166: real Miniflare sigo-server + bundled sigo-app://web/ WKWebView persists Workspace Projects, Task moves, Task subtree recovery, and IndexedDB/Yjs across real Sigo.app restart", async () => {
@@ -719,7 +717,7 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
     // Open Projects tab & Tasks tab in bundled sigo-app://web/ WKWebView and verify live render.
     await session.client.webviewOpenTab({
       tabId: "ws-projects",
-      route: `/?workspaces=${encodeURIComponent(workspace.id)}&tab=projects`,
+      route: `/${workspace.address}/projects`,
       title: "Projects",
     });
     await expect
@@ -731,7 +729,7 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
 
     await session.client.webviewOpenTab({
       tabId: "ws-tasks",
-      route: `/?workspaces=${encodeURIComponent(workspace.id)}`,
+      route: `/${workspace.address}/tasks`,
       title: "Tasks",
     });
     await expect
@@ -838,7 +836,7 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
     // Reopen Projects and Tasks tabs after restart and confirm renamed Project + moved Tasks + restored subtree render cleanly.
     await session.client.webviewOpenTab({
       tabId: "ws-projects-after",
-      route: `/?workspaces=${encodeURIComponent(workspace.id)}&tab=projects`,
+      route: `/${workspace.address}/projects`,
       title: "Projects",
     });
     await expect
@@ -850,7 +848,7 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
 
     await session.client.webviewOpenTab({
       tabId: "ws-tasks-after",
-      route: `/?workspaces=${encodeURIComponent(workspace.id)}`,
+      route: `/${workspace.address}/tasks`,
       title: "Tasks",
     });
     await expect

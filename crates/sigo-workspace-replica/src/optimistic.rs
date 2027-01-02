@@ -15,7 +15,7 @@ use crate::sort_key::{
     MoveTaskPositionInput, leading_manual_order_key, order_task_insertion, preview_task_move,
     task_siblings,
 };
-use crate::task_match::TaskQuery;
+use crate::task_match::{TaskMatchCircle, TaskQuery};
 use crate::types::{
     CHANGE_TASK_RELATIONS_MUTATION, CREATE_MANY_TASKS_MUTATION, CREATE_TASK_MUTATION,
     MOVE_TASK_MUTATION, TaskAssignee, TaskLabel, TaskPriority, TaskRow, TaskStatusCategory,
@@ -557,14 +557,27 @@ where
     }
 }
 
-/// Filters, searches, groups by status category, and sorts Tasks. A search finds descriptions too.
+/// The Tasks that the filters leave, in the order of the list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskSelection {
+    pub tasks: Vec<TaskRow>,
+    /// How many Tasks are found only in their description, listed or not. `None` without a search.
+    pub description_count: Option<u32>,
+}
+
+/// Filters, searches, groups by status category, and sorts Tasks.
 pub fn select_task_rows(
     tasks: Vec<TaskRow>,
     statuses: &[TaskStatusRow],
     labels: &[TaskLabel],
     filters: &TaskFilters,
     account_id: &AccountId,
-) -> Vec<TaskRow> {
+) -> TaskSelection {
+    let search = filters
+        .search
+        .as_ref()
+        .and_then(|search| Some((TaskQuery::parse(&search.text)?, search.descriptions)));
+    let mut description_count = search.as_ref().map(|_| 0);
     let effective_statuses: Vec<TaskStatusRow> = if statuses.is_empty() {
         default_task_statuses()
     } else {
@@ -574,13 +587,16 @@ pub fn select_task_rows(
     let status_id_filter: Option<&str> = if let Some(ref raw_status) = filters.status {
         match find_task_status_by_name(raw_status, &effective_statuses) {
             Some(status) => Some(status.id.as_str()),
-            None => return Vec::new(),
+            None => {
+                return TaskSelection {
+                    tasks: Vec::new(),
+                    description_count,
+                };
+            }
         }
     } else {
         None
     };
-
-    let query = filters.search.as_deref().and_then(TaskQuery::parse);
 
     let mut buckets: HashMap<TaskStatusCategory, Vec<TaskRow>> = HashMap::new();
     for task in tasks {
@@ -609,10 +625,17 @@ pub fn select_task_rows(
         {
             continue;
         }
-        if let Some(query) = &query
-            && query.find(&task, labels).is_none()
-        {
-            continue;
+        if let Some((query, descriptions)) = &search {
+            match query.find(&task, labels) {
+                Some(TaskMatchCircle::Primary) => {}
+                Some(TaskMatchCircle::Description) => {
+                    description_count = description_count.map(|count| count + 1);
+                    if !descriptions {
+                        continue;
+                    }
+                }
+                None => continue,
+            }
         }
         let category =
             resolved_status.map_or(TaskStatusCategory::Unstarted, |status| status.category);
@@ -636,5 +659,8 @@ pub fn select_task_rows(
             ordered.extend(bucket);
         }
     }
-    ordered
+    TaskSelection {
+        tasks: ordered,
+        description_count,
+    }
 }

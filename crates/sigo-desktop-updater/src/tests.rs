@@ -351,7 +351,7 @@ fn receipt() -> UpdateHandoffReceipt {
     UpdateHandoffReceipt {
         target_version: "0.2.0".to_owned(),
         release_notes_url: NOTES_URL.to_owned(),
-        route: "/computers/local".to_owned(),
+        route: "/".to_owned(),
         active_tab: "BBBB-tab".to_owned(),
         window_bounds: Some(WindowBounds {
             x: 41,

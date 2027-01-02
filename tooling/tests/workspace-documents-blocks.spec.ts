@@ -10,6 +10,7 @@ import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.
 import { workspaceSchema } from "../../contexts/workspaces/src/contract.ts";
 import { signInAs, startAccountSite } from "./account-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
+import { pageReference, pageUrl } from "./page-url.ts";
 
 // End-to-end acceptance tests for Workspace Documents complete block set (SIGO-795, ADR-0069, Decision 0077):
 // `/` command menu (`slash` design shots), all block types via `/` + Markdown shortcuts syncing live across two contexts,
@@ -134,12 +135,10 @@ test("Documents complete block set, slash menu, Markdown shortcuts, tables, imag
     await addWorkspaceMember(d1, workspace.id, member, { role: "member", invitedBy: owner });
     await addWorkspaceMember(d1, workspace.id, guest, { role: "guest", invitedBy: owner });
 
-    const baseUrl = new URL("/", site.webOrigin);
-    baseUrl.searchParams.set("service", service.origin.origin);
-    baseUrl.searchParams.set("workspaces", workspace.id);
+    const baseUrl = pageUrl(site.webOrigin, service, { kind: "tasks", address: workspace.address });
 
     // 1. Create a Document ("Payments" -> "Checkout runbook") and seed intro + Callout so the `slash` screenshot matches DeskWorkspaceDocuments.
-    const leenPage = await openAuthedPage(owner.sessionToken, baseUrl.href);
+    const leenPage = await openAuthedPage(owner.sessionToken, baseUrl);
     await leenPage.getByRole("tab", { name: "Documents", exact: true }).click();
     await leenPage.locator('[data-slot="documents-empty-create"]').click();
 
@@ -194,10 +193,9 @@ test("Documents complete block set, slash menu, Markdown shortcuts, tables, imag
     await leenPage.keyboard.press("Backspace");
 
     // 3. Create every block type via Markdown shortcuts and `/` menu, verifying live sync in Mei's browser context.
-    await expect(leenPage).toHaveURL(/document=checkout-runbook-[0-9a-f]{12}/);
+    await expect(leenPage).toHaveURL(/\/documents\/checkout-runbook-[0-9a-f]{12}/);
     const runbookUrl = leenPage.url();
-    const runbookShortId =
-      (new URL(runbookUrl).searchParams.get("document") ?? "").split("-").at(-1) ?? "";
+    const runbookShortId = pageReference(runbookUrl).split("-").at(-1) ?? "";
 
     const meiPage = await openAuthedPage(member.sessionToken, runbookUrl);
     const meiBody = meiPage.getByRole("textbox", { name: "Document body" });

@@ -1,14 +1,5 @@
+import { parsePageAddress, type Page } from "@sigo/commands";
 import type { DesktopBridgeNavigateEvent } from "@sigo/desktop-bridge";
-import { defaultParseSearch } from "@tanstack/react-router";
-
-import type { BotConnectorsRequest } from "../bots/bot-home-view.ts";
-import { botSearchSchema } from "../bots/bot-links.ts";
-import {
-  linkedWorkspaceResource,
-  workspaceBrowserSearchSchema,
-  type WorkspaceSettingsPage,
-  type LinkedWorkspaceResource,
-} from "../workspaces/workspaces-links.ts";
 
 /** Maximum mounted Web surface tabs retained simultaneously in the DOM (ADR-0087 §5). */
 export const MAX_MOUNTED_WEB_TABS = 8;
@@ -146,133 +137,19 @@ export function closeWebTabPool(state: WebTabPoolState, tabId: string): WebTabPo
   };
 }
 
-export type ParsedDesktopWebRoute =
-  | {
-      readonly kind: "bot";
-      readonly botId: string;
-      readonly environmentId: string | undefined;
-      /** Set while the page has not opened the Connectors of the Bot yet. */
-      readonly connectors?: BotConnectorsRequest;
-      readonly outside?: string;
-      /** The Side conversation that stands in the place of the Main conversation, or `new`. */
-      readonly conversation?: string;
-    }
-  | { readonly kind: "new-bot"; readonly environmentId: string | undefined }
-  /** Signs in to a connection again or reviews it, for the native Settings window. */
-  | {
-      readonly kind: "connector";
-      readonly connectionId: string;
-      readonly environmentId: string | undefined;
-    }
-  | {
-      readonly kind: "local-task";
-      readonly botId: string;
-      readonly environmentId: string | undefined;
-      readonly taskId: string;
-    }
-  | {
-      readonly kind: "explainers";
-      readonly requested: string;
-      readonly followUpId: string | undefined;
-    }
-  | {
-      readonly kind: "workspaces";
-      readonly requested: string;
-      readonly settings: WorkspaceSettingsPage | undefined;
-      readonly resource: LinkedWorkspaceResource | undefined;
-      readonly tab: "projects" | "documents" | "explainers" | undefined;
-      readonly sharedExplainer: string | undefined;
-      readonly taskLabel: string | undefined;
-      readonly taskStatus: string | undefined;
-      readonly taskView: string | undefined;
-      readonly find: string | undefined;
-    }
-  | { readonly kind: "home" };
+/** A page that a tab of Desktop can show. A computer, its Spaces and its terminals are native. */
+export type DesktopPage = Exclude<Page, { kind: "computer" | "space" | "terminal" }>;
 
-/** `bot` value that opens New Bot instead of an existing Bot. */
-const NEW_BOT = "new";
-
-/**
- * Web surface route of one Bot. It begins as `bot_route` in `sigo-shell-client` writes it, so the sidebar row of the
- * Bot shows as selected for any of its conversations.
- */
-export function desktopBotRoute(
-  botId: string,
-  environmentId: string,
-  {
-    outside,
-    conversation,
-  }: { readonly outside?: string | undefined; readonly conversation?: string | undefined } = {},
-): string {
-  return `/?${new URLSearchParams({
-    bot: botId,
-    env: environmentId,
-    ...(outside && { outside }),
-    ...(conversation && { conversation }),
-  }).toString()}`;
-}
-
-/** Parses a relative Web surface route string into a strongly typed view target. */
-export function parseDesktopWebRoute(rawRoute: string): ParsedDesktopWebRoute {
-  let params: URLSearchParams;
-  try {
-    const parsed = new URL(rawRoute || "/", "https://desktop.local");
-    params = parsed.searchParams;
-  } catch {
-    return { kind: "home" };
+/** The page of a tab, or nothing for an address that Desktop does not show in one. */
+export function desktopPageAt(route: string): DesktopPage | undefined {
+  const page = parsePageAddress(route);
+  switch (page.kind) {
+    case "unknown":
+    case "computer":
+    case "space":
+    case "terminal":
+      return undefined;
+    default:
+      return page;
   }
-
-  // Settings pages are native under `host: "desktop"` (ADR-0087); `?settings=` never renders Web Settings.
-  const environmentId = params.get("env") ?? params.get("environment") ?? undefined;
-
-  const botId = params.get("bot");
-  if (botId === NEW_BOT) return { kind: "new-bot", environmentId };
-  // Matches `local_task_route` in `sigo-shell-client`.
-  const taskId = params.get("task");
-  if (botId && taskId) return { kind: "local-task", botId, environmentId, taskId };
-  if (botId) {
-    const { connectors, outside, conversation } = botSearchSchema.parse(Object.fromEntries(params));
-    return {
-      kind: "bot",
-      botId,
-      environmentId,
-      ...(connectors && { connectors }),
-      ...(outside && { outside }),
-      ...(conversation && { conversation }),
-    };
-  }
-
-  const connectionId = params.get("connector");
-  if (connectionId) return { kind: "connector", connectionId, environmentId };
-
-  const explainers = params.get("explainers");
-  if (explainers) {
-    return {
-      kind: "explainers",
-      requested: explainers,
-      followUpId: params.get("followUp") ?? undefined,
-    };
-  }
-
-  const search = workspaceBrowserSearchSchema.parse({
-    ...Object.fromEntries(params),
-    // The router puts quotes around a text that reads as a number, such as the number of a Task.
-    find: new Map(Object.entries(defaultParseSearch(`?${params.toString()}`))).get("find"),
-  });
-  if (search.workspaces) {
-    return {
-      kind: "workspaces",
-      requested: search.workspaces,
-      settings: search.workspaceSettings,
-      resource: linkedWorkspaceResource(search),
-      tab: search.tab,
-      sharedExplainer: search.sharedExplainer,
-      taskLabel: search.taskLabel,
-      taskStatus: search.taskStatus,
-      taskView: search.taskView,
-      find: search.find,
-    };
-  }
-
-  return { kind: "home" };
 }

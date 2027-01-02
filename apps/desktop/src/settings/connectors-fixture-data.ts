@@ -37,7 +37,7 @@ function bot(
     offlineComputerName: null,
     quotaExhausted: false,
     lastMessagePreview: "",
-    route: `/?bot=${botId}&env=${environmentId}`,
+    route: `/computers/${environmentId}/bots/${botId}`,
   };
 }
 

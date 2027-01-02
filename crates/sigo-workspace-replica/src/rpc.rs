@@ -22,7 +22,7 @@ use crate::manager::{
     WorkspaceReplicaManager,
     handlers::{Credential, WorkspaceQuery},
 };
-use crate::mutations::{ReplicaMutation, TaskFilters, takes_attribution};
+use crate::mutations::{ReplicaMutation, TaskFilters, TaskSearch, takes_attribution};
 use crate::proto::{
     cache_to_proto, comment_thread_to_proto, comment_to_proto, document_list_item_to_proto,
     document_to_proto, project_context_to_proto, project_outcome_to_proto,
@@ -154,7 +154,10 @@ where
             status: (!filters.status.is_empty()).then_some(filters.status),
             priority: None,
             assignee: (!filters.assignee.is_empty()).then_some(filters.assignee),
-            search: (!filters.search.is_empty()).then_some(filters.search),
+            search: (!filters.search.is_empty()).then_some(TaskSearch {
+                text: filters.search,
+                descriptions: filters.descriptions,
+            }),
             parent: (!filters.parent_task_id.is_empty())
                 .then(|| filters.parent_task_id.parse())
                 .transpose()
@@ -175,6 +178,7 @@ where
         Ok(ListTasksResponse {
             workspace: Some(workspace_to_proto(&snapshot.workspace)),
             tasks: snapshot.tasks.iter().map(task_to_proto).collect(),
+            description_count: snapshot.description_count,
             statuses: snapshot.statuses.iter().map(status_to_proto).collect(),
             labels: snapshot
                 .labels

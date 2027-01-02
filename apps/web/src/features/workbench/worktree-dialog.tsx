@@ -14,7 +14,7 @@ import {
   DialogTitle,
   Input,
 } from "../../ui/index.ts";
-import { computerLink } from "../environment/computer-links.ts";
+import { spaceLink } from "../environment/computer-links.ts";
 import { environmentKey } from "../environment/environment-api.ts";
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 
@@ -82,9 +82,7 @@ export function WorktreeDialog({
     }).then(
       (answer) => {
         onClose();
-        void navigate(
-          computerLink(client.target.environmentId, { core: coreId, space: answer.spaceId }),
-        );
+        void navigate(spaceLink(client.target.environmentId, coreId, answer.spaceId));
       },
       () => {
         setBusy(false);

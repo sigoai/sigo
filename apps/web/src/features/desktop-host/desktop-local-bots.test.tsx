@@ -17,7 +17,7 @@ import { createDesktopHost } from "./desktop-host.ts";
 // The Bots of this computer are on this computer: their page opens whatever the Service does.
 
 const SERVICE = "https://api.sigo.test";
-const BOT = "/?bot=bot_123456abcdef&env=env-local";
+const BOT = "/computers/env-local/bots/bot_123456abcdef";
 const UNREACHABLE = "Could not reach the account service. Please try again later.";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -117,12 +117,12 @@ test("a Bot opens while native has no token to give yet", async () => {
 
 test("an unreachable Service fails the page of the account alone, and Retry asks it again", async () => {
   const desktop = renderDesktop(signedIn, () => Promise.reject(new TypeError("offline")));
-  await desktop.open("workspaces", "/?workspaces=open");
+  await desktop.open("workspaces", "/workspaces");
   expect(await screen.findByText(UNREACHABLE)).toBeVisible();
 
   await desktop.open("bot", BOT);
   await waitFor(() => expect(botPage()).not.toBeNull());
-  await desktop.open("workspaces", "/?workspaces=open");
+  await desktop.open("workspaces", "/workspaces");
   expect(await screen.findByText(UNREACHABLE)).toBeVisible();
   expect(botPage()).not.toBeNull();
 

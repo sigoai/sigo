@@ -70,7 +70,7 @@ export function openMobilePush(
   }
   if (terminal && environmentId && target && !reply) {
     // The page of the terminal says itself when it asks something else by now, has ended, or cannot be reached.
-    const link = terminalLink(pushService, environmentId, terminal);
+    const link = terminalLink(pushService, terminal);
     deps.setNav((current) => openTerminalDeepLink(current, link, push.title));
     deps.dismissDetailOverlays();
     // The computer marks the request as read; nothing waits for its answer.

@@ -3,7 +3,7 @@
 # Desktop · Lark verification (DeskLarkVerification)
 
 - Source: [DeskLarkVerification.dc.html](../DeskLarkVerification.dc.html)
-- Source hash: `sha256:bc587bb3036378b7`
+- Source hash: `sha256:1c207dbe39be9f26`
 - Page title: Desktop · Lark verification
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -144,7 +144,7 @@ Only semantic elements, control flow (if / each) and component references are ke
       - section aria-label=“Lark app”
         - “Company”
         - “Acme”
-        - “Workspace address”
+        - “Workspace URL”
         - button type=“button” “acme”
         - “App ID”
         - “{{appId}}”
@@ -211,7 +211,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Lark app”
 - “Company”
 - “Acme”
-- “Workspace address”
+- “Workspace URL”
 - “acme”
 - “App ID”
 - “App Secret”

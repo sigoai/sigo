@@ -30,6 +30,15 @@
     },
     {
       "page": {
+        "kind": "tasks",
+        "address": "ab",
+        "view": "all",
+        "find": "45 \u56fe\u7247 & more"
+      },
+      "address": "/ab/tasks?view=all&find=45+%E5%9B%BE%E7%89%87+%26+more"
+    },
+    {
+      "page": {
         "kind": "workspace",
         "address": "edgeX"
       },
@@ -136,6 +145,21 @@
     },
     {
       "page": {
+        "kind": "bot",
+        "environmentId": "env-1",
+        "botId": "iris",
+        "conversation": "123",
+        "outside": "group/1 %",
+        "decision": "routine:rtn_1:turn_1",
+        "task": "task_1",
+        "message": "7",
+        "connectors": "show",
+        "settings": "connectors"
+      },
+      "address": "/computers/env-1/bots/iris?conversation=123&outside=group%2F1+%25&decision=routine%3Artn_1%3Aturn_1&task=task_1&message=7&connectors=show&settings=connectors"
+    },
+    {
+      "page": {
         "kind": "newBot",
         "environmentId": "env-1"
       },
@@ -218,6 +242,14 @@
     "/computers",
     "/computers/env-1/spaces/core",
     "/computers/env-1/bots/new/tasks/t1",
+    "/computers/env-1/bots/new?conversation=side_1",
+    "/computers/env-1/bots/iris/tasks/t1?conversation=side_1",
+    "/computers/env-1/bots/iris?conversation=a&conversation=b",
+    "/computers/env-1/bots/iris?conversation=",
+    "/?bot=iris&env=env-1",
+    "/?workspaces=ws-1",
+    "/?explainers=list",
+    "/?connector=conn-1&env=env-1",
     "/workspaces/extra",
     "/explainers/extra/other",
     "/edgex/nope",

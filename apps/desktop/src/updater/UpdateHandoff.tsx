@@ -1,3 +1,4 @@
+import { buildPageAddress } from "@sigo/commands";
 import { type Accessor, computed, effect, untracked } from "nsh";
 import { Window, type WindowState } from "nsh/desktop";
 import {
@@ -10,7 +11,7 @@ import {
   type WindowBounds,
 } from "sigo-native";
 
-const WORKBENCH_ROUTE = "/computers/local";
+const WORKBENCH_ROUTE = buildPageAddress({ kind: "home" });
 /** Moving a window or stepping through Tabs settles before it is reported. */
 const REPORT_DELAY_MS = 300;
 /** The core may be away after the restart. The page then comes back without the Tab. */

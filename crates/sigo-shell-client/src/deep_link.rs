@@ -4,7 +4,7 @@
 //! `sigo agent view --open`, and `sigo computer view --open`:
 //! - `sigo://open`
 //! - `sigo://workbench/computers/<environment_id>`
-//! - `sigo://workbench/computers/<environment_id>?core=<core_id>&space=<space_id>`
+//! - `sigo://workbench/computers/<environment_id>/spaces/<core_id>/<space_id>?tab=<tab_id>`
 //! - `sigo://workbench/computers/<environment_id>/terminals/<core_id>/<terminal_id>`
 //!
 
@@ -13,7 +13,8 @@ use url::Url;
 
 use crate::computers::OpenComputerTerminalRequest;
 use crate::layout::{LayoutShellIntent, LayoutTarget};
-use sigo_types::id::{CoreId, EnvironmentId, SpaceId, TerminalId};
+use sigo_types::id::{CoreId, EnvironmentId, SpaceId, TabId, TerminalId};
+use sigo_types::page_address::{Page, parse_page_address};
 use sigo_types::secret::SecretString;
 
 /// Parsed, validated workbench navigation target from an incoming `sigo://` deep link.
@@ -32,9 +33,11 @@ pub enum WorkbenchDeepLink {
         #[serde(rename = "environmentId")]
         environment_id: EnvironmentId,
         #[serde(rename = "coreId")]
-        core_id: Option<CoreId>,
+        core_id: CoreId,
         #[serde(rename = "spaceId")]
         space_id: SpaceId,
+        #[serde(rename = "tabId", skip_serializing_if = "Option::is_none")]
+        tab_id: Option<TabId>,
     },
     /// Focus a specific Terminal pane on a Computer.
     Terminal {
@@ -56,108 +59,43 @@ pub struct WorkbenchDeepLinkOutcome {
     pub target: Option<WorkbenchDeepLink>,
 }
 
-fn decode_segment(raw: &str) -> Option<String> {
-    if raw.is_empty() {
-        return None;
-    }
-    let decoded = decode_percent(raw)?;
-    if decoded.trim().is_empty() || decoded.chars().any(char::is_control) {
-        return None;
-    }
-    Some(decoded)
-}
-
-fn decode_percent(input: &str) -> Option<String> {
-    let bytes = input.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut rest = bytes;
-    while let Some((&byte, tail)) = rest.split_first() {
-        if byte == b'%' {
-            let &[hi, lo, ref after @ ..] = tail else {
-                return None;
-            };
-            out.push((hex_nibble(hi)? << 4) | hex_nibble(lo)?);
-            rest = after;
-        } else {
-            out.push(byte);
-            rest = tail;
-        }
-    }
-    String::from_utf8(out).ok()
-}
-
-fn hex_nibble(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
-        _ => None,
-    }
-}
-
-/// Parses an incoming `sigo://` (or `sh.sigo.desktop://`) workbench navigation URI.
-///
-/// Returns `None` for non-workbench URIs (such as OAuth callbacks, invite links, or external URLs)
-/// or malformed inputs.
+/// Decode the original path, before URL normalization can remove dot segments or control characters.
 pub fn parse_workbench_deep_link(raw: &str) -> Option<WorkbenchDeepLink> {
-    let parsed = Url::parse(raw.trim()).ok()?;
-    if !matches!(parsed.scheme(), "sigo" | "sh.sigo.desktop") {
+    let (scheme, rest) = raw.trim().split_once("://")?;
+    if !["sigo", "sh.sigo.desktop"]
+        .iter()
+        .any(|ours| scheme.eq_ignore_ascii_case(ours))
+    {
         return None;
     }
-
-    let host = parsed.host_str().unwrap_or_default();
-    let segments: Vec<&str> = parsed
-        .path_segments()
-        .map(|iter| iter.filter(|seg| !seg.is_empty()).collect())
-        .unwrap_or_default();
-
-    if host == "open" && segments.is_empty() {
+    if matches!(rest, "open" | "open/" | "workbench" | "workbench/") {
         return Some(WorkbenchDeepLink::Open);
     }
-
-    if host != "workbench" {
-        return None;
-    }
-
-    if segments.is_empty() {
-        return Some(WorkbenchDeepLink::Open);
-    }
-
-    match segments.as_slice() {
-        ["computers", env_raw] => {
-            let environment_id = decode_segment(env_raw)?.parse().ok()?;
-            let mut core_id: Option<CoreId> = None;
-            let mut space_id: Option<SpaceId> = None;
-            for (k, v) in parsed.query_pairs() {
-                if v.trim().is_empty() || v.chars().any(char::is_control) {
-                    continue;
-                }
-                match k.as_ref() {
-                    "core" => core_id = Some(v.parse().ok()?),
-                    "space" => space_id = Some(v.parse().ok()?),
-                    _ => {}
-                }
-            }
-            if let Some(space_id) = space_id {
-                Some(WorkbenchDeepLink::Space {
-                    environment_id,
-                    core_id,
-                    space_id,
-                })
-            } else {
-                Some(WorkbenchDeepLink::Computer { environment_id })
-            }
-        }
-        ["computers", env_raw, "terminals", core_raw, term_raw] => {
-            let environment_id = decode_segment(env_raw)?.parse().ok()?;
-            let core_id = decode_segment(core_raw)?.parse().ok()?;
-            let terminal_id = decode_segment(term_raw)?.parse().ok()?;
-            Some(WorkbenchDeepLink::Terminal {
-                environment_id,
-                core_id,
-                terminal_id,
-            })
-        }
+    let address = parse_page_address(rest.strip_prefix("workbench")?).ok()?;
+    match address.page {
+        Page::Computer { environment_id } => Some(WorkbenchDeepLink::Computer {
+            environment_id: environment_id.as_str().parse().ok()?,
+        }),
+        Page::Space {
+            environment_id,
+            core_id,
+            space_id,
+            tab,
+        } => Some(WorkbenchDeepLink::Space {
+            environment_id: environment_id.as_str().parse().ok()?,
+            core_id: core_id.as_str().parse().ok()?,
+            space_id: space_id.as_str().parse().ok()?,
+            tab_id: tab.map(|id| id.parse()).transpose().ok()?,
+        }),
+        Page::Terminal {
+            environment_id,
+            core_id,
+            terminal_id,
+        } => Some(WorkbenchDeepLink::Terminal {
+            environment_id: environment_id.as_str().parse().ok()?,
+            core_id: core_id.as_str().parse().ok()?,
+            terminal_id: terminal_id.as_str().parse().ok()?,
+        }),
         _ => None,
     }
 }
@@ -195,10 +133,12 @@ impl WorkbenchDeepLink {
                 environment_id,
                 core_id,
                 space_id,
+                tab_id,
             } if remote(environment_id) => Navigation::Remote(remote_view(
                 environment_id,
-                core_id.clone(),
+                Some(core_id.clone()),
                 Some(space_id.clone()),
+                tab_id.clone(),
                 None,
             )),
             Self::Terminal {
@@ -209,18 +149,21 @@ impl WorkbenchDeepLink {
                 environment_id,
                 Some(core_id.clone()),
                 None,
+                None,
                 Some(terminal_id.clone()),
             )),
             Self::Space {
                 environment_id,
                 core_id,
                 space_id,
+                tab_id,
             } => Navigation::Local(LayoutShellIntent::SelectSpace {
-                target: core_id.clone().map(|core_id| LayoutTarget {
+                target: Some(LayoutTarget {
                     environment_id: environment_id.clone(),
-                    core_id,
+                    core_id: core_id.clone(),
                 }),
                 space_id: space_id.clone(),
+                tab_id: tab_id.clone(),
             }),
             Self::Terminal {
                 environment_id,
@@ -241,12 +184,14 @@ fn remote_view(
     environment_id: &EnvironmentId,
     core_id: Option<CoreId>,
     space_id: Option<SpaceId>,
+    tab_id: Option<TabId>,
     terminal_id: Option<TerminalId>,
 ) -> OpenComputerTerminalRequest {
     OpenComputerTerminalRequest {
         environment_id: environment_id.clone(),
         core_id,
         space_id,
+        tab_id,
         terminal_id,
         pane_id: None,
         cols: None,
@@ -271,6 +216,10 @@ mod tests {
             Some(WorkbenchDeepLink::Open)
         );
         assert_eq!(
+            parse_workbench_deep_link("SIGO://open"),
+            Some(WorkbenchDeepLink::Open)
+        );
+        assert_eq!(
             parse_workbench_deep_link("sigo://workbench/computers/env-1"),
             Some(WorkbenchDeepLink::Computer {
                 environment_id: EnvironmentId::from_static("env-1"),
@@ -278,12 +227,13 @@ mod tests {
         );
         assert_eq!(
             parse_workbench_deep_link(
-                "sigo://workbench/computers/env-1?core=core-local&space=space%2Fa"
+                "sigo://workbench/computers/env-1/spaces/core-local/space%2Fa"
             ),
             Some(WorkbenchDeepLink::Space {
                 environment_id: EnvironmentId::from_static("env-1"),
-                core_id: Some(CoreId::from_static("core-local")),
+                core_id: CoreId::from_static("core-local"),
                 space_id: SpaceId::from_static("space/a"),
+                tab_id: None,
             })
         );
         assert_eq!(
@@ -294,6 +244,34 @@ mod tests {
                 terminal_id: TerminalId::from_static("t7"),
             })
         );
+    }
+
+    #[test]
+    fn links_name_one_space_and_keep_opaque_tab_ids() {
+        let target = parse_workbench_deep_link(
+            "sh.sigo.desktop://workbench/computers/env-1/spaces/c%252F/space%2Fa?tab=1e5",
+        )
+        .unwrap();
+        let Navigation::Local(LayoutShellIntent::SelectSpace { tab_id, .. }) =
+            target.navigation(None)
+        else {
+            panic!("expected a local Space");
+        };
+        assert_eq!(tab_id, Some(TabId::from_static("1e5")));
+        let json = serde_json::to_value(target).unwrap();
+        assert_eq!(json["coreId"], "c%2F");
+        assert_eq!(json["spaceId"], "space/a");
+        assert_eq!(json["tabId"], "1e5");
+        for other in [
+            "sigo://workbench/computers/env-1?core=c&space=s",
+            "sigo://workbench/computers/env-1/spaces/c/s?tab=t&tab=u",
+            "sigo://workbench/computers/env-1/spaces/c/../s",
+            "sigo://workbench/computers/env-1/spaces/c/%FF",
+            "sigo://workbench/computers/env-1/terminals/c/t?tab=other",
+            "sigo://user@workbench/computers/env-1",
+        ] {
+            assert_eq!(parse_workbench_deep_link(other), None, "{other}");
+        }
     }
 
     #[test]
@@ -340,6 +318,19 @@ mod tests {
         ] {
             assert_eq!(answer(other), None, "{other}");
         }
+    }
+
+    #[test]
+    fn a_remote_space_opens_the_named_tab_without_taking_control() {
+        let target =
+            parse_workbench_deep_link("sigo://workbench/computers/env-2/spaces/c1/s1?tab=t2")
+                .unwrap();
+        let local = EnvironmentId::from_static("env-1");
+        let Navigation::Remote(request) = target.navigation(Some(&local)) else {
+            panic!("expected a remote Computer");
+        };
+        assert_eq!(request.tab_id, Some(TabId::from_static("t2")));
+        assert!(!request.take_control);
     }
 
     #[test]

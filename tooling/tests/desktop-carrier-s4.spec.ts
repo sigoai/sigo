@@ -243,9 +243,12 @@ test.describe("S4 browser fake-bridge Environment carrier", () => {
       });
 
       // 1. Read the Bot conversation over the carrier with zero WebSockets.
-      await page.goto(`${site.entry}&bot=${botId}&env=${environmentId}`, {
-        waitUntil: "domcontentloaded",
-      });
+      await page.goto(
+        `${site.webOrigin}/computers/${environmentId}/bots/${botId}?service=${encodeURIComponent(site.service.origin.origin)}`,
+        {
+          waitUntil: "domcontentloaded",
+        },
+      );
       await expect(page.locator('[data-slot="desktop-bot-surface"]')).toBeVisible({
         timeout: 15_000,
       });

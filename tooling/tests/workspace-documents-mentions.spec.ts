@@ -20,6 +20,7 @@ import {
 } from "../../contexts/workspaces/src/contract.ts";
 import { signInAs, startAccountSite } from "./account-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
+import { pageUrl } from "./page-url.ts";
 
 // End-to-end acceptance tests for inline `@` mention chips & `document_backlinks` (SIGO-799, ADR-0069, Decision 0077):
 // - `@` mention picker (`mention` 2x light & dark design shots) grouped into People, Tasks, Documents, Projects
@@ -163,17 +164,11 @@ test("Documents mention picker, live mention chips, deleted states, Backlinks, a
       })
     ).result as { document: { id: string; shortId: string; title: string } };
 
-    const makeUrl = (params: Record<string, string>) => {
-      const url = new URL("/", site.webOrigin);
-      url.searchParams.set("service", service.origin.origin);
-      url.searchParams.set("workspaces", workspace.id);
-      for (const [key, value] of Object.entries(params)) {
-        url.searchParams.set(key, value);
-      }
-      return url.href;
-    };
+    const { address } = workspace;
+    const documentUrl = (document: string) =>
+      pageUrl(site.webOrigin, service, { kind: "document", address, document });
 
-    const runbookUrl = makeUrl({ document: documentLinkReference(runbookCreated.document) });
+    const runbookUrl = documentUrl(documentLinkReference(runbookCreated.document));
     const leenPage = await openAuthedPage(owner.sessionToken, runbookUrl);
     const meiPage = await openAuthedPage(member.sessionToken, runbookUrl);
 
@@ -306,15 +301,13 @@ test("Documents mention picker, live mention chips, deleted states, Backlinks, a
     await leenPage
       .locator('[data-slot="collab-mention-chip"][data-mention-kind="task"] button')
       .click();
-    await expect(leenPage).toHaveURL(/task=PAY-1/);
+    await expect(leenPage).toHaveURL(/\/tasks\/PAY-1/);
 
     await leenPage.goto(runbookUrl);
     await leenPage
       .locator('[data-slot="collab-mention-chip"][data-mention-kind="project"] button')
       .click();
-    await expect(leenPage).toHaveURL(
-      new RegExp(`project=${project.shortId}|${projectLinkReference(project)}`),
-    );
+    await expect(leenPage).toHaveURL(new RegExp(`/projects/${projectLinkReference(project)}`));
 
     await leenPage.goto(runbookUrl);
     await leenPage
@@ -347,7 +340,9 @@ test("Documents mention picker, live mention chips, deleted states, Backlinks, a
 
     // 7. Insert mentions of Checkout runbook inside Task description and Incident log.
     // 7a. Task description `/` full M1 block menu + mention
-    await leenPage.goto(makeUrl({ task: "PAY-1" }));
+    await leenPage.goto(
+      pageUrl(site.webOrigin, service, { kind: "task", address, taskId: "PAY-1" }),
+    );
     const taskDescEditor = leenPage.getByRole("textbox", { name: "Description" });
     await expect(taskDescEditor).toBeVisible();
     await taskDescEditor.click();
@@ -377,7 +372,7 @@ test("Documents mention picker, live mention chips, deleted states, Backlinks, a
     await leenPage.waitForTimeout(2_600);
 
     // 7b. Document (Incident log) mention
-    await leenPage.goto(makeUrl({ document: documentLinkReference(incidentCreated.document) }));
+    await leenPage.goto(documentUrl(documentLinkReference(incidentCreated.document)));
     const incidentBody = leenPage.getByRole("textbox", { name: "Document body" });
     await expect(incidentBody).toBeVisible();
     await incidentBody.click();

@@ -1,26 +1,36 @@
 import type { AccountProvider } from "@sigo/accounts/contract";
-import type { WorkspaceColor } from "@sigo/workspaces/contract";
+import type { Workspace } from "@sigo/workspaces/contract";
+import type { WorkspacesApi } from "@sigo/workspaces/headless";
 import type { useNavigate } from "@tanstack/react-router";
 
 import { saveReturnPath } from "../account/account-session.ts";
 import { deriveInviteLinkJoinState, deriveWorkspaceJoinState } from "./workspace-join-state.ts";
+import { workspacesLink } from "./workspaces-links.ts";
 
 export function useJoinNavigation({
+  api,
   service,
   locationPath,
   locationSearch,
   navigate,
 }: {
+  readonly api: WorkspacesApi;
   readonly service: URL;
   readonly locationPath: string;
   readonly locationSearch: string;
   readonly navigate: ReturnType<typeof useNavigate>;
 }) {
   async function openWorkspace(workspaceId: string) {
+    let address: string | undefined;
+    try {
+      ({ address } = await api.client.get({ id: workspaceId }));
+    } catch {
+      // The Workspaces page opens it from the list, or says what is wrong and offers a retry.
+    }
     await navigate({
-      to: "/",
-      search: { workspaces: workspaceId },
+      ...workspacesLink(address),
       replace: true,
+      ...(!address && { state: { workspaceId } }),
     });
   }
 
@@ -73,13 +83,6 @@ export function resolveJoinViewState(
     : undefined;
 }
 
-export function joinedWorkspaceFrom(result: {
-  readonly workspace: {
-    readonly id: string;
-    readonly name: string;
-    readonly color: WorkspaceColor;
-    readonly memberCount: number;
-  };
-}) {
+export function joinedWorkspaceFrom(result: { readonly workspace: Workspace }) {
   return result.workspace;
 }

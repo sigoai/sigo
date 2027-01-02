@@ -28,8 +28,7 @@ async function verifyTaskViews(browser: Browser, platform: ProjectPlatform) {
     const peer = await fixture.openOwner();
     const guest = await fixture.openGuest();
     const list = new URL(page.url());
-    list.searchParams.delete("tab");
-    list.searchParams.delete("project");
+    list.pathname = "/payments/tasks";
     for (const each of [page, peer, guest]) await each.goto(list.href);
     const task = (of: typeof page, name: string) =>
       of.getByRole("link", { name: new RegExp(name) });
@@ -39,7 +38,7 @@ async function verifyTaskViews(browser: Browser, platform: ProjectPlatform) {
     // Built-in Views, and the address names the open one.
     await expect(taskViewTab(page, "All tasks")).toHaveAttribute("aria-current", "page");
     await taskViewTab(page, "Active").click();
-    await expect(page).toHaveURL(/[?&]taskView=active/);
+    await expect(page).toHaveURL(/[?&]view=active/);
     await expect(task(page, "Audit payout CSV export")).toHaveCount(0);
     await page.getByRole("radio", { name: "Kanban" }).click();
     const board = page.getByRole("region", { name: "Task Kanban" });

@@ -409,7 +409,7 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
 
     // DP-132: Open Explainer Peek floating above the live native terminal pane grid without disturbing PTY.
     const peekSnap = await session.client.webviewOpenExplainerPeek({
-      route: "/?explainers=list",
+      route: "/explainers",
       title: "Architecture Explainer",
     });
     expect(peekSnap.presentation.kind).toBe("peek");
@@ -476,7 +476,7 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
     // Open two Web tabs: Tab A (Workspace Projects/Tasks) and Tab B (label-filtered Task list, DP-158).
     await session.client.webviewOpenTab({
       tabId: "tab-ws-projects",
-      route: `/?workspaces=${encodeURIComponent(workspace.id)}`,
+      route: `/${workspace.address}/tasks`,
       title: "Native NSH WS",
     });
     await expect
@@ -493,7 +493,7 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
       await session.client.webviewEval(
         `document.querySelector('[data-slot="workspace-top-bar"]')?.getBoundingClientRect().top`,
       ),
-    ).toBe(8);
+    ).toBe(4);
     for (const label of ["Documents", "Tasks"]) {
       const tab = `[data-slot="desktop-web-tab"][data-active="true"] [role="tab"]`;
       await session.client.webviewEval(
@@ -536,7 +536,7 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
     // DP-158: Navigate to label-filtered task list in Tab B without unmounting Tab A.
     await session.client.webviewOpenTab({
       tabId: "tab-label-tasks",
-      route: `/?workspaces=${encodeURIComponent(workspace.id)}&taskLabel=lbl-priority`,
+      route: `/${workspace.address}/tasks?label=lbl-priority`,
       title: "Priority Tasks",
     });
     await expect

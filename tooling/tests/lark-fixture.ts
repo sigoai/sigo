@@ -7,6 +7,7 @@ import { startService } from "../../apps/server/test/service.ts";
 import { seedWorkspaces } from "../../apps/server/test/workspaces.ts";
 import { signInAs } from "./account-fixture.ts";
 import { startAccountWebHost } from "./account-web-host.ts";
+import { pageUrl } from "./page-url.ts";
 import { relayPort } from "./relay-port.ts";
 
 /** A Service with Lark sign-in, a stand-in for Lark and one Workspace without a Lark app. */
@@ -67,9 +68,15 @@ export async function startLarkService(context: BrowserContext, name = "Payments
 export type LarkService = Awaited<ReturnType<typeof startLarkService>>;
 
 /** Connects the company's app as the Owner and returns the open settings dialog. */
-export async function connectLark(settings: Page, { home, id, owner, service }: LarkService) {
+export async function connectLark(settings: Page, { home, owner, service }: LarkService) {
   await signInAs(settings, service, owner.sessionToken);
-  await settings.goto(home + "&workspaces=" + id + "&workspaceSettings=general");
+  await settings.goto(
+    pageUrl(home, service, {
+      kind: "tasks",
+      address: "payments",
+      workspaceSettings: "general",
+    }),
+  );
   const dialog = settings.getByRole("dialog", { name: /^Workspace settings: / });
   await dialog.getByRole("link", { name: "Lark" }).click();
   await dialog.getByLabel("App ID").fill("cli_example");

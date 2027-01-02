@@ -76,10 +76,8 @@ export {
 
 export {
   COMPUTER_BROWSER_ROUTE,
+  SPACE_BROWSER_ROUTE,
   TERMINAL_BROWSER_ROUTE,
-  computerBrowserPath,
-  terminalBrowserPath,
-  spaceBrowserSearch,
 } from "./workbench-browser-links.ts";
 
 export {

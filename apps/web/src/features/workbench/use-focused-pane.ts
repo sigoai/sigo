@@ -17,7 +17,7 @@ export function useFocusedPane(
   tab: LayoutSpace["tabs"][number] | undefined,
 ): void {
   const { history } = useRouter();
-  const { layoutTab } = useSearch({ strict: false });
+  const { tab: layoutTab } = useSearch({ strict: false });
   const named = useLocation({ select: ({ state }) => readFocusedPane(state)?.id });
   // Until the address names the tab in front, its entry belongs to another one.
   const front = tab?.id === layoutTab ? tab : undefined;

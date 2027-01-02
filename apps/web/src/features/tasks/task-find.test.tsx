@@ -185,6 +185,8 @@ it("counts what descriptions hold and adds exactly those", async () => {
 function link(viewId: string | undefined, findText: string) {
   return {
     viewId,
+    position: undefined,
+    remember: vi.fn<TaskViewLink["remember"]>(),
     labelId: undefined,
     statusId: undefined,
     findText,

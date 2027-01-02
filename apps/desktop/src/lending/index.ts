@@ -1,6 +1,5 @@
 export { LendDialogHost, type LendDialogHostProps } from "./LendDialog.tsx";
 export {
-  botRoute,
   entryOf,
   type LendActions,
   type LendEntry,

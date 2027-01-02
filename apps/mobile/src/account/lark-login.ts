@@ -25,6 +25,9 @@ const launch = larkLaunchSchema.extend({ name: z.string().optional() });
 
 export class LarkProblem extends Error {}
 
+export const larkUrlProblem =
+  "Check the Workspace URL in Workspace settings > General or ask the Owner for the sign-in link.";
+
 async function post(service: URL, path: string, body: object, bearer?: string) {
   const response = await fetch(new URL(path, service), {
     method: "POST",
@@ -35,8 +38,7 @@ async function post(service: URL, path: string, body: object, bearer?: string) {
     redirect: "error",
     body: JSON.stringify(body),
   });
-  if (response.status === 404)
-    throw new LarkProblem("Check the Workspace address or ask the Owner to check Lark sign-in.");
+  if (response.status === 404) throw new LarkProblem(larkUrlProblem);
   if (response.status === 403) throw new LarkProblem("Sign in again to add a method.");
   if (response.status === 429)
     throw new LarkProblem("Too many attempts. Wait a minute and try again.");
@@ -51,7 +53,7 @@ export async function larkAvailable(service: URL, token: string) {
 }
 
 async function open(service: URL, target: LarkTarget, bearer?: string) {
-  if (!readRelayOrigin(service.href)) throw new Error("Check the Service address.");
+  if (!readRelayOrigin(service.href)) throw new Error("Check the server URL.");
   const mobile = btoa(String.fromCharCode(...(await getRandomBytesAsync(32))))
     .replaceAll("+", "-")
     .replaceAll("/", "_")

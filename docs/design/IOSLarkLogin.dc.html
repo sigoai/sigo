@@ -78,8 +78,8 @@ body{margin:0}
       <header class="bar"><h1 id="title" style="flex:1">{{title}}</h1><button type="button" class="icon" aria-label="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M6 18L18 6"></path></svg></button></header>
       <p>{{body}}</p>
       <sc-if value="{{address}}" hint-placeholder-val="{{ false }}">
-        <label for="address">Workspace address</label>
-        <input id="address" value="{{value}}" aria-invalid="{{invalid}}" aria-describedby="{{description}}">
+        <label for="address">Workspace URL</label>
+        <input id="address" placeholder="sigo.sh/acme" value="{{value}}" aria-invalid="{{invalid}}" aria-describedby="{{description}}">
       </sc-if>
       <sc-if value="{{problem}}" hint-placeholder-val="{{ false }}"><p class="problem" role="alert" id="problem">{{problem}}</p></sc-if>
       <div class="stack">
@@ -106,9 +106,9 @@ class Component extends DCLogic {
     const address = is('address', 'remembered', 'unknown', 'unavailable', 'checking', 'offline');
     const problem = {
       cancelled: 'You cancelled sign-in. Try again or choose another way.',
-      unknown: 'No Workspace has this address. Check the spelling or ask the Owner.',
-      unavailable: 'Lark sign-in is off here. Ask the Owner to set it up or use another method.',
-      offline: 'You are offline. Reconnect and try again.',
+      unknown: 'Check the Workspace URL in Workspace settings > General or ask the Owner for the sign-in link.',
+      unavailable: 'Check the Workspace URL in Workspace settings > General or ask the Owner for the sign-in link.',
+      offline: 'Check your connection and try again.',
       failed: 'Lark could not sign you in. Ask the Owner to check the app, then try again.'
     }[state] ?? '';
     const page = {
@@ -120,8 +120,8 @@ class Component extends DCLogic {
       ...frame, signIn: !join, join, address, sheet: !welcome, problem,
       title: join ? 'Join Payments?' : 'Sign in with Lark',
       body: join ? 'Leen invited you to join as a Member. Sign in to continue.' :
-        is('remembered') ? 'You last signed in to Payments. Use the same address or enter another.' : 'Ask your Workspace Owner for the address.',
-      primary: is('checking') ? 'Checking address…' : 'Continue with Lark',
+        is('remembered') ? 'You last signed in to Payments. Continue or enter another Workspace URL.' : 'Enter the Workspace URL from Workspace settings > General or paste the sign-in link.',
+      primary: is('checking') ? 'Checking…' : 'Continue with Lark',
       other: join ? 'Other ways to sign in' : 'Back',
       value: is('address') ? '' : is('unknown') ? 'acm' : 'acme',
       invalid: String(!!problem), description: problem ? 'problem' : '',

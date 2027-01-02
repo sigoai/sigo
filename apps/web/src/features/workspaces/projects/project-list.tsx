@@ -39,14 +39,14 @@ import { emptyProjectMetrics, useProjectTaskMetrics } from "./workspace-projects
 function ProjectRow({
   project,
   pinned,
-  workspaceId,
+  address,
   lead,
   metrics,
   today,
 }: {
   project: WorkspaceProject;
   pinned: boolean;
-  workspaceId: string;
+  address: string;
   lead: WorkspaceMember | undefined;
   metrics: typeof emptyProjectMetrics;
   today: Date;
@@ -64,7 +64,7 @@ function ProjectRow({
           className="group/project flex items-center gap-4 rounded-row pr-3 hover:bg-fill-faint data-[state=open]:bg-fill-faint"
         >
           <Link
-            {...projectLink(workspaceId, project)}
+            {...projectLink(address, project)}
             className="grid min-h-10 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 rounded-inner py-1 pl-4 text-body text-fg no-underline outline-none focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-inset @md:grid-cols-[minmax(0,1fr)_auto_7rem_2rem]"
           >
             <span className="flex min-w-0 items-center gap-3">
@@ -98,7 +98,7 @@ function ProjectRow({
         </li>
       </ContextMenuTrigger>
       <ContextMenuContent aria-label={project.name} className="w-52">
-        <ContextMenuItem onSelect={() => void navigate(projectLink(workspaceId, project))}>
+        <ContextMenuItem onSelect={() => void navigate(projectLink(address, project))}>
           <ArrowUpRight aria-hidden="true" /> Open
         </ContextMenuItem>
         <ContextMenuItem onSelect={() => void copyLink()}>
@@ -112,13 +112,13 @@ function ProjectRow({
 
 export function ProjectList({
   projects,
-  workspaceId,
+  address,
   members,
   metrics,
   onNew,
 }: {
   projects: readonly WorkspaceProject[];
-  workspaceId: string;
+  address: string;
   members: readonly WorkspaceMember[];
   metrics: ReturnType<typeof useProjectTaskMetrics>;
   onNew?: (() => void) | undefined;
@@ -170,7 +170,7 @@ export function ProjectList({
                   key={project.id}
                   project={project}
                   pinned={pinnedIds.has(project.id)}
-                  workspaceId={workspaceId}
+                  address={address}
                   lead={memberById.get(project.leadAccountId ?? "")}
                   metrics={metrics.get(project.id) ?? emptyProjectMetrics}
                   today={today}

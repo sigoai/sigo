@@ -11,6 +11,8 @@ import { queryKeys } from "@sigo/state/react";
 import { WORKSPACES_PATH, workspaceListSchema } from "@sigo/workspaces/contract";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { readServiceSite } from "../account/service-relay.ts";
+import { pageUrl } from "../page-links.ts";
 import { mobileExplainerRequest, type MobileExplainerAccess } from "./explainer-request.ts";
 
 export function useMobileExplainerShare(
@@ -132,4 +134,36 @@ export function useMobilePublicLink(access: MobileExplainerAccess, id: string, e
     onSettled: () => client.invalidateQueries({ queryKey: key }),
   });
   return { status, review, change };
+}
+
+/** The link to an Explainer in the Workspace that it is shared with, once its site and the Workspace are known. */
+export function useWorkspaceExplainerLink(
+  service: URL,
+  audiences: ReturnType<typeof useMobileShareWorkspaces>,
+  share: { readonly entryId: string; readonly workspaceId: string } | null | undefined,
+) {
+  const site = useQuery({
+    queryKey: queryKeys.service(service.origin, "service-site"),
+    enabled: !!share,
+    retry: false,
+    staleTime: Infinity,
+    queryFn: ({ signal }) => readServiceSite(service, signal),
+  });
+  const address = audiences.data?.find(({ id }) => id === share?.workspaceId)?.address;
+  const href =
+    share && address && site.data
+      ? pageUrl(site.data, service, {
+          kind: "sharedExplainer",
+          address,
+          explainerId: share.entryId,
+        })
+      : undefined;
+  return {
+    href,
+    failed: !!share && !href && (audiences.isError || site.isError),
+    retry: () => {
+      if (audiences.isError) void audiences.refetch();
+      if (site.isError) void site.refetch();
+    },
+  };
 }

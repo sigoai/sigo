@@ -11,7 +11,7 @@ import { compiledSigo } from "./host-daemon-fixture.ts";
 // Verifies CLI -> Desktop `sigo://` workbench deep links (ADR-0087 §6, SIGO-1063) against the
 // real packaged automation Sigo.app and an isolated herdr-core:
 // - `sigo://open` brings the native workbench forward and hides an active Web surface tab.
-// - `sigo://workbench/computers/<env>?core=<core>&space=<space>` selects the target Space.
+// - `sigo://workbench/computers/<env>/spaces/<core>/<space>?tab=<tab>` selects the target Space.
 // - `sigo://workbench/computers/<env>/terminals/<core>/<term>` focuses the target Terminal.
 // `<env>` and `<core>` are the ids the CLI and the Web app put in a link; there is no alias.
 
@@ -40,13 +40,13 @@ test("native Desktop opens workbench deep links and brings selected Spaces forwa
   mkdirSync(join(root, "herdr-core"), { mode: 0o700 });
   const coreSocket = join(root, "herdr-core", "default.sock");
   const core = await startCore(join(root, "core"), "alpha-term", coreSocket, {
-    extraTerminals: ["beta-term"],
+    extraTerminals: ["beta-term", "other-term"],
   });
   let session: NativeDesktopSession | undefined;
   try {
-    const betaAddr = core.extraAddresses[0];
+    const [betaAddr, otherAddr] = core.extraAddresses;
     expect(betaAddr).toBeDefined();
-    if (!betaAddr) throw new Error("Expected second terminal address");
+    if (!betaAddr || !otherAddr) throw new Error("Expected both terminal addresses");
 
     const layoutRes = await layoutRpc(coreSocket, "doc.set", {
       version: 0,
@@ -69,6 +69,16 @@ test("native Desktop opens workbench deep links and brings selected Spaces forwa
             name: "Beta",
             folder: root,
             tabs: [
+              {
+                id: "tb-other",
+                name: "Other",
+                root: {
+                  id: "p-other",
+                  type: "block",
+                  title: "Other",
+                  content: { terminal: otherAddr },
+                },
+              },
               {
                 id: "tb-beta",
                 name: "Beta",
@@ -122,18 +132,26 @@ test("native Desktop opens workbench deep links and brings selected Spaces forwa
     const coreId = encodeURIComponent((await session.client.layoutSnapshot()).coreId);
     expect(coreId).not.toBe("");
 
-    // Switch to sp-beta via `sigo://workbench/computers/<env>?core=<core>&space=<space>`.
+    // Switch to sp-beta via `sigo://workbench/computers/<env>/spaces/<core>/<space>?tab=<tab>`.
     const spaceRes = await session.client.injectWorkbenchDeepLink(
-      `sigo://workbench/computers/${environment}?core=${coreId}&space=sp-beta`,
+      `sigo://workbench/computers/${environment}/spaces/${coreId}/sp-beta?tab=tb-beta`,
     );
     expect(spaceRes.workbenchHandled).toBe(true);
     expect(spaceRes.workbenchTarget).toMatchObject({
       kind: "space",
       spaceId: "sp-beta",
+      tabId: "tb-beta",
     });
     await expect
       .poll(async () => (await session!.client.layoutSnapshot()).activeSpaceId)
       .toBe("sp-beta");
+
+    await expect
+      .poll(async () => (await session!.client.layoutSnapshot()).activeTabId)
+      .toBe("tb-beta");
+    await expect
+      .poll(async () => (await session!.client.layoutSnapshot()).focusedPaneId)
+      .toBe("p-beta");
 
     // Focus terminal t7 (in sp-alpha) via `sigo://workbench/computers/<env>/terminals/<core>/<term>`.
     const termRes = await session.client.injectWorkbenchDeepLink(

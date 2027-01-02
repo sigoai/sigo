@@ -109,7 +109,7 @@ test.describe("native NSH desktop Web surface recovery @desktop-native", () => {
     // Only a signed-in page mounts Web tabs.
     await signInNativeDesktop(session, site.service, github);
     await session.client.webviewOpenTab({ tabId: "tab-a", route: "/", title: "A" });
-    await session.client.webviewOpenTab({ tabId: "tab-b", route: "/?explainers=", title: "B" });
+    await session.client.webviewOpenTab({ tabId: "tab-b", route: "/explainers", title: "B" });
     await expect.poll(host, { timeout: 25_000 }).toEqual({ kind: "ready" });
 
     await expect.poll(shownTabs, { timeout: 10_000 }).toContain("tab-b");

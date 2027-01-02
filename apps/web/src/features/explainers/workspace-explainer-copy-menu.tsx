@@ -34,7 +34,7 @@ export function WorkspaceExplainerCopyMenu({
   async function copyLink() {
     try {
       await navigator.clipboard.writeText(
-        workspaceExplainerHref(workspace.id, page.entryId, access.origin),
+        workspaceExplainerHref(workspace.address, page.entryId, access.origin),
       );
       toast.success("Link copied");
     } catch {

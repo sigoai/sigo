@@ -170,6 +170,8 @@ pub enum Page {
         view: Option<String>,
         label: Option<String>,
         status: Option<String>,
+        /// The text of `Find in view`.
+        find: Option<String>,
     },
     Computer {
         environment_id: PageId,
@@ -188,6 +190,18 @@ pub enum Page {
     Bot {
         environment_id: PageId,
         bot_id: PageBotId,
+        /// The conversation in place of the Main conversation.
+        conversation: Option<String>,
+        /// A conversation outside Sigo that Bot home shows.
+        outside: Option<String>,
+        /// The question that waits for the owner.
+        decision: Option<String>,
+        /// The Task of the Bot that Bot home shows.
+        task: Option<String>,
+        /// The place of a message in the conversation that the address names.
+        message: Option<String>,
+        /// Opens the Connectors of the Bot.
+        connectors: Option<String>,
     },
     NewBot {
         environment_id: PageId,
@@ -211,6 +225,46 @@ pub struct PageAddress {
     pub service: Option<String>,
     pub settings: Option<String>,
     pub workspace_settings: Option<String>,
+}
+
+impl Page {
+    /// The address of the Workspace that the page belongs to.
+    #[must_use]
+    pub fn workspace_address(&self) -> Option<&str> {
+        match self {
+            Self::Workspace { address }
+            | Self::Tasks { address, .. }
+            | Self::Task { address, .. }
+            | Self::Projects { address }
+            | Self::Project { address, .. }
+            | Self::Documents { address }
+            | Self::Document { address, .. }
+            | Self::SharedExplainers { address }
+            | Self::SharedExplainer { address, .. } => Some(address),
+            Self::Home
+            | Self::Workspaces
+            | Self::Explainers
+            | Self::Explainer { .. }
+            | Self::Computer { .. }
+            | Self::Space { .. }
+            | Self::Terminal { .. }
+            | Self::Bot { .. }
+            | Self::NewBot { .. }
+            | Self::LocalTask { .. }
+            | Self::Connector { .. } => None,
+        }
+    }
+}
+
+impl From<Page> for PageAddress {
+    fn from(page: Page) -> Self {
+        Self {
+            page,
+            service: None,
+            settings: None,
+            workspace_settings: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -321,6 +375,7 @@ fn page_path(page: &Page) -> String {
         Page::Bot {
             environment_id,
             bot_id,
+            ..
         } => vec!["computers", environment_id, "bots", bot_id],
         Page::NewBot { environment_id } => vec!["computers", environment_id, "bots", "new"],
         Page::LocalTask {
@@ -373,9 +428,37 @@ pub fn build_page_address(address: &PageAddress, default_service: Option<&str>) 
             view,
             label,
             status,
+            find,
             ..
         } => {
-            for (key, value) in [("view", view), ("label", label), ("status", status)] {
+            for (key, value) in [
+                ("view", view),
+                ("label", label),
+                ("status", status),
+                ("find", find),
+            ] {
+                if let Some(value) = value {
+                    query.append_pair(key, value);
+                }
+            }
+        }
+        Page::Bot {
+            conversation,
+            outside,
+            decision,
+            task,
+            message,
+            connectors,
+            ..
+        } => {
+            for (key, value) in [
+                ("conversation", conversation),
+                ("outside", outside),
+                ("decision", decision),
+                ("task", task),
+                ("message", message),
+                ("connectors", connectors),
+            ] {
                 if let Some(value) = value {
                     query.append_pair(key, value);
                 }
@@ -430,6 +513,12 @@ fn read_computer(
         [environment_id, "bots", bot_id] => Page::Bot {
             environment_id: (*environment_id).try_into()?,
             bot_id: (*bot_id).try_into()?,
+            conversation: query.remove("conversation"),
+            outside: query.remove("outside"),
+            decision: query.remove("decision"),
+            task: query.remove("task"),
+            message: query.remove("message"),
+            connectors: query.remove("connectors"),
         },
         [environment_id, "bots", bot_id, "tasks", task_id] => Page::LocalTask {
             environment_id: (*environment_id).try_into()?,
@@ -479,6 +568,7 @@ fn read_workspace(
             view: query.remove("view"),
             label: query.remove("label"),
             status: query.remove("status"),
+            find: query.remove("find"),
         },
         [address, "tasks", task_id] => Page::Task {
             address: (*address).to_owned(),

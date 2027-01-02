@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { documentIdSchema, documentShortIdSchema } from "./document-ids.ts";
 
-// Canonical Document links (`?workspaces=<id>&document=<slug>-<shortId>`, ADR-0069).
+// The last part of a Document address (`/<address>/documents/<slug>-<shortId>`, ADR-0136).
 // Resolved by trailing 12-hex-digit `shortId` so renames never break existing links.
 
 export type DocumentLinkLookup = { readonly by: "id" | "shortId"; readonly value: string };

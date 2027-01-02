@@ -1,9 +1,18 @@
-import type { TaskMatch, TaskRow } from "@sigo/tasks/contract";
+import type { SubTaskProgress, TaskMatch, TaskRow } from "@sigo/tasks/contract";
 import { ChevronRight } from "lucide-react";
 
 import { FoundText } from "./task-find-mark.tsx";
 import { TaskRowTitle, type TaskRowNews } from "./task-news.tsx";
 import { TaskParentTitle } from "./task-parent-title.tsx";
+
+/** Where a row stands among the Sub-tasks of a list. */
+export interface TaskRowHierarchy {
+  readonly depth: number;
+  readonly parent?: Pick<TaskRow, "title" | "identifier"> | undefined;
+  readonly expanded?: boolean | undefined;
+  readonly onToggle: () => void;
+  readonly progress: SubTaskProgress | undefined;
+}
 
 /** The words of a row: its title after that of its parent, and below it the part of the description that was found. */
 export function TaskRowText({

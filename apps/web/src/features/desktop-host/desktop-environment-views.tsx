@@ -14,19 +14,22 @@ import { desktopEnvironmentSession } from "./desktop-environment-session.ts";
 export function DesktopBotSurface({
   service,
   botId,
-  environmentId = "",
+  environmentId,
   panelHost,
   request,
+  decision,
   address,
 }: {
   readonly service: URL;
   readonly botId: string;
-  readonly environmentId?: string | undefined;
-  /** The tab whose View menu shows Bot home; none on the address of a Bot outside the tabs. */
-  readonly panelHost?: BotPanelHost | undefined;
-  readonly request?: BotHomeRequest | undefined;
-  /** The route of the tab says which conversation is open; outside the tabs the page keeps it. */
-  readonly address?: BotConversationAddress | undefined;
+  readonly environmentId: string;
+  /** The tab whose View menu shows Bot home. */
+  readonly panelHost: BotPanelHost;
+  readonly request: BotHomeRequest;
+  /** The question that a link asks the person to answer. */
+  readonly decision?: string | undefined;
+  /** The route of the tab says which conversation is open. */
+  readonly address: BotConversationAddress;
 }) {
   const session = desktopEnvironmentSession(service, environmentId);
   return (
@@ -40,6 +43,7 @@ export function DesktopBotSurface({
           botId={botId}
           panelHost={panelHost}
           request={request}
+          decision={decision}
           address={address}
         />
       </div>
@@ -83,13 +87,13 @@ export function DesktopNewBotSurface({
 export function DesktopConnectorSurface({
   service,
   connectionId,
-  environmentId = "",
+  environmentId,
   active,
   onClose,
 }: {
   readonly service: URL;
   readonly connectionId: string;
-  readonly environmentId?: string | undefined;
+  readonly environmentId: string;
   readonly active: boolean;
   readonly onClose: () => void;
 }) {
@@ -110,11 +114,11 @@ export function DesktopConnectorSurface({
 /** The card of a Local Task over the native window, which `Needs you` opens. */
 export function DesktopLocalTaskSurface({
   service,
-  environmentId = "",
+  environmentId,
   ...dialog
 }: {
   readonly service: URL;
-  readonly environmentId?: string | undefined;
+  readonly environmentId: string;
   readonly botId: string;
   readonly taskId: string;
   readonly onOpenChat: (outside?: string) => void;

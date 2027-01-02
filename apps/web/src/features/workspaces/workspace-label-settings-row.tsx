@@ -16,7 +16,7 @@ const MEMBER_DATE = "truncate text-label text-fg-subtle";
 
 export function WorkspaceLabelSettingsRow({
   label,
-  workspaceId,
+  address,
   count,
   author,
   colorOpen,
@@ -28,7 +28,7 @@ export function WorkspaceLabelSettingsRow({
   merge,
 }: {
   readonly label: TaskLabelRow;
-  readonly workspaceId: string;
+  readonly address: string;
   readonly count: number;
   readonly author: string | undefined;
   readonly colorOpen: boolean;
@@ -91,7 +91,7 @@ export function WorkspaceLabelSettingsRow({
         {label.description || "Add when to use it"}
       </button>
       <Link
-        {...workspaceLabelTasksLink(workspaceId, label.id)}
+        {...workspaceLabelTasksLink(address, label.id)}
         aria-label={`${count} ${count === 1 ? "Task" : "Tasks"} with ${label.name}`}
         className="rounded-row text-right text-label text-fg-muted tabular-nums outline-none hover:underline focus-visible:ring-2 focus-visible:ring-line-focus"
       >

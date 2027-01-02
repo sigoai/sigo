@@ -696,6 +696,7 @@ mod tests {
         );
         let chat = ChatController::new(workbench.clone());
         let projection = ShellProjectionController::new(
+            sigo_shell_client::WorkbenchProjection::new(),
             store.clone(),
             account.clone(),
             workbench.clone(),
@@ -965,7 +966,7 @@ mod tests {
                     "token": "test-secret",
                     "method": "test.deepLink.inject",
                     "params": {
-                        "url": "sigo://workbench/computers/env-1?core=core-local&space=space-2"
+                        "url": "sigo://workbench/computers/env-1/spaces/core-local/space-2"
                     }
                 }),
             )

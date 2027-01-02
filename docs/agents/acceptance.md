@@ -67,7 +67,7 @@ test -n "$WEB"
 
 The `READY` line prints the service origin, the Web URL with `?service=` attached, and Host daemon's loopback address. Clicking "Continue with GitHub" at `$WEB` signs into the stub account and exposes this computer under `My computers`.
 
-Web uses path routing ([ADR-0011](../adr/0011-web-on-tanstack-start-spa.md)): `/` (`My computers`), `/computers/<environmentId>` (workbench, with `?core=` and `?space=` query state), `/computers/<environmentId>/terminals/<coreId>/<address>` (legacy terminal link that focuses the existing pane if already pinned, otherwise opens an observing Peek, and canonicalizes to the workbench URL), `/settings/<section>`, `/devices`, `/login`, and `/device?user_code=`. `?service=` is preserved across in-app links.
+Web uses path routing ([ADR-0011](../adr/0011-web-on-tanstack-start-spa.md)): `/` (the last place, or first use), `/computers/<environmentId>` (running terminals), `/computers/<environmentId>/spaces/<coreId>/<spaceId>` (a Space, with `?tab=`), `/computers/<environmentId>/terminals/<coreId>/<terminalId>` (a terminal), `/<address>/tasks` and the other pages of a Workspace ([ADR-0136](../adr/0136-the-path-names-the-page.md)), `/login`, and `/device?user_code=`. Settings open over any page with `?settings=<section>`. `?service=` is preserved across in-app links.
 
 Android opens Workspace Explainer links through the scoped `sigo:` route. A copied HTTPS link opens in a browser. Verify native HTTPS handoff after the link domain serves a [Digital Asset Links statement](https://developer.android.com/training/app-links/configure-assetlinks) for the signed Android package.
 

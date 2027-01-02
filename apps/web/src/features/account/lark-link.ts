@@ -1,14 +1,14 @@
+import { readLarkInput } from "@sigo/workspaces/contract";
+
 import { pageOrigin } from "./page-location.ts";
-import { isOfficial } from "./service-choice.ts";
+import { isOfficial, officialService } from "./service-choice.ts";
 
 // The sign-in link ends in the Workspace address set in General, as in `sigo.sh/lark/acme`.
 
 const PATH = "/lark/";
 
-/** The fixed start of every sign-in link on this site, without the scheme. */
-export function larkLinkStart(): string {
-  return new URL(pageOrigin()).host + PATH;
-}
+export const larkUrlProblem =
+  "Check the Workspace URL in Workspace settings > General or ask the Owner for the sign-in link.";
 
 export function larkLink(service: URL, address: string): string {
   const url = new URL(PATH + address, pageOrigin());
@@ -24,8 +24,6 @@ export function larkWorkplaceLink(service: URL, address: string): string {
   return url.href;
 }
 
-/** What someone types or pastes, in the form it has in the link. Other scripts stay visible as typed. */
-export function typedLarkName(text: string): string {
-  const name = /\/lark\/([^/?#\s]+)/.exec(text)?.[1] ?? text;
-  return name.trimStart().toLowerCase().replaceAll(/\s+/g, "-");
+export function readLarkUrl(service: URL, input: string) {
+  return readLarkInput(input, service, pageOrigin(), officialService);
 }

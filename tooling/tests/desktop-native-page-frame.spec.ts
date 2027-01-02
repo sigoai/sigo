@@ -113,9 +113,8 @@ test.describe("native Desktop page frame @desktop-native", () => {
         });
     };
     const pages = [
-      ["explainers", "/?explainers=list"],
-      ["workspaces", "/?workspaces=list"],
-      ["computers", "/"],
+      ["explainers", "/explainers"],
+      ["workspaces", "/workspaces"],
     ] as const;
 
     // Beside the open sidebar the page reaches 4px over its padding, so the card starts at 264px.

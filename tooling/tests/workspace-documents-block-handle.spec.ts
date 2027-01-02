@@ -9,6 +9,7 @@ import {
 import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
 import { workspaceSchema } from "../../contexts/workspaces/src/contract.ts";
 import { signInAs, startAccountSite } from "./account-fixture.ts";
+import { pageReference, pageUrl } from "./page-url.ts";
 
 // End-to-end acceptance tests for Workspace Documents block drag handle, block menu, local-only
 // Undo/Redo across title & body, and Copy as GFM Markdown (SIGO-796, ADR-0069, Decision 0077).
@@ -113,12 +114,10 @@ test("Documents block handle, drag reorder preserving blockId, block menu, local
     await addWorkspaceMember(d1, workspace.id, member, { role: "member", invitedBy: owner });
     await addWorkspaceMember(d1, workspace.id, guest, { role: "guest", invitedBy: owner });
 
-    const baseUrl = new URL("/", site.webOrigin);
-    baseUrl.searchParams.set("service", service.origin.origin);
-    baseUrl.searchParams.set("workspaces", workspace.id);
+    const baseUrl = pageUrl(site.webOrigin, service, { kind: "tasks", address: workspace.address });
 
     // 1. Leen creates a Document with three paragraphs; Mei and read-only Guest open it.
-    const leenPage = await openAuthedPage(owner.sessionToken, baseUrl.href, true);
+    const leenPage = await openAuthedPage(owner.sessionToken, baseUrl, true);
     await leenPage.getByRole("tab", { name: "Documents", exact: true }).click();
     await leenPage.locator('[data-slot="documents-empty-create"]').click();
 
@@ -135,9 +134,9 @@ test("Documents block handle, drag reorder preserving blockId, block menu, local
     await leenPage.keyboard.press("Enter");
     await leenPage.keyboard.type("Gamma block");
 
-    await expect(leenPage).toHaveURL(/document=block-handle-runbook-[0-9a-f]{12}/);
+    await expect(leenPage).toHaveURL(/\/documents\/block-handle-runbook-[0-9a-f]{12}/);
     const docUrl = leenPage.url();
-    const docShortId = (new URL(docUrl).searchParams.get("document") ?? "").split("-").at(-1) ?? "";
+    const docShortId = pageReference(docUrl).split("-").at(-1) ?? "";
 
     const meiPage = await openAuthedPage(member.sessionToken, docUrl);
     const meiTitle = meiPage.getByRole("textbox", { name: "Document title" });

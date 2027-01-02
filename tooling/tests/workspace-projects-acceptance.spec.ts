@@ -377,7 +377,7 @@ async function verifyProjectAcceptance(
     await creation.getByRole("button", { name: "All Projects", exact: true }).click();
     await expect(member.getByRole("button", { name: "New Project", exact: true })).toBeFocused();
     await createProject(member, initialName);
-    const oldReference = new URL(member.url()).searchParams.get("project");
+    const oldReference = new URL(member.url()).pathname.split("/").at(-1);
     expect(oldReference).toMatch(/^payments-v2-[a-f0-9]{12}$/);
     await expect(projectRow(owner, initialName)).toBeVisible();
     await projectRow(owner, initialName).getByRole("link").click();
@@ -389,10 +389,13 @@ async function verifyProjectAcceptance(
     await expect(owner.getByRole("heading", { name: renamed, exact: true })).toBeVisible();
     expect(await owner.evaluate(() => performance.timeOrigin)).toBe(beforeRename);
     const canonical = `payments-refresh-${oldReference?.slice(-12)}`;
-    await owner.goto(fixture.workspaceUrl(owner.url(), oldReference!));
-    await expect(owner).toHaveURL((url) => url.searchParams.get("project") === canonical);
+    await owner.goto(fixture.workspaceUrl(owner.url(), oldReference));
+    await expect(owner).toHaveURL((url) => url.pathname === `/payments/projects/${canonical}`);
     await expect(owner.getByRole("heading", { name: renamed, exact: true })).toBeVisible();
 
+    await expect(owner).toHaveTitle(`${renamed} - Payments`);
+    await owner.reload();
+    await expect(owner).toHaveTitle(`${renamed} - Payments`);
     await verifyGoal(member, owner, fixture);
     await verifyOfflineQueue(owner, member, fixture);
     await scanProject(member.getByRole("region", { name: "Payments Projects" }), "list", info);

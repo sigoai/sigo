@@ -220,7 +220,7 @@ test("compiled Local owner commands work without an Account and route a real Rem
       const url = new URL(z.object({ url: z.string() }).parse(JSON.parse(selected)).url);
       expect(url.protocol).toBe("sigo:");
       expect(url.hostname).toBe("workbench");
-      expect(url.searchParams.get("space")).toBe("chosen");
+      expect(url.pathname).toMatch(/^\/computers\/[^/]+\/spaces\/[^/]+\/chosen$/);
     }
 
     // The browser reaches a Computer through an account, and nobody is signed in here.
