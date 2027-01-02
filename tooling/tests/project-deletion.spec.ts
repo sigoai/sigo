@@ -8,7 +8,9 @@ import { CREATE_DOCUMENT_MUTATION } from "../../contexts/documents/src/contract.
 import { CREATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
 import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
 import {
+  ADD_OUTCOME_MUTATION,
   CREATE_PROJECT_MUTATION,
+  MARK_MET_MUTATION,
   UPDATE_PROJECT_MUTATION,
   projectLinkReference,
   projectMutationResultSchema,
@@ -17,6 +19,7 @@ import {
 import { signInAs, startAccountSite } from "./account-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { createProject } from "./project-acceptance-fixture.ts";
+import { captureProjectDesign } from "./project-design-shots.ts";
 
 const mod = process.platform === "darwin" ? "Meta" : "Control";
 const OPEN_PALETTE = process.platform === "darwin" ? "Meta+k" : "Control+Shift+K";
@@ -27,8 +30,9 @@ test.use({
 
 async function deleteProject(page: Page) {
   await page.getByRole("button", { name: "Project actions" }).click();
-  await page.getByRole("menuitem", { name: "Delete Project..." }).click();
-  return page.getByRole("alertdialog", { name: "Delete Payments v2?" });
+  await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Undo/ })).toBeVisible();
 }
 
 test("Deleted Project link, restore permissions, Undo, and associated content", async ({
@@ -101,15 +105,42 @@ test("Deleted Project link, restore permissions, Undo, and associated content", 
           target.getByRole("heading", { name: "Payments v2", exact: true }),
         ).toBeVisible();
       }
+      const outcome = { projectId, id: crypto.randomUUID() };
+      await mutate(ADD_OUTCOME_MUTATION, { ...outcome, sentence: "Every payment settles" });
+      await mutate(MARK_MET_MUTATION, outcome);
+      await expect(memberPage.getByText("Everything is met", { exact: true })).toBeVisible();
+      await expect(memberPage.getByRole("button", { name: "Finish Project" })).toHaveCount(0);
       await memberPage.getByRole("button", { name: "Project actions" }).click();
       await expect(memberPage.getByRole("menuitem", { name: "Copy link" })).toBeVisible();
-      await expect(memberPage.getByRole("menuitem", { name: "Delete Project..." })).toHaveCount(0);
+      await expect(memberPage.getByRole("menuitem", { name: "Activity" })).toBeVisible();
+      await expect(
+        memberPage.getByRole("menuitem", { name: /Pause Project|Cancel Project|Delete/ }),
+      ).toHaveCount(0);
+      await captureProjectDesign(memberPage, "web", "DeskProjectHome", {
+        state: "memberMenu",
+        pinned: "false",
+        text: "100",
+        width: "wide",
+      });
+      await memberPage.getByRole("menuitem", { name: "Change name and icon…" }).click();
+      await expect(memberPage.getByRole("textbox", { name: "Project name" })).toBeFocused();
       await memberPage.keyboard.press("Escape");
+      await expect(
+        memberPage.getByRole("button", { name: "Project icon and color" }),
+      ).toBeVisible();
       await mutate(UPDATE_PROJECT_MUTATION, { id: projectId, leadAccountId: member.accountId });
       await expect(memberPage.getByRole("button", { name: "Lead: Mei" })).toBeVisible();
+      await expect(memberPage.getByRole("button", { name: "Finish Project" })).toBeVisible();
+      await page.getByRole("button", { name: "Project actions" }).click();
+      await page.getByRole("menuitem", { name: "Pause Project" }).click();
+      await expect(memberPage.getByRole("button", { name: "Continue" })).toBeVisible();
+      await expect(guestPage.getByRole("heading", { name: "Project paused" })).toBeVisible();
+      await expect(guestPage.getByRole("button", { name: "Continue" })).toHaveCount(0);
+      await memberPage.getByRole("button", { name: "Continue" }).click();
+      await expect(page.getByRole("button", { name: "Finish Project" })).toBeVisible();
       await guestPage.getByRole("button", { name: "Project actions" }).click();
       await expect(guestPage.getByRole("menuitem", { name: "Copy link" })).toBeVisible();
-      await expect(guestPage.getByRole("menuitem", { name: "Delete Project..." })).toHaveCount(0);
+      await expect(guestPage.getByRole("menuitem", { name: "Delete", exact: true })).toHaveCount(0);
       await guestPage.keyboard.press("Escape");
 
       const taskPage = await page.context().newPage();
@@ -124,15 +155,7 @@ test("Deleted Project link, restore permissions, Undo, and associated content", 
       const taskProjectLabel = taskRow.getByRole("button", { name: "Payments v2", exact: true });
       await expect(taskProjectLabel).toBeVisible();
 
-      const dialog = await deleteProject(memberPage);
-      await expect(dialog.getByText(/^This Project has 1 Task\./)).toBeVisible();
-      await dialog.getByRole("button", { name: "Cancel" }).click();
-      await expect(
-        memberPage.getByRole("heading", { name: "Payments v2", exact: true }),
-      ).toBeVisible();
-      const confirm = await deleteProject(memberPage);
-      await confirm.getByRole("button", { name: "Delete Project" }).click();
-
+      await deleteProject(memberPage);
       const deleted = page.getByRole("region", { name: "Deleted Project" });
       await expect(deleted.getByRole("heading", { name: "Payments v2 was deleted" })).toBeVisible();
       await expect(deleted.getByText(/^Deleted by Mei on/)).toBeVisible();
@@ -165,8 +188,11 @@ test("Deleted Project link, restore permissions, Undo, and associated content", 
       await expect(taskPage.getByRole("button", { name: "Project: Payments v2" })).toBeVisible();
       await taskPage.close();
 
-      const secondDelete = await deleteProject(memberPage);
-      await secondDelete.getByRole("button", { name: "Delete Project" }).click();
+      await deleteProject(page);
+      const restore = memberPage.getByRole("button", { name: "Restore", exact: true });
+      await restore.click();
+      await expect(page.getByRole("heading", { name: "Payments v2", exact: true })).toBeVisible();
+      await deleteProject(memberPage);
       await expect(deleted).toBeVisible();
       const panel = page.getByRole("region", { name: "Payments Projects" });
       const bounds = await panel.boundingBox();
@@ -197,9 +223,12 @@ test("Deleted Project link, restore permissions, Undo, and associated content", 
       await deleted.getByRole("button", { name: "Restore", exact: true }).click();
       await page.getByRole("button", { name: "Project actions" }).click();
       await page.getByRole("menuitem", { name: "Activity" }).click();
-      await expect(page.getByRole("complementary", { name: "Activity" })).toContainText(
-        "Leen restored the Project",
-      );
+      const restored = page
+        .getByRole("complementary", { name: "Activity" })
+        .getByRole("listitem")
+        .filter({ hasText: "Restored the Project" })
+        .first();
+      await expect(restored).toContainText("Leen");
       await page.keyboard.press(`${mod}+z`);
       await expect(deleted).toBeVisible();
       await deleted.getByRole("button", { name: "Restore", exact: true }).click();

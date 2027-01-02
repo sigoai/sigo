@@ -28,7 +28,9 @@ Manifest records (`docs/design/manifest.json`):
 | state=new / plan / back / watch / done / bot / offline / switch / handover, pinned=true / false, width=wide, text=100 | desktop | not-started | 0 |
 | state=reading / asks / ready / calm / review / failed / noBot / firstMessage / notLead / guest, pinned=false, width=wide, text=100 | desktop | partial | 1 |
 | state=back / about / watch / review / handover, pinned=false, width=narrow / small, text=100 | desktop | not-started | 0 |
-| state=newRepository / readingLong / readingFailed / menu / memberMenu / limits / reviewOffline / answeredElsewhere / netOffline / doneMember / deleted / loading / loadingLong / many / longName / focus, pinned=false, width=wide, text=100 | desktop | partial | 1 |
+| state=newRepository / readingLong / readingFailed / limits / reviewOffline / answeredElsewhere / netOffline / doneMember / deleted / loading / loadingLong / many / longName / focus, pinned=false, width=wide, text=100 | desktop | not-started | 0 |
+| state=menu / finished / paused / canceled, pinned=false, width=wide, text=100 | desktop | partial | 1 |
+| state=memberMenu, pinned=false, width=wide, text=100 | desktop | partial | 1 |
 | state=newNoBot, pinned=false, width=wide, text=100 | desktop | partial | 2 |
 | state=longName / loadingLong, pinned=false, width=small, text=100 | desktop | not-started | 0 |
 | state=back / asks, pinned=false, width=wide, text=125 | desktop | not-started | 0 |
@@ -37,7 +39,7 @@ Manifest records (`docs/design/manifest.json`):
 | state=activity, pinned=false, width=narrow / small, text=100 | desktop | not-started | 0 |
 | state=chinese / chineseWatch, pinned=true, width=wide, text=100 | desktop | not-started | 0 |
 | state=chinese, pinned=true, width=small, text=100 | desktop | not-started | 0 |
-| state=byHand / evidence / taskMenu / outcomeMenu / reopened / finished / paused / canceled / unsorted, pinned=false, width=wide, text=100 | desktop | partial | 4 |
+| state=byHand / evidence / taskMenu / outcomeMenu / reopened / unsorted, pinned=false, width=wide, text=100 | desktop | partial | 4 |
 | state=made, pinned=false, width=wide, text=100 | desktop | partial | 3 |
 | state=byHand / unsorted, pinned=false, width=small, text=100 | desktop | partial | 1 |
 
@@ -127,10 +129,6 @@ State screenshots (run `pnpm design:render DeskProjectHome` into `docs/design/ex
 | state=readingLong, width=wide, text=100, pinned=false | light | `DeskProjectHome/state-readingLong__width-wide__text-100__pinned-false.light.png` |
 | state=readingFailed, width=wide, text=100, pinned=false | dark | `DeskProjectHome/state-readingFailed__width-wide__text-100__pinned-false.dark.png` |
 | state=readingFailed, width=wide, text=100, pinned=false | light | `DeskProjectHome/state-readingFailed__width-wide__text-100__pinned-false.light.png` |
-| state=menu, width=wide, text=100, pinned=false | dark | `DeskProjectHome/state-menu__width-wide__text-100__pinned-false.dark.png` |
-| state=menu, width=wide, text=100, pinned=false | light | `DeskProjectHome/state-menu__width-wide__text-100__pinned-false.light.png` |
-| state=memberMenu, width=wide, text=100, pinned=false | dark | `DeskProjectHome/state-memberMenu__width-wide__text-100__pinned-false.dark.png` |
-| state=memberMenu, width=wide, text=100, pinned=false | light | `DeskProjectHome/state-memberMenu__width-wide__text-100__pinned-false.light.png` |
 | state=limits, width=wide, text=100, pinned=false | dark | `DeskProjectHome/state-limits__width-wide__text-100__pinned-false.dark.png` |
 | state=limits, width=wide, text=100, pinned=false | light | `DeskProjectHome/state-limits__width-wide__text-100__pinned-false.light.png` |
 | state=reviewOffline, width=wide, text=100, pinned=false | dark | `DeskProjectHome/state-reviewOffline__width-wide__text-100__pinned-false.dark.png` |
@@ -153,6 +151,16 @@ State screenshots (run `pnpm design:render DeskProjectHome` into `docs/design/ex
 | state=longName, width=wide, text=100, pinned=false | light | `DeskProjectHome/state-longName__width-wide__text-100__pinned-false.light.png` |
 | state=focus, width=wide, text=100, pinned=false | dark | `DeskProjectHome/state-focus__width-wide__text-100__pinned-false.dark.png` |
 | state=focus, width=wide, text=100, pinned=false | light | `DeskProjectHome/state-focus__width-wide__text-100__pinned-false.light.png` |
+| state=menu, width=wide, text=100, pinned=false | dark | `DeskProjectHome/state-menu__width-wide__text-100__pinned-false.dark.png` |
+| state=menu, width=wide, text=100, pinned=false | light | `DeskProjectHome/state-menu__width-wide__text-100__pinned-false.light.png` |
+| state=finished, width=wide, text=100, pinned=false | dark | `DeskProjectHome/state-finished__width-wide__text-100__pinned-false.dark.png` |
+| state=finished, width=wide, text=100, pinned=false | light | `DeskProjectHome/state-finished__width-wide__text-100__pinned-false.light.png` |
+| state=paused, width=wide, text=100, pinned=false | dark | `DeskProjectHome/state-paused__width-wide__text-100__pinned-false.dark.png` |
+| state=paused, width=wide, text=100, pinned=false | light | `DeskProjectHome/state-paused__width-wide__text-100__pinned-false.light.png` |
+| state=canceled, width=wide, text=100, pinned=false | dark | `DeskProjectHome/state-canceled__width-wide__text-100__pinned-false.dark.png` |
+| state=canceled, width=wide, text=100, pinned=false | light | `DeskProjectHome/state-canceled__width-wide__text-100__pinned-false.light.png` |
+| state=memberMenu, width=wide, text=100, pinned=false | dark | `DeskProjectHome/state-memberMenu__width-wide__text-100__pinned-false.dark.png` |
+| state=memberMenu, width=wide, text=100, pinned=false | light | `DeskProjectHome/state-memberMenu__width-wide__text-100__pinned-false.light.png` |
 | state=newNoBot, width=wide, text=100, pinned=false | dark | `DeskProjectHome/state-newNoBot__width-wide__text-100__pinned-false.dark.png` |
 | state=newNoBot, width=wide, text=100, pinned=false | light | `DeskProjectHome/state-newNoBot__width-wide__text-100__pinned-false.light.png` |
 | state=longName, width=small, text=100, pinned=false | dark | `DeskProjectHome/state-longName__width-small__text-100__pinned-false.dark.png` |
@@ -191,12 +199,6 @@ State screenshots (run `pnpm design:render DeskProjectHome` into `docs/design/ex
 | state=outcomeMenu, width=wide, text=100, pinned=false | light | `DeskProjectHome/state-outcomeMenu__width-wide__text-100__pinned-false.light.png` |
 | state=reopened, width=wide, text=100, pinned=false | dark | `DeskProjectHome/state-reopened__width-wide__text-100__pinned-false.dark.png` |
 | state=reopened, width=wide, text=100, pinned=false | light | `DeskProjectHome/state-reopened__width-wide__text-100__pinned-false.light.png` |
-| state=finished, width=wide, text=100, pinned=false | dark | `DeskProjectHome/state-finished__width-wide__text-100__pinned-false.dark.png` |
-| state=finished, width=wide, text=100, pinned=false | light | `DeskProjectHome/state-finished__width-wide__text-100__pinned-false.light.png` |
-| state=paused, width=wide, text=100, pinned=false | dark | `DeskProjectHome/state-paused__width-wide__text-100__pinned-false.dark.png` |
-| state=paused, width=wide, text=100, pinned=false | light | `DeskProjectHome/state-paused__width-wide__text-100__pinned-false.light.png` |
-| state=canceled, width=wide, text=100, pinned=false | dark | `DeskProjectHome/state-canceled__width-wide__text-100__pinned-false.dark.png` |
-| state=canceled, width=wide, text=100, pinned=false | light | `DeskProjectHome/state-canceled__width-wide__text-100__pinned-false.light.png` |
 | state=unsorted, width=wide, text=100, pinned=false | dark | `DeskProjectHome/state-unsorted__width-wide__text-100__pinned-false.dark.png` |
 | state=unsorted, width=wide, text=100, pinned=false | light | `DeskProjectHome/state-unsorted__width-wide__text-100__pinned-false.light.png` |
 | state=made, width=wide, text=100, pinned=false | dark | `DeskProjectHome/state-made__width-wide__text-100__pinned-false.dark.png` |

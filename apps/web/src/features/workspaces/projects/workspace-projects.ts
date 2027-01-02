@@ -113,12 +113,19 @@ export function projectGoalError(summary: string) {
 }
 
 export function useUpdateProject() {
-  const { canMutate, session, recordWorkspaceUndo, showInfoToast } = useWorkspaceTasksSession();
+  const context = useWorkspaceTasksSession();
+  const { canMutate, session, recordWorkspaceUndo, showInfoToast } = context;
   return (id: string, patch: ProjectPatch): boolean => {
     const current = session.getCollection(projectsCollectionDescriptor).get(id);
     if (!canMutate || !current) return false;
     if (!isActiveProject(current)) {
       showInfoToast(deletedProjectMessage(current));
+      return false;
+    }
+    if (
+      (patch.status !== undefined || patch.leadAccountId !== undefined) &&
+      !mayManageProject(current, context)
+    ) {
       return false;
     }
     const goalError = patch.summary !== undefined && projectGoalError(patch.summary);

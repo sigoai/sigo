@@ -217,16 +217,14 @@ test("Projects list, creation, detail, search, clipboard, live replica, and Gues
       type: MARK_MET_MUTATION,
       payload: outcome,
     });
-    await expect(
-      page.getByRole("status").filter({ hasText: "All outcomes are met." }),
-    ).toBeVisible();
+    await expect(page.getByText("Is this what you wanted?", { exact: true })).toBeVisible();
     await expect(page.getByText("All tasks are done.", { exact: true })).toHaveCount(0);
     await client.mutate({
       mutationId: crypto.randomUUID(),
       type: DELETE_OUTCOME_MUTATION,
       payload: outcome,
     });
-    await expect(page.getByText("All outcomes are met.", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("Is this what you wanted?", { exact: true })).toHaveCount(0);
     await page.setViewportSize({ width: 1100, height: 900 });
     await page.setViewportSize({ width: 1440, height: 900 });
 
@@ -249,9 +247,10 @@ test("Projects list, creation, detail, search, clipboard, live replica, and Gues
       memberPage.getByText("Move checkout to the new ledger", { exact: true }),
     ).toBeVisible();
 
-    await page.getByRole("button", { name: "Status: Planned" }).click();
-    await expect(page.getByRole("menuitemradio", { name: "Backlog" })).toHaveCount(0);
-    await page.getByRole("menuitemradio", { name: "In progress" }).click();
+    await expect(page.getByRole("button", { name: /^Status:/ })).toHaveCount(0);
+    await page.getByRole("button", { name: "Project actions" }).click();
+    await page.getByRole("menuitem", { name: "Pause Project" }).click();
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
     const properties = memberPage.getByRole("group", { name: "Project properties" });
     await expect(properties).toContainText("In progress");
     await expect(properties.getByRole("button", { name: /^Status:|^Lead:/ })).toHaveCount(0);
@@ -260,7 +259,8 @@ test("Projects list, creation, detail, search, clipboard, live replica, and Gues
     await page.getByRole("button", { name: "Lead: Leen" }).click();
     await page.getByRole("menuitem", { name: "Mei" }).click();
     await expect(page.getByRole("button", { name: "Lead: Mei" })).toBeVisible();
-    await expect(memberPage.getByRole("button", { name: "Status: In progress" })).toBeVisible();
+    await expect(properties).toContainText("In progress");
+    await expect(properties.getByRole("button", { name: /^Status:/ })).toHaveCount(0);
     await page.getByRole("button", { name: "Target date", exact: true }).click();
     await page.getByRole("button", { name: "Today", exact: true }).click();
     await expect(page.getByRole("button", { name: /^Target date:/ })).toBeVisible();

@@ -1,6 +1,6 @@
 import { PROJECT_STATUS_LABELS, type WorkspaceProject } from "@sigo/workspaces/contract";
-import { History, Link2, MoreHorizontal, Trash2 } from "lucide-react";
-import { useRef, useState } from "react";
+import { Ban, History, Link2, MoreHorizontal, Pause, Pencil, Trash2 } from "lucide-react";
+import { useRef } from "react";
 
 import {
   Button,
@@ -10,15 +10,14 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../../../ui/index.ts";
 import { formatShortDueDate } from "../../tasks/task-glyphs.tsx";
 import { TaskDueDatePicker, ProjectLeadPicker } from "../../tasks/task-pickers.tsx";
 import { useWorkspaceTasksSession } from "../../tasks/workspace-tasks-sync-context.tsx";
-import { ProjectDeleteDialog } from "./project-delete-dialog.tsx";
 import type { ProjectDetailSlotProps } from "./project-detail-slot-props.ts";
 import { repositorySuggestions } from "./project-model.ts";
-import { ProjectStatusPicker } from "./project-pickers.tsx";
 import {
   ProjectPinButton,
   ProjectPinMenuItem,
@@ -27,20 +26,22 @@ import {
 } from "./project-pin.tsx";
 import { ProjectRepositories } from "./project-repositories.tsx";
 import { useCopyProjectLink } from "./use-copy-project-link.ts";
-import { mayManageProject } from "./workspace-projects.ts";
+import { mayManageProject, useProjectLifecycleActions } from "./workspace-projects.ts";
 
 export function ProjectDetailActions({
   project,
-  taskCount,
+  updateProject,
+  editName,
   openActivity,
-}: {
+}: Pick<ProjectDetailSlotProps, "project" | "updateProject"> & {
+  editName: () => void;
   openActivity: () => void;
-  project: WorkspaceProject;
-  taskCount: number;
 }) {
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const activityOnClose = useRef(false);
+  const onClose = useRef<(() => void) | null>(null);
+  const { deleteProject } = useProjectLifecycleActions();
   const context = useWorkspaceTasksSession();
+  const { canMutate } = context;
+  const active = project.status === "planned" || project.status === "in_progress";
   const canManage = mayManageProject(project, context);
   const pin = useProjectPin(project.id, usePinnedProjectIds().has(project.id));
   const copyLink = useCopyProjectLink(project);
@@ -57,38 +58,54 @@ export function ProjectDetailActions({
           align="end"
           aria-label="Project actions"
           onCloseAutoFocus={(event) => {
-            if (!activityOnClose.current) return;
-            activityOnClose.current = false;
+            const action = onClose.current;
+            if (!action) return;
+            onClose.current = null;
             event.preventDefault();
-            openActivity();
+            action();
           }}
         >
           <DropdownMenuItem onSelect={() => void copyLink()}>
             <Link2 aria-hidden="true" /> Copy link
           </DropdownMenuItem>
+          {canMutate && (
+            <DropdownMenuItem
+              onSelect={() => {
+                onClose.current = editName;
+              }}
+            >
+              <Pencil aria-hidden="true" /> Change name and icon…
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem
             onSelect={() => {
-              activityOnClose.current = true;
+              onClose.current = openActivity;
             }}
           >
             <History aria-hidden="true" /> Activity
           </DropdownMenuItem>
           {pin && <ProjectPinMenuItem pin={pin} />}
           {canManage && (
-            <DropdownMenuItem variant="destructive" onSelect={() => setDeleteOpen(true)}>
-              <Trash2 aria-hidden="true" /> Delete Project...
-            </DropdownMenuItem>
+            <>
+              {active && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={() => updateProject({ status: "paused" })}>
+                    <Pause aria-hidden="true" /> Pause Project
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => updateProject({ status: "canceled" })}>
+                    <Ban aria-hidden="true" /> Cancel Project
+                  </DropdownMenuItem>
+                </>
+              )}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" onSelect={() => deleteProject(project.id)}>
+                <Trash2 aria-hidden="true" /> Delete
+              </DropdownMenuItem>
+            </>
           )}
         </DropdownMenuContent>
       </DropdownMenu>
-      {canManage && (
-        <ProjectDeleteDialog
-          project={project}
-          taskCount={taskCount}
-          open={deleteOpen}
-          onOpenChange={setDeleteOpen}
-        />
-      )}
     </>
   );
 }
@@ -175,14 +192,7 @@ export function ProjectProperties({
         </span>
       )}
       <span className="text-label text-fg-muted">Status</span>
-      {mayManageProject(project, workspaceContext) ? (
-        <ProjectStatusPicker
-          value={project.status}
-          onChange={(status) => updateProject({ status })}
-        />
-      ) : (
-        <span>{PROJECT_STATUS_LABELS[project.status]}</span>
-      )}
+      <span>{PROJECT_STATUS_LABELS[project.status]}</span>
     </div>
   );
 }
