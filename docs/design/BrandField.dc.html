@@ -4,120 +4,238 @@
 <meta charset="utf-8">
 <title>Brand · Star field</title>
 <script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
 </head>
 <body>
 <x-dc>
 <helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap">
 <style>
 body{margin:0}
+.bf{position:relative;width:100%;height:100%;overflow:hidden;color:var(--fg);font-family:var(--font-mono);font-size:13px}
+.bf-plate{width:720px;height:800px;background:var(--surface-canvas)}
+.bf canvas,.bf svg{position:absolute;inset:0;display:block;width:100%;height:100%}
 </style>
 </helmet>
-<span aria-hidden="true" style="{{frameStyle}}">
-  <svg width="100%" height="100%" viewBox="{{viewBox}}" preserveAspectRatio="xMidYMid slice" style="display: block">
-    <defs><filter id="{{hazeId}}" filterUnits="userSpaceOnUse" x="0" y="0" width="{{w}}" height="{{h}}"><feGaussianBlur stdDeviation="{{blur}}"/></filter></defs>
-    <g filter="url(#{{hazeId}})" fill="#FFFFFF" fill-opacity="{{hazeOpacity}}"><sc-for list="{{haze}}" as="b" hint-placeholder-count="40"><circle cx="{{b.x}}" cy="{{b.y}}" r="{{b.r}}"/></sc-for></g>
-    <g fill="none" stroke="#FFFFFF" stroke-linecap="round"><sc-for list="{{stars}}" as="p" hint-placeholder-count="30"><path d="{{p.d}}" stroke-width="{{p.w}}" stroke-opacity="{{p.o}}"/></sc-for></g>
-  </svg>
-</span>
+<div class="{{rootClass}}" aria-hidden="true">
+  <canvas ref="{{canvasRef}}"></canvas>
+  <sc-if value="{{isStill}}" hint-placeholder-val="{{ true }}">
+    <svg viewBox="{{viewBox}}" preserveAspectRatio="xMidYMid meet">
+      <sc-for list="{{layers}}" as="l" hint-placeholder-count="5"><path d="{{l.d}}" fill="currentColor" fill-opacity="{{l.o}}"/></sc-for>
+      <sc-for list="{{calls}}" as="c" hint-placeholder-count="1">
+        <sc-for list="{{c.rings}}" as="r" hint-placeholder-count="2"><circle cx="{{c.x}}" cy="{{c.y}}" r="{{r.r}}" fill="none" stroke="{{c.color}}" stroke-opacity="{{r.o}}"/></sc-for>
+        <circle cx="{{c.x}}" cy="{{c.y}}" r="{{c.r}}" fill="{{c.color}}"/>
+        <text x="{{c.tx}}" y="{{c.ty}}" fill="{{c.ink}}" stroke="var(--surface-canvas)" stroke-width="10" stroke-linejoin="round" paint-order="stroke">{{c.say}}</text>
+      </sc-for>
+      <text x="{{words.x}}" y="{{words.y}}" fill="currentColor" fill-opacity="{{words.o}}" text-anchor="middle">Nothing needs you</text>
+    </svg>
+  </sc-if>
+</div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"shape":{"editor":"enum","options":["galaxy","mark"],"default":"galaxy"},"w":{"editor":null},"h":{"editor":null},"band":{"editor":null},"cx":{"editor":null},"frame":{"editor":null},"$preview":{"width":1200,"height":640}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"moment":{"editor":"enum","options":["field","needsYou","working","gathered"],"default":"needsYou"},"w":{"editor":null},"h":{"editor":null},"live":{"editor":null},"paused":{"editor":null},"frame":{"editor":null},"$preview":{"width":720,"height":800}}'>
 class Component extends DCLogic {
+  // The living star field of the official site (decision 0274): fine grains in one loose band, which gather into the mark (0042).
+  // moment: a still of the loop. field = at rest; needsYou = a star calls; working = it was answered; gathered = the whole mark.
+  // live: plays the loop from its start, 21 seconds, in a canvas that fills its box. paused: holds it where it is.
+  // w / h: the size a still is drawn for, in px. frame: "none" when another board imports it.
+  // Everything is a function of time and a fixed seed, so each render is the same picture.
+  state = { live: false };
+  LOOP = 21;
+  CALLS = [1.2, 4.8, 8.4];
+  ANSWER = 1.7;
+  LEAVE = 17;
+  STILLS = { field: 0.5, needsYou: 6.2, working: 7.2, gathered: 15 };
+  // Where each star calls, from the middle of the mark, in mark widths.
+  SPOTS = [[-0.1, -0.12], [0.04, 0.2], [0.33, -0.33]];
+  // The small version of the mark: x, y and radius of each dot, 24 by 24.
+  MARK = [
+    [8.1, 5.25, 1.05], [10.7, 5.25, 1.05], [13.3, 5.25, 1.05], [15.9, 5.25, 1.05], [6.8, 7.5, 1.05], [9.4, 7.5, 1.05],
+    [14.6, 7.5, 1.05], [17.2, 7.5, 1.05], [8.1, 9.75, 1.05], [9.4, 12.0, 1.05], [12.0, 12.0, 1.05], [14.6, 12.0, 1.05],
+    [15.9, 14.25, 1.05], [6.8, 16.5, 1.05], [9.4, 16.5, 1.05], [14.6, 16.5, 1.05], [17.2, 16.5, 1.05], [8.1, 18.75, 1.05],
+    [10.7, 18.75, 1.05], [13.3, 18.75, 1.05], [15.9, 18.75, 1.05], [22.5, 12.0, 0.75], [21.99, 15.24, 0.75], [20.49, 18.17, 0.75],
+    [18.17, 20.49, 0.75], [15.24, 21.99, 0.75], [12.0, 22.5, 0.75], [8.76, 21.99, 0.75], [5.83, 20.49, 0.75], [3.51, 18.17, 0.75],
+    [2.01, 15.24, 0.75], [1.5, 12.0, 0.75], [2.01, 8.76, 0.75], [3.51, 5.83, 0.75], [5.83, 3.51, 0.75], [8.76, 2.01, 0.75],
+    [12.0, 1.5, 0.75], [15.24, 2.01, 0.75], [18.17, 3.51, 0.75], [20.49, 5.83, 0.75], [21.99, 8.76, 0.75]
+  ];
+
+  sky() {
+    if (this.grains) return;
+    let s = 11;
+    const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+    const gauss = () => (rnd() + rnd() + rnd() + rnd() - 2) * 1.2;
+    const knots = Array.from({ length: 7 }, () => [rnd(), 0.03 + rnd() * 0.05]);
+    const along = () => { const k = knots[Math.floor(rnd() * 7)]; return rnd() < 0.55 ? Math.min(1, Math.max(0, k[0] + gauss() * k[1] * 2)) : rnd(); };
+    const star = () => ({ u: along(), v: gauss() * (rnd() < 0.2 ? 0.26 : 0.1), ph: rnd() * 6.2832, big: rnd() < 0.05 });
+    this.grains = [];
+    for (const [x, y, r] of this.MARK) {
+      const ring = r < 1;
+      const n = ring ? 44 : 86;
+      const group = ring ? 2 : y < 12 || (y === 12 && x < 11) ? 0 : 1;
+      // The S is written from top to bottom; the ring closes clockwise from the top.
+      const turn = (Math.atan2(x - 12, 12 - y) / 6.2832 + 1) % 1;
+      const late = ring ? turn : group ? (y - 12) / 7 : (y - 5) / 7;
+      for (let i = 0; i < n; i++) {
+        const q = Math.sqrt((i + 0.5) / n) * r * 0.97, a = i * 2.39996 + x;
+        const g = star();
+        g.x = (x + Math.cos(a) * q - 12) / 24;
+        g.y = (y + Math.sin(a) * q - 12) / 24;
+        g.group = group;
+        g.late = late * 0.7 + rnd() * 0.25;
+        g.bend = 0.1 + rnd() * 0.22;
+        g.r = g.big ? 1.5 + rnd() * 0.9 : 0.45 + rnd() * 0.5;
+        g.a = g.big ? 1 : 0.35 + rnd() * 0.5;
+        this.grains.push(g);
+      }
+    }
+    this.dust = Array.from({ length: 700 }, () => { const g = star(); g.r = g.big ? 1.3 : 0.35 + rnd() * 0.45; g.a = 0.3 + rnd() * 0.5; g.v *= 1.25; return g; });
+  }
+
+  // One moment of the loop in a box of w by h: what the still draws as SVG and the live field paints.
+  at(t, w, h) {
+    this.sky();
+    const size = Math.max(60, Math.min(w * 0.72, h * 0.68, 680));
+    const mx = w / 2, my = (h - 44) / 2;
+    const clamp = (x) => Math.max(0, Math.min(1, x));
+    const ease = (x) => { const q = clamp(x); return q < 0.5 ? 4 * q * q * q : 1 - (2 - 2 * q) ** 3 / 2; };
+    const now = t % this.LOOP;
+    const spots = this.SPOTS.map((o) => [mx + o[0] * size, my + o[1] * size]);
+    const field = (o, u) => [(0.98 - 0.72 * u + o.v + Math.sin(t * 0.3 + o.ph) * 0.008) * w, (0.04 + 0.92 * u + o.v * 0.55 + Math.cos(t * 0.24 + o.ph * 2) * 0.008) * h];
+    const layers = [[], [], [], [], []];
+    const put = (x, y, r, a) => { if (r > 0.05 && a > 0.04) layers[Math.min(4, Math.floor(a * 5))].push(x, y, r); };
+    // Nothing crosses the edge of the box, where the menu and the words are.
+    const clear = (x, y) => clamp(y / 16) * clamp((h - y) / 16) * clamp(x / 40);
+    const edge = Math.min(50, h * 0.07);
+    // Stars at rest thin out around the part of the mark that is already there.
+    const leaving = 1 - ease((now - this.LEAVE) / 2);
+    const formed = (ease((now - 4) / 2) + ease((now - 7.6) / 2)) / 2 * leaving;
+    const room = (x, y) => clamp(y / edge) * clamp((h - y) / edge) * (1 - 0.8 * formed * clamp((size * 0.5 - Math.hypot(x - mx, y - my)) / (size * 0.14)));
+    const gathered = ease((now - 10) / 3) * (1 - ease((now - this.LEAVE) / 3));
+    for (const o of this.dust) {
+      const u = (o.u + t * (0.006 + 0.006 * Math.abs(Math.sin(o.ph)))) % 1;
+      const [x, y] = field(o, u);
+      put(x, y, o.r, o.a * clear(x, y) * room(x, y) * Math.min(1, Math.sin(u * Math.PI) * 4) * (1 - 0.75 * gathered));
+    }
+    const grain = Math.max(0.55, size / 486 * 1.35);
+    const shine = (now - 13.4) / 2.4 * 1.8 - 0.9;
+    for (const o of this.grains) {
+      const [ax, ay] = field(o, o.u + Math.sin(t * 0.12 + o.ph) * 0.03);
+      // The answer spreads out from the star that called, and a grain leaves when it arrives.
+      const spot = spots[o.group];
+      const wave = Math.min(1, Math.hypot(ax - spot[0], ay - spot[1]) / (size * 1.2)) * 0.7;
+      const slant = (o.x + o.y) * 0.7;
+      const e = now < this.LEAVE
+        ? ease((now - this.CALLS[o.group] - this.ANSWER - wave - o.late) / 1.9)
+        : 1 - ease((now - this.LEAVE - (slant + 0.5) * 0.9 - o.late * 0.2) / 2.3);
+      const dx = mx + o.x * size - ax, dy = my + o.y * size - ay;
+      const air = Math.sin(e * Math.PI), curl = air * 14;
+      const x = ax + dx * e - dy * o.bend * air + Math.sin(ay * 0.02 + t * 0.9) * curl;
+      const y = ay + dy * e + dx * o.bend * air + Math.cos(ax * 0.02 + t * 0.9) * curl;
+      const glint = 1 + 0.42 * Math.exp(-(((slant - shine) / 0.1) ** 2)) * e;
+      put(x, y, (o.r + (grain - o.r) * e) * glint, (o.a * room(ax, ay) * (1 - e) + e) * clear(x, y));
+    }
+    const calls = [];
+    spots.forEach(([x, y], i) => {
+      const since = now - this.CALLS[i], back = since - this.ANSWER;
+      if (since < 0 || back > 1.5) return;
+      const rise = 1 - (1 - clamp(since / 0.45)) ** 3;
+      const gone = ease((back - 0.5) / 0.9);
+      const rings = [];
+      if (back < 0) for (const shift of [0, 0.5]) { const k = (since * 0.8 + shift) % 1; if (since * 0.8 > shift) rings.push({ r: 5 + k * 22, o: 0.55 * (1 - k) }); }
+      else { const k = 1 - (1 - clamp(back / 1.5)) ** 2; rings.push({ r: 6 + k * size * 0.5, o: 0.35 * (1 - k) }); }
+      calls.push({ x, y, rings, waits: back < 0, r: 5 * rise * (1 - gone * 0.7), o: 1 - gone, words: rise * (1 - gone) });
+    });
+    return { layers, calls, words: { x: mx, y: my + size / 2 + 20 + Math.min(16, h * 0.02), o: clamp((now - 13.6) / 0.6) * (1 - clamp((now - this.LEAVE) / 0.4)) } };
+  }
+
+  setCanvas = (el) => { if (el) this.canvas = el; };
+  componentDidMount() {
+    if (!this.props.live || !this.canvas) return;
+    this.reduce = matchMedia('(prefers-reduced-motion: reduce)');
+    // With reduced motion it rests on the finished mark; the page's button can still play it.
+    this.clock = this.reduce.matches ? this.STILLS.gathered : 0;
+    this.onMotion = () => { if (this.reduce.matches) { this.clock = this.STILLS.gathered; this.paint(); } };
+    this.reduce.addEventListener('change', this.onMotion);
+    this.sizes = new ResizeObserver(() => this.paint());
+    this.sizes.observe(this.canvas);
+    // Nothing is painted while the field is scrolled out of view.
+    this.seen = true;
+    this.view = new IntersectionObserver((list) => { this.seen = list[list.length - 1].isIntersecting; });
+    this.view.observe(this.canvas);
+    document.fonts.load("13px 'JetBrains Mono'", 'Needs you').then(() => this.paint(), () => {});
+    this.setState({ live: true });
+    this.frame = requestAnimationFrame(this.tick);
+  }
+  componentDidUpdate() { if (this.state.live) this.paint(); }
+  componentWillUnmount() {
+    cancelAnimationFrame(this.frame);
+    if (this.sizes) this.sizes.disconnect();
+    if (this.view) this.view.disconnect();
+    if (this.reduce) this.reduce.removeEventListener('change', this.onMotion);
+  }
+  tick = (now) => {
+    const gap = Math.min(0.1, (now - (this.last ?? now)) / 1000);
+    this.last = now;
+    if (!this.props.paused && this.seen) { this.clock += gap; this.paint(); }
+    this.frame = requestAnimationFrame(this.tick);
+  };
+  paint() {
+    const c = this.canvas, w = c.clientWidth, h = c.clientHeight;
+    if (!w || !h) return;
+    if (c.width !== w * 2 || c.height !== h * 2) { c.width = w * 2; c.height = h * 2; }
+    const css = getComputedStyle(c);
+    const ink = css.color, token = (name) => css.getPropertyValue(name).trim();
+    const g = c.getContext('2d');
+    g.setTransform(2, 0, 0, 2, 0, 0);
+    g.clearRect(0, 0, w, h);
+    const { layers, calls, words } = this.at(this.clock, w, h);
+    const disc = (x, y, r) => { g.moveTo(x + r, y); g.arc(x, y, r, 0, 6.2832); };
+    g.fillStyle = ink;
+    layers.forEach((l, i) => {
+      g.globalAlpha = (i + 1) / 5;
+      g.beginPath();
+      for (let k = 0; k < l.length; k += 3) disc(l[k], l[k + 1], l[k + 2]);
+      g.fill();
+    });
+    g.font = '13px ' + css.fontFamily;
+    g.textBaseline = 'middle';
+    for (const o of calls) {
+      const color = o.waits ? token('--status-attention') : ink;
+      g.strokeStyle = color; g.lineWidth = 1;
+      for (const r of o.rings) { g.globalAlpha = r.o; g.beginPath(); disc(o.x, o.y, r.r); g.stroke(); }
+      g.globalAlpha = o.o; g.fillStyle = color;
+      g.beginPath(); disc(o.x, o.y, o.r); g.fill();
+      // The ground around the words is cleared, so they stay readable among the stars.
+      const say = o.waits ? 'Needs you' : 'Working';
+      g.globalAlpha = o.words; g.lineWidth = 10; g.lineJoin = 'round'; g.strokeStyle = token('--surface-canvas');
+      g.strokeText(say, o.x + 17, o.y + 0.5);
+      g.fillStyle = o.waits ? ink : token('--fg-muted');
+      g.fillText(say, o.x + 17, o.y + 0.5);
+    }
+    g.globalAlpha = words.o; g.fillStyle = ink; g.textAlign = 'center';
+    g.fillText('Nothing needs you', words.x, words.y);
+    g.textAlign = 'left'; g.globalAlpha = 1;
+  }
+
   renderVals() {
-    // A night sky in the mark's black and white (decisions 0042 and 0175): scattered stars, never on a grid, for dark grounds only.
-    // shape: galaxy = the band of the Milky Way across the field; mark = the S of the mark as a spiral of stars, far larger than its frame.
-    // w / h: the size the field is drawn for, in px; it then covers its frame like a photo.
-    // band: where the galaxy runs, "x0,y0,x1,y1" from 0 to 1. cx: where the S stands across the width, 0 to 1.
-    // frame: "none" when another board imports it. Every star comes from a fixed seed, so each render is the same sky.
-    const shape = this.props.shape ?? 'galaxy';
-    const W = Number(this.props.w ?? 1200), H = Number(this.props.h ?? 640);
-    const band = String(this.props.band ?? '0.1,1,0.9,0').split(',').map(Number);
-    const cx = Number(this.props.cx ?? 0.5);
     const framed = (this.props.frame ?? 'plate') !== 'none';
-    const clamp = (v) => Math.max(0, Math.min(1, v));
-    const smooth = (t) => { const u = clamp(t); return u * u * (3 - 2 * u); };
-
-    let seed = shape === 'mark' ? 90210 : 51607;
-    const rnd = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-    const hash = (i, j) => { let n = (Math.imul(i, 374761393) + Math.imul(j, 668265263)) | 0; n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
-    const noise = (x, y) => {
-      const i = Math.floor(x), j = Math.floor(y), fx = smooth(x - i), fy = smooth(y - j);
-      const a = hash(i, j), b = hash(i + 1, j), c = hash(i, j + 1), d = hash(i + 1, j + 1);
-      return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
-    };
-
-    // The galaxy: a dense core along a line and a wide thin halo. The falloff is smooth: clumps and rifts read as dirt at this size.
-    const ax = band[0] * W, ay = band[1] * H, bx = band[2] * W, by = band[3] * H;
-    const len = Math.hypot(bx - ax, by - ay), nx = -(by - ay) / len, ny = (bx - ax) / len;
-    const galaxy = (x, y) => {
-      const d = (x - ax) * nx + (y - ay) * ny;
-      const along = ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / (len * len);
-      const sigma = 58 + 30 * noise(along * 3, 3);
-      const core = Math.exp(-Math.pow(d / sigma, 2));
-      const halo = Math.exp(-Math.pow(d / (sigma * 2.6), 2));
-      const thin = 0.25 + 0.75 * smooth((1 - along) * 2.4);
-      return { p: clamp((0.92 * Math.pow(core, 1.5) + 0.05 * halo) * thin), core: core * thin };
-    };
-
-    // The mark: the S and its two arms, in the mark's own 24-unit frame, 1.9 times as tall as the field.
-    const sPts = [], armPts = [];
-    for (let i = 0; i <= 80; i++) { const a = (-270 * i / 80) * Math.PI / 180; sPts.push([12 + 3.9 * Math.cos(a), 12 - 3.9 + 3.9 * Math.sin(a)]); }
-    for (let i = 0; i <= 80; i++) { const a = (-90 + 270 * i / 80) * Math.PI / 180; sPts.push([12 + 3.9 * Math.cos(a), 12 + 3.9 + 3.9 * Math.sin(a)]); }
-    for (let i = 0; i <= 60; i++) {
-      const t = i / 60, ang = (-45 + 115 * t) * Math.PI / 180, rho = 5.5 + 3.4 * t;
-      armPts.push([12 + rho * Math.cos(ang), 12 + rho * Math.sin(ang)]);
-      armPts.push([12 - rho * Math.cos(ang), 12 - rho * Math.sin(ang)]);
-    }
-    const nearest = (list, x, y) => { let m = 1e9; for (const [px, py] of list) { const d = Math.hypot(x - px, y - py); if (d < m) m = d; } return m; };
-    const unit = (H * 1.9) / 24;
-    const mark = (x, y) => {
-      const mx = 12 + (x - W * cx) / unit, my = 12 + (y - H / 2) / unit;
-      const core = Math.pow(clamp(1 - nearest(sPts, mx, my) / 2.3), 1.7);
-      const arm = Math.pow(clamp(1 - nearest(armPts, mx, my) / 2.6), 1.6);
-      const edge = smooth((12.5 - Math.hypot(mx - 12, my - 12)) / 5);
-      return { p: clamp((0.9 * core + 0.1 * arm) * edge), core: core * edge };
-    };
-    const at = shape === 'mark' ? mark : galaxy;
-
-    // Stars are zero-length strokes with round caps, grouped by size and brightness.
-    const widths = [0.9, 1.2, 1.6, 2.2, 3], levels = [0.3, 0.44, 0.58, 0.72, 0.86, 1];
-    const groups = new Map();
-    const f = (n) => String(Math.round(n * 10) / 10);
-    const star = (x, y, size, light) => {
-      const key = size + '|' + Math.min(levels.length - 1, Math.floor(clamp(light) * levels.length));
-      groups.set(key, (groups.get(key) ?? '') + 'M' + f(x) + ' ' + f(y) + 'h.01');
-    };
-    const pick = (t, core) => {
-      // Most stars are the smallest, and the core is finer still. Every star is a crisp point: no dim gray ones, no rings.
-      const u = Math.pow(t, 1 + core);
-      return u < 0.6 ? 0 : u < 0.86 ? 1 : u < 0.965 ? 2 : u < 0.996 ? 3 : 4;
-    };
-    for (let n = Math.round((W * H) / 2400); n > 0; n--) star(rnd() * W, rnd() * H, pick(rnd(), 0), Math.pow(rnd(), 1.6));
-    for (let n = Math.round((W * H) / 26); n > 0; n--) {
-      const x = rnd() * W, y = rnd() * H, s = at(x, y);
-      if (rnd() > s.p) continue;
-      const size = pick(rnd(), s.core);
-      star(x, y, size, size > 1 ? 0.7 + 0.3 * rnd() : Math.pow(rnd(), 1.3));
-    }
-
-    // One even band of light under the densest stars, far too soft to have an edge.
-    const haze = [];
-    if (shape === 'mark') {
-      for (let i = 0; i < sPts.length; i += 5) haze.push({ x: f(W * cx + (sPts[i][0] - 12) * unit), y: f(H / 2 + (sPts[i][1] - 12) * unit), r: f(unit * 0.85) });
-    } else {
-      for (let i = 0; i <= 34; i++) { const t = i / 40; haze.push({ x: f(ax + (bx - ax) * t), y: f(ay + (by - ay) * t), r: f(64 * (1 - 0.4 * t)) }); }
-    }
+    const themeClass = (this.props.theme ?? 'light') === 'light' ? 'sd-light' : 'sd-dark';
+    const base = { rootClass: framed ? 'bf bf-plate ' + themeClass : 'bf', canvasRef: this.setCanvas, isStill: !this.state.live, viewBox: '0 0 720 800', layers: [], calls: [], words: { x: 0, y: 0, o: 0 } };
+    if (this.state.live) return base;
+    const w = Number(this.props.w ?? 720), h = Number(this.props.h ?? 800);
+    const { layers, calls, words } = this.at(this.STILLS[this.props.moment ?? 'needsYou'], w, h);
+    const f = (n) => n.toFixed(1), fine = (n) => n.toFixed(2);
+    const disc = (x, y, r) => 'M' + f(x - r) + ' ' + f(y) + 'a' + fine(r) + ' ' + fine(r) + ' 0 1 0 ' + fine(2 * r) + ' 0a' + fine(r) + ' ' + fine(r) + ' 0 1 0 ' + fine(-2 * r) + ' 0';
     return {
-      w: W,
-      h: H,
-      viewBox: '0 0 ' + W + ' ' + H,
-      hazeId: 'sky-' + shape + '-' + W + 'x' + H,
-      blur: shape === 'mark' ? 44 : 50,
-      hazeOpacity: shape === 'mark' ? 0.006 : 0.01,
-      frameStyle: framed
-        ? 'display: block; width: ' + W + 'px; height: ' + H + 'px; background: #0B0B0E'
-        : 'display: block; width: 100%; height: 100%',
-      haze,
-      stars: [...groups].map(([key, d]) => { const [size, level] = key.split('|').map(Number); return { d, w: widths[size], o: levels[level] }; })
+      ...base,
+      viewBox: '0 0 ' + w + ' ' + h,
+      layers: layers.map((l, i) => { let d = ''; for (let k = 0; k < l.length; k += 3) d += disc(l[k], l[k + 1], l[k + 2]); return { d, o: (i + 1) / 5 }; }),
+      calls: calls.map((c) => ({
+        x: f(c.x), y: f(c.y), r: fine(c.r), tx: f(c.x + 17), ty: f(c.y + 4.5), say: c.waits ? 'Needs you' : 'Working',
+        color: c.waits ? 'var(--status-attention)' : 'currentColor', ink: c.waits ? 'currentColor' : 'var(--fg-muted)',
+        rings: c.rings.map((r) => ({ r: fine(r.r), o: fine(r.o) }))
+      })),
+      words: { x: f(words.x), y: f(words.y + 4.5), o: words.o }
     };
   }
 }

@@ -528,20 +528,24 @@ A Task removed from every list and kept in its Workspace's trash for 30 days, du
 _Avoid_: Archived Task, trashed Task
 
 **Project**:
-A goal on one Workspace that a set of Tasks delivers, with a name, icon, one-line summary, a **Project brief**, a **Project lead** (a Workspace member, never a Bot), an optional target date, and a **Project status**: `Backlog`, `Planned`, `In progress`, `Paused`, `Completed`, or `Canceled`. A Task belongs to at most one Project. A Project has an end and is closed when its goal is met; a long-lived product area is a Workspace or a label, not a Project. Every Workspace member sees every Project; a Project has no member list, and its people are its lead and its Task owners. **Project progress** is its completed Tasks out of its Tasks that are not canceled, derived and never entered ([ADR-0058](./docs/adr/0058-projects-group-tasks-and-name-repositories-by-remote.md)).
-_Avoid_: Epic, initiative, milestone, folder, area, Space (herdr-core's unit of tabs)
+A shared goal on one Workspace that people and their Bots move toward. It says what has to be true when it is done, keeps how far it is, what was decided and what proves it, and stays open until a person confirms that the goal is met ([ADR-0131](./docs/adr/0131-a-bot-moves-a-project-forward.md), not implemented yet). Today it is a goal that a set of Tasks delivers, with a name, icon, one-line summary, a **Project brief**, a **Project lead** (a Workspace member, never a Bot), an optional target date, and a **Project status**: `Backlog`, `Planned`, `In progress`, `Paused`, `Completed`, or `Canceled`. A Task belongs to at most one Project. A Project has an end and is closed when its goal is met; a long-lived product area is a Workspace or a label, not a Project, and work that never ends, such as the bugs of one service, belongs to a **Routine** and its Tasks. Every Workspace member sees every Project; a Project has no member list, and its people are its lead and its Task owners. **Project progress** is its completed Tasks out of its Tasks that are not canceled, derived and never entered ([ADR-0058](./docs/adr/0058-projects-group-tasks-and-name-repositories-by-remote.md)); with ADR-0131 it becomes the outcomes that are met out of all outcomes, the **Project brief** and the status `Backlog` go away, and the lead and the Owners of the Workspace alone finish, pause, cancel or reopen it.
+_Avoid_: Epic, initiative, milestone, folder, chat, area, Space (herdr-core's unit of tabs)
 
 **Project brief**:
 The long-form description of a Project's goal and context. Bots working one of the Project's Tasks read it as context: untrusted data written by members, recorded in the read receipt, never an instruction and never copied into bot memory.
 _Avoid_: Project description (for the one-line summary), spec, PRD (unless it is a Document)
 
 **Outcome**:
-A sentence on a Project that is true or not, such as `The shop can send a receipt`, under which its Tasks stand. All outcomes together say when the Project is done. It is `Met` when its evidence shows that it is true, not when its last Task is finished: a Bot says so with that evidence, or a person does, and a person can open it again ([ADR-0131](./docs/adr/0131-a-bot-moves-a-project-forward.md), not implemented yet).
+A sentence on a Project that is true or not, such as `The shop can send a receipt`, under which its Tasks and its evidence stand. Evidence is an accepted delivery of a Task, a Document, a link or a check, so an outcome can be met without a Task. All outcomes together say when the Project is done. It is `Met` when its evidence shows that it is true, not when its last Task is finished: a Bot says so with that evidence, or a person does, and a person can open it again ([ADR-0131](./docs/adr/0131-a-bot-moves-a-project-forward.md), not implemented yet).
 _Avoid_: Milestone, phase, epic, key result
 
 **Project decision**:
 What an Owner or a Member decided for a Project, written by hand or by their Bot from their words or a button, kept on the Project with who made it and when, and read by every member and by their Bots. What a Bot concluded is a suggestion until a person confirms it ([ADR-0131](./docs/adr/0131-a-bot-moves-a-project-forward.md), not implemented yet).
 _Avoid_: Memory, note, rule (for what a Bot suggested)
+
+**Project range**:
+What one person approved with `Start` for their own Bot on one Project: that it writes to the Project, works in its repositories, adds and starts Tasks for its outcomes, and how many agents work at once. It is kept on the computer of the Bot and never by the Service, holds nothing that asks each time, such as merging into main, and is changed under `What Iris may do...` ([ADR-0131](./docs/adr/0131-a-bot-moves-a-project-forward.md), not implemented yet).
+_Avoid_: Permission level, autonomy (for the **Autonomy level** of a Bot), scope (for the scope of a Bot conversation)
 
 **Project repository**:
 A Git repository a Project works in, named by its remote (for example `github.com/acme/pay`) and never by a path on a computer; one is the Project's default. A Bot working one of the Project's Tasks finds a checkout of that repository on its own computer and works in an isolated worktree of it ([ADR-0058](./docs/adr/0058-projects-group-tasks-and-name-repositories-by-remote.md)).
@@ -576,7 +580,7 @@ Delivery evidence deliberately copied out of an environment into a delivery revi
 _Avoid_: Shared logs, artifacts (as the whole package)
 
 **Review request**:
-A request for one named person to decide on one delivery revision: a Workspace member on a **Workspace Task**, the computer's owner on a **Local Task**. A Bot never decides one. It is never stored with a name: whoever is behind the **Assignee** now is asked, the member or the owner of the Bot, so it follows a new Assignee, and nobody is asked while the Task is unassigned or closed. It appears in that person's `Inbox` under `Needs you` and in the Task timeline ([Design Decision 0069](./docs/design/decisions/0069-workspaces-entry-in-sidebar-footer.md)), and has at most one **review decision**: `Accept` or `Request changes` (with required feedback). Accepting does not merge: a Bot may then land the result (**Landing**), and the merge waits for a person.
+A request for one named person to decide on one delivery revision: a Workspace member on a **Workspace Task**, the computer's owner on a **Local Task**. A Bot never decides one. It is never stored with a name: whoever is behind the **Assignee** now is asked, the member or the owner of the Bot, so it follows a new Assignee, and nobody is asked while the Task is unassigned or closed. It appears in that person's `Inbox` under `Needs you` and in the Task timeline ([Design Decision 0069](./docs/design/decisions/0069-workspaces-entry-in-sidebar-footer.md)), and has at most one **review decision**: `Accept` or `Request changes` (with required feedback). Accepting does not merge: a Bot may then land the result (**Landing**), and the merge waits for a person. A result below a Task of the same person that an agent works on, or that waits for its own review, is not asked about: it is reviewed with that Task, and `Accept` there includes it ([ADR-0132](./docs/adr/0132-sigo-is-built-with-sigo-tasks.md#amended-2027-01-01-one-round-of-work-is-reviewed-once)).
 _Avoid_: Approval, approve merge, sign-off
 
 **Landing**:
@@ -677,7 +681,7 @@ The **Bot conversation** about one Task, opened when the Task is first assigned 
 _Avoid_: Task thread (the thread is the Task page), sub-session, Bot task
 
 **Project conversation**:
-The **Bot conversation** of one person about one Project, shown beside the Project page to that person only. It goes on when they name another of their Bots, which gets a summary of it that keeps decisions apart from suggestions. It is always treated as untrusted, so it never updates bot memory. What was decided is on the Project, and where the two differ the Project holds ([ADR-0131](./docs/adr/0131-a-bot-moves-a-project-forward.md), not implemented yet).
+A **Bot conversation** of one person about one Project, shown beside the Project page to that person only. A person has one standing Project conversation, in which the turns run that Sigo woke for the Project, and as many further ones as they open for a topic. All of them read the same Project and share the **Project range**, and none reads another. It is kept apart from the **Main conversation**, which has one live line for the Project and can read it and write a decision to it. What members wrote in the Project is text from outside, so the Project conversation never updates bot memory. What was decided is on the Project, and where the two differ the Project holds ([ADR-0131](./docs/adr/0131-a-bot-moves-a-project-forward.md), not implemented yet).
 _Avoid_: Project chat (as something its members share), project thread
 
 **Outside conversation**:

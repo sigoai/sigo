@@ -1068,7 +1068,7 @@
     },
     "WebHome.dc.html": {
       "expand": "fill",
-      "h": 3108,
+      "h": 2061,
       "title": "Web · Home page",
       "w": 1440,
       "x": 2456,
@@ -1076,16 +1076,16 @@
     },
     "WebHomePhone.dc.html": {
       "expand": "fill",
-      "h": 4256,
+      "h": 1350,
       "title": "Web · Home page on a phone",
       "w": 390,
       "x": 3976,
       "y": 14400
     },
     "BrandField.dc.html": {
-      "h": 640,
+      "h": 800,
       "title": "Brand · Star field",
-      "w": 1200,
+      "w": 720,
       "x": 6000,
       "y": -2340
     },

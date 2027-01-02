@@ -3,10 +3,10 @@
 # Web · Home page on a phone (WebHomePhone)
 
 - Source: [WebHomePhone.dc.html](../WebHomePhone.dc.html)
-- Source hash: `sha256:b85a8dc0c1fbe1eb`
+- Source hash: `sha256:9fcc509ff3ea7392`
 - Page title: Sigo: AI workbench for coding agents
 - Group: Desktop / Web
-- Preview size: 390 × 4256
+- Preview size: 390 × 1350
 - Theme: dark / light
 
 ## State table
@@ -15,7 +15,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
-| `theme` | enum | dark / light | "dark" |
+| `theme` | enum | dark / light | "light" |
 | `store` | enum | ios / android | "ios" |
 
 Manifest records (`docs/design/manifest.json`):
@@ -35,7 +35,7 @@ State screenshots (run `pnpm design:render WebHomePhone` into `docs/design/expor
 
 ## Shared components
 
-- **WebHome** (theme={{theme}}, layout=narrow, store={{store}})
+- **WebHome** (theme={{theme}}, visitor={{store}}, sky-w=390, sky-h=355)
 
 ## Token
 

@@ -7,6 +7,8 @@ date: 2026-12-23
 
 # 0175 The official site home page: dark tiles, a night sky of stars, the product as the picture, and it tells the main line
 
+> Superseded by [0274](./0274-the-official-site-is-one-quiet-screen.md) (2027-01-02): one quiet screen on the ground of the theme, with a star field that plays.
+
 > 2026-12-23, drafted with the boards. The first draft was a restrained page: one column, a faint dot grid, the nebula mark as the only color. The owner asked the same day for a bolder page with more of a technology feel and named the Rex page of Superlogical as the kind of thing meant. The second draft answered with a field of halftone dots in the nebula colors; the owner found the dots too colorful and too regular, and asked for a starry sky and the Milky Way. The third draft drew that sky. On 2026-12-29 the owner looked at its rendered boards, asked whether the page was too complex, and agreed to cut it from seven parts to five. This is the fourth draft; the owner accepted its rendered boards the same day. Open points are listed at the end.
 
 ## Background

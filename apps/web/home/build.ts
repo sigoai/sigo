@@ -4,6 +4,8 @@ import { join, resolve } from "node:path";
 
 import { build } from "vite";
 
+import { gatheredSvg } from "./sky.ts";
+
 /** Renames a file after its content. A browser keeps it (`public/_headers`), and it must match its page. */
 async function nameByContent(dir: string, name: string) {
   const hash = createHash("sha256")
@@ -29,6 +31,7 @@ export async function buildHome(out: string, shell: string) {
     },
   });
   await cp("home/images", dir, { recursive: true });
+  await writeFile(join(dir, "sky.svg"), gatheredSvg(720, 800));
   const fonts = [
     "inter-latin-wght-normal.woff2",
     "jetbrains-mono-latin-wght-normal.woff2",

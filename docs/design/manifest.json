@@ -16356,7 +16356,7 @@
     {
       "board": "WebHome",
       "state": {
-        "visitor": "mac|other"
+        "visitor": "mac|other|ios|android"
       },
       "platform": "web",
       "target": {
@@ -16380,7 +16380,7 @@
     {
       "board": "BrandField",
       "state": {
-        "shape": "galaxy|mark"
+        "moment": "field|needsYou|working|gathered"
       },
       "platform": "web",
       "target": {},
@@ -21643,7 +21643,7 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "review|review-writing|review-changes|review-working|review-superseded|review-newer|review-offline|review-teammate|review-unassigned|review-accepted",
+        "state": "review|review-writing|review-changes|review-working|review-superseded|review-newer|review-offline|review-teammate|review-unassigned|review-accepted|review-above|review-above-ready|review-includes",
         "platform": "desktop",
         "width": "wide"
       },
@@ -21692,7 +21692,7 @@
     {
       "board": "DeskTaskDetail",
       "state": {
-        "state": "review|review-writing|review-changes|review-working|review-superseded|review-newer|review-offline|review-teammate|review-unassigned|review-accepted",
+        "state": "review|review-writing|review-changes|review-working|review-superseded|review-newer|review-offline|review-teammate|review-unassigned|review-accepted|review-above|review-above-ready|review-includes",
         "platform": "web",
         "width": "wide"
       },
