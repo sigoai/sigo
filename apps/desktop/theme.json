@@ -33,6 +33,8 @@
       "text-display--line-height": "36px",
       "text-display-lg": "36px",
       "text-display-lg--line-height": "44px",
+      "text-verification-code": "40px",
+      "text-verification-code--line-height": "48px",
       "spacing-shell-gap": "8px",
       "spacing-pane-gap": "6px",
       "spacing-pane-gap-dense": "4px",

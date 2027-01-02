@@ -28,7 +28,7 @@ import {
 import { created } from "./personal-access-tokens.ts";
 import { startService, type TestService } from "./service.ts";
 
-// Seam 1: Host daemon connects to EnvironmentRelay by signing the Relay challenge with the environment private key; "My computers" shows online status, latency, and last seen from this.
+// Seam 1: Host daemon connects to EnvironmentRelay by signing the Relay challenge with the environment private key; the computer list shows online status, latency, and last seen from this.
 // The browser connects to the same environment with an account JWT (verified locally via JWKS). All requests go through the Worker fetch entrypoint against D1 with committed migrations.
 
 const WEB = "https://web.test";

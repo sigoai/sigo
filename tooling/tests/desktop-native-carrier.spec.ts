@@ -633,7 +633,7 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
     await routeGitHub(page, github);
     await page.goto(site.entry);
     await page.getByRole("button", { name: "Continue with GitHub" }).click();
-    await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible({
+    await expect(page.getByRole("complementary", { name: "Sidebar" })).toBeVisible({
       timeout: 20_000,
     });
     const bearer = await page.evaluate(() => {

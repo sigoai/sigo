@@ -117,7 +117,19 @@ test("on a narrow window the sheet has arrows instead of a list", async ({ brows
     theme: "light",
   });
   // The tabs stay in reach beside the rail.
-  await expect(page.getByRole("button", { name: "Hide files" })).toBeVisible();
+  const strip = page.locator('[data-slot="tab-strip"]');
+  const filesButton = strip.getByRole("button", { name: "Files" });
+  const changesButton = strip.getByRole("button", { name: "Changes" });
+  await expect(filesButton).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("[data-right-rail-toggle]")).toHaveCount(0);
+  await filesButton.click();
+  await expect(rail(page)).toHaveCount(0);
+  await changesButton.click();
+  await expect(changesButton).toHaveAttribute("aria-pressed", "true");
+  await expect(changesButton).toContainText("4");
+  await page.keyboard.press("Escape");
+  await expect(changesButton).toBeFocused();
+  await expect(rail(page)).toHaveCount(0);
   await showRail(page, "Changes");
   await changedFiles(page).filter({ hasText: "README.md" }).click();
   const sheet = changesSheet(page);

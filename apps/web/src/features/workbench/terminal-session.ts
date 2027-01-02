@@ -30,6 +30,7 @@ export interface TerminalSession {
   /** Paste text at the cursor. It takes control, and never lands inside another paste. */
   readonly insert: (text: string) => void;
   readonly images: {
+    readonly insert: (file: File) => void;
     readonly cancel: () => void;
     /** Hide the notice about an image that did not arrive. */
     readonly dismiss: () => void;
@@ -97,6 +98,7 @@ export function createTerminalSession(options: {
     scrollToLatest: () => view?.surface?.scrollToLatest(),
     insert: (text) => view?.insert(text),
     images: {
+      insert: (file) => view?.images?.add([file], "clipboard"),
       cancel: () => view?.images?.cancel(),
       dismiss: () => store.setState({ imageNotice: undefined }),
     },

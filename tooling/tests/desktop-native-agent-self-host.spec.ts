@@ -407,7 +407,7 @@ test.describe("native NSH desktop --agent mode and self-host switch @desktop-nat
       const web = new URL("/", officialSite.webOrigin);
       web.searchParams.set("service", selfHosted.origin.origin);
       await page.goto(web.href);
-      await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible();
+      await expect(page.getByRole("complementary", { name: "Sidebar" })).toBeVisible();
     }
 
     // Restart Desktop passing official SIGO_SERVICE_ORIGIN: persisted self-hosted override survives!

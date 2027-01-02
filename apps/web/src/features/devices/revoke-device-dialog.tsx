@@ -32,9 +32,9 @@ export function RevokeDeviceDialog({
             Revoke {name}?
           </AlertDialogTitle>
           <AlertDialogDescription className={COMPACT_CONFIRM_CLASS.description}>
-            It disconnects now and can't open this computer until you restore it from Revoked. From
-            then on, a new device waits for your approval. The device stays signed in to your
-            account.
+            It disconnects now. To restore access on this computer, find it with sigo device list
+            and use {"sigo device restore <device>"}. New devices will wait for your approval. The
+            device stays signed in to your account.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter className={COMPACT_CONFIRM_CLASS.footer}>

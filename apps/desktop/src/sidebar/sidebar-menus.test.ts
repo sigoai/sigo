@@ -53,7 +53,6 @@ function rows(entries: readonly DesktopMenuEntry[]): string[] {
 const computerRows = (computer: ComputerGroupSliceVm) =>
   rows(
     computerMenu({ kind: "computer", computer }, recordingActions().actions, {
-      serviceOrigin: "https://sigo.test",
       nowMs: NOW_MS,
       shownAlone: null,
     }),
@@ -94,24 +93,15 @@ const ofBot = (taskId: string): SidebarAgentTarget => {
 };
 
 test("a computer menu: this computer, another online, offline, and not reachable", () => {
-  expect(computerRows(local)).toEqual([
-    "New Space",
-    "---",
-    "Show in My computers",
-    "Computer settings…",
-  ]);
-  expect(computerRows(other)).toEqual(["New Space", "---", "Show in My computers"]);
+  expect(computerRows(local)).toEqual(["New Space", "---", "Computer settings…"]);
+  expect(computerRows(other)).toEqual(["New Space"]);
   expect(computerRows({ ...other, ...off })).toEqual([
     "New Space (offline) (off)",
-    "---",
-    "Show in My computers",
     "---",
     "Offline 12 min (off)",
   ]);
   expect(computerRows({ ...other, status: "refused", online: false })).toEqual([
     "New Space (unable to access) (off)",
-    "---",
-    "Show in My computers",
   ]);
 });
 
@@ -129,13 +119,12 @@ test("a computer that cannot work with this version says which side to update", 
         },
       },
       actions,
-      { serviceOrigin: "", nowMs: NOW_MS, shownAlone: null },
+      { nowMs: NOW_MS, shownAlone: null },
     );
   expect(rows(menuOf("update_computer"))).toEqual([
     "Try again",
     "---",
     "New Space (needs an update) (off)",
-    "---",
     "---",
     "Update Sigo on vps-tokyo (off)",
   ]);
@@ -145,7 +134,6 @@ test("a computer that cannot work with this version says which side to update", 
     "Try again",
     "---",
     "New Space (update Sigo first) (off)",
-    "---",
     "---",
     "vps-tokyo has a newer Sigo. Update Sigo on this computer (off)",
   ]);
@@ -507,7 +495,6 @@ test("a computer is shown alone from its menu, and so are all of them again", ()
   const { calls, actions } = recordingActions();
   const filterRow = (shownAlone: boolean | null, computer = other) =>
     computerMenu({ kind: "computer", computer }, actions, {
-      serviceOrigin: "",
       nowMs: NOW_MS,
       shownAlone,
     }).flatMap((item) => (item && "id" in item && item.id === "computer-filter" ? [item] : []))[0];

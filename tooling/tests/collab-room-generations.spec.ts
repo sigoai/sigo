@@ -130,21 +130,31 @@ async function compactRoomViaHistoryInflation(
     await clientB.destroy();
   }
 
-  // Confirm room compacted to generation 2 on empty.
-  const probe = openCollabDocument({
-    workspaceId,
-    roomId,
-    serviceOrigin: service.origin.origin,
-    getToken: () => tokenA,
-    persistence: false,
-  });
-  try {
-    await probe.synced;
-    expect(probe.getGeneration()).toBe(2);
-    expect(probe.getStateByteLength()).toBeLessThan(COLLAB_COMPACTION_THRESHOLD_BYTES / 2);
-  } finally {
-    await probe.destroy();
-  }
+  // Compaction runs after the server handles both socket closes. Each probe must
+  // leave the room empty again so the server can finish compacting it.
+  await expect
+    .poll(
+      async () => {
+        const probe = openCollabDocument({
+          workspaceId,
+          roomId,
+          serviceOrigin: service.origin.origin,
+          getToken: () => tokenA,
+          persistence: false,
+        });
+        try {
+          await probe.synced;
+          return {
+            generation: probe.getGeneration(),
+            compacted: probe.getStateByteLength() < COLLAB_COMPACTION_THRESHOLD_BYTES / 2,
+          };
+        } finally {
+          await probe.destroy();
+        }
+      },
+      { timeout: 15_000, intervals: [250, 500, 1_000] },
+    )
+    .toEqual({ generation: 2, compacted: true });
 }
 
 test.describe("CollabRoom generation compaction & offline browser replay (SIGO-791)", () => {

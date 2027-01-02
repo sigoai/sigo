@@ -249,7 +249,7 @@ export function ExplainerList({
           {standalone && (
             <Link
               {...closeExplainerLink()}
-              aria-label="Back to My computers"
+              aria-label="Close Explainers"
               className={cn(
                 buttonVariants({ variant: "ghost", size: "small", iconOnly: true }),
                 "text-fg-muted no-underline",

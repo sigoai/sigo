@@ -113,6 +113,7 @@ export async function writeWebSnapshot(
   scope: OfflineSnapshotScope,
   topic: string,
   encoded: string,
+  savedAt = Date.now(),
 ) {
   await snapshotTransaction("readwrite", async (store) => {
     await result(
@@ -121,7 +122,7 @@ export async function writeWebSnapshot(
         topic,
         encoded,
         key: offlineSnapshotKey(scope, topic),
-        savedAt: Date.now(),
+        savedAt,
       }),
     );
     if (!topic.startsWith("conversation:")) return;

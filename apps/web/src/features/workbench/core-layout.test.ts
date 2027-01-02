@@ -8,6 +8,7 @@ import { loadBindings, type Bindings } from "@sigo/terminal-engine/bindings";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 
 import { CoreLayout, PaneMoveIncomplete } from "./core-layout.ts";
+import { layoutFailure } from "./layout-failure.ts";
 
 // The real scene from the wasm engine, and a computer that keeps the layout in memory.
 vi.mock("@sigo/layout/client", async (original) => ({
@@ -218,6 +219,81 @@ test("an undo that failed can be tried again for the time of the notice", async 
   expect(tabIds()).toEqual(["a", "b"]);
 });
 
+test("closing a Space restores every tab and keeps a failed undo available", async () => {
+  const { layout, computer, tabIds } = open(space("s", tab("a", "t1"), tab("b", "t2")));
+  layout.showTab({ spaceId: "s", tabId: "a" });
+  await layout.closeSpace("s", NAMES);
+  expect(tabIds()).toEqual([]);
+  computer.meanwhile = () => {
+    throw new Error("offline");
+  };
+  await expect(layout.undo()).rejects.toThrow("offline");
+  await layout.undo();
+  expect(tabIds()).toEqual(["a", "b"]);
+  expect(layout.store.getState().fronts["s"]).toBe("a");
+  expect(computer.ended).toEqual([]);
+});
+
+test("a Space with more tabs than the close history comes back whole", async () => {
+  const tabs = Array.from({ length: 21 }, (_, i) => tab("a" + i, "t" + i));
+  const { layout, tabIds, computer } = open(space("s", ...tabs));
+  await layout.closeSpace("s", NAMES);
+  expect(tabIds()).toEqual([]);
+  const notice = layout.store.getState().notice;
+  await layout.undo();
+  await vi.runAllTimersAsync();
+  expect(notice?.text).toBe("Closed sigo and its 21 terminals");
+  expect(tabIds()).toEqual(tabs.map(({ id }) => id));
+  expect(computer.ended).toEqual([]);
+});
+
+test("removing a worktree stops closing tabs if another edit reaches this page first", async () => {
+  const { layout, computer, tabIds } = open(space("s", tab("a", "t1"), tab("b", "t2")));
+  vi.mocked(applyLayoutEdit).mockImplementationOnce(async () => {
+    const snapshot = computer.write([space("s", tab("b", "t2"))]);
+    layout.follow(computer.write([space("s", tab("b", "t2"), tab("c", "t3"))]));
+    return { snapshot, obsolete: false };
+  });
+  await expect(layout.endSpace("s", 1)).rejects.toThrow("The Space changed.");
+  expect(tabIds()).toEqual(["b", "c"]);
+});
+
+test("a failed Space close leaves every completed close undoable", async () => {
+  const { layout, computer, tabIds } = open(space("s", tab("a", "t1"), tab("b", "t2")));
+  layout.showTab({ spaceId: "s", tabId: "a" });
+  computer.meanwhile = () => {
+    computer.meanwhile = () => {
+      throw new Error("offline");
+    };
+  };
+  const failure = await layout.closeSpace("s", NAMES).catch(layoutFailure);
+  expect(failure).toBe("The last step failed. Use Undo to restore the closed tabs.");
+  expect(layout.store.getState().notice).toMatchObject({ text: "Closed 1 tab", canUndo: true });
+  expect(tabIds()).toEqual(["a"]);
+  await layout.undo();
+  expect(tabIds()).toEqual(["a", "b"]);
+  await vi.runAllTimersAsync();
+  expect(computer.ended).toEqual([]);
+});
+
+test("a retry of a partial Space undo restores only the outstanding tabs", async () => {
+  const { layout, computer, tabIds } = open(space("s", tab("a", "t1"), tab("b", "t2")));
+  layout.showTab({ spaceId: "s", tabId: "a" });
+  await layout.closeSpace("s", NAMES, ["t1", "t2"]);
+  expect(layout.store.getState().notice?.text).toBe("Closed sigo and its 2 agents");
+  computer.meanwhile = () => {
+    computer.meanwhile = () => {
+      throw new Error("offline");
+    };
+  };
+  await expect(layout.undo()).rejects.toThrow("offline");
+  expect(tabIds()).toEqual(["a"]);
+  await layout.undo();
+  expect(tabIds()).toEqual(["a", "b"]);
+  await vi.runAllTimersAsync();
+  expect(computer.ended).toEqual([]);
+});
+
 test("the last tab closes its Space, and undo brings both back", async () => {
   const { layout, tabIds } = open(space("s", tab("a", "t1")), space("other", tab("b", "t2")));
   layout.showTab({ spaceId: "s", tabId: "a" });
@@ -345,4 +421,61 @@ test("finds the pane on each side of the focused one, and none past the edge", (
   expect(layout.paneToward("down")).toBe("bottom");
   expect(layout.paneToward("right")).toBeUndefined();
   expect(layout.paneToward("up")).toBeUndefined();
+});
+
+test("a failure while closing leaves the Space open, so the notice must describe the actual close", async () => {
+  const { layout, computer, tabIds } = open(
+    space("s", tab("a", "t1"), tab("b", "t2"), tab("c", "t3")),
+  );
+  layout.showTab({ spaceId: "s", tabId: "a" });
+  computer.meanwhile = () => {
+    computer.meanwhile = () => {
+      throw new Error("offline");
+    };
+  };
+  await expect(layout.closeSpace("s", NAMES)).rejects.toThrow("The Space closed only in part.");
+  expect(tabIds()).toEqual(["a", "c"]);
+  const notice = layout.store.getState().notice;
+  await layout.undo();
+  expect(tabIds()).toEqual(["a", "b", "c"]);
+  expect(notice?.text).toBe("Closed 1 tab");
+});
+
+test("a retry of an interrupted undo returns to the original front tab", async () => {
+  const { layout, computer, tabIds } = open(
+    space("s", tab("a", "t1"), tab("b", "t2"), tab("c", "t3")),
+  );
+  layout.showTab({ spaceId: "s", tabId: "b" });
+  await layout.closeSpace("s", NAMES);
+  computer.meanwhile = () => {
+    computer.meanwhile = () => {
+      throw new Error("offline");
+    };
+  };
+  await expect(layout.undo()).rejects.toThrow("offline");
+  expect(tabIds()).toEqual(["b"]);
+  const place = await layout.undo();
+  expect(tabIds()).toEqual(["a", "b", "c"]);
+  expect(computer.ended).toEqual([]);
+  expect(place).toEqual({ spaceId: "s", tabId: "b" });
+  expect(layout.store.getState().fronts.s).toBe("b");
+});
+
+test("a partial close beyond the history limit restores all its tabs together", async () => {
+  const tabs = Array.from({ length: 22 }, (_, i) => tab("a" + i, "t" + i));
+  const { layout, computer, tabIds } = open(space("s", ...tabs));
+  layout.showTab({ spaceId: "s", tabId: "a0" });
+  let remaining = 21;
+  const interrupt = () => {
+    if (remaining-- === 0) throw new Error("offline");
+    computer.meanwhile = interrupt;
+  };
+  computer.meanwhile = interrupt;
+  await expect(layout.closeSpace("s", NAMES)).rejects.toThrow("The Space closed only in part.");
+  expect(tabIds()).toEqual(["a0"]);
+  expect(layout.store.getState().notice?.text).toBe("Closed 21 tabs");
+  await layout.undo();
+  await vi.runAllTimersAsync();
+  expect(tabIds()).toEqual(tabs.map(({ id }) => id));
+  expect(computer.ended).toEqual([]);
 });

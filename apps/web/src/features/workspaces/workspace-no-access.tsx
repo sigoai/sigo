@@ -47,10 +47,10 @@ function requestAccessErrorMessage(error: unknown): string {
 
 export function WorkspaceNoAccessRemoved({
   workspaceName,
-  onGoToInbox,
+  onGoToWorkspaces,
 }: {
   workspaceName: string | undefined;
-  onGoToInbox: () => void;
+  onGoToWorkspaces: () => void;
 }) {
   const title = workspaceName
     ? `You no longer have access to ${workspaceName}`
@@ -81,9 +81,9 @@ export function WorkspaceNoAccessRemoved({
             type="button"
             variant="primary"
             className="h-8.5 rounded-capsule px-4.5 font-semibold"
-            onClick={onGoToInbox}
+            onClick={onGoToWorkspaces}
           >
-            Go to Inbox
+            Go to Workspaces
           </Button>
         </section>
       </main>

@@ -21,6 +21,7 @@ import { startAccountWebHost } from "./account-web-host.ts";
 import { seedSinglePaneSpace } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { withComputers } from "./remote-computer-fixture.ts";
+import { openExplainers } from "./web-shell-page.ts";
 
 const pageHtml = `<!doctype html><style>main { max-width: 44rem; margin: 3rem auto } rect { fill: teal }</style><main>
   <h1>How changes arrive</h1><p>Changes are <strong>recorded</strong> in sequence.</p>
@@ -76,7 +77,7 @@ test("opens the selection and composer over the static frame, and only the discu
     const { id } = z.object({ id: z.uuid() }).parse(await published.json());
     await signInAs(page, site.service, account.sessionToken);
     await page.goto(site.entry);
-    await page.getByRole("link", { name: "Explainers", exact: true }).click();
+    await openExplainers(page);
     await page.getByRole("link", { name: /How changes arrive/ }).click();
     const frameElement = page.locator('iframe[title="Explainer content"]');
     const frame = page.frameLocator('iframe[title="Explainer content"]');
@@ -372,7 +373,7 @@ test("shows the new agent answer and opens the exact resulting version", async (
     expect(await listed.json()).toMatchObject({ items: [{ followUpId, publishedVersion: 2 }] });
     await signInAs(page, service, owner.sessionToken);
     await page.goto(site.entry);
-    await page.getByRole("link", { name: "Explainers", exact: true }).click();
+    await openExplainers(page);
     await page.getByRole("link", { name: /Follow-up receipt/ }).click();
     await page.getByRole("button", { name: "Discussion, 1 follow-up" }).click();
     const rail = page.getByRole("complementary", { name: "Discussion" });

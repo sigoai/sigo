@@ -512,8 +512,11 @@ test("compiled CLI replays offline writes, rebuilds an older replica, and keeps 
       await daemon?.stop();
       daemon = undefined;
       using db = new DatabaseSync(replicaPath);
+      // The older replica contains just the pending change. Replaying the snapshot
+      // migrations would otherwise leave earlier acknowledged writes unconfirmed.
       db.exec(`
         DELETE FROM replica_entities WHERE collection = 'project_events';
+        DELETE FROM replica_outbox WHERE ack_seq IS NOT NULL;
         ALTER TABLE replica_sync DROP COLUMN needs_content_snapshot;
         DELETE FROM replica_outbox WHERE finished_at IS NOT NULL;
         ALTER TABLE replica_outbox DROP COLUMN archived;
@@ -528,8 +531,11 @@ test("compiled CLI replays offline writes, rebuilds an older replica, and keeps 
         DROP TABLE replica_contract;
         DROP TABLE replica_rejected_starts;
         DROP INDEX replica_comment_threads_by_subject;
-        DROP INDEX replica_deliveries_by_task;
         DROP INDEX replica_comments_by_thread;
+        DROP INDEX replica_deliveries_by_task;
+        DROP INDEX replica_entity_number;
+        CREATE INDEX replica_entity_number
+          ON replica_entities(scope_id, workspace_id, collection, number);
         DELETE FROM schema_migrations WHERE namespace = 'workspace_replica' AND version >= 4;
       `);
     });

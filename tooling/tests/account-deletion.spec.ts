@@ -16,7 +16,6 @@ import {
   trustNewDevices,
 } from "./host-daemon-fixture.ts";
 import { shapeSecureInboxRelay, useRelayProxy } from "./secure-inbox-relay-proxy.ts";
-import { sidebarOf } from "./web-shell-page.ts";
 
 // Account deletion: deleting an account in Web unlinks all EnvironmentLinks in the cloud; local `sigo status`
 // shows "Account unlinked", and the Environment retains its TrustedDevices.
@@ -127,8 +126,12 @@ test("deleting account in Web unlinks environment while keeping trusted devices 
   const observedRelay = await shapeSecureInboxRelay(site.service.relayOrigin, 0);
   relay = observedRelay;
   await useRelayProxy(viewer, site.service.origin, observedRelay);
-  await viewer.goto(site.entry);
-  await viewer.getByRole("list", { name: "Computers" }).getByRole("link").click();
+  await viewer.goto(
+    new URL(
+      `/computers/${environment.id}?service=${encodeURIComponent(site.service.origin.origin)}`,
+      site.webOrigin,
+    ).href,
+  );
   await expect(viewer.locator('[data-slot="computer-surface"][data-connected="true"]')).toBeVisible(
     { timeout: 15_000 },
   );
@@ -138,12 +141,9 @@ test("deleting account in Web unlinks environment while keeping trusted devices 
   if (process.env.SIGO_TEST_HC) expect(monitor).toBeDefined();
   const before = monitor && (await readProbe(monitor));
 
-  // Delete account from Web "My computers".
-  await page.goto(site.entry);
-  // A new page returns to the computer that the viewer opened.
-  await sidebarOf(page).getByRole("link", { name: "My computers" }).click();
-  await expect(page.getByRole("list", { name: "Computers" }).getByRole("listitem")).toHaveCount(1);
-  await page.getByRole("button", { name: "Delete account…" }).click();
+  await page.goto(site.entry + "&settings=account");
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Delete account…" }).click();
   const dialog = page.getByRole("alertdialog", { name: "Delete account Ada Lovelace?" });
   await expect(dialog).toContainText("1 computer will be unlinked");
   await dialog.getByRole("button", { name: "Delete account" }).click();
@@ -169,9 +169,9 @@ test("deleting account in Web unlinks environment while keeping trusted devices 
     });
   }
 
+  await expect.poll(() => runStatus(env).output, { timeout: 20_000 }).toContain("Account unlinked");
   const status = runStatus(env);
   expect(status.code, status.output).toBe(0);
-  expect(status.output).toContain("Account unlinked");
   expect(status.output).toContain("2 trusted devices can still access this computer");
 
   // Cloud never touches the environment's TrustedDevice list; it remains local and unrevoked.
@@ -210,8 +210,9 @@ test("account deletion requires resolving multi-member Workspaces before deletin
   expect(soloRes.status).toBe(201);
 
   await signInAs(page, site.service, owner.sessionToken);
-  await page.goto(site.entry);
-  await page.getByRole("button", { name: "Delete account…" }).click();
+  await page.goto(site.entry + "&settings=account");
+  await page.getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Delete account…" }).click();
 
   const dialog = page.getByRole("alertdialog", { name: "Delete account Leen?" });
   const list = dialog.getByRole("list", { name: "Workspaces to resolve" });

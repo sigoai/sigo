@@ -1,22 +1,12 @@
 import type { Scope } from "@sigo/commands";
 import { isRelayId } from "@sigo/relay/contract";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  useLocation,
-  useNavigate,
-  useParams,
-  useRouteContext,
-  useSearch,
-} from "@tanstack/react-router";
+import { useLocation, useParams, useRouteContext, useSearch } from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useMemo, useState, type ReactNode } from "react";
 
 import { accountEnvironmentsQuery } from "../account/account-session.ts";
 import { BrowserAccountServiceContext } from "../account/account-transport.ts";
-import { botLink } from "../bots/bot-links.ts";
-import { useBotsSidebarHidden } from "../bots/bots-api.ts";
-import { buildBotsSidebarSection } from "../bots/bots-sidebar.tsx";
 import { NewBotContext } from "../bots/new-bot-context.ts";
-import { NewBotDialog } from "../bots/new-bot-dialog.tsx";
 import { shownComputers } from "../computers/workbench-computers.ts";
 import {
   EnvironmentContext,
@@ -25,7 +15,7 @@ import {
 } from "../environment/environment-context.ts";
 import { useEnvironmentTopology } from "../environment/environment-projection.ts";
 import { readFocusedPane, readPeekedTerminal } from "../environment/terminal-place.ts";
-import { useTrustedComputers } from "../environment/trusted-computers.ts";
+import { useComputerKeys } from "../environment/trusted-computers.ts";
 import { useCreateAccountInbox } from "../inbox/account-inbox.ts";
 import { ShellInbox } from "../lending/lending-host.tsx";
 import { PeekProvider } from "../peek/peek-slot.tsx";
@@ -44,8 +34,9 @@ import { placesInFront, useRecordedVisits } from "./palette-visits.ts";
 import { markWorkbenchShown } from "./restore-location.ts";
 import { FilesRailContext, RightRailHostContext } from "./right-rail-context.ts";
 import { SidebarToggle, useSidebarDrawer } from "./sidebar-drawer.tsx";
+import { useComputerFilter } from "./sidebar/computer-filter.tsx";
 import { SearchButton, Sidebar, type PageInFront } from "./sidebar/sidebar.tsx";
-import { useSidebarBots } from "./sidebar/use-sidebar-bots.ts";
+import { useBotsOfAccount } from "./use-bots-of-account.tsx";
 import { useShellLocalTasks } from "./use-shell-local-tasks.tsx";
 
 // The browser workbench (ADR-0098): one frame around every page after sign-in. It stays mounted
@@ -167,8 +158,8 @@ function ShellFrame({
   });
   const inFront = pageInFront(params, search, environmentId, terminalInFront);
   const visited = useVisitedComputers(inFront);
-  const opened =
-    session && environmentId && visited.includes(environmentId) ? environmentId : undefined;
+  const opened = session && inFront.kind === "computer" ? inFront.environmentId : undefined;
+  const restored = useLocation({ select: ({ state }) => state.restored === true });
   const list = useQuery(accountEnvironmentsQuery(service));
   const listed = list.data?.environments;
   // One opened by its address stays listed: its page reads the Spaces that the sidebar keeps current.
@@ -177,21 +168,29 @@ function ShellFrame({
     const offered = new Set(shownComputers(listed));
     return listed.filter((item) => offered.has(item) || visited.includes(item.id));
   }, [listed, visited]);
-  // One that this build does not offer may trust this browser from another build.
-  const trusted = useTrustedComputers(service, accountId, environmentId).filter(
-    (id) => !listed?.some((item) => item.id === id) || computers?.some((item) => item.id === id),
+  const filter = useComputerFilter(
+    { origin: service.origin, accountId },
+    computers,
+    inFront.kind === "computer" ? inFront.environmentId : undefined,
   );
+  const { shown } = filter;
+  const keys = useComputerKeys(service, accountId, opened);
   const known =
-    useEnvironmentTopology(session?.client, false, session !== undefined).projection !== undefined;
+    useEnvironmentTopology(session?.client, false, opened !== undefined).projection !== undefined;
   useRecordedLocation(service, accountId, known);
   const inbox = useCreateAccountInbox({
     service,
     computers,
-    trusted,
-    answering: known ? environmentId : undefined,
+    keys,
+    answering: known || restored ? opened : undefined,
   });
+  const { trusted } = inbox;
+  const hasKey =
+    opened &&
+    inbox.keyed.includes(opened) &&
+    !inbox.inboxes.find(({ computer }) => computer.id === opened)?.refused;
 
-  const { toggleButtonRef, setHostElement, ...rail } = useBrowserRightRail(
+  const { setHostElement, ...rail } = useBrowserRightRail(
     inFront.kind === "computer" && inFront.space !== undefined,
   );
   const { toggleRef: sidebarToggleRef, sidebarRef, pageRef, ...drawer } = useSidebarDrawer(href);
@@ -204,16 +203,24 @@ function ShellFrame({
     service,
     session,
     opened,
-    { computers, failed: list.isError, retry: () => void list.refetch() },
-    trusted,
+    {
+      computers,
+      connected: inbox.inboxes
+        .filter(({ connected }) => connected)
+        .map(({ computer }) => computer.id),
+      failed: list.isError,
+      retry: () => void list.refetch(),
+    },
+    hasKey ? [...trusted, opened] : trusted,
     inFront.kind === "computer" ? params.botId : undefined,
+    shown?.id,
   );
   const onSearch = () => paletteController.open();
   const { items: workspaceItems, waiting = [] } = useAccountWorkspaceInbox(true);
   const localTasks = useShellLocalTasks(
     service,
     bots.localTasks,
-    (id) => listed?.find((item) => item.id === id)?.name,
+    (id) => computers?.find((item) => item.id === id)?.name,
   );
   const needsYou =
     workspaceItems.length + waiting.length + inbox.needsYou + bots.localTasks.length > 0;
@@ -253,6 +260,7 @@ function ShellFrame({
                   service={service}
                   computers={computers}
                   onRetryComputers={list.isError ? () => void list.refetch() : undefined}
+                  filter={filter}
                   visited={visited}
                   trusted={trusted}
                   inFront={inFront}
@@ -289,8 +297,6 @@ function ShellFrame({
                   open={rail.open}
                   overlay={rail.overlay}
                   hostRef={setHostElement}
-                  toggleRef={toggleButtonRef}
-                  onToggle={rail.toggle}
                   onClose={rail.closeWithFocusReturn}
                 />
               )}
@@ -298,7 +304,7 @@ function ShellFrame({
               <SettingsDialog />
               <BrowserCommandPalette
                 service={service}
-                computers={computers}
+                computers={shown ? [shown] : computers}
                 readable={opened ? [opened, ...trusted] : trusted}
                 current={places}
                 returnFocus={palette.focus}
@@ -338,73 +344,4 @@ function usePaletteState() {
     },
   };
   return { palette, setPalette, controller };
-}
-
-/** The Bots of the account and the way to a new one, also on a page without a computer. */
-function useBotsOfAccount(
-  service: URL,
-  session: EnvironmentSession | undefined,
-  opened: string | undefined,
-  directory: Parameters<typeof useSidebarBots>[2],
-  trusted: readonly string[],
-  selectedBotId: string | undefined,
-) {
-  const navigate = useNavigate();
-  const context = useRouteContext({ from: "__root__" });
-  const [open, setOpen] = useState(true);
-  /** The dialog is open, for one computer when that is asked for. */
-  const [creating, setCreating] = useState<{ readonly on: string | undefined }>();
-  const { hidden, hide } = useBotsSidebarHidden();
-  const { computers } = directory;
-  const maker =
-    computers?.find(({ id }) => id === creating?.on) ??
-    computers?.find(({ id }) => id === opened) ??
-    computers?.find(({ id, online }) => online && trusted.includes(id));
-  const makerId = creating?.on ?? opened ?? maker?.id;
-  const anyId = makerId ?? computers?.[0]?.id;
-  const reach = useWebAccessState(() =>
-    anyId ? environmentSessionForRoute(context, service, anyId) : undefined,
-  );
-  const { bots, localTasks, presenceByEnv, unavailable, status, retry } = useSidebarBots(
-    session ?? reach,
-    opened,
-    directory,
-  );
-  const onNewBot = makerId ? () => setCreating({ on: undefined }) : undefined;
-  return {
-    list: bots,
-    localTasks,
-    onNewBot,
-    onNewBotOn: (on: string) => setCreating({ on }),
-    section: hidden
-      ? undefined
-      : buildBotsSidebarSection({
-          bots,
-          status,
-          onRetry: retry,
-          presenceByEnv,
-          unavailable,
-          selectedBotId,
-          open,
-          onOpenChange: setOpen,
-          onNewBot,
-          onHide: hide,
-        }),
-    dialog: makerId && reach && (
-      <EnvironmentContext value={reach}>
-        <NewBotDialog
-          key={makerId}
-          open={creating !== undefined}
-          onOpenChange={(open) => setCreating(open ? { on: undefined } : undefined)}
-          environmentId={makerId}
-          computerName={maker?.name ?? "This computer"}
-          localOnline={maker?.online ?? true}
-          onCreated={(bot) => {
-            setCreating(undefined);
-            void navigate(botLink(bot.environmentId, bot.id));
-          }}
-        />
-      </EnvironmentContext>
-    ),
-  };
 }

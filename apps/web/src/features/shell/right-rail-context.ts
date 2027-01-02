@@ -1,5 +1,5 @@
 import { createPersistedStore } from "@sigo/state";
-import { createContext, use } from "react";
+import { createContext, use, type RefObject } from "react";
 import { z } from "zod";
 
 import { localPreferenceStorage } from "../preferences/local-preference-storage.ts";
@@ -19,6 +19,7 @@ export const filesRailOpenStore = createPersistedStore({
 
 export interface FilesRailController {
   readonly open: boolean;
+  readonly toggleButtonRef: RefObject<HTMLButtonElement | null>;
   /** The rail lies over the panes, because the window is narrow. */
   readonly overlay: boolean;
   readonly setOpen: (this: void, open: boolean) => void;

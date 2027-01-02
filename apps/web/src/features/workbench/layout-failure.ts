@@ -5,10 +5,12 @@ import {
   LayoutEditUnconfirmed,
 } from "@sigo/layout/client";
 
-import { PaneMoveIncomplete } from "./core-layout.ts";
+import { PaneMoveIncomplete, SpaceCloseIncomplete } from "./core-layout.ts";
 
 /** What went wrong with an edit of the tabs, and what to do now. */
 export function layoutFailure(error: unknown): string {
+  if (error instanceof SpaceCloseIncomplete)
+    return "The last step failed. Use Undo to restore the closed tabs.";
   if (error instanceof PaneMoveIncomplete)
     return "The pane shows in both tabs, because the last step failed. Close it in one of them.";
   if (error instanceof EnvironmentRequestUnsent)

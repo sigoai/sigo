@@ -22,7 +22,7 @@ import { browserDeviceLabel } from "./device-label.ts";
 export interface RelayAccount {
   /** Relay origin advertised by the Service's `/.well-known/sigo`; tunnels never connect to the Service origin. */
   relay(signal?: AbortSignal): Promise<URL>;
-  /** Account "My computers": names and Environment public keys. */
+  /** Account computer list: names and Environment public keys. */
   environments(signal?: AbortSignal): Promise<AccountEnvironments["environments"]>;
   /** Account JWT (15 min) used by Relay to admit tunnels. Throws `AccountSessionExpired` if expired. */
   token(signal?: AbortSignal): Promise<string>;

@@ -399,7 +399,7 @@ async fn register_environment_link(
                 "Account {} has reached its computer limit ({quota} / {quota}). This computer was not linked. Phones and browsers do not count toward the limit.",
                 account.name
             ),
-            "Remove a computer from My computers, then run sigo computer link",
+            "Remove a computer in Settings > Devices, then run sigo computer link",
         )),
         EnvironmentLinkOutcome::EnvironmentTaken {
             reason: Some(EnvironmentTakenReason::KeyChanged),
@@ -409,7 +409,7 @@ async fn register_environment_link(
                 "Account {} still has an old record of this computer with a different key.",
                 account.name
             ),
-            "Remove it from My computers, then run sigo computer link",
+            "Remove it in Settings > Devices, then run sigo computer link",
         )),
         EnvironmentLinkOutcome::EnvironmentTaken { .. } => Err(CliError::new(
             ErrorCode::AccountMismatch,

@@ -50,16 +50,16 @@ export interface AccountInboxView {
 }
 
 /**
- * Computers to follow: those that trust this browser, and the one in front once it has answered. A
+ * Computers to try: those with a device key, and the one in front once it has answered. A
  * cloud computer runs, and costs, while something is connected, so it is followed only in front; so
  * is every computer while nobody can say which ones are in the cloud.
  */
 export function followedComputers(
-  trusted: readonly string[],
+  keyed: readonly string[],
   cloud: readonly string[] | undefined,
   answering: string | undefined,
 ): ReadonlySet<string> {
-  const follow = cloud ? trusted.filter((id) => !cloud.includes(id)) : [];
+  const follow = cloud ? keyed.filter((id) => !cloud.includes(id)) : [];
   return new Set(answering ? [...follow, answering] : follow);
 }
 

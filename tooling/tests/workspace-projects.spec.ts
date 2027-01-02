@@ -110,7 +110,7 @@ test("Projects list, creation, detail, search, clipboard, live replica, and Gues
     await page.evaluate(() => Reflect.set(window, "projectTestWorkbenchMarker", true));
     const projectsUrl = new URL(ownerWorkbench);
     projectsUrl.searchParams.set("workspaces", workspace.id);
-    const openWorkspaces = page.getByRole("link", { name: "Workspaces", exact: true });
+    const openWorkspaces = page.getByRole("link", { name: "Tasks", exact: true });
     if (await openWorkspaces.isVisible()) {
       await openWorkspaces.click();
     } else {

@@ -69,6 +69,7 @@ function AddRefusedProvider({
   return (
     <Dialog
       open
+      closeOnRouteChange={false}
       onOpenChange={(open) => {
         if (!open && !add.isPending) close();
       }}
@@ -108,6 +109,7 @@ function Suggestion({ service }: { service: URL }) {
     return (
       <Dialog
         open
+        closeOnRouteChange={false}
         onOpenChange={(open) => {
           if (!open) setSkipped(true);
         }}
@@ -163,6 +165,7 @@ function Suggestion({ service }: { service: URL }) {
   return (
     <Dialog
       open
+      closeOnRouteChange={false}
       onOpenChange={(open) => {
         if (!open) dismiss();
       }}

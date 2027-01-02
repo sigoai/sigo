@@ -12,9 +12,9 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { accountEnvironmentsQuery } from "../account/account-session.ts";
+import { useComputerKeys } from "../environment/trusted-computers.ts";
 import { AccountInboxContext, useCreateAccountInbox } from "../inbox/account-inbox.ts";
 import { ComputersSettings } from "./computers-settings.tsx";
-import { MyComputersPage } from "./my-computers-page.tsx";
 
 const SERVICE = new URL("https://api.sigo.test");
 const DAY_MS = 86_400_000;
@@ -77,14 +77,12 @@ function stubReleaseBuild() {
   vi.stubEnv("VITE_SIGO_TEST_HOOKS", "");
 }
 
-const NOBODY: readonly string[] = [];
-
-/** My computers starts with the Inbox of the account, which the shell owns. */
+/** Devices reads the account Inbox from the shell. */
 function WithInbox({ children }: { children: ReactNode }) {
   const inbox = useCreateAccountInbox({
     service: SERVICE,
     computers: undefined,
-    trusted: NOBODY,
+    keys: useComputerKeys(SERVICE, "account", undefined),
     answering: undefined,
   });
   return <AccountInboxContext value={inbox}>{children}</AccountInboxContext>;
@@ -106,36 +104,26 @@ function show(page: ReactNode) {
   render(<RouterProvider router={router as never} />);
 }
 
-test("a release build leaves development instances out of My computers, but counts them", async () => {
-  stubReleaseBuild();
-  show(<MyComputersPage service={SERVICE} name="Ada" />);
-  const list = await screen.findByRole("list", { name: "Computers" });
-  expect(within(list).getAllByRole("listitem")).toHaveLength(1);
-  expect(within(list).getByText("MacBook Pro")).toBeTruthy();
-  expect(screen.getByText(/^3 \/ 3 computers/)).toBeTruthy();
-  expect(screen.queryByText(/development/i)).toBeNull();
-});
-
-test("a development build shows them with their label", async () => {
-  show(<MyComputersPage service={SERVICE} name="Ada" />);
-  const list = await screen.findByRole("list", { name: "Computers" });
-  expect(within(list).getByText("MacBook Pro (main)")).toBeTruthy();
-});
-
 test("Settings lists them under Development, where an offline one can be removed", async () => {
   stubReleaseBuild();
   show(<ComputersSettings service={SERVICE} />);
   const computers = await screen.findByRole("region", { name: "Computers" });
+  expect(within(computers).getByText("3 of 3")).toBeTruthy();
   expect(within(computers).getAllByRole("listitem")).toHaveLength(1);
   const group = screen.getByRole("region", { name: "Development" });
   expect(within(group).getByText("Offline for 2 days")).toBeTruthy();
   expect(within(group).queryByRole("button", { name: "More for MacBook Pro (main)" })).toBeNull();
 
-  fireEvent.keyDown(
-    within(group).getByRole("button", { name: "More for MacBook Pro (feat-sigo-13)" }),
-    { key: "Enter" },
-  );
-  fireEvent.click(await screen.findByRole("menuitem", { name: "Remove…" }));
+  fireEvent.click(within(group).getByRole("button", { name: "MacBook Pro (main)" }));
+  expect(screen.queryByRole("button", { name: "Remove…" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Back to Devices" }));
+  fireEvent.click(screen.getByRole("button", { name: "MacBook Pro (feat-sigo-13)" }));
+  expect(
+    screen.getByText(
+      "MacBook Pro (feat-sigo-13) is offline. Its phones and browsers show here when it is back.",
+    ),
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Remove…" }));
   const dialog = await screen.findByRole("alertdialog", {
     name: "Remove MacBook Pro (feat-sigo-13)?",
   });
@@ -144,6 +132,7 @@ test("Settings lists them under Development, where an offline one can be removed
   await waitFor(() => expect(requests).toEqual(["DELETE /v1/account/environments/old"]));
   await waitFor(() => expect(screen.queryByText("MacBook Pro (feat-sigo-13)")).toBeNull());
   expect(screen.getByText("MacBook Pro (main)")).toBeTruthy();
+  expect(screen.getByText("2 of 3")).toBeTruthy();
 });
 
 test("Settings has no Development group without a development instance", async () => {

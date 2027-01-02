@@ -46,7 +46,6 @@ import { useWorkspacesApi } from "./workspaces-api.ts";
 import { WorkspacesForeignLink } from "./workspaces-foreign-state.tsx";
 import {
   closeTaskLink,
-  closeWorkspacesLink,
   documentLink,
   shownWorkspaceId,
   projectLink,
@@ -183,9 +182,9 @@ function SignedInWorkspacesView({
     return (
       <WorkspaceNoAccessRemoved
         workspaceName={tracked?.name ?? detail.data?.name ?? current?.name}
-        onGoToInbox={() => {
+        onGoToWorkspaces={() => {
           setTracked(undefined);
-          void navigate(closeWorkspacesLink());
+          void navigate(workspacesLink());
         }}
       />
     );

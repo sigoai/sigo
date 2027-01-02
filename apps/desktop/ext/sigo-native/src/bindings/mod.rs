@@ -47,7 +47,7 @@ fn environment_of(value: &str) -> Result<Option<EnvironmentId>, ShellError> {
         "" | "local" => Ok(None),
         value => value.parse().map(Some).map_err(|_| {
             ShellError::InvalidIntent(
-                "Invalid computer. Refresh My computers and try again.".to_owned(),
+                "Invalid computer. Open Settings > Devices and try again.".to_owned(),
             )
         }),
     }

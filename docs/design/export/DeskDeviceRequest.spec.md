@@ -25,7 +25,7 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | state=waiting / connecting / connected, platform=desktop | desktop | partial | 0 |
-| state=waiting / connecting / connected, platform=web, computer=mac / server | web | not-started | 0 |
+| state=waiting / connecting / connected, platform=web, computer=mac / server | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskDeviceRequest` into `docs/design/export/DeskDeviceRequest/`, 2×, not committed):
 

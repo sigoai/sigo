@@ -31,8 +31,8 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desktop, notice=none | desktop | partial | 0 |
 | platform=desktop, notice=environmentTaken / keyChanged | desktop | not-started | 0 |
 | platform=desktop, menu=true / false | desktop | partial | 1 |
-| platform=web, account=signedIn, notice=none | web | partial | 1 |
-| platform=web, menu=true | web | not-started | 0 |
+| platform=web, account=signedIn, notice=none | web | partial | 0 |
+| platform=web, menu=true | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskAccount` into `docs/design/export/DeskAccount/`, 2×, not committed):
 

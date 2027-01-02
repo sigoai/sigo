@@ -1,17 +1,32 @@
+import { tailOf, type AgentTail } from "@sigo/commands/agent-groups";
 import type { AccountEnvironments } from "@sigo/relay/contract";
 import { Link } from "@tanstack/react-router";
-import { Search } from "lucide-react";
+import { Laptop, Plus, Search } from "lucide-react";
 import { useState } from "react";
 
-import { Button, SplitSidebar, type SplitSidebarSection } from "../../../ui/index.ts";
-import { SigoMark } from "../../account/brand-icons.tsx";
+import {
+  Button,
+  cn,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  SplitSidebar,
+  type SplitSidebarSection,
+} from "../../../ui/index.ts";
+import { useKnownPlaces } from "../../environment/known-places.ts";
+import { useAccountInbox } from "../../inbox/account-inbox.ts";
 import { rowKey } from "../../inbox/inbox-rows.tsx";
+import { useSettingsLink } from "../../settings/use-settings-link.ts";
 import { useProjectSection } from "../../workspaces/project-section.tsx";
 import type { ShellLocalTasks } from "../use-shell-local-tasks.tsx";
 import { AccountRow } from "./account-row.tsx";
+import { sidebarAgents } from "./agents.ts";
 import { ComputerBranch, type PlaceInFront } from "./computer-branch.tsx";
-import { useInboxSection } from "./inbox-section.tsx";
-import { iconButtonClass, ownPageOnly, spaceRowClass } from "./sidebar-row.ts";
+import { ComputerFilter, type useComputerFilter } from "./computer-filter.tsx";
+import { useAgentsSection } from "./inbox-section.tsx";
+import { iconButtonClass, spaceRowClass } from "./sidebar-row.ts";
+import { useSpaceMenu } from "./space-actions.tsx";
 
 /** What the page beside the sidebar shows. */
 export type PageInFront =
@@ -38,6 +53,7 @@ export function Sidebar({
   service,
   computers,
   onRetryComputers,
+  filter,
   visited,
   trusted,
   inFront,
@@ -51,7 +67,7 @@ export function Sidebar({
   computers: AccountEnvironments["environments"] | undefined;
   /** Set while the list could not be loaded. */
   onRetryComputers: (() => void) | undefined;
-  /** Computers that the person opened since this page was loaded. */
+  filter: ReturnType<typeof useComputerFilter>;
   visited: readonly string[];
   /** Computers that this browser may read without asking them. */
   trusted: readonly string[];
@@ -61,54 +77,108 @@ export function Sidebar({
   onSearch: () => void;
 }) {
   const projects = useProjectSection(accountId, spaceRowClass);
+  const { shown } = filter;
+  const settings = useSettingsLink("devices");
+  const { view, inboxes, keyRead, keyed } = useAccountInbox();
+  const places = useKnownPlaces(
+    service,
+    inboxes
+      .filter(({ computer, connected }) => computer.online && connected)
+      .map(({ computer }) => computer.id),
+  );
+  const spaceMenu = useSpaceMenu(
+    places,
+    shown?.id ?? (inFront.kind === "computer" ? inFront.environmentId : places[0]?.environmentId),
+  );
+  const firstUse = keyRead === "ready" && keyed.length === 0 && trusted.length === 0;
+  const agents = sidebarAgents(view, places);
+  const needs = new Map<string, number>();
+  const tails = new Map<string, AgentTail>();
+  function count(id: string) {
+    needs.set(id, (needs.get(id) ?? 0) + 1);
+  }
+  for (const { reference } of view.waiting) count(reference.environmentId);
+  for (const { terminal, state } of view.approvals) {
+    if (state === "pending") count(terminal.environmentId);
+  }
+  for (const task of localTasks.tasks) count(task.environmentId);
+  for (const { id } of computers ?? []) {
+    const tail = tailOf(agents.filter(({ entry }) => entry.reference.environmentId === id));
+    const working = tail?.working ?? 0;
+    if (needs.has(id) || working > 0) tails.set(id, { needs: needs.get(id) ?? 0, working });
+  }
   const terminal = inFront.kind === "computer" ? inFront.terminal : undefined;
-  const inbox = useInboxSection(
+  const section = useAgentsSection(
+    agents,
     inFront.kind === "computer" && terminal
       ? rowKey({ environmentId: inFront.environmentId, ...terminal })
       : undefined,
     localTasks,
+    shown?.id,
+    places,
   );
   return (
     <>
       <div data-slot="shell-left-anchor" className="workbench-sidebar-head">
-        <Link
-          to="/"
-          search={{}}
-          aria-label="My computers"
-          title="My computers"
-          activeOptions={ownPageOnly}
-          aria-current={inFront.kind === "home" ? "page" : undefined}
-          className={iconButtonClass}
-        >
-          <SigoMark />
-        </Link>
         <SearchButton onSearch={onSearch} />
       </div>
       <SplitSidebar
-        aria-label="Bots, Spaces and Inbox"
+        aria-label="Bots, Spaces and agents"
         leading={botsSection}
         middle={projects}
         top={{
           slot: "sidebar-spaces",
           title: "Spaces",
+          action: (
+            <>
+              {!firstUse && (
+                <ComputerFilter computers={computers ?? []} filter={filter} needs={needs} />
+              )}
+              {trusted.length > 0 && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      className={cn(iconButtonClass, "size-6")}
+                      aria-label="New Space or computer"
+                      title="New Space or computer"
+                    >
+                      <Plus aria-hidden="true" className="size-3.5" />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    {spaceMenu}
+                    <DropdownMenuItem asChild>
+                      <Link {...settings} className="no-underline!">
+                        <Laptop aria-hidden="true" />
+                        New computer…
+                      </Link>
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+            </>
+          ),
           content: (
             <ComputerList
               service={service}
-              computers={computers}
+              computers={shown ? [shown] : computers}
+              onFilter={
+                (computers?.length ?? 0) > 1 ? (id) => filter.choose(shown ? "" : id) : undefined
+              }
               onRetry={onRetryComputers}
+              tails={tails}
               visited={visited}
               trusted={trusted}
               inFront={inFront}
             />
           ),
         }}
-        bottom={inbox}
+        bottom={section}
       />
       <AccountRow
         service={service}
-        inFront={
-          inFront.kind === "workspaces" || inFront.kind === "explainers" ? inFront.kind : undefined
-        }
+        inFront={inFront.kind === "workspaces" ? inFront.kind : undefined}
       />
     </>
   );
@@ -117,7 +187,9 @@ export function Sidebar({
 function ComputerList({
   service,
   computers,
+  onFilter,
   onRetry,
+  tails,
   visited,
   trusted,
   inFront,
@@ -125,6 +197,8 @@ function ComputerList({
   service: URL;
   computers: AccountEnvironments["environments"] | undefined;
   onRetry: (() => void) | undefined;
+  onFilter: ((id: string) => void) | undefined;
+  tails: ReadonlyMap<string, AgentTail>;
   visited: readonly string[];
   /** Computers that this browser may read without asking them. */
   trusted: readonly string[];
@@ -142,30 +216,34 @@ function ComputerList({
       </div>
     ) : null;
   if (computers.length === 0)
-    return <p className="m-0 px-2 py-1 text-label text-fg-subtle">No computers linked yet</p>;
+    return <p className="m-0 px-2 py-1 text-label text-fg-subtle">The folders you work in.</p>;
   return (
-    <div className="flex flex-col gap-1">
+    <div className="flex flex-col gap-px">
       {computers
         .toSorted((a, b) => a.name.localeCompare(b.name))
         .map((computer) => {
           const { id } = computer;
-          const opened = visited.includes(id);
+          const current = inFront.kind === "computer" && inFront.environmentId === id;
+          const cloud = computer.origin?.kind === "cloud";
           // Reading an untrusted computer waits until the person opens it.
-          const readable = opened || trusted.includes(id);
-          const open = readable && (folds.get(id) ?? (opened || computers.length === 1));
+          const readable = current || trusted.includes(id);
+          const open = readable && (computers.length === 1 || (folds.get(id) ?? current));
           return (
             <ComputerBranch
               key={id}
               service={service}
               computer={computer}
-              cloud={computer.origin?.kind === "cloud"}
-              followed={opened || open}
+              onFilter={onFilter && (() => onFilter(id))}
+              shownAlone={computers.length === 1}
+              cloud={cloud}
+              followed={cloud ? current : readable || visited.includes(id)}
+              tail={tails.get(id)}
               open={open}
-              inFront={
-                inFront.kind === "computer" && inFront.environmentId === id ? inFront : undefined
-              }
+              inFront={current ? inFront : undefined}
               onToggle={
-                readable ? () => setFolds((current) => new Map(current).set(id, !open)) : undefined
+                readable && computers.length > 1
+                  ? () => setFolds((current) => new Map(current).set(id, !open))
+                  : undefined
               }
             />
           );

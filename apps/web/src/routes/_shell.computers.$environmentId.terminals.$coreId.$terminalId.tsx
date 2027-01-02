@@ -3,7 +3,7 @@ import { createFileRoute, Link, Navigate, redirect, useLocation } from "@tanstac
 import { lazy, Suspense, useState } from "react";
 
 import { selectedService } from "../features/account/service-choice.ts";
-import { HomeLink, PlaceUnavailable } from "../features/computers/place-unavailable.tsx";
+import { DevicesLink, PlaceUnavailable } from "../features/computers/place-unavailable.tsx";
 import { computerLink } from "../features/environment/computer-links.ts";
 import {
   environmentSessionForRoute,
@@ -89,7 +89,7 @@ function TerminalGone({ environmentId }: { environmentId: string }) {
       >
         Show open terminals
       </Link>
-      <HomeLink />
+      <DevicesLink />
     </PlaceUnavailable>
   );
 }
@@ -100,7 +100,7 @@ function TerminalRouteError() {
       heading="This link does not work"
       detail="The terminal address in it is not valid. Copy the whole link again, or choose the terminal on its computer."
     >
-      <HomeLink />
+      <DevicesLink />
     </PlaceUnavailable>
   );
 }

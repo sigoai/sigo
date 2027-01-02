@@ -4,7 +4,7 @@ import { computerStatus } from "./computer-status.ts";
 
 const NOW = Date.parse("2026-11-25T12:00:00Z");
 
-describe("computerStatus line for My computers (IOSSettings)", () => {
+describe("computerStatus line for the computer list (IOSSettings)", () => {
   test("online computer shows relay and end-to-end encryption", () => {
     expect(computerStatus({ online: true, lastSeenAt: null }, NOW)).toBe(
       "Online · Relay · end-to-end encrypted",

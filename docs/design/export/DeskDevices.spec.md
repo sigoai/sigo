@@ -35,11 +35,12 @@ Manifest records (`docs/design/manifest.json`):
 | platform=web, requireApproval=true / false | web | partial | 1 |
 | platform=web, view=development / updateBy | web | partial | 0 |
 | platform=web, view=newDevice | web | partial | 1 |
-| platform=web, view=menu / linkComputer / revoked | web | not-started | 0 |
+| platform=web, view=menu / linkComputer / revoked | web | partial | 1 |
 | platform=desktop, view=offline / linkTyped / linkWrong | desktop | not-started | 0 |
 | platform=desktop, replace=none / ask / replacing / failed | desktop | partial | 0 |
-| platform=web, view=devices / offline / linkTyped / linkWrong | web | not-started | 0 |
-| platform=web, view=computer / computerOffline / waiting | web | not-started | 0 |
+| platform=web, view=devices / offline / linkTyped / linkWrong | web | partial | 1 |
+| platform=web, view=computer / computerOffline / waiting | web | partial | 1 |
+| platform=web, removal=revokeDevice / confirm / removing / failed / linkChanged / pending | web | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskDevices` into `docs/design/export/DeskDevices/`, 2×, not committed):
 
@@ -127,6 +128,18 @@ State screenshots (run `pnpm design:render DeskDevices` into `docs/design/export
 | platform=web, view=computerOffline | light | `DeskDevices/platform-web__view-computerOffline.light.png` |
 | platform=web, view=waiting | dark | `DeskDevices/platform-web__view-waiting.dark.png` |
 | platform=web, view=waiting | light | `DeskDevices/platform-web__view-waiting.light.png` |
+| platform=web, removal=revokeDevice | dark | `DeskDevices/platform-web__removal-revokeDevice.dark.png` |
+| platform=web, removal=revokeDevice | light | `DeskDevices/platform-web__removal-revokeDevice.light.png` |
+| platform=web, removal=confirm | dark | `DeskDevices/platform-web__removal-confirm.dark.png` |
+| platform=web, removal=confirm | light | `DeskDevices/platform-web__removal-confirm.light.png` |
+| platform=web, removal=removing | dark | `DeskDevices/platform-web__removal-removing.dark.png` |
+| platform=web, removal=removing | light | `DeskDevices/platform-web__removal-removing.light.png` |
+| platform=web, removal=failed | dark | `DeskDevices/platform-web__removal-failed.dark.png` |
+| platform=web, removal=failed | light | `DeskDevices/platform-web__removal-failed.light.png` |
+| platform=web, removal=linkChanged | dark | `DeskDevices/platform-web__removal-linkChanged.dark.png` |
+| platform=web, removal=linkChanged | light | `DeskDevices/platform-web__removal-linkChanged.light.png` |
+| platform=web, removal=pending | dark | `DeskDevices/platform-web__removal-pending.dark.png` |
+| platform=web, removal=pending | light | `DeskDevices/platform-web__removal-pending.light.png` |
 
 ## Shared components
 

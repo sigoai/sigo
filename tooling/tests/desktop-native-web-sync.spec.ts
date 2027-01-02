@@ -125,7 +125,10 @@ test("Desktop and the browser follow each other's changes @desktop-native", asyn
     const before = (await stored()).length;
     await Promise.all([
       client.layoutDispatchIntent({ type: "createTab", name: `Desktop ${round}` }),
-      page.getByRole("button", { name: "New terminal in work" }).click(),
+      page
+        .getByRole("button", { name: "New in work" })
+        .click()
+        .then(() => page.getByRole("menuitem", { name: "Terminal", exact: true }).click()),
     ]);
     await expect.poll(async () => (await stored()).length, { timeout: 20_000 }).toBe(before + 2);
     await expectSame(page);

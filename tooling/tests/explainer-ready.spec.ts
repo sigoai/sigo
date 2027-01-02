@@ -9,7 +9,7 @@ import { TerminalDirectoryService } from "../../packages/daemon-protocol/src/ind
 import { cleanUp, startCore } from "./core-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 import { connectProtoLocalDaemon } from "./proto-backend/index.ts";
-import { sidebarOf } from "./web-shell-page.ts";
+import { openExplainers } from "./web-shell-page.ts";
 import { enterSpace, input, openComputerPage } from "./web-space-page.ts";
 import { space, writeSpaces } from "./web-spaces.ts";
 import { takeControl } from "./web-terminal-page.ts";
@@ -77,7 +77,7 @@ test("shows a published Explainer without changing the publishing PTY", async ({
 
     await expect(input(page)).toBeFocused();
     await expectUnchanged();
-    await sidebarOf(page).getByRole("link", { name: "Explainers" }).click();
+    await openExplainers(page);
     await page.getByRole("link", { name: new RegExp(title) }).click();
     await expect(
       page.frameLocator('iframe[title="Explainer content"]').getByRole("heading", { name: title }),

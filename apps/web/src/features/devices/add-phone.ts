@@ -50,7 +50,7 @@ export type AddPhoneAccountState =
   | { kind: "unlinked" }
   | { kind: "ready"; account: AddPhoneAccount };
 
-/** Account state: reads the page session and checks this computer is in "My computers". */
+/** Account state: reads the page session and checks this computer is in the computer list. */
 export function useAddPhoneAccount(): AddPhoneAccountState {
   const workbench = use(EnvironmentContext);
   const service = workbench?.service;

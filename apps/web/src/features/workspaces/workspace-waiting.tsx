@@ -11,7 +11,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
-import { cn } from "../../ui/index.ts";
+import { Button, cn } from "../../ui/index.ts";
 import { usePageOnScreen } from "../desktop-host/page-on-screen.ts";
 import {
   isEditableShortcutTarget,
@@ -21,7 +21,11 @@ import {
   type WorkspaceTasksContextValue,
 } from "../tasks/index.ts";
 import { WaitingCard } from "./waiting-card.tsx";
-import { useAccountWorkspaceInbox } from "./workspace-inbox-items.tsx";
+import {
+  useAccountWorkspaceInbox,
+  WorkspaceInboxDoneRows,
+  WorkspaceInboxNeedsYouRows,
+} from "./workspace-inbox-items.tsx";
 import { useWorkspacesApi } from "./workspaces-api.ts";
 import { taskLink, documentLink } from "./workspaces-links.ts";
 
@@ -138,8 +142,13 @@ function OneCard({
   const closed = useStore(laterStore, (state) => state.closed);
   const [opening, setOpening] = useState<string>();
   if (opening && !waiting.some((item) => keyOf(item) === opening)) setOpening(undefined);
+  const { api, items, notifications } = useAccountWorkspaceInbox();
   const next = waiting.find((item) => keyOf(item) !== opening && !closed.has(keyOf(item)));
-  const nextKey = next && keyOf(next);
+  // The account sends the newest request first. The oldest wait across both sources takes the card.
+  const request = items.toReversed().find(({ id }) => !closed.has(id));
+  const pending = request && (!next || request.createdAt <= next.since) ? request : undefined;
+  const outcome = !pending && !next ? notifications[0] : undefined;
+  const nextKey = pending?.id ?? (next ? keyOf(next) : outcome?.id);
   const typing = useTyping();
   const [shownKey, setShownKey] = useState<string>();
   // Nothing moves under somebody who writes.
@@ -147,7 +156,12 @@ function OneCard({
   const shown = nextKey !== undefined && nextKey === shownKey;
   const { cardRef, focusNext } = useCardFocus(shown ? shownKey : undefined);
 
-  if (!next || !shown) return null;
+  if (!shown || !nextKey) return null;
+  function later() {
+    if (!nextKey) return;
+    focusNext();
+    laterStore.setState({ closed: new Set([...closed, nextKey]) });
+  }
   return (
     <div
       data-slot="waiting-mentions"
@@ -157,25 +171,49 @@ function OneCard({
       )}
       data-floats={floats ? "" : undefined}
     >
-      <WaitingCard
-        key={nextKey}
-        ref={cardRef}
-        item={next}
-        elsewhere={next.workspace.id !== openId}
-        now={now}
-        onOpen={() => {
-          setOpening(nextKey);
-          void navigate(
-            next.subject.kind === "task"
-              ? taskLink(next.workspace.id, next.subject.key)
-              : documentLink(next.workspace.id, next.subject.id, next.commentId ?? undefined),
-          ).catch(() => setOpening(undefined));
-        }}
-        onLater={() => {
-          focusNext();
-          laterStore.setState({ closed: new Set([...closed, keyOf(next)]) });
-        }}
-      />
+      {api && (pending || outcome) ? (
+        <section
+          key={nextKey}
+          ref={cardRef}
+          tabIndex={-1}
+          aria-label="Workspace updates"
+          className="pointer-events-auto box-border w-full max-w-178 rounded-panel bg-surface-popover px-4 py-3.5 text-body text-fg shadow-composer outline-none focus-visible:shadow-composer-focus"
+        >
+          {pending && (
+            <>
+              <WorkspaceInboxNeedsYouRows api={api} items={[pending]} now={now} />
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={later}
+                className="ms-auto flex text-fg-muted"
+              >
+                Later
+              </Button>
+            </>
+          )}
+          {outcome && <WorkspaceInboxDoneRows api={api} notifications={[outcome]} now={now} />}
+        </section>
+      ) : (
+        next && (
+          <WaitingCard
+            key={nextKey}
+            ref={cardRef}
+            item={next}
+            elsewhere={next.workspace.id !== openId}
+            now={now}
+            onOpen={() => {
+              setOpening(nextKey);
+              void navigate(
+                next.subject.kind === "task"
+                  ? taskLink(next.workspace.id, next.subject.key)
+                  : documentLink(next.workspace.id, next.subject.id, next.commentId ?? undefined),
+              ).catch(() => setOpening(undefined));
+            }}
+            onLater={later}
+          />
+        )
+      )}
     </div>
   );
 }

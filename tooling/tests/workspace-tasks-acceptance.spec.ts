@@ -354,7 +354,7 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
 
       await memberContext.setOffline(false);
       // UI switches to the removed no-access screen without reload.
-      await expect(memberPage.getByRole("button", { name: "Go to Inbox" })).toBeVisible({
+      await expect(memberPage.getByRole("button", { name: "Go to Workspaces" })).toBeVisible({
         timeout: 10_000,
       });
 

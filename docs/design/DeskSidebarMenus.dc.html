@@ -155,12 +155,12 @@ class Component extends DCLogic {
         cell('Computer', 'This one is This computer; the others have their own names', [
           row('This computer', { icon: I.laptop, computer: true, add: true, on: true }), row('sigo', { space: 0 }), row('edgex-web', { space: 1 })
         ], [92, 72], [
-          item('plus', 'New Space', { note: '\u2318N', on: true }), sep, item('filter', 'Show all computers'), item('laptop', 'Show in My computers'), item('gear', 'Computer settings\u2026')
+          item('plus', 'New Space', { note: '\u2318N', on: true }), sep, item('filter', 'Show all computers'), item('gear', 'Computer settings\u2026')
         ]),
         cell('Another computer', 'No settings row; offline, the footer says since when', [
           row('vps-tokyo', { icon: I.server, computer: true, off: true, extra: 'Offline', on: true })
         ], [92, 72], [
-          item('plus', 'New Space', offline), sep, item('filter', 'Show only vps-tokyo', { on: true }), item('laptop', 'Show in My computers')
+          item('plus', 'New Space', offline), sep, item('filter', 'Show only vps-tokyo', { on: true })
         ], 'Offline 12 min'),
         cell('Remote machine', 'As small as a computer, and folds like one', [
           row('This computer', { icon: I.laptop, computer: true, add: true }), row('build-box', { icon: I.server, computer: true, off: true, extra: 'Offline', on: true })
@@ -218,12 +218,12 @@ class Component extends DCLogic {
         cell('A computer that is too old', 'The footer says where to update; a click on the row tries again too', [
           row('vps-tokyo', { icon: I.server, computer: true, off: true, extra: 'Needs an update', on: true })
         ], [92, 72], [
-          item('again', 'Try again', { on: true }), sep, item('plus', 'New Space', { why: 'Needs an update', off: true }), sep, item('filter', 'Show only vps-tokyo'), item('laptop', 'Show in My computers')
+          item('again', 'Try again', { on: true }), sep, item('plus', 'New Space', { why: 'Needs an update', off: true }), sep, item('filter', 'Show only vps-tokyo')
         ], 'Update Sigo on vps-tokyo'),
         cell('A computer newer than this app', 'Update Sigo\u2026 opens General in Settings, and so does a click on the row', [
           row('vps-tokyo', { icon: I.server, computer: true, off: true, extra: 'Update Sigo', on: true })
         ], [40, 72], [
-          item('gear', 'Update Sigo\u2026', { on: true }), item('again', 'Try again'), sep, item('plus', 'New Space', { why: 'Update Sigo first', off: true }), sep, item('filter', 'Show only vps-tokyo'), item('laptop', 'Show in My computers')
+          item('gear', 'Update Sigo\u2026', { on: true }), item('again', 'Try again'), sep, item('plus', 'New Space', { why: 'Update Sigo first', off: true }), sep, item('filter', 'Show only vps-tokyo')
         ], 'vps-tokyo has a newer Sigo. Update Sigo on this computer'),
         cell('Closing an agent at work', 'The only question that can be turned off, as Undo follows it', [
           agent('SIGO-13 wrap-up', '12m', { ends: 'working', on: true })

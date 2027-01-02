@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
 import {
+  workspaceRecoveryPath,
   workspaceSchema,
   projectLinkReference,
   projectMutationResultSchema,
@@ -9,6 +10,7 @@ import {
 } from "../../contexts/workspaces/src/contract.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { projectRow, startProjectAcceptance } from "./project-acceptance-fixture.ts";
+import { openExplainers } from "./web-shell-page.ts";
 
 const sidebar = (page: Page) => page.getByRole("complementary", { name: "Sidebar" });
 const section = (page: Page) => sidebar(page).locator('[data-slot="sidebar-projects"]');
@@ -94,7 +96,8 @@ test("Project pins follow the account across devices, pages and Project restorat
     await expect(section(first)).toHaveCount(0);
     await toggle(second, "Pin to sidebar").click();
     await expect(pinned(first)).toBeVisible();
-    await sidebar(first).getByRole("link", { name: "My computers" }).click();
+    await openExplainers(first);
+    await expect(first).toHaveURL(/explainers=/);
     await expect(first.getByRole("tab", { name: "Projects", exact: true })).toHaveCount(0);
     await expect(pinned(first)).toBeVisible();
     await first.reload();
@@ -202,7 +205,12 @@ test("The sidebar finds pins from each Workspace without opening the other Works
     };
     await expect.poll(pins).toEqual([payments]);
     const first = section(page).getByRole("link", { name: /Payments v2/ });
+    // The Workspace opens while the access check is still in flight. Disconnect after it answers.
+    const checked = page.waitForResponse(
+      new URL(workspaceRecoveryPath(fixture.workspace.id), service.origin).href,
+    );
     await first.click();
+    expect((await checked).ok()).toBe(true);
     await expect(toggle(page, "Unpin")).toBeVisible();
     await page.context().setOffline(true);
     const offline = page.locator('[data-slot="workspace-offline-status"]');

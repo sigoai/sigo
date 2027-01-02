@@ -23,8 +23,10 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, state=invitation / overQuota / accessRequest / transfer / explainerRequest / update | desktop | not-started | 0 |
-| platform=web, state=invitation / overQuota / accessRequest / transfer / explainerRequest / update | web | not-started | 0 |
+| platform=desktop, state=invitation / overQuota / accessRequest / transfer / update | desktop | partial | 1 |
+| platform=desktop, state=explainerRequest | desktop | not-started | 0 |
+| platform=web, state=invitation / overQuota / accessRequest / transfer / update | web | partial | 1 |
+| platform=web, state=explainerRequest | web | not-started | 0 |
 | state=mention, platform=desktop | desktop | partial | 2 |
 | state=assignment, platform=desktop | desktop | partial | 2 |
 | state=document-mention, platform=desktop | desktop | partial | 2 |
@@ -46,10 +48,10 @@ State screenshots (run `pnpm design:render DeskWorkspaceWaiting` into `docs/desi
 | platform=desktop, state=accessRequest | light | `DeskWorkspaceWaiting/platform-desktop__state-accessRequest.light.png` |
 | platform=desktop, state=transfer | dark | `DeskWorkspaceWaiting/platform-desktop__state-transfer.dark.png` |
 | platform=desktop, state=transfer | light | `DeskWorkspaceWaiting/platform-desktop__state-transfer.light.png` |
-| platform=desktop, state=explainerRequest | dark | `DeskWorkspaceWaiting/platform-desktop__state-explainerRequest.dark.png` |
-| platform=desktop, state=explainerRequest | light | `DeskWorkspaceWaiting/platform-desktop__state-explainerRequest.light.png` |
 | platform=desktop, state=update | dark | `DeskWorkspaceWaiting/platform-desktop__state-update.dark.png` |
 | platform=desktop, state=update | light | `DeskWorkspaceWaiting/platform-desktop__state-update.light.png` |
+| platform=desktop, state=explainerRequest | dark | `DeskWorkspaceWaiting/platform-desktop__state-explainerRequest.dark.png` |
+| platform=desktop, state=explainerRequest | light | `DeskWorkspaceWaiting/platform-desktop__state-explainerRequest.light.png` |
 | platform=web, state=invitation | dark | `DeskWorkspaceWaiting/platform-web__state-invitation.dark.png` |
 | platform=web, state=invitation | light | `DeskWorkspaceWaiting/platform-web__state-invitation.light.png` |
 | platform=web, state=overQuota | dark | `DeskWorkspaceWaiting/platform-web__state-overQuota.dark.png` |
@@ -58,10 +60,10 @@ State screenshots (run `pnpm design:render DeskWorkspaceWaiting` into `docs/desi
 | platform=web, state=accessRequest | light | `DeskWorkspaceWaiting/platform-web__state-accessRequest.light.png` |
 | platform=web, state=transfer | dark | `DeskWorkspaceWaiting/platform-web__state-transfer.dark.png` |
 | platform=web, state=transfer | light | `DeskWorkspaceWaiting/platform-web__state-transfer.light.png` |
-| platform=web, state=explainerRequest | dark | `DeskWorkspaceWaiting/platform-web__state-explainerRequest.dark.png` |
-| platform=web, state=explainerRequest | light | `DeskWorkspaceWaiting/platform-web__state-explainerRequest.light.png` |
 | platform=web, state=update | dark | `DeskWorkspaceWaiting/platform-web__state-update.dark.png` |
 | platform=web, state=update | light | `DeskWorkspaceWaiting/platform-web__state-update.light.png` |
+| platform=web, state=explainerRequest | dark | `DeskWorkspaceWaiting/platform-web__state-explainerRequest.dark.png` |
+| platform=web, state=explainerRequest | light | `DeskWorkspaceWaiting/platform-web__state-explainerRequest.light.png` |
 | platform=desktop, state=mention | dark | `DeskWorkspaceWaiting/platform-desktop__state-mention.dark.png` |
 | platform=desktop, state=mention | light | `DeskWorkspaceWaiting/platform-desktop__state-mention.light.png` |
 | platform=desktop, state=assignment | dark | `DeskWorkspaceWaiting/platform-desktop__state-assignment.dark.png` |

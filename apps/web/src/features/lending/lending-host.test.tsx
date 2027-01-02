@@ -81,6 +81,7 @@ function show(reply: Reply, { shown = entry, online = true } = {}) {
     return reply(method, input);
   });
   const inbox = {
+    devices: [],
     inboxes: [
       {
         computer: { id: "mac", name: "MacBook Pro", online, lastSeenAt: null },

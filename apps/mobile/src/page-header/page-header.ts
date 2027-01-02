@@ -136,7 +136,7 @@ export interface BackAction {
 
 /**
  * Leading back item for pages the system back button cannot serve: a modal hosting a single-item `PageStack` (Queue,
- * Bot decision; orchestrator decision 2) has no previous page, and in-tab back (Spaces `My computers`) stays inside
+ * Bot decision; orchestrator decision 2) has no previous page, and in-tab back (Spaces to the computer list) stays inside
  * one stack item. Shows a chevron plus the source title and keeps the board's screen-reader label `Back to <source>`.
  */
 export function backItem(back: BackAction, testID?: string): PageHeaderButton {

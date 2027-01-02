@@ -213,12 +213,18 @@ test("a link to a terminal of a split opens its tab on that terminal, and a refr
     .toContain("THIS-IS-right");
 
   // The terminal that the person chooses here is the one that a refresh and the back button show.
-  await page.locator('[data-pane-id="p-left"] h1').click();
+  const title = page.locator('[data-pane-id="p-left"] h1');
+  await title.click();
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(focusedPane(page)).toHaveAttribute("data-pane-id", "p-left");
+  await title.click();
+  await expect(page.getByRole("menuitem", { name: "Rename" })).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect.poll(() => screen(focusedPane(page))).toContain("THIS-IS-left");
   await page.reload();
   await expect.poll(() => screen(focusedPane(page)), { timeout: 20_000 }).toContain("THIS-IS-left");
-  await sidebarOf(page).getByRole("link", { name: "My computers" }).click();
-  await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible();
+  await sidebarOf(page).getByRole("link", { name: "Tasks" }).click();
+  await expect(page).toHaveURL(/workspaces=open/);
   await page.goBack();
   await expect.poll(() => screen(focusedPane(page)), { timeout: 20_000 }).toContain("THIS-IS-left");
 
@@ -261,7 +267,7 @@ test("a computer of another account names the account, and switching it keeps th
     page.getByRole("heading", { name: "This computer is not in your account" }),
   ).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText("You are signed in as grace@example.test.")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Back to My computers" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open Devices" })).toBeVisible();
 
   await page.getByRole("button", { name: "Switch account" }).click();
   await page.getByRole("button", { name: "Continue with GitHub" }).click({ timeout: 20_000 });
@@ -292,12 +298,15 @@ test("a broken link says so, and a foreign return address is not followed", asyn
   const service = `service=${encodeURIComponent(site.service.origin.origin)}`;
   await page.goto(`${site.webOrigin}/computers/0a9b8c7d-6e5f?${service}`);
   await expect(page.getByRole("heading", { name: "This link does not work" })).toBeVisible();
-  await page.getByRole("link", { name: "Back to My computers" }).click();
-  await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible();
+  await page.getByRole("link", { name: "Open Devices" }).click();
+  await expect(page.getByRole("heading", { name: "Devices" })).toBeVisible();
+  await expect(
+    page.getByRole("dialog", { name: "Settings" }).getByRole("button", { name: "home" }),
+  ).toBeVisible();
 
   for (const target of ["//evil.example/x", "https://evil.example/x", "/\\evil.example/x"]) {
     await page.goto(`${site.webOrigin}/login?${service}&redirect=${encodeURIComponent(target)}`);
-    await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Choose a computer to open" })).toBeVisible();
     expect(new URL(page.url()).origin).toBe(site.webOrigin);
   }
 });

@@ -223,14 +223,21 @@ describe("BotModelSection (IOSBotChat model)", () => {
     const { promise, reject } = Promise.withResolvers<void>();
     computer.saving = promise;
     await pick("model", "key:cred_1/claude-opus-4-6");
-    expect(chosen("model")).toBe("key:cred_1/claude-opus-4-6");
-    expect(saving()).toBe(true);
+    await act(() =>
+      vi.waitFor(() => {
+        expect(chosen("model")).toBe("key:cred_1/claude-opus-4-6");
+        expect(saving()).toBe(true);
+      }),
+    );
 
     await act(async () => reject(new Error("Network unavailable")));
-    await settle();
-    expect(chosen("model")).toBe("key:cred_1/claude-sonnet-4-6");
-    expect(saving()).toBe(false);
-    expect(Alert.alert).toHaveBeenCalledOnce();
+    await act(() =>
+      vi.waitFor(() => {
+        expect(chosen("model")).toBe("key:cred_1/claude-sonnet-4-6");
+        expect(saving()).toBe(false);
+        expect(Alert.alert).toHaveBeenCalledOnce();
+      }),
+    );
   });
 
   it("offers the models of the key in use", async () => {

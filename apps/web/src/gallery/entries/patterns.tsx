@@ -209,7 +209,7 @@ function PageHeaderGallery() {
     <GalleryState title="Title, subtitle, action, toolbar">
       <GalleryBox wide>
         <PageHeader
-          title="My computers"
+          title="Computers"
           subtitle="3 devices"
           leading={<MonitorIcon aria-hidden="true" />}
           actions={<Button variant="primary">Add computer</Button>}

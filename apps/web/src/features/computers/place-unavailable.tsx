@@ -30,10 +30,14 @@ export function PlaceUnavailable({
   );
 }
 
-export function HomeLink() {
+export function DevicesLink() {
   return (
-    <Link to="/" search={{}} className="text-body text-fg-muted no-underline hover:underline">
-      Back to My computers
+    <Link
+      to="/"
+      search={{ settings: "devices" }}
+      className="text-body text-fg-muted no-underline hover:underline"
+    >
+      Open Devices
     </Link>
   );
 }
@@ -43,9 +47,9 @@ export function BrokenComputerLink() {
   return (
     <PlaceUnavailable
       heading="This link does not work"
-      detail="The computer address in it is not valid. Copy the whole link again, or choose the computer in My computers."
+      detail="The computer address is invalid. Copy the whole link again, or check your computers in Settings > Devices."
     >
-      <HomeLink />
+      <DevicesLink />
     </PlaceUnavailable>
   );
 }

@@ -92,7 +92,7 @@ test("A refused provider leads to the account's own sign-in and can then be adde
     await page.evaluate(() => localStorage.clear());
     await page.goto(site.entry);
     await page.getByRole("button", { name: "Continue with GitHub" }).click();
-    await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible();
+    await expect(page.getByRole("complementary", { name: "Sidebar" })).toBeVisible();
     await expect(page.getByRole("dialog")).toHaveCount(0);
   } finally {
     await site.dispose();
