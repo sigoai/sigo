@@ -2,6 +2,7 @@ import type { BotConversationStore } from "@sigo/bots/client";
 import {
   aroundAnswer,
   botReplyText,
+  isAnswered,
   isToldByMessage,
   lastPictureMessage,
   messageDelivery,
@@ -272,15 +273,12 @@ export function BotChatTimeline({
         </BotReplyNote>
       )}
 
-      {activeTurn &&
-        !items.some(
-          (item) => item.kind === "assistant_message" && item.turnId === activeTurn.turnId,
-        ) && (
-          <div key={activeTurn.turnId} className="flex min-w-0 flex-col gap-2.5">
-            <BotLiveActivity conversation={conversation} turnId={activeTurn.turnId} />
-            <BotLiveReply conversation={conversation} turnId={activeTurn.turnId} />
-          </div>
-        )}
+      {activeTurn && !isAnswered(items, activeTurn) && (
+        <div key={activeTurn.turnId} className="flex min-w-0 flex-col gap-2.5">
+          <BotLiveActivity conversation={conversation} turnId={activeTurn.turnId} />
+          <BotLiveReply conversation={conversation} turnId={activeTurn.turnId} />
+        </div>
+      )}
       {below.map(row)}
     </BotTimeline>
   );

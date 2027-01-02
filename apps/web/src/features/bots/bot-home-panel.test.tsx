@@ -379,7 +379,7 @@ test("uses a warm conversation on its first render while both live transports ar
       iris.id,
       model.conversation,
       { id: model.view.bot?.ownerConversationId, source: "bot" },
-      { online: true, newOperationId: () => "op1" },
+      { online: true, newOperationId: () => "op1", reading: true },
     );
     seen.push(model.view.bot?.name);
     return (
@@ -547,15 +547,17 @@ test("streams a formatted reply without rendering the timeline and announces set
             conversationId: botId,
             turnId,
             startedAt: 1,
-            parts: [{ kind: "status", id: "status", status: "thinking" }, part],
+            parts: [
+              { kind: "status", id: "status", status: "tool", step: "Looking at its Tasks" },
+              part,
+            ],
           },
         ],
       },
     });
     const heading = await screen.findByRole("heading", { name: "Summary" });
-    const liveActivity = await screen.findByRole("button", { name: /Thinking/ });
-    fireEvent.click(liveActivity);
-    expect(liveActivity).toHaveAttribute("aria-expanded", "true");
+    const now = screen.getByText("Looking at its Tasks");
+    expect(now).toHaveAttribute("role", "status");
     const selection = window.getSelection();
     const range = document.createRange();
     range.selectNodeContents(heading);
@@ -582,11 +584,13 @@ test("streams a formatted reply without rendering the timeline and announces set
         ],
       },
     });
-    expect(screen.getByText("Remembered: Review the source.")).toBeVisible();
+    // No list of steps is left behind: what it remembered stands under the answer.
+    expect(screen.queryByText("Remembered: Review the source.")).toBeNull();
     expect(selection?.toString()).toBe("Summary");
     expect(screen.getByRole("heading", { name: "Summary" })).toBe(heading);
     expect(screen.getByText("first").closest("strong")).toBeVisible();
-    const status = screen.getByRole("status");
+    const status = screen.getAllByRole("status").find((line) => line !== now);
+    if (!status) throw new Error("The answer is not announced.");
     expect(status).toBeEmptyDOMElement();
     const announcements: string[] = [];
     const observer = new MutationObserver(() => {

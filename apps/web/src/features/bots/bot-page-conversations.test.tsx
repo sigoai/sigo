@@ -198,6 +198,22 @@ const line = () => document.querySelector('[data-slot="bot-message-line"]')?.tex
 const operations = (computer: TestBotComputer) =>
   computer.asked("SendBotMessage").map((input) => input["operationId"]);
 
+test("an answer is read once a person looks at it, and not because its page is open", async () => {
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+  const answered = { ...refunds, lastMessageSeq: 2, readSeq: 1, unread: true };
+  const { computer } = openPage({ conversation: refunds.id }, { sides: [answered] });
+  await field();
+  const marks = () => computer.calls.filter(({ method }) => method === "MarkBotRead");
+  await waitFor(() =>
+    expect(computer.calls.some(({ method }) => method === "GetBotConversation")).toBe(true),
+  );
+  expect(marks()).toHaveLength(0);
+  hidden.mockReturnValue(false);
+  fireEvent(document, new Event("visibilitychange"));
+  await waitFor(() => expect(marks()).toHaveLength(1));
+  expect(marks()[0]?.input).toMatchObject({ conversationId: refunds.id, readSeq: 2 });
+});
+
 test("a message stands in the conversation before its computer answers, and stays one message", async () => {
   const { computer } = openPage({ conversation: refunds.id });
   await waitFor(async () => expect(await title()).toHaveTextContent("Refunds"));

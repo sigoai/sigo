@@ -88,7 +88,8 @@ Manifest records (`docs/design/manifest.json`):
 | platform=android, state=about / skills / remembered | android | partial | 0 |
 | platform=android, state=madeRoutine | android | not-started | 0 |
 | platform=ios, state=sent / seen / next / messageNotSent | ios | partial | 0 |
-| platform=ios, state=thinking / progress / writing / stopped / withdrawn | ios | not-started | 0 |
+| platform=ios, state=thinking / progress | ios | partial | 0 |
+| platform=ios, state=writing / stopped / withdrawn | ios | not-started | 0 |
 | platform=ios, state=turnWaits | ios | not-started | 1 |
 | platform=ios, state=limitBefore | ios | partial | 0 |
 | platform=ios, state=waitSeveral / waitMenu / waitEdit / waitCanceled / asleepBefore / stillWanted | ios | partial | 0 |
@@ -96,7 +97,8 @@ Manifest records (`docs/design/manifest.json`):
 | platform=ios, state=full | ios | partial | 1 |
 | platform=ios, state=corrected / forgot | ios | partial | 0 |
 | platform=android, state=sent / seen / next / messageNotSent | android | partial | 0 |
-| platform=android, state=thinking / progress / writing / stopped / withdrawn | android | not-started | 0 |
+| platform=android, state=thinking / progress | android | partial | 0 |
+| platform=android, state=writing / stopped / withdrawn | android | not-started | 0 |
 | platform=android, state=turnWaits | android | not-started | 1 |
 | platform=android, state=limitBefore | android | partial | 0 |
 | platform=android, state=waitSeveral / waitMenu / waitEdit / waitCanceled / asleepBefore / stillWanted | android | partial | 0 |

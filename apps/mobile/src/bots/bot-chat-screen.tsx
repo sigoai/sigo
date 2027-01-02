@@ -246,7 +246,7 @@ export function BotChatScreen({
             items={botTimelineItems(
               state.items,
               cardsById,
-              activeTurn?.turnId,
+              activeTurn,
               progress,
               aside ? [] : routines.reports,
               conv.outgoing.messages,

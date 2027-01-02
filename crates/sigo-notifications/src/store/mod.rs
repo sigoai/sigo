@@ -713,7 +713,7 @@ impl NotificationsStore {
                 "SELECT d.id, d.device, d.request_key, d.request, r.registration, r.key, r.token,
                         r.platform, r.registered_at, r.done_only_when_away
                  FROM deliveries d JOIN registrations r ON r.device = d.device
-                 WHERE d.alert LIKE 'bot:%' AND d.read_at IS NULL
+                 WHERE d.alert LIKE 'bot:%' AND d.alert <> 'bot:reply' AND d.read_at IS NULL
                    AND d.replaced_at IS NULL AND d.state IN ('submitted', 'provider_accepted', 'unknown')
                    AND d.sent_at > ?1 AND r.token <> '' AND r.platform IN ('ios', 'android')",
             )?;

@@ -16,6 +16,7 @@ import {
 } from "@sigo/bots/headless";
 import { useEffect, useEffectEvent, useState } from "react";
 
+import { usePersonLooks } from "../../ui/lib/person-looks.ts";
 import type { OpenRoutine } from "../routines/routine-detail.tsx";
 import { useBotRoutines, useRoutineConversations } from "../routines/routines-api.ts";
 import { useForgetDeletedBotDrafts, type BotPageDrafts } from "./bot-draft-storage.ts";
@@ -104,11 +105,12 @@ export function useBotPageConversation(
   const named = seeks ? (waitsIn ?? address.id) : address.id;
   // The link of a card names no conversation, so the card's own stands here before the address says so.
   const requested = named ?? (decision ? cardSide : undefined);
+  const looks = usePersonLooks();
   const standing = useOpenConversation(controller.target, botId, controller, requested, {
     online,
     waitsFor: controller.waitsFor,
     // The Routine conversation marks itself. Main and a Side conversation advance only their own sequence.
-    reading: !failure && !routine && !unresolved,
+    reading: looks && !failure && !routine && !unresolved,
     newOperationId,
     newUuid: () => crypto.randomUUID(),
     moveDraft: drafts.move,
