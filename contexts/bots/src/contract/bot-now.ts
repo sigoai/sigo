@@ -1,4 +1,4 @@
-// The line about what a Bot does now (decision 0272).
+// The line about what a Bot does now (decision 0277).
 import type { BotReplyPart } from "./bot-summary-schemas.ts";
 
 export interface BotNow {

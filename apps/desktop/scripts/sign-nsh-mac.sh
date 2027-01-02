@@ -2,6 +2,9 @@
 # Signs the Sigo.app that build-nsh-mac.sh left in --out inside-out with Hardened Runtime, optionally
 # notarizes and staples it, and produces the complete-app update archive and the DMG (ADR-0087
 # sections 1 & 7). It compiles nothing, so signing credentials meet no dependency's build script (ADR-0106).
+#
+# `--notarize false` signs with an identity of this Mac's keychain for an app that stays on this Mac. It
+# writes no archive and no DMG, so nothing that Apple has not checked can be published by mistake.
 set +x
 set -euo pipefail
 
@@ -12,6 +15,7 @@ OUT_DIR=""
 MODE="release"
 CREATE_DMG="false"
 SIGNED="false"
+NOTARIZE="true"
 SIGN_IDENTITY="${SIGO_MAC_SIGN_IDENTITY:-}"
 
 usage() {
@@ -21,6 +25,7 @@ Usage: bash apps/desktop/scripts/sign-nsh-mac.sh \
   --out <dir-with-unsigned-Sigo.app> \
   [--mode release|automation] \
   [--signed true|false] \
+  [--notarize true|false] \
   [--sign-identity "<Developer ID Application: ...>"] \
   [--dmg]
 EOF
@@ -33,6 +38,7 @@ while [[ $# -gt 0 ]]; do
     --out) OUT_DIR=${2:-}; shift 2 ;;
     --mode) MODE=${2:-}; shift 2 ;;
     --signed) SIGNED=${2:-}; shift 2 ;;
+    --notarize) NOTARIZE=${2:-}; shift 2 ;;
     --sign-identity) SIGN_IDENTITY=${2:-}; shift 2 ;;
     --dmg) CREATE_DMG="true"; shift ;;
     -h|--help) usage ;;
@@ -57,6 +63,16 @@ fi
 
 if [[ "$SIGNED" != "true" && "$SIGNED" != "false" ]]; then
   echo "--signed must be true or false, got: $SIGNED" >&2
+  exit 1
+fi
+
+if [[ "$NOTARIZE" != "true" && "$NOTARIZE" != "false" ]]; then
+  echo "--notarize must be true or false, got: $NOTARIZE" >&2
+  exit 1
+fi
+if [[ "$NOTARIZE" == "false" ]] &&
+  [[ "$SIGNED" != "true" || -z "$SIGN_IDENTITY" || "$CREATE_DMG" == "true" ]]; then
+  echo "--notarize false needs --signed true and --sign-identity, and makes no --dmg." >&2
   exit 1
 fi
 
@@ -95,7 +111,7 @@ CODESIGN_KEYCHAIN_ARGS=()
 CODESIGN_TIMESTAMP_ARGS=(--timestamp=none)
 EFFECTIVE_IDENTITY="-"
 
-if [[ "$SIGNED" == "true" ]]; then
+if [[ "$SIGNED" == "true" && "$NOTARIZE" == "true" ]]; then
   : "${APPLE_API_KEY_ID:?Missing App Store Connect API key ID}"
   : "${APPLE_API_ISSUER:?Missing App Store Connect API issuer ID}"
   if [[ -n "${APPLE_API_KEY:-}" && -f "${APPLE_API_KEY}" ]]; then
@@ -106,7 +122,9 @@ if [[ "$SIGNED" == "true" ]]; then
     printf '%s' "$APPLE_API_KEY_BASE64" | base64 -D -o "$NOTARY_API_KEY_FILE"
     unset APPLE_API_KEY_BASE64
   fi
+fi
 
+if [[ "$SIGNED" == "true" ]]; then
   if [[ -z "$SIGN_IDENTITY" ]]; then
     : "${CSC_LINK:?Missing base64 Developer ID Application certificate (CSC_LINK)}"
     : "${CSC_KEY_PASSWORD:?Missing Developer ID Application certificate password (CSC_KEY_PASSWORD)}"
@@ -178,6 +196,13 @@ sign_item "$APP_BUNDLE" ${ENTITLEMENTS_ARGS[@]+"${ENTITLEMENTS_ARGS[@]}"}
 
 # 3. Verify deep strict signature before notarization.
 codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
+
+if [[ "$NOTARIZE" == "false" ]]; then
+  SIGO_DESKTOP_SIGNED=true bash "$SCRIPT_DIR/verify-nsh-bundle.sh" \
+    --app "$APP_BUNDLE" --mode "$MODE" --expected-version "$VERSION" --notarized false
+  echo "Signed Apple Silicon NSH Desktop app for this Mac only (not notarized): $APP_BUNDLE"
+  exit 0
+fi
 
 # 4. Notarize and staple Sigo.app when Developer ID signed (BEFORE building update archive!).
 if [[ "$SIGNED" == "true" ]]; then

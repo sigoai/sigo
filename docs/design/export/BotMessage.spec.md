@@ -3,7 +3,7 @@
 # Component · BotMessage a message of the owner and what became of it (BotMessage)
 
 - Source: [BotMessage.dc.html](../BotMessage.dc.html)
-- Source hash: `sha256:f82d6ca58a62f8f4`
+- Source hash: `sha256:363617f3c9e91a27`
 - Page title: Component · Bot message
 - Group: Shared components
 - Preview size: 680 × 190

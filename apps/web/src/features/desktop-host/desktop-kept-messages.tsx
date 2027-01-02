@@ -14,7 +14,7 @@ import type { DesktopHost } from "./desktop-host.ts";
 const countOf = (service: URL | undefined) => (service ? countKeptMessages(service.origin) : 0);
 
 /**
- * The messages that only this Mac has (decision 0272). They are sent whatever page is in front. Native has to know how
+ * The messages that only this Mac has (decision 0277). They are sent whatever page is in front. Native has to know how
  * many there are: signing out in its menu deletes them, and they have it open this page at the next start.
  */
 export function DesktopKeptMessages({ desktopHost }: { readonly desktopHost: DesktopHost }) {

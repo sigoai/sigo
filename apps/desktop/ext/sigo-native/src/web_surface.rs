@@ -470,26 +470,17 @@ impl WebSurfaceController {
 
     /// Opens a page's `http`/`https` URL in the system browser.
     pub fn handle_external_navigation(&self, url: &str) -> Result<(), ShellError> {
-        self.open_outside(
-            ShellIntent::OpenExternal {
-                url: url.to_owned(),
-            },
-            url,
-        )
+        let intent = ShellIntent::OpenExternal {
+            url: url.to_owned(),
+        };
+        open_outside(&self.store, intent, url)
     }
 
     /// Opens a link the user clicked in the page, which may also be `mailto:`.
     pub fn handle_link_click(&self, url: &str) -> Result<(), ShellError> {
-        self.open_outside(
-            ShellIntent::OpenLink {
-                url: url.to_owned(),
-            },
-            url,
-        )
-    }
-
-    /// Validates `url` through `intent` and hands it to macOS outside automation.
-    fn open_outside(&self, intent: ShellIntent, url: &str) -> Result<(), ShellError> {
+        let intent = ShellIntent::OpenLink {
+            url: url.to_owned(),
+        };
         open_outside(&self.store, intent, url)
     }
 
@@ -795,13 +786,6 @@ impl WebSurfaceController {
             });
     }
 
-    pub fn record_store_wiped(&self, account_id: AccountId, store_uuid: String) {
-        self.surface.post(Command::StoreWiped {
-            id: account_id,
-            uuid: store_uuid,
-        });
-    }
-
     /// Evaluates JavaScript in the live `WKWebView` (test-only `automation` seam).
     #[cfg(feature = "automation")]
     #[cfg_attr(
@@ -848,6 +832,7 @@ fn deliver_b64(b64: String) {
     drop(b64);
 }
 
+/// Validates `url` through `intent` and hands it to macOS outside automation.
 pub(crate) fn open_outside(
     store: &ShellStore,
     intent: ShellIntent,

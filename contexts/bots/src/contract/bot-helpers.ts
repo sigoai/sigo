@@ -153,7 +153,7 @@ const TOLD: ReadonlySet<BotActivityEntry["kind"]> = new Set([
 
 /**
  * What finished work leaves in the conversation. What it read or ran is not told; what it changed or answered for its
- * owner is (decision 0225), and what it changed in Memory has a line of its own (decision 0272).
+ * owner is (decision 0225), and what it changed in Memory has a line of its own (decision 0277).
  */
 export function toldActivity(entries: readonly BotActivityEntry[]): {
   readonly steps: readonly BotActivityEntry[];

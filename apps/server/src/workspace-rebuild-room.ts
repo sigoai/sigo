@@ -20,7 +20,12 @@ import { eraseRetired } from "./workspace-branch-erasure.ts";
 import { importTables, type ReadPage, type RebuildRoom } from "./workspace-rebuild-tables.ts";
 import { candidateFor } from "./workspace-rebuild.ts";
 import type { WorkspaceRoute } from "./workspace-recovery.ts";
-import { pinRoom, readSlice, type CaptureRequest } from "./workspace-store-capture.ts";
+import {
+  hasPendingRoomEdit,
+  pinRoom,
+  readSlice,
+  type CaptureRequest,
+} from "./workspace-store-capture.ts";
 
 export async function rebuildRoom(
   storage: DurableObjectStorage,
@@ -40,11 +45,7 @@ export async function rebuildRoom(
     (snap?.compacted_seq ?? 0) !== room.snapshotSeq ||
     tail.n !== room.tailSeq - room.snapshotSeq ||
     (tail.n && tail.first !== room.snapshotSeq + 1) ||
-    sql
-      .exec(
-        "SELECT 1 FROM collab_meta WHERE key='prepared_task_edit' UNION ALL SELECT 1 FROM collab_description_conversions WHERE phase='prepared'",
-      )
-      .toArray().length
+    hasPendingRoomEdit(sql)
   )
     throw new Error("Incomplete recovery room");
   // SQLite does not restore AUTOINCREMENT from an empty tail.

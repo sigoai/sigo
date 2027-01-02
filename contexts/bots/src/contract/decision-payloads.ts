@@ -181,7 +181,7 @@ export const ERROR_DECISION_CAUSES = [
   "task",
   "model",
   "interrupted",
-  // The older messages could not be summed up, and the next one has no room (decision 0272).
+  // The older messages could not be summed up, and the next one has no room (decision 0277).
   "context_full",
 ] as const;
 export type ErrorDecisionCause = (typeof ERROR_DECISION_CAUSES)[number];

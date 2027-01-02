@@ -131,6 +131,7 @@ function showCards(
             onCorrect: local.answer,
             computer: "Studio",
             offline,
+            waitsFor: { kind: "computer" },
             onTell: vi.fn(),
             onShowInChat: vi.fn(),
             openTerminal: () => undefined,

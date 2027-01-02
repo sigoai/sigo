@@ -145,7 +145,7 @@ A message that has to wait is under [Messages to a Bot](#messages-to-a-bot). At 
 
 ## Messages to a Bot
 
-A message stands in the text the moment it is sent, and while all goes well nothing is said about it ([0272](../decisions/0272-every-message-to-a-bot-has-an-outcome.md)). A filled bubble is with the Bot; an outlined one is not yet. Never `Sending`, `Sent`, `Delivered`, `Queued` or `Pending`.
+A message stands in the text the moment it is sent, and while all goes well nothing is said about it ([0277](../decisions/0277-every-message-to-a-bot-has-an-outcome.md)). A filled bubble is with the Bot; an outlined one is not yet. Never `Sending`, `Sent`, `Delivered`, `Queued` or `Pending`.
 
 | What became of it                                  | Bubble   | The line under it                                                                                                                       | To press                                          |
 | -------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |

@@ -18,7 +18,7 @@ body{margin:0}
 .bm-quiet:hover{background:var(--fill-hover)!important;color:var(--fg)!important}
 </style>
 </helmet>
-<!-- What the owner wrote to a Bot, and what became of it (decision 0272). It is there the moment it is sent, and as long as all goes well nothing is said about it. A filled bubble is with the Bot; an outlined one is not yet, so it can still be changed or canceled, and one line under it says what it waits for. The line says it once: what is said here is not in the card at the bottom too. First the way around the wait, when there is one, then Edit and Cancel -->
+<!-- What the owner wrote to a Bot, and what became of it (decision 0277). It is there the moment it is sent, and as long as all goes well nothing is said about it. A filled bubble is with the Bot; an outlined one is not yet, so it can still be changed or canceled, and one line under it says what it waits for. The line says it once: what is said here is not in the card at the bottom too. First the way around the wait, when there is one, then Edit and Cancel -->
 <div data-state="{{state}}" class="{{themeClass}}" style="{{s.root}}">
   <div style="{{s.message}}">
     <sc-if value="{{canceled}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.line}}"><span>Canceled</span><button type="button" class="bm-quiet" aria-label="Undo: send it after all" style="{{s.way}}">Undo</button></p></sc-if>

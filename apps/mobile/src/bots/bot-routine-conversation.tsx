@@ -1,14 +1,13 @@
 import type { BotConversationStore } from "@sigo/bots/client";
 import {
   beforeItWaits,
-  botReplyText,
   formatBotRelativeTime,
-  isToldByMessage,
   lastPictureMessage,
   messageDelivery,
   messageKey,
+  routineCards,
+  timelineItems,
   toldActivity,
-  withdrawnText,
   withOutgoing,
   type BotDecisionCardView,
   type BotDecisionAnswer,
@@ -42,16 +41,12 @@ import { useBotDraft, type BotDraftTarget } from "../terminal-drafts.ts";
 import { BotDecisionCard, Button, Skeleton, SkeletonList, WorkingText } from "../ui/index.ts";
 import { ChatBottomCard } from "../ui/patterns/chat-thread/ChatBottomCard.tsx";
 import { ChatField, ChatFieldAttach } from "../ui/patterns/chat-thread/ChatField.tsx";
-import {
-  BotAttachments,
-  BotAttachmentsProvider,
-  BotSkippedAttachments,
-} from "./bot-attachments.tsx";
+import { BotAttachmentsProvider } from "./bot-attachments.tsx";
 import { HomeText } from "./bot-home-parts.tsx";
 import { BotMemoryLines } from "./bot-memory-lines.tsx";
 import { BotOwnerMessage } from "./bot-owner-message.tsx";
 import { BotPictureTray } from "./bot-picture-tray.tsx";
-import { BotReplyBubble, BotWithdrawnReply } from "./bot-reply-bubble.tsx";
+import { BotReplyMessage } from "./bot-reply-message.tsx";
 import { routineTime } from "./bot-routine-list.tsx";
 import { BotSight } from "./bot-sight.tsx";
 import { EditingMessage, INSTEAD_OF_OLD, StillWantedNote } from "./bot-waiting-field.tsx";
@@ -84,6 +79,7 @@ export function BotRoutineConversation({
   draftTarget,
   waitsFor,
   onChangeModel,
+  onStartFresh,
   memory,
   link,
 }: RoutineSelection & {
@@ -94,6 +90,8 @@ export function BotRoutineConversation({
   /** What keeps a message on this phone while the computer is away. */
   readonly waitsFor: MessageWait;
   readonly onChangeModel: () => void;
+  /** Asks whether the Bot forgets the conversation of this card, which is full. */
+  readonly onStartFresh: (card: BotDecisionCardView) => void;
   /** The message in here that a link leads to. */
   readonly link?: BotPlace | undefined;
   readonly memory: Omit<ComponentProps<typeof BotMemoryLines>, "receipts">;
@@ -150,10 +148,11 @@ export function BotRoutineConversation({
   const canSend = (editing || ready) && (words !== "" || some);
 
   const giveBack = (text: string) => setDraft((current) => withTextBack(current, text));
+  const retryCard = (card: BotDecisionCardView) => onAnswer(card, { decision: "retry" });
   const act = messageAct({
     outgoing,
     waiting: waiting.act,
-    onRetryCard: (card) => onAnswer(card, { decision: "retry" }),
+    onRetryCard: retryCard,
     onChangeModel,
   });
   const reach = { botId: bot.id, botName: bot.name, computerName: computer, online };
@@ -177,13 +176,21 @@ export function BotRoutineConversation({
         botName={bot.name}
         pending={!online || answering}
         offlineComputer={online ? undefined : computer}
+        onUseAnotherModel={onChangeModel}
+        onStartFresh={() => onStartFresh(card)}
         onAnswer={(answer) => {
           if (online && !answering) onAnswer(card, answer);
         }}
       />
     );
   }
-  const rows = withOutgoing(items, outgoing.messages);
+  const shownCards = routineCards(thread, items, hit.turnId);
+  const shown = timelineItems(items, {
+    cards: shownCards,
+    isCanceled: waiting.isCanceled,
+    routineTurn: hit.turnId,
+  });
+  const rows = withOutgoing(shown, outgoing.messages);
   function rowOf(item: (typeof rows)[number]): ReactNode {
     if (item.kind === "outgoing")
       return (
@@ -196,7 +203,6 @@ export function BotRoutineConversation({
           {...reach}
         />
       );
-    if (item.kind === "canceled_message" && !waiting.isCanceled(messageKey(item))) return null;
     if (item.kind === "user_message" || item.kind === "canceled_message") {
       const delivery = messageDelivery(
         item,
@@ -205,7 +211,7 @@ export function BotRoutineConversation({
         waiting.find(messageKey(item)),
         progress,
       );
-      return item.turnId === hit.turnId && !item.steered && !item.replyToCardId ? null : (
+      return (
         <BotOwnerMessage
           key={messageKey(item)}
           item={item}
@@ -231,30 +237,15 @@ export function BotRoutineConversation({
     }
     if (item.kind === "assistant_message")
       return (
-        <View key={item.id} className="gap-1.5">
-          <BotAttachments
-            attachments={item.attachments}
-            botId={item.botId}
-            conversationId={item.conversationId}
-            side="start"
-          />
-          {withdrawnText(item) ? (
-            <BotWithdrawnReply
-              text={withdrawnText(item)}
-              botName={bot.name}
-              onTryAgain={undefined}
-            />
-          ) : (
-            <BotReplyBubble text={botReplyText(item.parts)} />
-          )}
-          <BotSkippedAttachments
-            skipped={item.skippedAttachments}
-            botName={bot.name}
-            side="start"
-          />
-        </View>
+        <BotReplyMessage
+          key={item.id}
+          item={item}
+          items={items}
+          botName={bot.name}
+          cards={thread}
+          onRetryCard={online && !answering ? retryCard : undefined}
+        />
       );
-    // A Routine that has nothing to report still says what it changed in Memory.
     if (item.kind === "activity_summary")
       return (
         <BotMemoryLines
@@ -265,8 +256,8 @@ export function BotRoutineConversation({
       );
     if (item.kind === "system_notice") return <HomeText key={item.id}>{item.text}</HomeText>;
     if (item.kind === "decision_card") {
-      const card = thread.find((c) => c.id === item.cardId);
-      return card && !isToldByMessage(card) ? cardView(card) : null;
+      const card = shownCards.find((c) => c.id === item.cardId);
+      return card ? cardView(card) : null;
     }
     return null;
   }
@@ -323,7 +314,7 @@ export function BotRoutineConversation({
                 )
               );
             })}
-            {thread
+            {shownCards
               .filter(
                 (card) =>
                   !items.some((item) => item.kind === "decision_card" && item.cardId === card.id),

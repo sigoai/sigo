@@ -16,6 +16,7 @@ import {
   type WaitingMessage,
   type WaitingMessageChange,
   type WaitingMessages,
+  type WaitingOutcome,
 } from "../contract.ts";
 import { applyBotWrite, type BotActionTarget } from "./bot-actions.ts";
 import { botMutationScope } from "./bot-cache.ts";
@@ -28,6 +29,7 @@ const NONE: ReadonlySet<string> = new Set();
 
 /** The message that is changed here. */
 interface Holding {
+  readonly key: string;
   readonly timer: ReturnType<typeof setInterval>;
   readonly end: () => void;
 }
@@ -56,10 +58,14 @@ export function useHeldMessages(
   const ids = canceled && canceled.in === id ? canceled.ids : NONE;
   const items = new Map(content?.items.map((item) => [messageKey(item), item.id]));
 
-  async function change(next: WaitingMessageChange): Promise<boolean> {
-    if (id === undefined) return false;
+  async function change(next: WaitingMessageChange): Promise<WaitingOutcome> {
+    if (id === undefined) return "conflict";
     const { environmentKey, rpc, mutationSignal } = target;
     const current = botMutationScope(cache, environmentKey);
+    const readAgain = () =>
+      void cache.invalidateQueries({
+        queryKey: botQueryKeys.conversation(environmentKey, botId, id),
+      });
     try {
       const answer = await changeWaitingMessages(
         rpc,
@@ -67,7 +73,8 @@ export function useHeldMessages(
         next,
         mutationSignal?.(CHANGE_WITHIN_MS),
       );
-      if (!current()) return answer.applied;
+      const outcome = answer.applied ? "done" : "conflict";
+      if (!current()) return outcome;
       applyBotWrite(
         cache,
         environmentKey,
@@ -76,13 +83,12 @@ export function useHeldMessages(
           withMessageWaits(addBotConversationItems(state, id, answer.items), id, answer.waits),
         conversation,
       );
-      void cache.invalidateQueries({
-        queryKey: botQueryKeys.conversation(environmentKey, botId, id),
-      });
-      return answer.applied;
+      readAgain();
+      return outcome;
     } catch {
       // Without an answer nobody knows, and the next read shows what became of it.
-      return false;
+      if (current()) readAgain();
+      return "unavailable";
     }
   }
   const one = (key: string): readonly [string] => [items.get(key) ?? key];
@@ -115,16 +121,17 @@ export function useHeldMessages(
       letGo();
       // Kept before the answer, which can come after the owner has left.
       const held: Holding = {
+        key,
         timer: setInterval(() => void ask(), HOLD_AGAIN_MS),
         end: () => void change({ kind: "end_edit", itemIds }),
       };
       holding.current = held;
-      const inTime = await ask();
-      if (!inTime && holding.current === held) letGo();
-      return inTime;
+      const outcome = await ask();
+      if (outcome !== "done" && holding.current === held) letGo();
+      return outcome;
     },
     release(key) {
-      letGo();
+      if (holding.current?.key === key) letGo();
       void change({ kind: "end_edit", itemIds: one(key) });
     },
     change(key, text) {
@@ -132,14 +139,14 @@ export function useHeldMessages(
       return change({ kind: "edit", itemIds: one(key), text });
     },
     async cancel(keys) {
-      const inTime = await change({ kind: "cancel", itemIds: many(keys) });
-      if (inTime) mark((before) => new Set([...before, ...keys]));
-      return inTime;
+      const outcome = await change({ kind: "cancel", itemIds: many(keys) });
+      if (outcome === "done") mark((before) => new Set([...before, ...keys]));
+      return outcome;
     },
     async restore(key) {
-      const inTime = await change({ kind: "undo_cancel", itemIds: one(key) });
-      if (inTime) mark((before) => new Set([...before].filter((each) => each !== key)));
-      return inTime;
+      const outcome = await change({ kind: "undo_cancel", itemIds: one(key) });
+      if (outcome === "done") mark((before) => new Set([...before].filter((each) => each !== key)));
+      return outcome;
     },
     settle() {
       if (ids.size > 0) setCanceled(undefined);
@@ -205,14 +212,16 @@ export function joinWaiting(computer: WaitingMessages, device: WaitingMessages):
   const place = (id: string) => (there(id) ? computer : device);
   async function each(
     ids: readonly string[],
-    act: (where: WaitingMessages, some: readonly string[]) => Promise<boolean>,
-  ) {
+    act: (where: WaitingMessages, some: readonly string[]) => Promise<WaitingOutcome>,
+  ): Promise<WaitingOutcome> {
     const parts = [
       [computer, ids.filter(there)],
       [device, ids.filter((id) => !there(id))],
     ] as const;
-    const done = parts.map(async ([where, some]) => some.length === 0 || act(where, some));
-    return (await Promise.all(done)).every(Boolean);
+    const outcomes = await Promise.all(
+      parts.map(async ([where, some]) => (some.length === 0 ? "done" : act(where, some))),
+    );
+    return outcomes.find((outcome) => outcome !== "done") ?? "done";
   }
   return {
     list: [...computer.list, ...device.list],

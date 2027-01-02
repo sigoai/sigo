@@ -7,7 +7,7 @@ date: 2026-12-29
 
 # 0255 A Bot says who it is: its name opens Conversations, Tasks, About and Settings, and About has its rules, memory, skills and routines
 
-> Amended by [0272](./0272-every-message-to-a-bot-has-an-outcome.md) (2027-01-01): besides `Remembered:` there are `Corrected:` and `Forgot:`, each with `Undo`.
+> Amended by [0277](./0277-every-message-to-a-bot-has-an-outcome.md) (2027-01-01): besides `Remembered:` there are `Corrected:` and `Forgot:`, each with `Undo`.
 
 > **Amended 2026-12-31 by [0258](./0258-a-project-is-a-page-that-moves-forward.md), proposed and not built.** `Tasks` begins with the Projects that the Bot moves forward, while there is one. The four tabs stay.
 

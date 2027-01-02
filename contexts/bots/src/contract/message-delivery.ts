@@ -1,4 +1,4 @@
-// What became of a message of the owner, and what its line says (design decision 0272). Every client reads the same
+// What became of a message of the owner, and what its line says (design decision 0277). Every client reads the same
 // states and the same words. A state holds only what belongs to it, so that no client can mix two of them.
 import { z } from "zod";
 

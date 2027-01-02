@@ -179,6 +179,18 @@ export function pinStore(
   return { tables: pinTables(storage, request, "ws"), rooms };
 }
 
+// TaskEditStorage clears a completed edit by writing an empty value. Only a nonempty
+// preparation or an unfinished conversion makes the room unsafe to capture or restore.
+export function hasPendingRoomEdit(sql: SqlStorage) {
+  return (
+    sql
+      .exec(
+        "SELECT 1 FROM collab_meta WHERE key='prepared_task_edit' AND value<>'' UNION ALL SELECT 1 FROM collab_description_conversions WHERE phase='prepared' LIMIT 1",
+      )
+      .toArray().length > 0
+  );
+}
+
 export function pinRoom(storage: DurableObjectStorage, request: CaptureRequest) {
   const sql = storage.sql;
   if (!sql.exec("SELECT 1 FROM sqlite_master WHERE name='collab_meta'").toArray().length)
@@ -186,16 +198,12 @@ export function pinRoom(storage: DurableObjectStorage, request: CaptureRequest) 
   const meta = new Map(
     sql
       .exec(
-        "SELECT key,value FROM collab_meta WHERE key IN ('seeded','generation','schema_version','prepared_task_edit')",
+        "SELECT key,value FROM collab_meta WHERE key IN ('seeded','generation','schema_version')",
       )
       .toArray()
       .map((row) => [row.key, row.value]),
   );
-  if (
-    meta.has("prepared_task_edit") ||
-    sql.exec("SELECT 1 FROM collab_description_conversions WHERE phase='prepared'").toArray().length
-  )
-    throw new Error("Pending room edit");
+  if (hasPendingRoomEdit(sql)) throw new Error("Pending room edit");
   const generation = z.coerce
     .number()
     .int()

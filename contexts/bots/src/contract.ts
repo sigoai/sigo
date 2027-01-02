@@ -6,7 +6,11 @@ export * from "./contract/reply-view.ts";
 export * from "./contract/message-waits.ts";
 export * from "./contract/still-wanted.ts";
 export * from "./contract/message-rows.ts";
-export type { WaitingMessage, WaitingMessages } from "./contract/waiting-messages.ts";
+export type {
+  WaitingMessage,
+  WaitingMessages,
+  WaitingOutcome,
+} from "./contract/waiting-messages.ts";
 export * from "./contract/live-preview.ts";
 export {
   agentLabel,

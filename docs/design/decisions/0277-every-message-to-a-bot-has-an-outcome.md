@@ -1,13 +1,13 @@
 ---
-id: 0272
+id: 0277
 title: "Every message to a Bot has an outcome: nothing is said while all goes well, and one line under the message says what it waits for"
 group: Bots (decided 2027-01-01)
 date: 2027-01-01
 ---
 
-# 0272 Every message to a Bot has an outcome: nothing is said while all goes well, and one line under the message says what it waits for
+# 0277 Every message to a Bot has an outcome: nothing is said while all goes well, and one line under the message says what it waits for
 
-> 2027-01-01, for step 1 of [ADR-0133](../../adr/0133-a-bot-is-a-personal-agent-with-hands.md). The owner delegated these choices on 2027-01-01 and has not seen the pictures. Nothing here is built yet. Boards: [`BotMessage`](../BotMessage.dc.html), [`BotReply`](../BotReply.dc.html), [`DeskBotChat`](../DeskBotChat.dc.html) (Web and Desktop), [`IOSBotChat`](../IOSBotChat.dc.html) (iOS and Android). Amends [0225](./0225-a-calm-bot-chat-and-two-pages.md) (what stands in the card at the bottom), [0238](./0238-a-bot-has-more-conversations-with-its-owner.md) (the words of a message that waits), [0249](./0249-chat-on-the-phone-has-room-and-a-bot-talks-in-bubbles.md) (when `Seen` stands) and [0255](./0255-a-bot-says-who-it-is.md) (what is said about Memory).
+> 2027-01-01, for step 1 of [ADR-0133](../../adr/0133-a-bot-is-a-personal-agent-with-hands.md). The owner delegated these choices on 2027-01-01 and has not seen the pictures. All of it is built on Web, Desktop, iOS and Android (SIGO-1569), but for what `Not covered` names. Boards: [`BotMessage`](../BotMessage.dc.html), [`BotReply`](../BotReply.dc.html), [`DeskBotChat`](../DeskBotChat.dc.html) (Web and Desktop), [`IOSBotChat`](../IOSBotChat.dc.html) (iOS and Android). Amends [0225](./0225-a-calm-bot-chat-and-two-pages.md) (what stands in the card at the bottom), [0238](./0238-a-bot-has-more-conversations-with-its-owner.md) (the words of a message that waits), [0249](./0249-chat-on-the-phone-has-room-and-a-bot-talks-in-bubbles.md) (when `Seen` stands) and [0255](./0255-a-bot-says-who-it-is.md) (what is said about Memory).
 
 ## Background
 
@@ -66,6 +66,7 @@ date: 2027-01-01
 - **Every client sends from every page**, to each computer that is online and that something waits for. They do not wake a Cloud computer that sleeps.
 - **A message whose try got no answer has no `Edit` and no `Cancel`** until its conversation was read, because it may have arrived. It goes again only when it is not there, under the same number.
 - **The age counts from when its owner last wrote, changed or confirmed it.** A clock that jumped back by more than five minutes says nothing about the age, so that asks too.
+- **Words go back to the field of Main** when another device deleted the conversation that they waited for, and a line above the field says so. Who deletes the conversation here takes them back with it.
 - **Words go with a Bot that moved.** They are forgotten once every other computer said that it does not have the Bot.
 
 ## Rationale
@@ -87,4 +88,5 @@ P1 decides most of it: what goes well needs no words, and what does not says wha
 - **Signing out while messages are kept on the device** deletes them. The question before signing out then has one more sentence: `2 messages that wait on this iPhone are deleted.` It is not drawn. A browser asks only then, and a phone asks the same before it switches to another account. Desktop asks in its menu and in Settings, only then too, and also before a page was open.
 - **Pictures and files offline** are not kept; the message field keeps them until the computer is back (`awayPictures`).
 - **The notification of a long answer** has the form of every notification (rule T21) and no board of its own.
+- **The time beside the line about now** is counted from a time of the computer with the clock of this device. It is wrong by as much as the two differ.
 - **A wait for one conversation** (`BotMessage` `turn`, `turnWaits` in the chats) does not happen. It was drawn for a CLI that answers in one conversation at a time, and each of them may answer in several ([SIGO-1577](../../adr/0032-stateful-subscription-cli-provider-adapter-and-quota-coalescing.md#several-sessions-of-one-account-at-once-sigo-1577)). A message waits for its turn only while three other conversations are answered (`turns`, `sideWaits`), and the line replaces the one of 0238.

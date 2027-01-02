@@ -3,7 +3,7 @@
 # Component · BotReply what a Bot does, writes and remembers (BotReply)
 
 - Source: [BotReply.dc.html](../BotReply.dc.html)
-- Source hash: `sha256:b8795f1339c8dced`
+- Source hash: `sha256:4f482058456bdb9e`
 - Page title: Component · Bot reply
 - Group: Shared components
 - Preview size: 680 × 170

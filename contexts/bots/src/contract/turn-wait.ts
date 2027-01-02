@@ -11,7 +11,7 @@ function counted(count: number, what: string): string {
 
 /**
  * The line under a message of the owner that the Bot cannot answer yet, because it answers in as many conversations as
- * it can at once (design decision 0272). It counts what holds the slots, so that the number is true, and it names the
+ * it can at once (design decision 0277). It counts what holds the slots, so that the number is true, and it names the
  * conversations of other people as Bot home does, because the owner does not find those in the list of conversations.
  */
 export function turnWaitWords(

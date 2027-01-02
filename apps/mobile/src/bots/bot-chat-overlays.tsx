@@ -1,4 +1,5 @@
 // What a Bot's chat opens over itself: a live preview, one Outside conversation, and the changes of a result.
+import { GONE_CONVERSATION_NOTICE, UNSENT_WORDS_BACK_NOTICE } from "@sigo/bots/contract";
 import type { ReviewChangesRef } from "@sigo/bots/headless";
 import { Text } from "react-native";
 
@@ -59,7 +60,20 @@ export function BotChatOverlays({
 }
 
 /** What a link could not show, in plain text above the message field. */
-export function BotChatNotice({ text }: { readonly text: string | undefined }) {
+/** Why the field or the page is not what the person left or asked for. */
+export function BotChatNotice({
+  wordsBack = false,
+  gone,
+  link,
+}: {
+  readonly wordsBack?: boolean | undefined;
+  /** The conversation that a link named. */
+  readonly gone: boolean;
+  /** What became of the decision that a link named. */
+  readonly link: string | undefined;
+}) {
+  let text = gone ? GONE_CONVERSATION_NOTICE : link;
+  if (wordsBack) text = UNSENT_WORDS_BACK_NOTICE;
   if (text === undefined) return null;
   return (
     <Text accessibilityLiveRegion="polite" className="px-[36px] pb-1.5 text-body text-fg-muted">

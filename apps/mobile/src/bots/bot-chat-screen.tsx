@@ -1,6 +1,6 @@
 // A Bot's chat on the phone and the iPad (IOSBotChat board, decisions 0050, 0053 and 0225): the conversation, one card at
 // the bottom with what waits and the message field, and Tasks, About and Settings behind `⋯`.
-import { GONE_CONVERSATION_NOTICE, localTaskHome, workOfConversation } from "@sigo/bots/contract";
+import { localTaskHome, workOfConversation } from "@sigo/bots/contract";
 import {
   asksInCard,
   decisionTarget,
@@ -140,8 +140,7 @@ export function BotChatScreen({
     live,
   });
   const lend = useBotLend({
-    service,
-    environmentId,
+    ...target,
     bot: { id: botId, name: name ?? "The Bot" },
     computer: environmentName,
     live,
@@ -174,6 +173,7 @@ export function BotChatScreen({
   const place = useBotPlace(link, { conv, live, home, say });
   const routines = useBotRoutinePages({
     link: place.inRoutine,
+    onStartFresh: page.ways.onStartFresh,
     view,
     setView,
     conv,
@@ -250,7 +250,7 @@ export function BotChatScreen({
             computerName={environmentName}
             items={botTimelineItems(
               state.items,
-              cardsById,
+              { cards: cardsById.values(), isCanceled: waiting.isCanceled },
               replyIsKept ? undefined : activeTurn?.turnId,
               progress,
               aside ? [] : routines.reports,
@@ -296,7 +296,7 @@ export function BotChatScreen({
           />
         )}
 
-        <BotChatNotice text={conversationGone ? GONE_CONVERSATION_NOTICE : linked?.notice} />
+        <BotChatNotice wordsBack={conv.wordsBack} gone={conversationGone} link={linked?.notice} />
         {!page.unknown && (
           <BotChatComposer
             botName={name}

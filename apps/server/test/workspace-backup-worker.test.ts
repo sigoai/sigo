@@ -72,7 +72,26 @@ it("establishes an independent baseline before admission and refreshes an idle W
       }),
     });
     expect(edit.status).toBe(200);
+    // A committed Task edit clears the prepared value in the same transaction as the update.
+    const replacement = await svc.fetch(workspaceSyncRpcBasePath(id) + "/mutate", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        json: {
+          recoveryGeneration: 1,
+          mutationId: "edit-first",
+          type: "tasks.update",
+          payload: {
+            id: "first",
+            expectedDescriptionMarkdown: "Edited",
+            descriptionMarkdown: "Committed",
+          },
+        },
+      }),
+    });
+    expect(replacement.status).toBe(200);
     await service.scheduled();
+    expect(await (await readiness.get("coverage.json"))?.json()).toMatchObject({ ready: true });
     expect(await points()).toHaveLength(4);
     const status = z
       .object({ pointId: z.uuid() })
@@ -80,7 +99,7 @@ it("establishes an independent baseline before admission and refreshes an idle W
     const manifest = z
       .object({ payload: z.string() })
       .parse(await (await bucket.get(prefix + status.pointId + "/manifest"))?.json());
-    expect(JSON.parse(manifest.payload)).toMatchObject({ rooms: [{ roomId, tailSeq: 1 }] });
+    expect(JSON.parse(manifest.payload)).toMatchObject({ rooms: [{ roomId, tailSeq: 2 }] });
     await bucket.put(
       "v1/local/missing/status",
       JSON.stringify({ pointId: crypto.randomUUID(), capturedAt: Date.now() - 910000, cursor: "" }),

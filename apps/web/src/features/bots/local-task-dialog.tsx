@@ -45,7 +45,7 @@ export function LocalTaskDialog({
   readonly onOpenChat: (outside?: string) => void;
   readonly onClose: () => void;
 }) {
-  const { cloudEnv, avoidWake } = useBotComputer(environmentId);
+  const { cloudEnv, avoidWake, waitsFor } = useBotComputer(environmentId);
   const computerName = knownName ?? cloudEnv?.name ?? "This computer";
   const account = useAccountBots(
     [environmentId],
@@ -61,6 +61,7 @@ export function LocalTaskDialog({
     offline,
     computerName,
     isCloud: cloudEnv !== undefined,
+    waitsFor,
   });
   const { card, done, notSent, answer, showNewer } = useOneLocalTask(tasks, taskId);
   const [changes, setChanges] = useState<ReviewChangesRef>();

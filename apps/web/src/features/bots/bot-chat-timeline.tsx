@@ -3,13 +3,13 @@ import {
   aroundAnswer,
   botReplyText,
   isStoppedReply,
-  isToldByMessage,
   withdrawnCard,
   lastPictureMessage,
   messageDelivery,
   messageKey,
   messagesWithoutRoom,
   summaryFailedLine,
+  timelineItems,
   toldActivity,
   withOutgoing,
   withTimed,
@@ -84,8 +84,6 @@ interface BotChatTimelineProps {
 /** A settled card has nothing left to answer. */
 const NO_ANSWER = () => undefined;
 
-const itemBefore = (items: readonly BotConversationItem[], { seq }: BotConversationItem) =>
-  items.findLast((item) => item.seq < seq);
 const itemAfter = (items: readonly BotConversationItem[], { seq }: BotConversationItem) =>
   items.find((item) => item.seq > seq);
 
@@ -118,8 +116,9 @@ export function BotChatTimeline({
   const noRoom = messagesWithoutRoom(items, cardsById.values()).length > 0;
   const withPicture = lastPictureMessage(items);
   const replyIsKept = useLiveReplyKept(conversation, activeTurn?.turnId);
+  const shown = timelineItems(items, { cards: cardsById.values(), isCanceled: waiting.isCanceled });
   const said = withTimed(
-    items,
+    shown,
     (routines?.conversations ?? []).flatMap((selection) =>
       selection.hit.state.kind === "reported"
         ? [
@@ -161,7 +160,6 @@ export function BotChatTimeline({
       );
     if (item.kind === "system_notice") {
       if (item.code === "stopped") {
-        if (isStoppedReply(itemBefore(items, item), item)) return null;
         return (
           <BotReplyNote key={item.id} slot="bot-turn-stopped">
             {item.text}
@@ -183,9 +181,7 @@ export function BotChatTimeline({
     }
     if (item.kind === "decision_card") {
       const card = cardsById.get(item.cardId);
-      // What waits stands in the card at the bottom; in the text it only leaves its line.
-      if (!card || (card.status === "pending" && card.kind !== "delivery")) return null;
-      if (isToldByMessage(card)) return null;
+      if (!card) return null;
       return (
         <BotAskCard
           key={item.id}
@@ -197,7 +193,6 @@ export function BotChatTimeline({
         />
       );
     }
-    if (item.kind === "canceled_message" && !waiting.isCanceled(messageKey(item))) return null;
     if (item.kind === "user_message" || item.kind === "canceled_message") {
       const key = messageKey(item);
       const entry = waiting.find(key);

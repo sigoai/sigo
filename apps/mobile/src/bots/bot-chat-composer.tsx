@@ -128,7 +128,7 @@ export function BotChatComposer({
   // Words wait on this phone while the computer is away. An answer and a file need it. Without a model, or while the
   // Bot is paused, a message waits on the computer.
   const held = !editing && (!top || (away ? answers || pictures.some : top.busy));
-  // A limit ends by itself, so it is a line and no card (0272).
+  // A limit ends by itself, so it is a line and no card (0277).
   const limit = away ? undefined : limitBeforeItWaits(top?.modelReadiness);
   const limited = limit !== undefined && !waits && !editing && !answers ? limit : undefined;
   const recording = voice.phase === "recording";

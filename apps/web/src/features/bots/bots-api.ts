@@ -309,7 +309,7 @@ export function useBotConversation(
     ...subscription,
     ...mutations,
     /** How far its Local Tasks can be read and answered now. */
-    tasksReach: { live: !offline && subscription.read?.source === "live", offline },
+    tasksReach: { live: !offline && subscription.read?.source === "live", offline, waitsFor },
     readOnlySource: avoidWake || snapshot ? ("snapshot" as const) : ("live" as const),
     offlineComputerName:
       snapshot?.presence?.plaintext?.environmentName ?? snapshot?.snapshot.environmentName,
@@ -327,7 +327,9 @@ export function useBotLocalTasks(
     offline,
     computerName,
     isCloud,
+    waitsFor,
   }: Pick<LocalTaskReach, "live" | "offline"> & {
+    readonly waitsFor: MessageWait;
     readonly computerName: string;
     readonly isCloud: boolean;
   },
@@ -357,7 +359,7 @@ export function useBotLocalTasks(
     const core = topology.projection?.directory.cores.find((item) => item.coreId === coreId);
     return Boolean(core?.terminals.some((terminal) => terminal.terminalId === terminalId));
   }
-  const place = { environmentId, computer: computerName, live };
+  const place = { environmentId, computer: computerName, live, waitsFor };
   return { ...tasks, target, place, hasTerminal };
 }
 

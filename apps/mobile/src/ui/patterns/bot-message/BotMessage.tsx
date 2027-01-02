@@ -1,4 +1,4 @@
-// What the owner wrote to a Bot, and what became of it (BotMessage board, design decision 0272). A filled bubble is with
+// What the owner wrote to a Bot, and what became of it (BotMessage board, design decision 0277). A filled bubble is with
 // the Bot and an outlined one is not yet. One line under it says what is in the way, and nothing while all goes well.
 import { MESSAGE_ACTIONS, type MessageAction, type MessageLook } from "@sigo/bots/contract";
 import { useState } from "react";
@@ -16,7 +16,7 @@ const TARGET = {
   android: { height: "h-[48px]", pull: "-my-[13px]" },
 } as const;
 
-/** What a tap on a message that waits offers. */
+/** What a tap on a message that waits offers: `Copy`, and what can still be done with it. */
 const MENU = [
   { key: "edit", label: "Edit", systemImage: "pencil" },
   { key: "copy", label: "Copy", systemImage: "doc.on.doc" },
@@ -76,7 +76,7 @@ export function BotMessage({
             <View className="absolute left-0 top-0">
               <ActionMenu
                 title={children}
-                actions={MENU}
+                actions={MENU.filter(({ key }) => key === "copy" || change.includes(key))}
                 onAction={(key) => (key === "copy" ? copy(children) : onAction(key))}
                 testID="bot-message-menu"
                 accessibilityLabel={line ? children : `Waits. ${children}`}

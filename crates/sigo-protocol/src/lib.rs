@@ -301,7 +301,7 @@ pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[13];
 /// - 14: A message of the owner's device names the `operationId` that sent it, so that the device
 ///   shows one message for both its own copy and the one that arrived (ADR-0133).
 ///   `BotConversationSummary.summary_failed` tells that the older messages could not be summed up, and
-///   an error card may have the cause `context_full` (decision 0272).
+///   an error card may have the cause `context_full` (decision 0277).
 ///   An item has `waits` while its turn has not started. Its turn and its `seq` are other ones once the
 ///   turn that runs takes it in or its own turn starts. The part `seen` of a running turn names the
 ///   messages that its model took in since it wrote last.

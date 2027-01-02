@@ -641,6 +641,25 @@ test("a conversation that was deleted while this page was disconnected leads to 
   expect(page.conversation()).toBeNull();
 });
 
+test("what never reached a conversation that another device deleted is in the field of Main", async () => {
+  keep(["Refund the second order"], ["Never mind", { progress: { state: "canceled" } }]);
+  const gone = new DaemonRpcError(
+    StatusCode.NOT_FOUND,
+    DOMAIN_CODES.BOT_CONVERSATION_NOT_FOUND,
+    "This conversation was deleted.",
+  );
+  const page = openPage(
+    { conversation: refunds.id },
+    { sides: [coupons], before: ({ failing }) => void failing.set("SendBotMessage", gone) },
+  );
+  expect(
+    await screen.findByText(/^The conversation was deleted before your message reached it\./),
+  ).toBeVisible();
+  expect(page.conversation()).toBeNull();
+  await waitFor(async () => expect(await field()).toHaveValue("Refund the second order"));
+  expect(localStorage.getItem(OUTGOING)).toBeNull();
+});
+
 test("the row of a Bot that needs its owner opens the conversation that waits longest", async () => {
   const needs = { ...bot, needsYouCount: 2 };
   const page = openPage(

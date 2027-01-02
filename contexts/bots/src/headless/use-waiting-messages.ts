@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import {
   stillWantedWords,
@@ -7,6 +7,7 @@ import {
   type StillWanted,
   type WaitingMessage,
   type WaitingMessages,
+  type WaitingOutcome,
   type WaitingPlace,
 } from "../contract.ts";
 
@@ -48,10 +49,10 @@ export interface WaitingMessagesView {
 }
 
 const TOO_LATE = "This message is on its way already, or open in another window.";
-const TOO_LATE_FOR_WORDS = `${TOO_LATE} Your new words are in the field.`;
+const IN_THE_FIELD = "Your new words are in the field.";
 
 /**
- * Changing, canceling and asking about messages that wait (decision 0272), the same on every client and wherever the
+ * Changing, canceling and asking about messages that wait (decision 0277), the same on every client and wherever the
  * messages are kept. The draft of the conversation stays untouched while a message is changed in the field.
  */
 export function useWaitingMessages(
@@ -79,17 +80,27 @@ export function useWaitingMessages(
     readonly id: string;
     readonly text: string;
   }>();
+  /** The message that `Edit` was pressed on last, until it is known whether it can be changed. */
+  const opening = useRef<{ readonly id: string }>(undefined);
   const editing = edit?.conversation === conversation ? edit : undefined;
   const { list } = waiting;
   const asked = list.filter(({ asks }) => asks !== undefined);
   const newest = list.findLast((message) => message.for !== undefined)?.id;
   const order = new Map(list.map(({ id }, index) => [id, index]));
 
-  /** Says so when it came too late. */
-  function report(done: Promise<boolean>) {
-    void done.then((inTime) => {
-      if (!inTime) onProblem(TOO_LATE);
-      return inTime;
+  /** Nothing when it was done. Without an answer it may have been done, so nobody is told that it was not. */
+  function problemOf(outcome: WaitingOutcome): string | undefined {
+    if (outcome === "done") return undefined;
+    return outcome === "conflict"
+      ? TOO_LATE
+      : `${computerName} did not confirm it. Check the message, then try again.`;
+  }
+
+  function report(done: Promise<WaitingOutcome>) {
+    void done.then((outcome) => {
+      const problem = problemOf(outcome);
+      if (problem) onProblem(problem);
+      return outcome;
     });
   }
 
@@ -97,7 +108,18 @@ export function useWaitingMessages(
     const message = list.find((each) => each.id === id);
     if (!message) return;
     if (editing) waiting.release(editing.id);
-    if (!(await waiting.hold(id))) return onProblem(TOO_LATE);
+    // The answer for another one can still be on its way. Without this it would be held until the page is left.
+    if (opening.current && opening.current.id !== id) waiting.release(opening.current.id);
+    const mine = { id };
+    opening.current = mine;
+    const outcome = await waiting.hold(id);
+    if (opening.current !== mine) {
+      if (outcome === "done" && opening.current?.id !== id) waiting.release(id);
+      return;
+    }
+    opening.current = undefined;
+    const problem = problemOf(outcome);
+    if (problem) return onProblem(problem);
     setEdit({ conversation, id, text: message.text });
     onWrite();
   }
@@ -109,10 +131,11 @@ export function useWaitingMessages(
   }
 
   async function replace(id: string, text: string) {
-    if (await waiting.change(id, text)) return;
+    const problem = problemOf(await waiting.change(id, text));
+    if (!problem) return;
     // The words are not lost, and nobody sends them without a press.
     onDraftChange((current) => (current ? `${text}\n${current}` : text));
-    onProblem(TOO_LATE_FOR_WORDS);
+    onProblem(`${problem} ${IN_THE_FIELD}`);
   }
 
   let question: WaitingQuestion | undefined;

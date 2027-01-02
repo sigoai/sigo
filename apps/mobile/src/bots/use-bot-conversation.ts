@@ -28,12 +28,14 @@ import {
   type FreshStart,
   type OutgoingConversation,
 } from "@sigo/bots/headless";
+import { withTextBack } from "@sigo/conversations/client";
 import { routinesQueryOptions, useRoutineConversations } from "@sigo/routines/headless";
 import { useQuery } from "@tanstack/react-query";
 import { randomUUID } from "expo-crypto";
+import { useState } from "react";
 
 import { mobileDeviceLabel } from "../environment/device-label.ts";
-import { useForgetDeletedBotDrafts } from "../terminal-drafts.ts";
+import { botDrafts, useForgetDeletedBotDrafts } from "../terminal-drafts.ts";
 import type { RoutineSelection } from "./bot-routine-conversation.tsx";
 import { mobileBotTarget } from "./mobile-bot-target.ts";
 import { useBotLocalTasks, type BotLocalTasks } from "./use-bot-local-tasks.ts";
@@ -47,6 +49,8 @@ export interface BotConversationActions {
   readonly loadingConversation?: boolean | undefined;
   /** The cards that ask in the conversation of this page. */
   readonly cards: readonly BotDecisionCardView[];
+  /** A conversation was deleted before a message reached it, and its words are in the field of Main. */
+  readonly wordsBack?: boolean | undefined;
   /** The Side conversation that holds the linked card, while this page shows Main. */
   readonly cardSide?: string | undefined;
   /** The older messages of this conversation could not be summed up. */
@@ -180,6 +184,8 @@ export function useBotConversation({
   const cardIn = linked && conversationOfCard(linked, conversation.view);
   const cardSide = requested === undefined && cardIn !== mainId ? cardIn : undefined;
   const waitsFor = useMessageWait(quotaExhausted);
+  const draftTarget = { serviceOrigin: service.origin, environmentId, botId };
+  const [wordsBack, setWordsBack] = useState(false);
   const standing = useOpenConversation(target, botId, conversation, requested, {
     online: readOnlySource === "live",
     waitsFor,
@@ -193,10 +199,14 @@ export function useBotConversation({
       // answers nothing says that there is none.
       (requested !== undefined || !decision || (conversation.online && !cardSide)),
     moveDraft: (from, to) => moveDraft?.(from, to),
+    giveBack(words) {
+      botDrafts.set(draftTarget, (current) => withTextBack(current, words));
+      setWordsBack(true);
+    },
     onOpened: (id) => onOpened?.(id),
   });
   const { open, owner, list: conversations, working } = standing;
-  useForgetDeletedBotDrafts({ serviceOrigin: service.origin, environmentId, botId }, standing.kept);
+  useForgetDeletedBotDrafts(draftTarget, standing.kept);
   const aside = requested !== undefined && open?.kind !== "main";
   const side = open?.kind === "side" ? open : undefined;
 
@@ -212,6 +222,7 @@ export function useBotConversation({
         }
       : conversation.view,
     open,
+    wordsBack,
     loadingConversation: aside && open?.kind !== "new" && !owner.content,
     cards: cardsOfConversation(here, conversation.view),
     cardSide,

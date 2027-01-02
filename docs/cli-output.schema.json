@@ -152,6 +152,10 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 9007199254740991
+        },
+        "activity": {
+          "type": "string",
+          "enum": ["idle", "bot_turn_running"]
         }
       },
       "required": ["schemaVersion", "type", "holder", "link", "service", "trustedDevices"],

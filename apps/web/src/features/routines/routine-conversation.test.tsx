@@ -91,6 +91,7 @@ test("a private Routine shows the reply and its question with a scoped reply fie
         memory={{ documents: [], onOpen: vi.fn(), onUndo: undefined }}
         computerName="Studio"
         onChangeModel={vi.fn()}
+        onStartFresh={vi.fn()}
         onShow={vi.fn()}
       />
     </QueryClientProvider>,
@@ -231,6 +232,7 @@ test("a Routine that had nothing to report says what it changed in Memory", asyn
         waitsFor={{ kind: "computer" }}
         computerName="Studio"
         onChangeModel={vi.fn()}
+        onStartFresh={vi.fn()}
         onShow={vi.fn()}
       />
     </QueryClientProvider>,
@@ -239,4 +241,81 @@ test("a Routine that had nothing to report says what it changed in Memory", asyn
   expect(screen.getByText(/Remembered:/)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Undo: Ken is away" }));
   expect(onUndo).toHaveBeenCalledWith(expect.objectContaining({ id: "change_1" }));
+});
+
+test("offers to ask again for an answer that was withdrawn, and a fresh start once it is full", async () => {
+  const scope = { botId: iris.id, conversationId: "conv_private", createdAt: 1 };
+  const error = (id: string, payload: object) =>
+    ({
+      ...scope,
+      id,
+      kind: "error",
+      status: "pending",
+      version: 1,
+      updatedAt: 1,
+      payload: { title: id, summary: "It stopped.", ...payload },
+    }) as BotDecisionCardView;
+  const withdrawn = error("withdrawn", { cause: "model", retryItemId: "asked", turnId: "turn_2" });
+  const full = error("full", { cause: "context_full" });
+  const reply = () => ({
+    items: [
+      {
+        ...scope,
+        id: "answer",
+        kind: "assistant_message",
+        seq: 1,
+        payloadJson: JSON.stringify({
+          turnId: "turn_2",
+          parts: [{ kind: "withdrawn", id: "text", text: "The old answer" }],
+        }),
+      },
+    ],
+    compactedThroughSeq: 0,
+  });
+  const [onAnswer, onStartFresh] = [vi.fn(), vi.fn()];
+  render(
+    <QueryClientProvider client={createTestQueryClient()}>
+      <RoutineConversation
+        target={homeTasks([], reply).target}
+        conversation={createBotConversationStore(iris.id)}
+        bot={iris}
+        skills={[]}
+        online
+        onAnswer={onAnswer}
+        block={undefined}
+        answering={false}
+        cards={[withdrawn, full]}
+        memory={{ documents: [], onOpen: vi.fn(), onUndo: undefined }}
+        selection={{
+          name: "Triage",
+          hit: {
+            ...scope,
+            id: "hit_1",
+            routineId: "rtn_1",
+            turnId: "turn_1",
+            triggerKind: "schedule",
+            triggerSummary: "Weekdays",
+            manual: false,
+            scheduledFor: 1,
+            finishedAt: 2,
+            tainted: false,
+            pushSuppressedReason: null,
+            state: { kind: "reported", report: "Done" },
+          },
+        }}
+        waitsFor={{ kind: "computer" }}
+        computerName="Studio"
+        onChangeModel={vi.fn()}
+        onStartFresh={onStartFresh}
+        onShow={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("The old answer")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(onAnswer).toHaveBeenCalledWith(withdrawn, { decision: "retry" });
+  // The answer says it, so no card does.
+  expect(screen.queryByText("Iris did not get an answer")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Start fresh\u2026" }));
+  expect(onStartFresh).toHaveBeenCalledWith(full);
 });

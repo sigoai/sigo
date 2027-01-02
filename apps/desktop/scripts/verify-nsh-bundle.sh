@@ -8,6 +8,7 @@ ARCHIVE_PATH=""
 MODE="release"
 EXPECTED_VERSION=""
 SIGNED="${SIGO_DESKTOP_SIGNED:-false}"
+NOTARIZED="true"
 
 usage() {
   cat >&2 <<'EOF'
@@ -15,7 +16,8 @@ Usage: bash apps/desktop/scripts/verify-nsh-bundle.sh \
   --app <path/to/Sigo.app> \
   [--archive <path/to/Sigo-X.Y.Z-macos-aarch64.tar.gz>] \
   [--mode release|automation] \
-  [--expected-version <X.Y.Z>]
+  [--expected-version <X.Y.Z>] \
+  [--notarized true|false]
 EOF
   exit 2
 }
@@ -26,6 +28,7 @@ while [[ $# -gt 0 ]]; do
     --archive) ARCHIVE_PATH=${2:-}; shift 2 ;;
     --mode) MODE=${2:-}; shift 2 ;;
     --expected-version) EXPECTED_VERSION=${2:-}; shift 2 ;;
+    --notarized) NOTARIZED=${2:-}; shift 2 ;;
     -h|--help) usage ;;
     *) echo "Unknown argument: $1" >&2; usage ;;
   esac
@@ -33,6 +36,13 @@ done
 
 if [[ "$(uname -s)" != "Darwin" ]]; then
   echo "verify-nsh-bundle.sh must run on macOS." >&2
+  exit 1
+fi
+
+# Only the exact word skips the ticket check, and never for an archive that could be published.
+if [[ "$NOTARIZED" != "true" && "$NOTARIZED" != "false" ]] ||
+  [[ "$NOTARIZED" == "false" && -n "$ARCHIVE_PATH" ]]; then
+  echo "--notarized must be true or false, and an --archive must be notarized." >&2
   exit 1
 fi
 
@@ -150,8 +160,10 @@ verify_bundle_dir() {
     local developer_id='anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists'
     codesign --verify -R="$developer_id" "$bundle"
     codesign --verify --strict --verbose=2 -R="identifier \"sh.sigo.cli\" and $developer_id" "$daemon_bin"
-    xcrun stapler validate "$bundle"
-    spctl --assess --type execute --verbose=4 "$bundle"
+    if [[ "$NOTARIZED" == "true" ]]; then
+      xcrun stapler validate "$bundle"
+      spctl --assess --type execute --verbose=4 "$bundle"
+    fi
   fi
 
   # Release builds must strip all automation seam and dev/test-only override markers.

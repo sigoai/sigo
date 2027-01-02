@@ -1,5 +1,5 @@
 // Sends what is written and answered in a Bot's chat. A message that did not go stands in the chat and says so, an answer
-// comes back into the field, and nothing is sent again by itself (rule A14, decision 0272).
+// comes back into the field, and nothing is sent again by itself (rule A14, decision 0277).
 import { memoryUndoProblem, type MessageOutcome } from "@sigo/bots/client";
 import type {
   BotDecisionAnswer,

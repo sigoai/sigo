@@ -2,7 +2,7 @@ import { memoryLines, type BotDocument, type MemoryReceipt } from "@sigo/bots/co
 import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 
-/** What one turn changed in Memory, where it happened (BotReply board, decision 0272). The words open Memory. */
+/** What one turn changed in Memory, where it happened (BotReply board, decision 0277). The words open Memory. */
 export function BotMemoryLines({
   receipts,
   documents,

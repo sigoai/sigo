@@ -1468,7 +1468,7 @@ html[data-sigo-dialog]
   object-fit: fill;
   background: var(--surface-ground);
 }
-/* The newest words of an answer come out of the gray (BotReply board, decision 0272). `fresh-words.ts` moves them on. */
+/* The newest words of an answer come out of the gray (BotReply board, decision 0277). `fresh-words.ts` moves them on. */
 ::highlight(fresh-words-1) {
   color: color-mix(in oklch, transparent, var(--fg) 32%);
 }

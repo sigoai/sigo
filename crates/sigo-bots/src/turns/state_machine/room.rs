@@ -1,5 +1,5 @@
 //! Room in the context of a turn: when the older messages are summed up, and what happens when they
-//! could not be and the next message does not fit (decision 0272).
+//! could not be and the next message does not fit (decision 0277).
 
 use std::time::Duration;
 

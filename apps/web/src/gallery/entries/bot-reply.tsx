@@ -80,7 +80,7 @@ function WritingReply() {
   );
 }
 
-/** What a Bot does now, an answer that is not a plain finished text, and what it did with its memory (BotReply board, decision 0272). */
+/** What a Bot does now, an answer that is not a plain finished text, and what it did with its memory (BotReply board, decision 0277). */
 export const botReplyEntries = {
   "bot-reply": {
     covers: [BotReplyNote],

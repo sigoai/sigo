@@ -5,6 +5,7 @@ import {
   type BotConversationItem,
   type BotMessageDelivery,
   type LocalTask,
+  type MessageWait,
   type OwnerMessageItem,
   type WaitingMessages,
 } from "../contract.ts";
@@ -22,6 +23,8 @@ export function useTaskConversation(
   { conversationId }: Pick<LocalTask, "conversationId">,
   options: {
     readonly online: boolean;
+    /** What keeps a message on this device while the computer is not online. */
+    readonly waitsFor: MessageWait;
     readonly newOperationId: () => string;
     /** Whether a person looks at the page of the Task now. */
     readonly reading: boolean;
