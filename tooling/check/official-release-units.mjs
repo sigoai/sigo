@@ -69,14 +69,28 @@ function webNotice(cwd, { candidate, scope, live, desktop, aheadOfDesktop }) {
  * @param {{ service: string, web: string } | null} release.live commits in production
  * @param {{ version: string, tag: string, published: boolean }} release.desktop
  * @param {boolean} [release.aheadOfDesktop]
+ * @param {boolean} [release.skipReleased] leave out what production has already, at this commit or a later
+ *   one. A manual dispatch does not, so that it can deploy a commit again.
  * @returns {{ units: string[], notice: string | null }}
  */
 export function releaseUnits(cwd, release) {
   const { candidate, scope, live, desktop } = release;
   if (!Object.hasOwn(SCOPES, scope)) throw new Error(`Unknown release scope ${scope}.`);
   let units = SCOPES[scope];
-  const notice = units.includes("web") ? webNotice(cwd, release) : null;
-  if (notice) units = units.filter((unit) => unit !== "web");
+  const notices = [];
+  if (release.skipReleased) {
+    const released = units.filter(
+      (unit) => hasCommit(cwd, live?.[unit]) && contains(cwd, live[unit], candidate),
+    );
+    units = units.filter((unit) => !released.includes(unit));
+    if (released.length > 0)
+      notices.push(`Already in production: ${released.join(", ")} at ${candidate} or later.`);
+  }
+  const held = units.includes("web") ? webNotice(cwd, release) : null;
+  if (held) {
+    units = units.filter((unit) => unit !== "web");
+    notices.push(held);
+  }
 
   if (units.includes("service")) {
     assertServes(cwd, candidate, desktop.tag, `Desktop ${desktop.version}`);
@@ -85,7 +99,7 @@ export function releaseUnits(cwd, release) {
   } else if (units.includes("web") && live) {
     assertServes(cwd, live.service, candidate, "this Web");
   }
-  return { units, notice };
+  return { units, notice: notices.join(" ") || null };
 }
 
 /** The Desktop in the update feed. The Service must not wait for the feed, so the newest tag stands in. */
@@ -107,6 +121,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     live: JSON.parse(process.env.RELEASE_BASELINE ?? "null")?.shas ?? null,
     desktop: await currentDesktop(cwd),
     aheadOfDesktop: process.env.AHEAD_OF_DESKTOP === "true",
+    skipReleased: process.env.SKIP_RELEASED === "true",
   });
   const lines = [`Releasing: ${units.join(", ") || "nothing"}`, ...(notice ? [notice] : [])];
   if (notice) console.log(`::warning::${notice}`);

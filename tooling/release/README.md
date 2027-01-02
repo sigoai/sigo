@@ -1,5 +1,9 @@
 # Official Service release artifacts
 
+`pnpm release:local` releases from a Mac with this same command
+([ADR-0138](../../docs/adr/0138-a-mac-can-release-the-service.md), [skill](../../.agents/skills/release-local/SKILL.md)).
+The rest of this page describes the releases that GitHub runs.
+
 Automatic releases on main and manual forward releases use one credential-free build
 for the candidate commit. The archive contains the Web assets, the compiled API and
 Relay Workers, the deployment configurations, and the API's D1 SQL migrations.
@@ -175,7 +179,11 @@ set to the exact 40-character active production SHA. The planner verifies that
 `rebaseline-from` matches live production before building and promoting through
 staging to production.
 
-Promotion and rollback share the `release` concurrency group. The lock covers
+Every deployment and rollback, on GitHub or a Mac, holds `lock-staging.json` or
+`lock-production.json` in `sigo-release-state`. A second run waits up to ten minutes for it.
+A lock that a dead run left behind ends after 30 minutes.
+
+Promotion and rollback on GitHub also share the `release` concurrency group. The lock covers
 staging through production, including environment approvals and smoke checks.
 Before changing staging and again before applying any production migration, the
 workflow checks that production still matches the snapshot used to plan the
@@ -194,8 +202,9 @@ and their expected and observed IDs when those IDs differ.
 ## Cloudflare credentials and baseline recovery
 
 - Create the private, application-unbound R2 bucket `sigo-release-state` for
-  the `production.json` baseline and the `rollback-staging.json` and
-  `rollback-production.json` rollback records.
+  the `production.json` baseline, the `rollback-staging.json` and
+  `rollback-production.json` rollback records, and the release locks. The locks use the
+  S3 API with the credentials that Cloudflare derives from the same API token.
 - Set repository secrets `CLOUDFLARE_RELEASE_ACCOUNT_ID` and
   `CLOUDFLARE_RELEASE_READ_TOKEN` for the Official Service account. The token
   requires Workers Scripts Read for the staging and production Workers,

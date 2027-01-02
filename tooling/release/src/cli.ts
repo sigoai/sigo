@@ -1,6 +1,6 @@
-// Official Service release (ADR-0040), run by `.github/workflows/release.yml`.
+// Official Service release (ADR-0040), run by `.github/workflows/release.yml` or `pnpm release:local` (ADR-0138).
 //
-// Forward releases require a verified artifact from the trusted build job.
+// Forward releases require a verified artifact that the same run built.
 //
 // A release moves the Service (Relay and API), Web, or both, as its plan says; the rest stays as it is.
 //
@@ -16,14 +16,17 @@ import { parseArgs } from "node:util";
 
 import { z } from "zod";
 
-import { digestSchema, githubIdSchema, packArtifact, withVerifiedArtifact } from "./artifact.ts";
+import { digestSchema, packArtifact, withVerifiedArtifact } from "./artifact.ts";
 import { authorize, readAuthorization } from "./authorization.ts";
 import { inspectWorkspaceCoverage } from "./cloudflare.ts";
 import { deploy } from "./deploy.ts";
+import { withReleaseLock } from "./lock.ts";
+import { currentOrigin, runIdSchema } from "./origin.ts";
 import { setOutput } from "./output.ts";
 import { shaSchema, releaseEnvironmentSchema } from "./plan.ts";
 import { productionSnapshot } from "./production.ts";
 import { rollback } from "./rollback.ts";
+import { reportStatus } from "./status.ts";
 
 async function main() {
   const { positionals, values } = parseArgs({
@@ -48,9 +51,9 @@ async function main() {
       // Inputs come from the release workflow's plan and build jobs.
       const plan: unknown = JSON.parse(process.env["RELEASE_PLAN"] ?? "null");
       const authorization = authorize(plan, {
-        id: githubIdSchema.parse(values["artifact-id"]),
+        id: runIdSchema.parse(values["artifact-id"]),
         digest: digestSchema.parse(values.digest),
-        attempt: githubIdSchema.parse(values["build-attempt"]),
+        attempt: runIdSchema.parse(values["build-attempt"]),
       });
       setOutput("authorization", JSON.stringify(authorization));
       return;
@@ -70,7 +73,7 @@ async function main() {
       const archive = resolve(path.parse(values.archive));
       const digest = digestSchema.parse(values.digest);
       const sha = shaSchema.parse(values.sha);
-      const attempt = githubIdSchema.parse(values["build-attempt"]);
+      const attempt = runIdSchema.parse(values["build-attempt"]);
       if (command === "verify-artifact") {
         await withVerifiedArtifact(archive, digest, sha, attempt, () =>
           console.log(`Verified ${digest} for ${sha}`),
@@ -78,8 +81,8 @@ async function main() {
         return;
       }
       const env = releaseEnvironmentSchema.parse(values.env);
-      const id = githubIdSchema.parse(values["artifact-id"]);
-      const release = githubIdSchema.parse(values.release);
+      const id = runIdSchema.parse(values["artifact-id"]);
+      const release = runIdSchema.parse(values.release);
       await withVerifiedArtifact(archive, digest, sha, attempt, (directory, webOnly) => {
         const authorization = readAuthorization(values.authorization, sha, release, {
           id,
@@ -88,12 +91,19 @@ async function main() {
         });
         if (webOnly && authorization.plan.units.includes("service"))
           throw new Error("A Web-only archive cannot deploy the Service");
-        return deploy(env, sha, release, directory, authorization, values.staged);
+        return withReleaseLock(env, release, (lock) =>
+          deploy(env, sha, release, directory, authorization, lock, values.staged),
+        );
       });
       return;
     }
-    case "rollback":
-      await rollback(releaseEnvironmentSchema.parse(values.env));
+    case "rollback": {
+      const env = releaseEnvironmentSchema.parse(values.env);
+      await withReleaseLock(env, currentOrigin().run, () => rollback(env));
+      return;
+    }
+    case "status":
+      await reportStatus();
       return;
     case "inspect-coverage":
       await inspectWorkspaceCoverage();
@@ -104,7 +114,7 @@ async function main() {
       return;
     default:
       throw new Error(
-        "usage: cli.ts <authorize|pack-artifact|verify-artifact|deploy|rollback|baseline|inspect-coverage>",
+        "usage: cli.ts <authorize|pack-artifact|verify-artifact|deploy|rollback|status|baseline|inspect-coverage>",
       );
   }
 }

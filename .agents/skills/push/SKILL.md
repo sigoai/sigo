@@ -27,7 +27,7 @@ Commands below assume `origin`; if `git remote -v` shows a different target remo
 - Execute only when the user explicitly asks to push, or has invoked `/implement-spec`, which authorizes the pushes of its integration branch ([Authorization](../../../docs/agents/implement-spec.md#authorization)); committing never triggers a push automatically.
 - Never run `git push --force`, `--force-with-lease`, `--mirror`, `--delete`, `+refspec`, or `--no-verify`. If requested to rewrite or delete remote history, stop, explain the impact, and ask for explicit confirmation.
 - Working tree must be clean (`git status --porcelain` empty; gitignored files do not count). Commit task changes via the `commit` skill first; stop and ask if unrelated WIP exists.
-- Do not run `pnpm check`, `pnpm check:affected`, or `pnpm check:full` as part of a push; CI is the gate, and `ci-ok` blocks a release.
+- Do not run `pnpm check`, `pnpm check:affected`, or `pnpm check:full` as part of a push; CI is the gate, and `ci-ok` blocks the release that follows the push.
 - Never push tags, other branches, or `--all` unless explicitly requested.
 
 ## Preconditions

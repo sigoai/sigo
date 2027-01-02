@@ -11,6 +11,8 @@ status: accepted (trunk promotion and release gating in force; job lists superse
 > - Desktop packaging (`.github/workflows/desktop-nsh-package.yml`) does not run Desktop E2E; it verifies the packaged bundle with `apps/desktop/scripts/verify-nsh-bundle.sh`.
 > - The renderer and GPU suites, `SIGO_RENDERER_NO_GPU`, and `SIGO_TERMINAL_VT_PREBUILT` are gone with the WASM terminal renderer.
 
+> Status 2027-01-02: [ADR-0138](./0138-a-mac-can-release-the-service.md) adds a release from a Mac that does not depend on `ci-ok`. Decisions 1 and 2 hold for the release that CI makes.
+
 Date: 2026-12-08. This changes when the jobs in `.github/workflows/ci.yml` run and how changes reach `main`. The release order and smoke checks in [ADR-0040](./0040-separate-api-and-relay-origins.md) stay as they are.
 
 ## Context
