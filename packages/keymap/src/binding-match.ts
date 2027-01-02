@@ -9,7 +9,11 @@ import {
   matchesShortcutTrigger,
   type ShortcutPress,
 } from "./binding-trigger.ts";
-import { isTerminalEditShortcut, isTerminalFontShortcut } from "./desktop-defaults.ts";
+import {
+  isTerminalEditShortcut,
+  isTerminalFontShortcut,
+  type ShortcutId,
+} from "./desktop-defaults.ts";
 import {
   desktopFontCharacter,
   macosMetaAltLetter,
@@ -17,7 +21,7 @@ import {
   periodShortcutCharacter,
   windowsTabCharacter,
 } from "./key-character.ts";
-import { matchWebShortcut } from "./web-shortcuts.ts";
+import { matchWebShortcut, webShortcutChord } from "./web-shortcuts.ts";
 
 function windowsTabDigit(binding: Binding, environment: ShortcutBindingEnvironment) {
   if (
@@ -135,23 +139,34 @@ export function possibleImportedDefaultOverlap(
   return windowsTabCharacter(trigger.key, mapped) === digit;
 }
 
+/** The Web table names one action for a key. Another action with the same key has it too, as the two finds on a Mac. */
+function hasWebKeyOf(
+  matched: ShortcutId | undefined,
+  action: ShortcutId,
+  apple: boolean,
+  browser: ShortcutBindingEnvironment["browser"],
+): boolean {
+  if (!matched || matched === action) return matched === action;
+  const chord = webShortcutChord(action, apple, browser);
+  return Boolean(chord) && chord === webShortcutChord(matched, apple, browser);
+}
+
 export function matchesBinding(
   binding: Binding,
   environment: ShortcutBindingEnvironment,
   press: ShortcutPress,
 ): boolean {
+  const { apple = environment.platform === "macos" } = environment;
   if (
     environment.host === "web" &&
     binding.origin === "default" &&
     !isTerminalEditShortcut(binding.action)
   )
-    return (
-      matchWebShortcut(
-        press,
-        environment.apple ?? environment.platform === "macos",
-        environment.layout?.get(press.code),
-        environment.browser,
-      ) === binding.action
+    return hasWebKeyOf(
+      matchWebShortcut(press, apple, environment.layout?.get(press.code), environment.browser),
+      binding.action,
+      apple,
+      environment.browser,
     );
   const desktopDefault = environment.host === "desktop" && binding.origin === "default";
   const { trigger } = binding;

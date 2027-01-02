@@ -104,6 +104,19 @@ const activeTask = () =>
     ?.closest<HTMLElement>("[data-task-id]")?.dataset["taskId"];
 const marks = () => [...document.querySelectorAll("mark")].map(({ textContent }) => textContent);
 
+it("opens with Command+F on a Mac, where a terminal finds with the same key", async () => {
+  const agent = vi
+    .spyOn(navigator, "userAgent", "get")
+    .mockReturnValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/140.0.0.0");
+  try {
+    const { user } = await open();
+    await user.keyboard("{Meta>}f{/Meta}");
+    expect(field()).toHaveFocus();
+  } finally {
+    agent.mockRestore();
+  }
+});
+
 it("finds, moves, opens and closes with the keyboard alone, and folds the groups again", async () => {
   const { user, onOpenTask } = await open();
   const before = rows();
