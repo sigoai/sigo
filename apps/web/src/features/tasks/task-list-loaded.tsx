@@ -1,6 +1,7 @@
 import {
   ALL_TASKS_VIEW,
   assigneeAccountId,
+  hasActiveTaskFilters,
   type TaskBoardPosition,
   type TaskListFilters,
   type TaskRow,
@@ -21,7 +22,7 @@ import { TaskListEmptyState, WorkspaceTaskListEmptyView } from "./task-list-firs
 import { TaskListKanban } from "./task-list-kanban.tsx";
 import { taskListRowActions } from "./task-list-row-actions.ts";
 import { useTaskListRowState } from "./task-list-row-state.ts";
-import { hasActiveTaskFilters, TaskListToolbar } from "./task-list-toolbar.tsx";
+import { TaskListToolbar } from "./task-list-toolbar.tsx";
 import type { TaskListViewProps } from "./task-list-view.tsx";
 import { TaskListVirtualRows } from "./task-list-virtual-rows.tsx";
 import { taskManualOrderActions } from "./task-manual-order.ts";

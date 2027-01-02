@@ -10502,6 +10502,34 @@
       "status": "implemented"
     },
     {
+      "board": "DeskTaskList",
+      "state": {
+        "state": "filter-sub-tasks",
+        "platform": "desktop",
+        "width": "wide|narrow"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "state": "filter-sub-tasks",
+        "platform": "web",
+        "width": "wide|narrow"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-sub-task-views.spec.ts#Sub-task display on the Web",
+      "status": "partial"
+    },
+    {
       "board": "DeskNewTask",
       "state": {
         "state": "blank|filled",

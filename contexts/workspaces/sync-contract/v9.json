@@ -2344,6 +2344,10 @@
                   ],
                   "type": "string"
                 },
+                "hasSubTasks": {
+                  "const": true,
+                  "type": "boolean"
+                },
                 "labels": {
                   "properties": {
                     "all": {
@@ -11624,6 +11628,10 @@
                     ],
                     "type": "string"
                   },
+                  "hasSubTasks": {
+                    "const": true,
+                    "type": "boolean"
+                  },
                   "labels": {
                     "properties": {
                       "all": {
@@ -12035,6 +12043,10 @@
                       "no_due_date"
                     ],
                     "type": "string"
+                  },
+                  "hasSubTasks": {
+                    "const": true,
+                    "type": "boolean"
                   },
                   "labels": {
                     "properties": {

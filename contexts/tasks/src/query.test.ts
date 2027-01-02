@@ -788,6 +788,7 @@ describe("Task local query engine", () => {
       filters: {
         assignees: ["me"],
         priorities: ["urgent", "high", "medium", "low"] as const,
+        hasSubTasks: true as const,
       },
       search: "webhook",
       now,

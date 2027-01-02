@@ -11,27 +11,38 @@ import {
 import type { WorkspaceMember, WorkspaceProject } from "@sigo/workspaces/contract";
 
 import { DropdownMenuItem } from "../../ui/index.ts";
-import type { FilterChoice } from "./task-filter-button.tsx";
+import type { FilterChoice } from "./task-filter-choice.tsx";
 import { TaskPriorityIcon } from "./task-glyphs.tsx";
+import type { TaskLabelFilterOptions } from "./task-label-filter.tsx";
 import { DUE_DATE_OPTIONS, toggleInArray } from "./task-list-filters.ts";
 import { TaskProjectOptions } from "./task-project-picker.tsx";
+import type { TaskStatusFilterOptions } from "./task-status-filter.tsx";
 
 function matches(a: TaskAssignee | "me", b: TaskAssignee | "me") {
   return a === "me" || b === "me" ? a === b : sameAssignee(a, b);
 }
 
-/** The filters picked from a plain menu: Assignee, Priority, Due date and Project. */
+/** Every filter of the Task list, in the order of the Filter menu and of the chips. */
 export function taskFilterChoices({
   filters,
   onFiltersChange,
   members,
   projects,
+  assigneePicker,
+  statusFilter,
+  labelFilter,
 }: {
   readonly filters: TaskListFilters;
   readonly onFiltersChange: (filters: TaskListFilters) => void;
   readonly members: readonly WorkspaceMember[];
   /** Absent in the list of one Project, which cannot be filtered by Project. */
   readonly projects: readonly WorkspaceProject[] | undefined;
+  readonly assigneePicker: {
+    readonly open: boolean;
+    readonly onOpenChange: (open: boolean) => void;
+  };
+  readonly statusFilter: TaskStatusFilterOptions;
+  readonly labelFilter: TaskLabelFilterOptions;
 }): readonly FilterChoice[] {
   const assigneeNames = (filters.assignees ?? []).map((id) =>
     id === null
@@ -60,6 +71,7 @@ export function taskFilterChoices({
 
   const choices: FilterChoice[] = [
     {
+      kind: "assignee",
       name: "Assignee",
       summary: assigneeNames.join(", "),
       clear: () => onFiltersChange({ ...filters, assignees: undefined }),
@@ -68,8 +80,11 @@ export function taskFilterChoices({
         selected: selectedAssignees,
         onToggle: toggleAssignee,
       },
+      ...assigneePicker,
     },
+    { kind: "status", name: "Status", ...statusFilter },
     {
+      kind: "menu",
       name: "Priority",
       summary: priorityNames.join(", "),
       clear: () => onFiltersChange({ ...filters, priorities: undefined }),
@@ -98,6 +113,7 @@ export function taskFilterChoices({
       ),
     },
     {
+      kind: "menu",
       name: "Due date",
       summary: activeDueOption?.label,
       clear: () => onFiltersChange({ ...filters, dueDate: undefined }),
@@ -126,6 +142,7 @@ export function taskFilterChoices({
   ];
   if (projects && (projects.length > 0 || projectFilterId !== undefined)) {
     choices.push({
+      kind: "menu",
       name: "Project",
       summary: projectName,
       clear: () => onFiltersChange({ ...filters, projectIds: undefined }),
@@ -140,5 +157,14 @@ export function taskFilterChoices({
       ),
     });
   }
+  choices.push(
+    { kind: "labels", name: "Labels", ...labelFilter },
+    {
+      kind: "toggle",
+      name: "Has sub-tasks",
+      on: filters.hasSubTasks ?? false,
+      onChange: (on) => onFiltersChange({ ...filters, hasSubTasks: on || undefined }),
+    },
+  );
   return choices;
 }
