@@ -1,9 +1,12 @@
 import { AccountSessionExpired } from "@sigo/accounts/client";
 import { useEndAccountSession } from "@sigo/accounts/headless";
+import { signOutDeletes } from "@sigo/bots/contract";
 import { endTrustOnComputers } from "@sigo/environment/client";
 import { createContext, useContext } from "react";
 import { z } from "zod";
 
+import { confirm } from "../../ui/index.ts";
+import { countKeptMessages } from "../bots/bot-outgoing-storage.ts";
 import type { DesktopHost } from "../desktop-host/desktop-host.ts";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { deviceKeyEnvironments } from "../environment/device-key.ts";
@@ -98,6 +101,21 @@ export async function finishSignOut(service: URL): Promise<readonly string[]> {
   return navigator.locks ? navigator.locks.request(key, finish) : finish();
 }
 
+/**
+ * Whether Desktop goes on to sign out. It asks first when messages to a Bot would be lost, as the native window does in
+ * its menu. The browser asks in `SignOutGate`.
+ */
+export async function confirmDesktopSignOut(service: URL | undefined): Promise<boolean> {
+  const deletes = service && signOutDeletes(countKeptMessages(service.origin), "this Mac");
+  if (!deletes) return true;
+  return confirm({
+    title: "Sign out?",
+    description: deletes,
+    confirmText: "Sign out",
+    confirmProps: { variant: "destructive" },
+  });
+}
+
 type AfterSignOut = (unreached: readonly string[]) => void | Promise<void>;
 export const SignOutContext = createContext<((service: URL, after: AfterSignOut) => void) | null>(
   null,
@@ -119,5 +137,9 @@ export function useSignOut(service: URL | undefined, after: AfterSignOut) {
   if (start && service && !desktopHost) {
     return { ...mutation, mutate: () => start(service, after) };
   }
-  return mutation;
+  if (!desktopHost) return mutation;
+  const askFirst: typeof mutation.mutate = async (...given) => {
+    if (await confirmDesktopSignOut(service)) mutation.mutate(...given);
+  };
+  return { ...mutation, mutate: askFirst };
 }
