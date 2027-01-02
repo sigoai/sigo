@@ -347,6 +347,16 @@
   margin-top: 0.25rem;
 }
 
+/* The summary of a result is read like the description, and its headings stay those of a comment. */
+.sigo-result-text .sigo-comment-text.sigo-collab-editor .sigo-rich-text {
+  font-size: var(--text-body-xl);
+  line-height: var(--text-body-xl--line-height);
+}
+
+.sigo-result-text .sigo-comment-text.sigo-collab-editor .sigo-rich-text > *:nth-child(n + 2) {
+  margin-top: 0.75rem;
+}
+
 /* A checklist that a result answered (TaskChecklist board, decision 0273). The verdict takes the place of the checkbox,
    and the checkbox, which is the tick of a person, stands at the end of the row: always on what is not met or not
    verified, and under the pointer or with the keyboard on the rest. */
