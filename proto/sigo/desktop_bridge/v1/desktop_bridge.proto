@@ -34,6 +34,8 @@ message WebToNative {
     ReportUnsyncedChanges report_unsynced_changes = 22;
     RequestDesktopUpdate request_desktop_update = 23;
     ReportKeptMessages report_kept_messages = 24;
+    SearchEverywhereIntent search_everywhere = 25;
+    ReportFindInView report_find_in_view = 26;
   }
 }
 
@@ -64,6 +66,7 @@ message NativeToWeb {
     ConnectorSignInReturned connector_sign_in_returned = 19;
     SyncDesktopUpdate sync_desktop_update = 20;
     SendKeptMessages send_kept_messages = 21;
+    FindInView find_in_view = 22;
   }
 }
 
@@ -257,6 +260,19 @@ message ReportRightPanel {
 // Asks the page of `tab_id` to show its right panel, or to hide it.
 message ToggleRightPanel {
   string tab_id = 1;
+}
+
+// Asks the page in front to open `Find in view`, or to go back to its field (decision 0281).
+message FindInView {}
+
+// Whether the page in front has a Task list, which `FindInView` can look in. The page owns it: no route tells.
+message ReportFindInView {
+  bool available = 1;
+}
+
+// Opens the native Command palette on every Computer and Workspace with `query` already typed.
+message SearchEverywhereIntent {
+  string query = 1;
 }
 
 // The system browser came back from the sign-in to a connector that this page started (ADR-0110).

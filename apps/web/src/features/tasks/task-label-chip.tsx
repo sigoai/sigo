@@ -1,6 +1,7 @@
-import type { TaskLabelColor, TaskLabelRow } from "@sigo/tasks/contract";
+import type { TaskLabelColor, TaskLabelRow, TextRange } from "@sigo/tasks/contract";
 
 import { cn } from "../../ui/index.ts";
+import { FoundText } from "./task-find-mark.tsx";
 
 export function TaskLabelDot({
   color,
@@ -31,6 +32,7 @@ export const TASK_LABEL_PLAIN_CLASS =
 
 export function TaskLabelChip({
   label,
+  ranges,
   narrow = false,
   plain = false,
   open,
@@ -39,6 +41,8 @@ export function TaskLabelChip({
   className: placeClass,
 }: {
   readonly label: TaskLabelRow;
+  /** What `Find in view` matched in its name. */
+  readonly ranges?: readonly TextRange[] | undefined;
   readonly narrow?: boolean;
   readonly plain?: boolean;
   readonly showTooltip?: boolean;
@@ -55,7 +59,9 @@ export function TaskLabelChip({
   const content = (
     <>
       <TaskLabelDot color={label.color} archived={archived} />
-      <span className="truncate">{label.name}</span>
+      <span className="truncate">
+        <FoundText text={label.name} ranges={ranges} />
+      </span>
     </>
   );
   if (!onClick)

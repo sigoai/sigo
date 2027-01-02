@@ -45,8 +45,8 @@ function OpenTaskList(props: TaskListViewProps) {
   const { viewLink } = useWorkspaceTasksSession();
   const list = props.fixedProjectId ? undefined : viewLink;
   useTaskListHistory(list?.position, view.open.id);
-  const onOpenTask = (task: TaskRow) => {
-    list?.remember(view.open.id);
+  const onOpenTask = (task: TaskRow, result?: string) => {
+    list?.remember(view.open.id, list.findText, result);
     props.onOpenTask(task);
   };
   // Whoever goes to `Updates` and back does not measure the font again.

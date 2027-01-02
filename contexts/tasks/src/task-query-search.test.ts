@@ -5,6 +5,7 @@ import { expect, it } from "vitest";
 import {
   buildTaskLabelIndex,
   DEFAULT_TASK_STATUSES,
+  prepareTaskSearch,
   queryTasks,
   type QueryTasksOptions,
   type TaskRow,
@@ -210,4 +211,24 @@ it("searches 10,000 Tasks with long descriptions in <= 50ms", () => {
   // 1,000 titles, every title, 3,334 Tasks with the label whose description has the other word, or nothing.
   expect([...found].toSorted((a, b) => a - b)).toEqual([0, 1_000, 3_334, 10_000]);
   expect([...best].filter(([, ms]) => ms > 50)).toEqual([]);
+});
+
+it("searches 10,000 prepared Tasks in <= 50ms when each description has to be folded", () => {
+  const description = `\u2460 ${"Investigate checkout latency and the retries in production. ".repeat(25)}`;
+  let best = Infinity;
+  for (let run = 0; run < 5; run += 1) {
+    const many = Array.from({ length: 10_000 }, (_, index) =>
+      task(String(index), { title: "Regular work item", descriptionMarkdown: description }),
+    );
+    for (const each of many) prepareTaskSearch(each);
+    const start = process.cpuUsage();
+    const { descriptionCount } = queryTasks({
+      tasks: many,
+      search: { text: "latency 1", labels, includeDescriptions: false },
+    });
+    const { user, system } = process.cpuUsage(start);
+    best = Math.min(best, (user + system) / 1000);
+    expect(descriptionCount).toBe(10_000);
+  }
+  expect(best).toBeLessThanOrEqual(50);
 });

@@ -1,7 +1,7 @@
 //! Decodes what a page finds for the native Command palette.
 
 use sigo_protocol::desktop_bridge::v1::{PaletteSearchItemKind, PaletteSearchResponse};
-use sigo_types::palette::{PaletteWebResultItem, PaletteWebResultLabel};
+use sigo_types::palette::{PaletteWebResultItem, PaletteWebResultKind, PaletteWebResultLabel};
 
 use crate::bridge::{decode_id, optional_id};
 use crate::error::BridgeDecodeError;
@@ -25,10 +25,10 @@ pub(crate) fn decode_palette_results(
     let mut items = Vec::with_capacity(resp.items.len());
     for item in resp.items {
         let kind = match PaletteSearchItemKind::try_from(item.kind) {
-            Ok(PaletteSearchItemKind::Task) => "task",
-            Ok(PaletteSearchItemKind::Document) => "document",
-            Ok(PaletteSearchItemKind::Explainer) => "explainer",
-            Ok(PaletteSearchItemKind::Project) => "project",
+            Ok(PaletteSearchItemKind::Task) => PaletteWebResultKind::Task,
+            Ok(PaletteSearchItemKind::Document) => PaletteWebResultKind::Document,
+            Ok(PaletteSearchItemKind::Explainer) => PaletteWebResultKind::Explainer,
+            Ok(PaletteSearchItemKind::Project) => PaletteWebResultKind::Project,
             _ => {
                 return Err(BridgeDecodeError::InvalidFrame(
                     "PaletteSearchResultItem has invalid or unspecified kind.".into(),
@@ -51,7 +51,7 @@ pub(crate) fn decode_palette_results(
             ));
         }
         items.push(PaletteWebResultItem {
-            kind: kind.to_owned(),
+            kind,
             id: decode_id(&item.id)?,
             title: item.title,
             subtitle: item.subtitle,

@@ -18,6 +18,18 @@ import {
 import { useWaitingTasks } from "./task-waiting.tsx";
 import type { useTaskListLabelFilter } from "./use-task-list-label-filter.ts";
 
+/** The filters of the View, in the one Project that the page belongs to. */
+export function useListFilters(
+  filters: TaskListFilters,
+  fixedProjectId: string | undefined,
+): TaskListFilters {
+  // The filtered collection reads filter identity to retain its projection on row focus.
+  return useMemo(
+    () => (fixedProjectId === undefined ? filters : { ...filters, projectIds: [fixedProjectId] }),
+    [filters, fixedProjectId],
+  );
+}
+
 export function useTaskListQuery(
   session: WorkspaceSyncSession,
   {

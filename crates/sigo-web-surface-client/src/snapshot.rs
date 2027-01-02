@@ -24,6 +24,10 @@ pub enum Presentation {
 
 /// Acyclic, secret-free Web surface snapshot exposed from Rust to NSH TSX signals.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each says one independent thing about the surface"
+)]
 pub struct Snapshot {
     pub host_generation: u64,
     pub navigation_epoch: u64,
@@ -38,6 +42,8 @@ pub struct Snapshot {
     pub open_tabs: Vec<Tab>,
     /// The panel of the page in front; `None` when no page is.
     pub right_panel: BridgeRightPanel,
+    /// The page in front has a Task list for `Find in view`.
+    pub find_in_view: bool,
     pub peek_tab_id: Option<TabId>,
     pub peek_route: String,
     pub peek_title: String,
@@ -84,6 +90,7 @@ impl Default for Snapshot {
             mounted_tabs: 0,
             open_tabs: Vec::new(),
             right_panel: BridgeRightPanel::None,
+            find_in_view: false,
             peek_tab_id: None,
             peek_route: String::new(),
             peek_title: String::new(),

@@ -3,7 +3,7 @@ import {
   classifyTaskDueDate,
   shouldShowDueDateInRow,
   TASK_PRIORITY_LABELS,
-  type SubTaskProgress,
+  type TaskMatch,
   type TaskPriority,
   type TaskRow,
   type TaskStatusRow,
@@ -11,12 +11,13 @@ import {
 } from "@sigo/tasks/contract";
 import type { WorkspaceMember, WorkspaceProject } from "@sigo/workspaces/contract";
 import { Calendar as CalendarIcon, ChevronRight } from "lucide-react";
-import type { KeyboardEventHandler, ReactNode } from "react";
+import type { KeyboardEventHandler, ReactNode, RefCallback } from "react";
 
 import { cn } from "../../ui/index.ts";
 import { SubTaskProgressChip } from "./sub-task-progress-chip.tsx";
 import { assigneeName } from "./task-detail-helpers.ts";
 import { TaskDueBadge } from "./task-due-badge.tsx";
+import { FIND_RESULT_ID } from "./task-find-field.tsx";
 import {
   formatShortDueDate,
   TaskAssigneeAvatar,
@@ -27,8 +28,7 @@ import { TaskLabelControls, type WorkspaceTaskLabels } from "./task-label-contro
 import { LIST_ROW_ROOM } from "./task-list-items.ts";
 import { TaskListRowMenu } from "./task-list-row-menu.tsx";
 import type { ActiveRowPickerKind } from "./task-list-row-state.ts";
-import { TaskNewsTime, TaskRowEnd, TaskRowTitle, type TaskRowNews } from "./task-news.tsx";
-import { TaskParentTitle } from "./task-parent-title.tsx";
+import { TaskNewsTime, TaskRowEnd, type TaskRowNews } from "./task-news.tsx";
 import {
   TaskDueDatePicker,
   TaskAssigneePicker,
@@ -37,11 +37,12 @@ import {
 } from "./task-pickers.tsx";
 import { TaskProjectChip } from "./task-project-picker.tsx";
 import { TaskRowNumber } from "./task-row-number.tsx";
+import { TaskRowText, type TaskRowHierarchy } from "./task-row-text.tsx";
 import { TaskSelectionCheckbox } from "./task-selection-checkbox.tsx";
 import { TaskWaitingMark, waitingLabel } from "./task-waiting.tsx";
 import { TaskWorkSummary } from "./task-work-summary.tsx";
 import { formatTaskNumber } from "./use-task-detail-layout.ts";
-import type { TaskSelectionToggle } from "./use-task-list-selection.ts";
+import { selectsRange, type TaskSelectionToggle } from "./use-task-list-selection.ts";
 
 // The button is larger than its glyph and reaches into the gaps beside it, so it moves nothing apart.
 const GLYPH_BUTTON =
@@ -53,13 +54,7 @@ export interface TaskListRowProps {
   readonly href?: string | undefined;
   /** See `widestTaskNumber`. */
   readonly widestNumber: string;
-  readonly hierarchy?: {
-    readonly depth: number;
-    readonly parent?: Pick<TaskRow, "title" | "identifier"> | undefined;
-    readonly expanded?: boolean | undefined;
-    readonly onToggle: () => void;
-    readonly progress: SubTaskProgress | undefined;
-  };
+  readonly hierarchy?: TaskRowHierarchy;
   readonly status: TaskStatusRow | undefined;
   /** The Tasks that hold this one now. */
   readonly waitingOn?: readonly TaskRow[] | undefined;
@@ -95,6 +90,10 @@ export interface TaskListRowProps {
   readonly movePreview?: boolean | undefined;
   readonly onMoveKeyDown?: KeyboardEventHandler<HTMLAnchorElement> | undefined;
   readonly onMoveBlur?: (() => void) | undefined;
+  /** Where `Find in view` matches the Task. */
+  readonly match?: TaskMatch | null | undefined;
+  /** Hears when this row is the active result and drawn. */
+  readonly resultRef?: RefCallback<HTMLElement> | undefined;
   /** Ends the row with the time of the last change. */
   readonly showLastChange?: boolean | undefined;
   readonly now: number;
@@ -137,9 +136,12 @@ export function TaskListRow({
   movePreview,
   onMoveKeyDown,
   onMoveBlur,
+  match,
+  resultRef,
   showLastChange = false,
   now,
 }: TaskListRowProps) {
+  const isResult = Boolean(match) && selected && !movePreview;
   const isPendingNumber = task.number === null;
   const displayIdentifier = formatTaskNumber(task, workspaceKey);
   const identifierAria = isPendingNumber ? "Number pending" : displayIdentifier;
@@ -167,16 +169,7 @@ export function TaskListRow({
       data-selected={selected ? "true" : undefined}
       data-bulk-selected={selection?.checked === true ? "true" : undefined}
       onClickCapture={(event) => {
-        if (
-          !selection ||
-          !event.shiftKey ||
-          !(event.target instanceof Element) ||
-          !event.currentTarget.contains(event.target) ||
-          event.target.closest("button, [role=button], [role=checkbox]")
-        )
-          return;
-        event.preventDefault();
-        event.stopPropagation();
+        if (!selection || !selectsRange(event)) return;
         onSelectRow();
         selection.toggle(true);
       }}
@@ -184,7 +177,8 @@ export function TaskListRow({
         indent ? { paddingInlineStart: `calc(var(--spacing) * ${String(7 + indent)})` } : undefined
       }
       className={cn(
-        "group relative flex h-9 items-center gap-2.5 rounded-row pr-3 pl-7 text-fg",
+        "group relative flex items-center gap-2.5 rounded-row pr-3 pl-7 text-fg",
+        match?.description ? "h-13.5" : "h-9",
         movePreview
           ? "bg-surface-popover"
           : selected || selection?.checked === true
@@ -243,7 +237,12 @@ export function TaskListRow({
       )}
 
       {/* Identifier (or muted pending placeholder `PAY-...`) */}
-      <TaskRowNumber widest={widestNumber} label={identifierAria} pending={isPendingNumber}>
+      <TaskRowNumber
+        widest={widestNumber}
+        label={identifierAria}
+        pending={isPendingNumber}
+        ranges={match?.identifier}
+      >
         {displayIdentifier}
       </TaskRowNumber>
 
@@ -276,6 +275,8 @@ export function TaskListRow({
 
       {/* Title (main click/keyboard target to open Task detail) */}
       <a
+        id={isResult ? FIND_RESULT_ID : undefined}
+        ref={isResult ? resultRef : undefined}
         data-task-move-focus={moveFocusId}
         aria-description={onMoveKeyDown ? "Press Space to move." : undefined}
         onKeyDown={onMoveKeyDown}
@@ -289,21 +290,26 @@ export function TaskListRow({
           onSelectRow();
           onOpenTask();
         }}
-        className="flex min-h-6 min-w-6 flex-1 items-center gap-1.5 overflow-hidden text-body-lg text-fg no-underline outline-none focus-visible:underline"
+        className="flex min-h-6 min-w-6 flex-1 flex-col justify-center overflow-hidden text-body-lg text-fg no-underline outline-none focus-visible:underline"
       >
-        {parent && (
-          <>
-            <TaskParentTitle
-              parent={parent}
-              className="max-w-[45%] min-w-7 shrink-[100000] text-body"
-            />
-            <ChevronRight aria-hidden="true" className="size-3 flex-none text-fg-subtle" />{" "}
-          </>
-        )}
-        <TaskRowTitle title={task.title} hasNews={hasNews} needsReview={needsReview} news={news} />
+        <TaskRowText
+          title={task.title}
+          parent={parent}
+          match={match}
+          hasNews={hasNews}
+          needsReview={needsReview}
+          news={news}
+        />
       </a>
 
-      {task.work && <TaskWorkSummary work={task.work} now={now} />}
+      {task.work && (
+        <TaskWorkSummary
+          work={task.work}
+          now={now}
+          // A label that matched needs the room.
+          className={match?.labels.length ? LIST_ROW_ROOM.labels : undefined}
+        />
+      )}
       {!news && <TaskWaitingMark blockers={waitingOn} />}
       <SubTaskProgressChip
         progress={news ? undefined : hierarchy?.progress}
@@ -367,6 +373,7 @@ export function TaskListRow({
           labels={labels}
           mode="row"
           excludedLabelId={excludedLabelId}
+          matches={match?.labels}
           canMutate={canMutate}
           open={activePicker === "labels"}
           onOpenChange={(open) => onActivePickerChange(open ? "labels" : null)}

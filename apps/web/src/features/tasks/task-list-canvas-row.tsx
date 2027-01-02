@@ -5,6 +5,7 @@ import {
   type ManualOrderEdge,
   type SubTaskProgress,
   type TaskBoardMovePlan,
+  type TaskMatch,
   type TaskOrdering,
   type TaskPriority,
   type TaskRow,
@@ -58,6 +59,8 @@ export interface TaskListRowView {
     readonly isProjectList: boolean;
     readonly updates: ReadonlyMap<string, SubjectUpdate>;
     readonly resolveActive: (selected: string | null) => ActiveTaskRow | null;
+    /** Set while `Find in view` has a text. */
+    readonly matchOf?: ((task: TaskRow) => TaskMatch | null) | undefined;
   };
   readonly actions: {
     readonly toggleClosedGroup: (statusId: string) => void;
@@ -161,6 +164,8 @@ export function TaskListItemRow({
           : display.projectsById.get(task.projectId)
       }
       selected={active}
+      match={display.matchOf?.(task)}
+      resultRef={rowState.resultRef}
       excludedLabelId={item.section?.label?.id}
       selection={
         selection.enabled

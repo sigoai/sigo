@@ -160,7 +160,7 @@ describe("终端焦点键与浏览器保留键", () => {
     expect(matchWebShortcut(pc, false)).toBe("terminal-search");
     expect(isWebHostKey(mac, true)).toBe(false);
     expect(isWebHostKey(pc, false)).toBe(false);
-    expect(matchWebShortcut({ ...pc, key: "f", shiftKey: false }, false)).toBeUndefined();
+    expect(matchWebShortcut({ ...pc, key: "f", shiftKey: false }, false)).toBe("find-in-view");
     expect(matchWebShortcut({ ...pc, altKey: true }, false)).toBeUndefined();
   });
 });

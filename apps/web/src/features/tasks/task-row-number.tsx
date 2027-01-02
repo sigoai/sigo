@@ -1,6 +1,7 @@
-import type { TaskRow } from "@sigo/tasks/contract";
+import type { TaskRow, TextRange } from "@sigo/tasks/contract";
 
 import { cn } from "../../ui/index.ts";
+import { FoundText } from "./task-find-mark.tsx";
 
 /** Text as wide as the longest number of these Tasks. Digits have one width, so only how many there are counts. */
 export function widestTaskNumber(workspaceKey: string, tasks: Iterable<TaskRow>): string {
@@ -23,11 +24,14 @@ export function TaskRowNumber({
   widest,
   label,
   pending = false,
+  ranges,
   children,
 }: {
   readonly widest: string;
   readonly label?: string | undefined;
   readonly pending?: boolean;
+  /** What `Find in view` matched in it. */
+  readonly ranges?: readonly TextRange[] | undefined;
   readonly children?: string | undefined;
 }) {
   return (
@@ -42,7 +46,7 @@ export function TaskRowNumber({
         pending ? "text-fg-disabled" : "text-fg-muted",
       )}
     >
-      {children}
+      {children !== undefined && <FoundText text={children} ranges={ranges} />}
     </span>
   );
 }

@@ -93,6 +93,30 @@ function identifierOf(task: MatchableTask): string {
   return task.identifier ?? (task.number === null ? "" : String(task.number));
 }
 
+/** The Task whose number is the whole text, as `45` or `PAY-45`. */
+export function findTaskByNumber<T extends MatchableTask>(
+  text: string,
+  groups: readonly { readonly tasks: readonly T[] }[],
+): T | undefined {
+  const number = foldText(text).trim();
+  if (number === "") return undefined;
+  for (const { tasks } of groups) {
+    const found = tasks.find(
+      (task) => number === String(task.number) || number === foldText(identifierOf(task)),
+    );
+    if (found) return found;
+  }
+  return undefined;
+}
+
+/** Does ahead of a query what the first one does once for each row, so that the query only searches. */
+export function prepareTaskSearch(task: MatchableTask): void {
+  const folded = foldedTask(task);
+  const source = task.descriptionMarkdown;
+  if (source && !(folded.hasPlainDescription ??= isPlainText(source)))
+    folded.description ??= foldText(source);
+}
+
 /** The words that are not in the first circle: the number, the title and `foldedLabelNames`. */
 export function wordsMissingFromTask(
   query: TaskQuery,

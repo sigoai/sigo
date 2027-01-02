@@ -572,6 +572,7 @@ pub async fn run_view(
                     view: None,
                     label: None,
                     status: None,
+                    find: None,
                 })
             },
             output,

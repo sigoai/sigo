@@ -7,6 +7,7 @@ import type { WorkspaceProject } from "@sigo/workspaces/contract";
 import { useMemo } from "react";
 
 import type { TaskBoardColumn } from "./task-board-projection.ts";
+import { foundListItems } from "./task-find-projection.ts";
 import type { TaskGrouping, TaskLabelSection } from "./task-label-grouping.ts";
 import {
   flattenGroups,
@@ -17,6 +18,7 @@ import {
   type VirtualListItem,
 } from "./task-list-items.ts";
 import type { ActiveTaskRow } from "./task-list-row-state.ts";
+import type { FoundTasks } from "./use-task-find-query.ts";
 
 export interface TaskListRowOrder {
   readonly visibleTaskIds: readonly string[];
@@ -62,6 +64,17 @@ export function rowsInOrder(
   return { getRowOrder, resolveActive };
 }
 
+/** The rows of what was found. The Task whose number is the text comes first for the keyboard. */
+function foundRows(...[found, view, ordering]: Parameters<typeof foundListItems>) {
+  const flatItems = foundListItems(found, view, ordering);
+  return {
+    flatItems,
+    firstTask:
+      flatItems.find((item) => item.kind === "task" && item.task.id === found.exact?.id) ??
+      flatItems.find((item) => item.kind === "task"),
+  };
+}
+
 export function useTaskListRows({
   groups,
   grouping,
@@ -74,6 +87,7 @@ export function useTaskListRows({
   expandedClosed,
   projectsById,
   members,
+  found,
 }: {
   readonly groups: Parameters<typeof flattenGroups>[0];
   readonly grouping: TaskGrouping;
@@ -86,6 +100,8 @@ export function useTaskListRows({
   readonly expandedClosed: ReadonlySet<string>;
   readonly projectsById: ReadonlyMap<string, WorkspaceProject>;
   readonly members: readonly { readonly accountId: string; readonly name: string }[];
+  /** What `Find in view` shows in place of the View. */
+  readonly found: FoundTasks | undefined;
 }) {
   // TanStack Virtual needs stable row data across focus updates to reuse its measurements.
   const { flatItems, firstTask } = useMemo(() => {
@@ -110,13 +126,32 @@ export function useTaskListRows({
     projectsById,
   ]);
 
-  const { getRowOrder, resolveActive } = rowsInOrder(flatItems, firstTask);
+  const shown = found
+    ? foundRows(
+        found,
+        labelSections
+          ? { kind: "sections", sections: labelSections }
+          : grouping === "project" && !isProjectList
+            ? {
+                kind: "projects",
+                projects: projectsById,
+                closedApart: hasFilters,
+                viewItems: flatItems,
+              }
+            : columns && (grouping === "priority" || grouping === "assignee")
+              ? { kind: "columns", columns, subTasks: presentation.subTasks }
+              : { kind: "statuses" },
+        ordering,
+      )
+    : { flatItems, firstTask };
+
+  const { getRowOrder, resolveActive } = rowsInOrder(shown.flatItems, shown.firstTask);
   const memberNameById = new Map<string, string>();
   for (const member of members) {
     memberNameById.set(member.accountId, member.name);
   }
 
-  return { flatItems, getRowOrder, resolveActive, memberNameById };
+  return { flatItems: shown.flatItems, getRowOrder, resolveActive, memberNameById };
 }
 
 export type TaskListFiltersForHook = TaskListFilters;

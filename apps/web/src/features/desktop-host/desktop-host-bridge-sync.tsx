@@ -3,11 +3,13 @@ import { useEffect } from "react";
 import { pageRouteOr } from "../account/page-location.ts";
 import { useExplainerAccess } from "../explainers/explainer-availability.ts";
 import { useExplainerReplica } from "../explainers/use-explainer-replica.ts";
+import { executeShortcut } from "../keyboard/shortcut-registry.ts";
 import { applyAppearance, saveAppearance, startAppearance } from "../settings/appearance.ts";
 import { useActiveWorkspaceTasksBridge, useTaskPaletteSource } from "../tasks/index.ts";
 import { useWorkspacePaletteSource } from "../workspaces/workspace-palette-items.ts";
 import { useDesktopHost } from "./use-desktop-host.ts";
 import { useDesktopPaletteAnswers } from "./use-desktop-palette-answers.ts";
+import { useReportedFindInView } from "./use-reported-find-in-view.ts";
 import { useReturnedConnectorSignIn } from "./use-returned-connector-sign-in.ts";
 
 interface SigoWindowCaretHelper {
@@ -27,6 +29,7 @@ interface SigoWindowCaretHelper {
 export function DesktopHostBridgeSync() {
   const desktopHost = useDesktopHost();
   useReturnedConnectorSignIn(desktopHost);
+  useReportedFindInView(desktopHost);
   const explainerAccess = useExplainerAccess();
   const explainerReplica = useExplainerReplica(explainerAccess);
   // Open Workspace Tasks, Projects and Documents from the local replica; empty when no Workspace is loaded.
@@ -108,6 +111,8 @@ export function DesktopHostBridgeSync() {
       editable?.focus({ preventScroll: true });
     });
 
+    const offFindInView = desktopHost.onFindInView(() => void executeShortcut("find-in-view"));
+
     desktopHost.notifyWebSurfaceReady(pageRouteOr("/"), 1);
 
     return () => {
@@ -115,6 +120,7 @@ export function DesktopHostBridgeSync() {
       offShortcuts();
       offFocus();
       offFocusState();
+      offFindInView();
       stopAppearance();
     };
   }, [desktopHost]);

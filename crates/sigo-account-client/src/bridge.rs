@@ -6,9 +6,9 @@ use prost::Message as _;
 use sigo_protocol::desktop_bridge::v1::{
     AccountTokenResponse, AccountTokenStatus, BridgeError, CarrierStreamClosed, CarrierStreamData,
     CarrierStreamOpened, CarrierStreamReset, CloseWebTab, ConnectorSignInReturned,
-    CreatedPersonalAccessTokenResult, DensityPreference, DesktopUpdatePhase, FocusWebSurface,
-    NativeToWeb, NavigateWebSurface, OwnerAccessActionResponse, PaletteSearchRequest,
-    RightPanelState, SendKeptMessages, SensitiveAccountActionCompleted,
+    CreatedPersonalAccessTokenResult, DensityPreference, DesktopUpdatePhase, FindInView,
+    FocusWebSurface, NativeToWeb, NavigateWebSurface, OwnerAccessActionResponse,
+    PaletteSearchRequest, RightPanelState, SendKeptMessages, SensitiveAccountActionCompleted,
     SensitiveAccountActionError, SensitiveAccountActionResponse, SensitiveActionErrorCode,
     SessionCleared, SyncDesktopUpdate, SyncPreferences, SyncShortcuts, ThemePreference,
     ToggleRightPanel, WebFocusState, WebToNative, native_to_web, owner_access_action_request,
@@ -150,6 +150,8 @@ pub(crate) async fn dispatch_bridge_frame(
             | web_to_native::Payload::CarrierResetStream(_)
             | web_to_native::Payload::OwnerAccessAction(_)
             | web_to_native::Payload::ReportExplainerSummary(_)
+            | web_to_native::Payload::SearchEverywhere(_)
+            | web_to_native::Payload::ReportFindInView(_)
             | web_to_native::Payload::ReportWaitingMentions(_)
             | web_to_native::Payload::ReportUnsyncedChanges(_)
             | web_to_native::Payload::ReportKeptMessages(_)
@@ -689,6 +691,16 @@ pub fn decode_bridge_incoming(frame: &[u8]) -> Result<BridgeIncoming, BridgeDeco
                 has_unread: summary.has_unread,
             }
         }
+        Some(web_to_native::Payload::SearchEverywhere(intent)) => {
+            BridgeIncoming::SearchEverywhere {
+                query: intent.query,
+            }
+        }
+        Some(web_to_native::Payload::ReportFindInView(report)) => {
+            BridgeIncoming::ReportFindInView {
+                available: report.available,
+            }
+        }
         Some(web_to_native::Payload::ReportWaitingMentions(report)) => {
             BridgeIncoming::ReportWaitingMentions {
                 waiting: report.waiting,
@@ -813,6 +825,10 @@ pub fn encode_bridge_outgoing(outgoing: &BridgeOutgoing) -> Vec<u8> {
             payload: Some(native_to_web::Payload::ToggleRightPanel(ToggleRightPanel {
                 tab_id: tab_id.to_string(),
             })),
+        },
+        BridgeOutgoing::FindInView => NativeToWeb {
+            request_id: String::new(),
+            payload: Some(native_to_web::Payload::FindInView(FindInView {})),
         },
         BridgeOutgoing::SendKeptMessages => NativeToWeb {
             request_id: String::new(),
@@ -982,7 +998,7 @@ fn origin_mismatch_payload(requested: &str, active: &str) -> native_to_web::Payl
 #[cfg(test)]
 mod tests {
     use sigo_protocol::desktop_bridge::v1::PaletteSearchItemKind;
-    use sigo_types::palette::{PaletteWebResultItem, PaletteWebResultLabel};
+    use sigo_types::palette::{PaletteWebResultItem, PaletteWebResultKind, PaletteWebResultLabel};
 
     use super::*;
 
@@ -1195,6 +1211,12 @@ mod tests {
             Some(native_to_web::Payload::ToggleRightPanel(toggle)) if toggle.tab_id == "tab-1"
         ));
 
+        let find = encode_bridge_outgoing(&BridgeOutgoing::FindInView);
+        assert!(matches!(
+            NativeToWeb::decode(find.as_slice()).unwrap().payload,
+            Some(native_to_web::Payload::FindInView(_))
+        ));
+
         let update = encode_bridge_outgoing(&BridgeOutgoing::SyncDesktopUpdate {
             phase: BridgeUpdatePhase::Downloading,
             version: "0.2.0".into(),
@@ -1326,6 +1348,34 @@ mod tests {
             }
         );
 
+        let search_bytes = WebToNative {
+            request_id: String::new(),
+            payload: Some(web_to_native::Payload::SearchEverywhere(
+                sigo_protocol::desktop_bridge::v1::SearchEverywhereIntent {
+                    query: "payout".into(),
+                },
+            )),
+        }
+        .encode_to_vec();
+        assert_eq!(
+            decode_bridge_incoming(&search_bytes).unwrap(),
+            BridgeIncoming::SearchEverywhere {
+                query: "payout".into()
+            }
+        );
+
+        let find_bytes = WebToNative {
+            request_id: String::new(),
+            payload: Some(web_to_native::Payload::ReportFindInView(
+                sigo_protocol::desktop_bridge::v1::ReportFindInView { available: true },
+            )),
+        }
+        .encode_to_vec();
+        assert_eq!(
+            decode_bridge_incoming(&find_bytes).unwrap(),
+            BridgeIncoming::ReportFindInView { available: true }
+        );
+
         let mentions_bytes = WebToNative {
             request_id: String::new(),
             payload: Some(web_to_native::Payload::ReportWaitingMentions(
@@ -1437,7 +1487,7 @@ mod tests {
                 query: "auth".into(),
                 items: vec![
                     PaletteWebResultItem {
-                        kind: "task".into(),
+                        kind: PaletteWebResultKind::Task,
                         id: "task-1".parse().unwrap(),
                         title: "Fix OAuth".into(),
                         subtitle: "Payments".into(),
@@ -1451,7 +1501,7 @@ mod tests {
                         }],
                     },
                     PaletteWebResultItem {
-                        kind: "project".into(),
+                        kind: PaletteWebResultKind::Project,
                         id: "project-1".parse().unwrap(),
                         title: "Auth cleanup".into(),
                         subtitle: "Payments · In progress".into(),
@@ -1462,7 +1512,7 @@ mod tests {
                         labels: Vec::new(),
                     },
                     PaletteWebResultItem {
-                        kind: "explainer".into(),
+                        kind: PaletteWebResultKind::Explainer,
                         id: "exp-1".parse().unwrap(),
                         title: "How auth works".into(),
                         subtitle: "Explainer".into(),

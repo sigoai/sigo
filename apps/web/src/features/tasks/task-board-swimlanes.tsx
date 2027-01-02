@@ -12,6 +12,7 @@ import {
   isClosed,
 } from "./task-board-column.tsx";
 import type { TaskBoardColumn, TaskBoardLane } from "./task-board-projection.ts";
+import { GroupCount } from "./task-list-group-header.tsx";
 import type { useTaskBoardPan } from "./use-task-board-pan.ts";
 
 interface SwimlanesProps {
@@ -183,9 +184,7 @@ export function TaskBoardSwimlanes({
                     statuses={statuses}
                     memberNameById={memberNameById}
                   />
-                  <span className="font-normal text-fg-subtle tabular-nums">
-                    {header.tasks.length}
-                  </span>
+                  <GroupCount count={header.tasks.length} viewCount={header.viewCount} />
                 </button>
               </h2>
               {!collapsed && (

@@ -3,6 +3,7 @@ import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import {
   Fragment,
   useCallback,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -25,21 +26,38 @@ interface ColumnCardsProps {
   readonly gapHeight?: number | undefined;
   readonly pinnedTaskIds?: ReadonlySet<string> | undefined;
   readonly revealTaskId?: string | undefined;
+  /** With it, a card is revealed once for each value, and the person can scroll away from it. */
+  readonly revealOnceFor?: string | undefined;
 }
 
 const scrollClass =
   "flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-1.5 pt-1 pb-[calc(--spacing(2)+var(--waiting-card,0rem))]";
 
+/** Runs `reveal` for a new target, and again when other cards come, so a moved card is found where it lands. */
+function useReveal(
+  { revealTaskId, revealOnceFor }: Pick<ColumnCardsProps, "revealTaskId" | "revealOnceFor">,
+  cards: readonly (TaskRow | null)[],
+  reveal: (taskId: string) => void,
+) {
+  const revealed = useRef<string>(undefined);
+  const run = useEffectEvent(reveal);
+  useLayoutEffect(() => {
+    const once =
+      revealTaskId && revealOnceFor !== undefined ? `${revealTaskId}:${revealOnceFor}` : undefined;
+    const isDone = once !== undefined && once === revealed.current;
+    revealed.current = once;
+    if (revealTaskId && !isDone) run(revealTaskId);
+  }, [cards, revealTaskId, revealOnceFor]);
+}
+
 export function TaskBoardColumnCards(props: ColumnCardsProps) {
   const scroll = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (props.revealTaskId) {
-      const card = Array.from(
-        scroll.current?.querySelectorAll<HTMLElement>("[data-task-board-card]") ?? [],
-      ).find((element) => element.dataset.taskId === props.revealTaskId);
-      card?.scrollIntoView({ block: "nearest", inline: "nearest" });
-    }
-  }, [props.revealTaskId, props.tasks]);
+  useReveal(props, props.tasks, (taskId) => {
+    const card = Array.from(
+      scroll.current?.querySelectorAll<HTMLElement>("[data-task-board-card]") ?? [],
+    ).find((element) => element.dataset.taskId === taskId);
+    card?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  });
   if (props.tasks.length >= VIRTUAL_COLUMN_THRESHOLD) return <VirtualColumnCards {...props} />;
   const { tasks, renderGap, gapBeforeTaskId, renderCard } = props;
   return (
@@ -63,6 +81,7 @@ function VirtualColumnCards({
   gapHeight,
   pinnedTaskIds,
   revealTaskId,
+  revealOnceFor,
 }: ColumnCardsProps) {
   const scroll = useRef<HTMLDivElement>(null);
   const [focusedTaskId, setFocusedTaskId] = useState<string>();
@@ -106,14 +125,13 @@ function VirtualColumnCards({
     initialRect: { width: 320, height: 640 },
   });
   useRemeasureOnRem(virtualizer, rem);
-  useLayoutEffect(() => {
-    if (!revealTaskId) return;
-    const index = items.findIndex((task) => task?.id === revealTaskId);
+  useReveal({ revealTaskId, revealOnceFor }, items, (taskId) => {
+    const index = items.findIndex((task) => task?.id === taskId);
     if (index >= 0) {
       scroll.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
       virtualizer.scrollToIndex(index, { align: "auto" });
     }
-  }, [items, revealTaskId, virtualizer]);
+  });
   return (
     <div
       ref={scroll}

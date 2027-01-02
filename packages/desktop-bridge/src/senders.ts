@@ -37,6 +37,8 @@ export interface DesktopBridgeWebSurfaceSenders {
   notifyWebSurfaceReady(route: string, mountedTabs: number): void;
   reportExplainerSummary(input: DesktopBridgeExplainerSummaryInput): void;
   reportWaitingMentions(waiting: boolean): void;
+  searchEverywhere(query: string): void;
+  reportFindInView(available: boolean): void;
   reportKeptMessages(count: number): void;
   reportUnsyncedChanges(input: DesktopBridgeUnsyncedChanges): void;
   requestDesktopUpdate(): void;
@@ -158,6 +160,14 @@ export function createWebSurfaceSenders(
           },
         },
       });
+    },
+    searchEverywhere(query: string) {
+      if (isDisposed()) return;
+      sendRaw({ requestId: "", payload: { case: "searchEverywhere", value: { query } } });
+    },
+    reportFindInView(available: boolean) {
+      if (isDisposed()) return;
+      sendRaw({ requestId: "", payload: { case: "reportFindInView", value: { available } } });
     },
     reportWaitingMentions(waiting: boolean) {
       if (isDisposed()) return;

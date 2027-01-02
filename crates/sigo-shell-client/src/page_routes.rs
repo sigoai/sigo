@@ -64,6 +64,7 @@ pub(crate) fn workspace_route(address: Option<&str>) -> String {
                 view: None,
                 label: None,
                 status: None,
+                find: None,
             });
     build_page_address(&page.into(), None)
 }

@@ -551,7 +551,7 @@ impl NativePort {
                             .await;
                         this.web_surface
                             .emit_web_focus_state_guarded(true, focus_token);
-                    } else if ws.presentation.shows_web() {
+                    } else {
                         // The user moved to a Workspace page while Scratch was open: hide returns
                         // focus to the current page, not the old Workbench pane.
                         let _ = this.web_surface.focus_web_guarded(focus_token, false).await;

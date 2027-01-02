@@ -35,8 +35,8 @@ export function workspaceLabelTasksLink(address: string, label: string) {
   return pageLink({ kind: "tasks", address, label });
 }
 
-export function taskViewLink(address: string, view: string | undefined) {
-  return pageLink({ kind: "tasks", address, view });
+export function taskViewLink(address: string, view: string | undefined, find?: string) {
+  return pageLink({ kind: "tasks", address, view, find });
 }
 
 export function workspaceStatusTasksLink(address: string, status: string) {

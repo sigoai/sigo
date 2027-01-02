@@ -79,9 +79,9 @@ pub use slices::{
     InboxHandoffSlice, InboxLoanSlice, InboxPermissionOptionSlice, InboxPermissionPromptSlice,
     InboxTarget, LocalTaskTarget, OperationApprovalSlice, PaletteBotItem, PaletteComputerItem,
     PaletteInboxItem, PaletteIndexSlice, PaletteSpaceItem, PaletteTerminalItem,
-    PaletteWebResultItem, PaletteWebResultLabel, PaletteWorkspaceItem, PaneCardSlice,
-    PaneChromeSlice, PaneOverviewSlice, PaneRest, RemoteMachineGroupSlice, ResolvedTheme,
-    SidebarBotItemSlice, SidebarBotsSlice, SidebarInboxSlice, SidebarSpaceSlice,
+    PaletteWebResultItem, PaletteWebResultKind, PaletteWebResultLabel, PaletteWorkspaceItem,
+    PaneCardSlice, PaneChromeSlice, PaneOverviewSlice, PaneRest, RemoteMachineGroupSlice,
+    ResolvedTheme, SidebarBotItemSlice, SidebarBotsSlice, SidebarInboxSlice, SidebarSpaceSlice,
     SidebarSpacesSlice, SidebarTerminalSlice, SidebarWorkspaceItemSlice, TabBarSlice, TabItemSlice,
     TerminalTarget, ThemePreference, WindowChromeSlice,
 };

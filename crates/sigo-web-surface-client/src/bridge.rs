@@ -53,6 +53,7 @@ pub trait BridgePort: Send + Sync {
     fn shortcuts(&self) -> BridgeOutgoing;
     fn sync_visibility(&self);
     fn explainer_summary(&self, available: bool, count: u32, unread: bool);
+    fn search_everywhere(&self, query: String);
     fn waiting_mentions(&self, waiting: bool);
     fn unsynced_changes(&self, changes: u32, sync_stopped: bool) -> BoxFuture<'_, ()>;
     fn request_update(&self) -> BoxFuture<'_, ()>;
@@ -139,6 +140,10 @@ impl BridgeRouter {
                     self.surface
                         .post_from(generation, Command::RightPanel { tab_id, panel });
                 }
+            }
+            BridgeIncoming::ReportFindInView { available } => {
+                self.surface
+                    .post_from(generation, Command::FindInViewAvailable(available));
             }
             frame => {
                 return Ok(Some(Incoming {
@@ -312,6 +317,7 @@ impl BridgeRouter {
                 has_unread,
                 ..
             } => port.explainer_summary(available, count, has_unread),
+            BridgeIncoming::SearchEverywhere { query } => port.search_everywhere(query),
             BridgeIncoming::ReportWaitingMentions { waiting } => port.waiting_mentions(waiting),
             BridgeIncoming::ReportUnsyncedChanges {
                 changes,
@@ -338,6 +344,7 @@ impl BridgeRouter {
             BridgeIncoming::CarrierStreamFrame { .. }
             | BridgeIncoming::CarrierCloseStream { .. }
             | BridgeIncoming::CarrierResetStream { .. }
+            | BridgeIncoming::ReportFindInView { .. }
             | BridgeIncoming::ReportRightPanel { .. } => {}
         }
         Ok(None)

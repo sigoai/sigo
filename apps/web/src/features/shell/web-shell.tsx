@@ -28,11 +28,8 @@ import { PeekProvider } from "../peek/peek-slot.tsx";
 import { useWebAccessState } from "../security/access-scopes.ts";
 import { SettingsDialog } from "../settings/settings-dialog.tsx";
 import { useAccountWorkspaceInbox } from "../workspaces/workspace-inbox-items.tsx";
-import {
-  BrowserCommandPalette,
-  BrowserPaletteContext,
-  type BrowserPaletteController,
-} from "./browser-command-palette.tsx";
+import { BrowserCommandPalette } from "./browser-command-palette.tsx";
+import { BrowserPaletteContext, type BrowserPaletteController } from "./browser-palette-context.ts";
 import { BrowserRightRailChrome, useBrowserRightRail } from "./browser-right-rail.tsx";
 import { CloseNotice } from "./close-notice.tsx";
 import { lastLocationOf, recordLastLocation } from "./last-location.ts";
@@ -319,6 +316,7 @@ function ShellFrame({
                 open={palette.open}
                 onOpenChange={(open) => setPalette((current) => ({ ...current, open }))}
                 initialScope={palette.scope}
+                initialQuery={palette.query}
                 bots={bots.list}
                 {...(bots.onNewBot && { onNewBot: bots.onNewBot })}
               />
@@ -337,18 +335,21 @@ function usePaletteState() {
   const [palette, setPalette] = useState<{
     open: boolean;
     scope?: Scope | undefined;
+    query?: string | undefined;
     focus: HTMLElement | null;
   }>({ open: false, focus: null });
+  const show = (start: { readonly scope?: Scope | undefined; readonly query?: string }) => {
+    const { activeElement } = document;
+    const focus = activeElement instanceof HTMLElement ? activeElement : null;
+    setPalette((current) => ({
+      ...start,
+      open: true,
+      focus: current.open ? current.focus : focus,
+    }));
+  };
   const controller: BrowserPaletteController = {
-    open: (scope?: Scope) => {
-      const { activeElement } = document;
-      const focus = activeElement instanceof HTMLElement ? activeElement : null;
-      setPalette((current) => ({
-        open: true,
-        scope,
-        focus: current.open ? current.focus : focus,
-      }));
-    },
+    open: (scope) => show({ scope }),
+    search: (query) => show({ query }),
   };
   return { palette, setPalette, controller };
 }

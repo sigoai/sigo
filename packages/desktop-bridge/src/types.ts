@@ -249,6 +249,10 @@ export interface DesktopBridgeClient {
   reportExplainerSummary(input: DesktopBridgeExplainerSummaryInput): void;
   /** Whether somebody who mentioned the person waits, in any Workspace. */
   reportWaitingMentions(waiting: boolean): void;
+  /** Opens the native Command palette on everything, with `query` already typed. */
+  searchEverywhere(query: string): void;
+  /** Whether the page in front has a Task list for `Find in view`. */
+  reportFindInView(available: boolean): void;
   /** How many messages to Bots only this device has. Signing out deletes them. */
   reportKeptMessages(count: number): void;
   /** What an update of Desktop would leave behind. */
@@ -259,6 +263,8 @@ export interface DesktopBridgeClient {
   onNavigate(listener: (event: DesktopBridgeNavigateEvent) => void): () => void;
   onCloseTab(listener: (tabId: string) => void): () => void;
   onToggleRightPanel(listener: (tabId: string) => void): () => void;
+  /** The page in front shall open `Find in view`. */
+  readonly onFindInView: (listener: () => void) => () => void;
   onDesktopUpdate(listener: (update: DesktopBridgeUpdate) => void): () => void;
   /** The system browser came back from the sign-in to a connector. */
   onConnectorSignInReturned(listener: (answer: string) => void): () => void;

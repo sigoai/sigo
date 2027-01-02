@@ -3,7 +3,7 @@ use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
 use super::fuzzy::{Letter, align, start_bonus};
-use super::{Candidate, PaletteRowLabel, PaletteTextPart};
+use super::{Candidate, PaletteRowLabel, PaletteTextPart, PaletteWebResultKind};
 
 /// How a candidate was found, the best first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -272,7 +272,7 @@ pub(super) fn score_candidate(
     query: &PaletteWords,
     recent_rank: Option<usize>,
 ) -> Option<u16> {
-    let found = if cand.row.item_kind == "task" {
+    let found = if cand.web_kind == Some(PaletteWebResultKind::Task) {
         find_task(cand, &query.task)
     } else {
         find_other(cand, query)

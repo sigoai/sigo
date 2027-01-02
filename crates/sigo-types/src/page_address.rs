@@ -170,6 +170,8 @@ pub enum Page {
         view: Option<String>,
         label: Option<String>,
         status: Option<String>,
+        /// The text of `Find in view`.
+        find: Option<String>,
     },
     Computer {
         environment_id: PageId,
@@ -426,9 +428,15 @@ pub fn build_page_address(address: &PageAddress, default_service: Option<&str>) 
             view,
             label,
             status,
+            find,
             ..
         } => {
-            for (key, value) in [("view", view), ("label", label), ("status", status)] {
+            for (key, value) in [
+                ("view", view),
+                ("label", label),
+                ("status", status),
+                ("find", find),
+            ] {
                 if let Some(value) = value {
                     query.append_pair(key, value);
                 }
@@ -560,6 +568,7 @@ fn read_workspace(
             view: query.remove("view"),
             label: query.remove("label"),
             status: query.remove("status"),
+            find: query.remove("find"),
         },
         [address, "tasks", task_id] => Page::Task {
             address: (*address).to_owned(),

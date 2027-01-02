@@ -89,9 +89,13 @@ export function TaskViewTabs(props: TaskViewTabsProps) {
       const widths = [...copy.children].map((child) => (child as HTMLElement).offsetWidth);
       const [more = 0, add = 0] = widths.splice(-2);
       const ids = [...copy.children].map((child) => (child as HTMLElement).dataset["view"] ?? "");
+      const openIndex = ids.indexOf(copy.dataset["open"] ?? "");
+      // The field of `Find in view` beside it is the one that gives way to the open tab, `More` and `+`.
+      const least = (widths[openIndex] ?? 0) + more + add + 2 * GAP;
+      rowElement.style.setProperty("--views-least", `${String(least)}px`);
       const shown = fitTaskViewTabs({
         widths,
-        openIndex: ids.indexOf(copy.dataset["open"] ?? ""),
+        openIndex,
         available: rowElement.clientWidth - add - GAP,
         moreWidth: more,
         gap: GAP,
@@ -123,7 +127,11 @@ export function TaskViewTabs(props: TaskViewTabsProps) {
   };
 
   return (
-    <nav ref={row} aria-label="Views" className="relative flex min-w-0 flex-1 items-center gap-0.5">
+    <nav
+      ref={row}
+      aria-label="Views"
+      className="relative flex min-w-0 flex-1 items-center gap-0.5 @min-[40rem]:min-w-[min(var(--views-least,0rem),16rem)]"
+    >
       <div
         ref={measure}
         aria-hidden="true"

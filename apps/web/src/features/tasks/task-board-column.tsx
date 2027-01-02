@@ -17,12 +17,29 @@ import type { TaskBoardColumn } from "./task-board-projection.ts";
 import { TaskAssigneeAvatar, TaskPriorityIcon, TaskStatusGlyph } from "./task-glyphs.tsx";
 import { TaskKanbanCard } from "./task-kanban-card.tsx";
 import { TaskLabelDot } from "./task-label-chip.tsx";
+import { GroupCount } from "./task-list-group-header.tsx";
 import { TaskProjectLabel } from "./task-project-picker.tsx";
 
 /**
  * Every open column has one width, whatever it groups by (design decision 0214).
  */
 export const BOARD_COLUMN_WIDTH_CLASS = "w-80 flex-none";
+
+/** The label that the column or its lane already names. */
+export function columnLabelId({ label, lane }: TaskBoardColumn): string | undefined {
+  return label?.id ?? (lane?.dimension.startsWith("label") ? (lane.value ?? undefined) : undefined);
+}
+
+export function boardColumnClass({ group }: TaskBoardColumn, inLane: boolean): string {
+  return cn(
+    "flex min-h-0 flex-col rounded-card bg-fill-faint",
+    BOARD_COLUMN_WIDTH_CLASS,
+    inLane && "max-h-96 min-h-14 pt-1.5",
+    group.dimension.startsWith("label") &&
+      group.value === null &&
+      cn("border-s border-line-hair", !inLane && "max-w-[45%]"),
+  );
+}
 
 export function isClosed(column: TaskBoardColumn) {
   return column.status && isStatusCategoryClosed(column.status.category);
@@ -81,7 +98,7 @@ export function BoardColumnHeader({
   return (
     <h2 className="m-0 flex h-9 flex-none items-center gap-2 px-2 text-body font-semibold text-fg">
       <BoardColumnHeading column={column} statuses={statuses} memberNameById={memberNameById} />
-      <span className="font-normal text-fg-subtle tabular-nums">{String(count)}</span>
+      <GroupCount count={count} viewCount={column.viewCount} />
       {onCollapse && (
         <button
           type="button"
@@ -266,7 +283,10 @@ export function BoardClosedColumns({
                 <TaskStatusGlyph status={status} statuses={statuses} />
                 <span className="font-medium [writing-mode:vertical-rl]">{status.name}</span>
                 <span className="tabular-nums">{String(count)}</span>
-                <span className="sr-only">{taskWord}, show column</span>
+                <span className="sr-only">
+                  {taskWord}
+                  {column.viewCount !== undefined && " found"}, show column
+                </span>
               </CollapsedDropColumn>
             );
           })}

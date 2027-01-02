@@ -7,7 +7,7 @@ date: 2027-01-02
 
 # 0281 Find in view: ⌘F narrows the Task list in front, and one rule matches a Task everywhere
 
-> 2027-01-02. The owner asked for a complete Task search after comparing with `Find in view` of Linear, accepted the scope, and delegated the remaining decisions to the agent. [DeskTaskList](../DeskTaskList.dc.html) draws it in the states `find-*` (List) and `find-board-*` (Kanban), and [DeskPalette](../DeskPalette.dc.html) a Task found by a label in `labels-mixed`. `⌘K` on Web and Desktop, the search of the Service and the CLI follow the rule, and `⌘K` finds Tasks of every Workspace on both; finding in the list is not built. The matching rule amends [ADR-0065](../../adr/0065-command-registry-and-command-palette.md).
+> 2027-01-02. The owner asked for a complete Task search after comparing with `Find in view` of Linear, accepted the scope, and delegated the remaining decisions to the agent. [DeskTaskList](../DeskTaskList.dc.html) draws it in the states `find-*` (List) and `find-board-*` (Kanban), and [DeskPalette](../DeskPalette.dc.html) a Task found by a label in `labels-mixed`. Built on 2027-01-02 for the list, `⌘K`, the Service and the CLI. The matching rule amends [ADR-0065](../../adr/0065-command-registry-and-command-palette.md).
 
 ## Background
 
@@ -20,7 +20,8 @@ date: 2027-01-02
 ### Two ways in
 
 - **`Find in view` answers "which of these", `Search` answers "where is it".** `⌘F` narrows the list in front; `⌘K` looks across every Workspace. There is no page of search results.
-- **Every View and the Task list of a Project have it,** as List and as Kanban, on Web and Desktop. `Updates` does not: it lists changes, not a set of Tasks.
+- **Every View has it,** as List and as Kanban, on Web and Desktop. `Updates` does not: it lists changes, not a set of Tasks. The page of a Project does not either: it shows Outcomes and has no Task list. A Task list that a Project gets later has it too.
+- **On the Desktop the page says whether it has a list to look in.** The menu item and the Command are off everywhere else, and the key does nothing there.
 
 ### What matches
 
@@ -35,7 +36,7 @@ date: 2027-01-02
 - **A magnifier stands left of `Filter`.** It, or `⌘F` (`Ctrl+F` on Windows and Linux), opens the field in its place. `⌘F` again selects the text. In a terminal the same key still finds in the terminal.
 - **The list follows each letter,** with no delay and no spinner. While an input method composes, the list waits for the word.
 - **The first result is active as soon as there is text,** or the Task whose number is exactly the query. `↑` and `↓` move, `↵` opens, and the field keeps the focus.
-- **`Esc` clears and closes at once,** and the focus goes to the list. Keys that an input method uses stay with it.
+- **`Esc` clears and closes at once,** and the focus goes to the list, or to the card of a Kanban. The Task that was active stays in sight and is the one that the next keys act on. Keys that an input method uses stay with it.
 
 ### The results
 
@@ -51,7 +52,7 @@ date: 2027-01-02
 - **One line, for List and Kanban, says what else there is,** and is there only when it has something to say.
 - **`12 more in descriptions`** adds them in their own groups and columns, each with the part of the text that matched. When nothing else matches, they are shown at once.
 - **`3 more in All tasks`** counts what the View leaves out, and opens `All tasks` with the same text. The filters of the View are not touched, so there is nothing to save.
-- **Nothing at all** says `No Tasks match "..."`, and `Search all Workspaces` opens `⌘K` with the text.
+- **Nothing at all** says `No Tasks match "..."`, and `Search all Workspaces` opens `⌘K` with the text. On the Desktop that is the palette of the window, over every computer.
 
 ### What the boards settle
 
@@ -59,11 +60,14 @@ date: 2027-01-02
 - **What matched is never cut off.** A label that matched is shown where there is no room for labels, and takes the place of who works on the Task. The part of a description has a line of its own under the title.
 - **The mark is a neutral fill behind the letters,** not a weight or a color: the title of an unread Task is bold already, and letters that change their weight would move at each key.
 - **A first result outside of the Kanban is scrolled into view.** The columns keep their order.
-- **In a narrow window the field takes the room of Views,** which go behind `More`. The open View keeps its tab.
+- **In a narrow window the field takes the room of Views,** which go behind `More`. The open View keeps its tab. Below 40rem the field has a line of its own.
+- **A Kanban by label can gain a column:** that of a finished Task that was found and has a label no open Task has.
+- **A Task with exactly that number in a folded column opens with `↵`,** although no card is active.
 
 ### Where the text is kept
 
-- **In the address, as `?find=`,** because it says how the page is shown ([ADR-0136](../../adr/0136-the-path-names-the-page.md)). A reload, a link, and the way back from a Task keep it. Typing replaces the entry in the history and adds none.
+- **In the address, as `?find=`,** because it says how the page is shown ([ADR-0136](../../adr/0136-the-path-names-the-page.md)). A reload, a link, and the way back from a Task keep it. Typing replaces the entry in the history and adds none. While there is a text, the address names the View too, so a link finds the same Tasks for everyone.
+- **The way back from a Task keeps the active result,** so `↓` goes on from it.
 - **It is not part of the View.** It never offers `Save`, and opening another View drops it. `3 more in All tasks` is the only way that takes it along.
 
 ### `⌘K` and the CLI

@@ -3,14 +3,17 @@ import {
   classifyTaskDueDate,
   shouldShowDueDateInRow,
   type SubTaskProgress,
+  type TaskMatch,
   type TaskRow,
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
 import { Calendar as CalendarIcon, ChevronRight } from "lucide-react";
-import { useState, type KeyboardEventHandler, type ReactNode } from "react";
+import { useState, type KeyboardEventHandler, type ReactNode, type RefCallback } from "react";
 
 import { cn } from "../../ui/index.ts";
 import { SubTaskProgressChip } from "./sub-task-progress-chip.tsx";
+import { FIND_RESULT_ID } from "./task-find-field.tsx";
+import { FoundText } from "./task-find-mark.tsx";
 import {
   formatShortDueDate,
   TaskAssigneeAvatar,
@@ -50,6 +53,9 @@ export function TaskKanbanCard({
   onMoveBlur,
   preview,
   update,
+  match,
+  active = false,
+  resultRef,
 }: {
   readonly task: TaskRow;
   readonly status: TaskStatusRow;
@@ -74,7 +80,12 @@ export function TaskKanbanCard({
   readonly onMoveKeyDown?: KeyboardEventHandler<HTMLAnchorElement> | undefined;
   readonly onMoveBlur?: (() => void) | undefined;
   readonly preview?: boolean;
-  /** This person has not read everything about it. */
+  /** Where `Find in view` matches the Task. */
+  readonly match?: TaskMatch | null | undefined;
+  /** The result that Return opens. */
+  readonly active?: boolean | undefined;
+  /** Hears when this card is that result and drawn. */
+  readonly resultRef?: RefCallback<HTMLElement> | undefined;
   /** What this person has not read or done about it. */
   readonly update?: SubjectUpdate | undefined;
   readonly onMoveToEdge?:
@@ -99,12 +110,14 @@ export function TaskKanbanCard({
         canMutate && "cursor-grab",
         ghost && "opacity-25",
         selection?.checked === true && "ring-1 ring-accent",
-        preview && "ring-2 ring-line-focus",
+        (preview || active) && "ring-2 ring-line-focus",
       )}
     >
       <div className="flex min-w-0 items-center gap-1.5">
         <TaskPriorityIcon priority={task.priority} size="sm" />
-        <span className="flex-none text-label text-fg-subtle tabular-nums">{task.identifier}</span>
+        <span className="flex-none text-label text-fg-subtle tabular-nums">
+          {task.identifier && <FoundText text={task.identifier} ranges={match?.identifier} />}
+        </span>
         <span className="flex min-w-0 flex-1 items-center gap-1 text-label text-fg-subtle">
           {parent && (
             <>
@@ -134,6 +147,8 @@ export function TaskKanbanCard({
         {!hideAssignee && <TaskAssigneeAvatar name={assigneeName} size="sm" />}
       </div>
       <a
+        id={active && !preview ? FIND_RESULT_ID : undefined}
+        ref={active && !preview ? resultRef : undefined}
         data-task-move-focus={preview ? undefined : (occurrenceId ?? task.id)}
         draggable={false}
         href={`#${encodeURIComponent(task.identifier ?? task.id)}`}
@@ -206,8 +221,13 @@ export function TaskKanbanCard({
           hasNews ? "font-bold" : "font-medium",
         )}
       >
-        {task.title}
+        <FoundText text={task.title} ranges={match?.title} />
       </a>
+      {match?.description && (
+        <span className="line-clamp-2 text-label text-fg-muted">
+          <FoundText text={match.description.snippet} ranges={match.description.ranges} />
+        </span>
+      )}
       {task.work && <TaskWorkSummary work={task.work} now={now} />}
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 empty:hidden">
         {labels && (
@@ -217,6 +237,7 @@ export function TaskKanbanCard({
             mode="card"
             canMutate={canMutate}
             excludedLabelId={excludedLabelId}
+            matches={match?.labels}
             open={labelsOpen}
             onOpenChange={setLabelsOpen}
           />

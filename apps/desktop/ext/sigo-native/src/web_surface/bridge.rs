@@ -126,6 +126,18 @@ impl BridgePort for WebSurfaceController {
             .set_explainer_summary(available, count, unread);
     }
 
+    fn search_everywhere(&self, query: String) {
+        let restore = self.layout.snapshot().focused_pane_id.into_option();
+        let open = sigo_command_client::Command::OpenPalette {
+            scope: "all".into(),
+            query,
+            restore,
+        };
+        if let Err(error) = self.shortcuts.try_send(open) {
+            tracing::warn!(%error, "could not open the Command palette for a page");
+        }
+    }
+
     fn waiting_mentions(&self, waiting: bool) {
         self.projection.report_waiting_mentions(waiting);
     }

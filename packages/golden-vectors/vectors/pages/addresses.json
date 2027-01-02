@@ -30,6 +30,15 @@
     },
     {
       "page": {
+        "kind": "tasks",
+        "address": "ab",
+        "view": "all",
+        "find": "45 \u56fe\u7247 & more"
+      },
+      "address": "/ab/tasks?view=all&find=45+%E5%9B%BE%E7%89%87+%26+more"
+    },
+    {
+      "page": {
         "kind": "workspace",
         "address": "edgeX"
       },
