@@ -634,11 +634,11 @@ pub(crate) async fn invoke_coding_plan_cli(
         .as_ref()
         .filter(|id| req.mode_delta && !id.as_str().is_empty());
     let (mut sessions, kept) = UsedSessions::begin(req.sessions.as_ref(), &launch, resume).await;
-    let opens_thread = launch.is_codex() && kept.is_none();
+    let is_codex = launch.is_codex();
     let mut session = kept.unwrap_or_else(|| CliSession::new(launch, &req.codex));
     let started = tokio::select! {
-        // Codex can take long to open a thread. What is half open is closed with the session.
-        _ = cancel_rx.wait_for(|&v| v), if opens_thread => None,
+        // Codex can take long to open a thread and to take a turn. What is half done is closed with the session.
+        _ = cancel_rx.wait_for(|&v| v), if is_codex => None,
         started = session.start_turn(resume, &prompt, req.mcp_executor.clone()) => Some(started),
     };
     let Some(started) = started else {

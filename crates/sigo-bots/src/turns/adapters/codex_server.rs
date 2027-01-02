@@ -126,6 +126,8 @@ impl CodexServers {
     }
 }
 
+type Answer = oneshot::Receiver<std::io::Result<Value>>;
+
 struct Opened {
     id: CliSessionId,
     events: mpsc::UnboundedReceiver<Value>,
@@ -214,9 +216,15 @@ impl Connection {
     }
 
     async fn call(&self, method: &str, params: &Value) -> std::io::Result<Value> {
+        self.begin_call(method, params)?
+            .await
+            .map_err(|_| ended())?
+    }
+
+    fn begin_call(&self, method: &str, params: &Value) -> std::io::Result<Answer> {
         let (answer, answered) = oneshot::channel();
         self.ask(method, params, Some(Waiting::Call(answer)))?;
-        answered.await.map_err(|_| ended())?
+        Ok(answered)
     }
 
     fn close_thread(&self, id: &str) {
@@ -508,6 +516,7 @@ impl Server {
             id,
             events,
             turn: None,
+            beginning: None,
             is_closed: false,
         })
     }
@@ -577,6 +586,8 @@ pub(super) struct CodexThread {
     pub(super) events: mpsc::UnboundedReceiver<Value>,
     /// The turn that runs.
     pub(super) turn: Option<String>,
+    /// The turn that Codex was asked to begin, until it says so.
+    beginning: Option<Answer>,
     is_closed: bool,
 }
 
@@ -586,10 +597,26 @@ impl CodexThread {
         !self.events.is_closed() && self.server.takes_threads()
     }
 
+    /// May be dropped. To close the thread then ends the turn all the same.
     pub(super) async fn start_turn(&mut self, input: Value) -> std::io::Result<()> {
         let params = json!({ "threadId": self.id.as_str(), "environments": [], "input": input });
-        let begun = self.server.connection.call("turn/start", &params).await?;
-        self.turn = begun
+        self.beginning = Some(self.server.connection.begin_call("turn/start", &params)?);
+        let wait_ms = CliTurnDeadlines::from_env().first_event_ms;
+        let begun = timeout(Duration::from_millis(wait_ms), self.has_begun()).await;
+        begun.unwrap_or_else(|_| {
+            // Another turn must not wait as long for a server that answers nothing.
+            self.retire_server();
+            Err(std::io::Error::other(deadline_message(false, wait_ms)))
+        })
+    }
+
+    async fn has_begun(&mut self) -> std::io::Result<()> {
+        let Some(beginning) = &mut self.beginning else {
+            return Ok(());
+        };
+        let begun = beginning.await.map_err(|_| ended()).flatten();
+        self.beginning = None;
+        self.turn = begun?
             .pointer("/turn/id")
             .and_then(Value::as_str)
             .map(ToOwned::to_owned);
@@ -658,8 +685,12 @@ impl CodexThread {
 
     /// Returns once Codex writes no session file of it any more.
     pub(super) async fn close(mut self) {
-        self.begin_to_close();
-        let closed = self.server.connection.until_closed(&self.id);
+        let closed = async {
+            // A turn has its name from here, and without it nobody can end it.
+            let _ = self.has_begun().await;
+            self.begin_to_close();
+            self.server.connection.until_closed(&self.id).await;
+        };
         if timeout(END_LIMIT, closed).await.is_err() {
             self.server.kill();
             self.server.ended().await;

@@ -503,3 +503,58 @@ fn messages_reach_codex_while_a_tool_runs_and_wait_while_it_writes() {
         },
     );
 }
+
+impl Chat {
+    /// Sends a message that Codex does not answer, and stops its turn.
+    async fn stop_while_it_hangs(&self, bot: &str, text: &str) -> String {
+        let hold = self.bench.root().join("codex-holds");
+        std::fs::write(&hold, "").unwrap();
+        let turn_id = self.send(bot, text).await;
+        let asked = hold.with_extension("asked");
+        eventually("the request", async || asked.exists().then_some(())).await;
+        std::fs::remove_file(asked).unwrap();
+        let stop = StopBotTurnRequest {
+            bot_id: bot.to_owned(),
+            conversation_id: bot.to_owned(),
+            turn_id,
+        };
+        let release = async {
+            if text != "Hangs" {
+                tokio::time::sleep(Duration::from_millis(500)).await;
+                std::fs::remove_file(&hold).unwrap();
+            }
+        };
+        let (stopped, ()) = tokio::join!(self.state.turns.stop_turn(stop), release);
+        let _ = std::fs::remove_file(hold);
+        stopped.unwrap().status
+    }
+}
+
+#[test]
+fn a_turn_that_codex_does_not_take_can_be_stopped() {
+    isolated(
+        a_turn_that_codex_does_not_take_can_be_stopped,
+        async |bench| {
+            let chat = Chat::open(bench).await;
+            let (one, other) = (chat.bot().await, chat.bot().await);
+            let beside = chat.say(&other, "Beside").await;
+            chat.say(&one, "First").await;
+
+            // The turn begins after the stop. It is ended, and the server stays. The first time the thread
+            // was there before, and the second time it is new.
+            for text in ["Slow", "Slow again"] {
+                chat.bench.brain_replies(&Reply::when(text).hang());
+                assert_eq!(chat.stop_while_it_hangs(&one, text).await, "stopped");
+                let next = chat.say(&other, &format!("After {text}")).await;
+                assert_eq!(pid(&next), pid(&beside));
+            }
+
+            // A server that answers nothing any more makes room for another one.
+            chat.say(&one, "Second").await;
+            assert_eq!(chat.stop_while_it_hangs(&one, "Hangs").await, "stopped");
+            let next = chat.say(&one, "Go on").await;
+            assert_ne!(pid(&next), pid(&beside));
+            chat.close().await;
+        },
+    );
+}
