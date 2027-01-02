@@ -667,7 +667,7 @@ impl TurnEngine {
         }
         let name = call.name.clone();
         let call_id = call.id.clone();
-        match self.run_model_call(bot_id, turn_id, call, None).await {
+        match self.run_model_call(bot_id, turn_id, call).await {
             Ok(ToolCallFlow::Parked) => {
                 *parked = true;
                 bridge_error(format!(

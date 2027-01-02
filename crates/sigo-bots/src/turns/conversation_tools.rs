@@ -114,10 +114,7 @@ impl TurnEngine {
         }
         for call in calls {
             // When this fails the owner still has the answer, and the first words stay.
-            if let Err(error) = self
-                .run_model_call(&turn.bot_id, &turn.id, call, None)
-                .await
-            {
+            if let Err(error) = self.run_model_call(&turn.bot_id, &turn.id, call).await {
                 tracing::warn!(turn = %turn.id, %error, "A conversation was not named");
             }
         }

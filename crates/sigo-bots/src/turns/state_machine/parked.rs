@@ -1,10 +1,10 @@
 use super::super::connector_calls::ConnectorCall;
 use super::super::{
-    StoreError, ToolCallFlow, ToolIdempotencyRecord, ToolRunError, TurnContextError, TurnEngine,
-    TurnRecord, UnixMs, Value, io,
+    ModelToolCall, StoreError, ToolCallFlow, ToolIdempotencyRecord, ToolRunError, TurnContextError,
+    TurnEngine, TurnRecord, UnixMs, Value, io,
 };
 use crate::turn_machine::{TurnEffect, TurnEvent, TurnStatus, step as machine_step};
-use sigo_types::id::{BotId, TurnId};
+use sigo_types::id::{BotId, ConversationItemId, TurnId};
 
 impl TurnEngine {
     /// Goes on with a turn that a card had parked. `waiting` is the call that may run now; `None` when
@@ -41,41 +41,30 @@ impl TurnEngine {
             .flatten()
             .map(|i| i.id);
 
-        if let Some(call) = waiting {
-            match self.run_waiting_call(&bot_id, &turn_id, &call).await {
-                Ok(ToolCallFlow::Continue) => {}
-                // It needs the owner once more, for example to approve what was only connected.
-                Ok(ToolCallFlow::Parked) => {
-                    self.release_slot(&bot_id, &turn.conversation_id).await;
-                    return;
-                }
-                Err(err) => {
-                    self.finish_tool_run_error(
-                        &bot_id,
-                        &turn_id,
-                        turn.started_at,
-                        retry_item_id.as_ref(),
-                        &err,
-                    )
+        self.execute_turn_async(turn, retry_item_id, waiting).await;
+    }
+
+    /// Runs the call that a card held back. `false` when the turn is over or waits again.
+    pub(super) async fn has_run_waiting_call(
+        &self,
+        turn: &TurnRecord,
+        call: &ToolIdempotencyRecord,
+        retry_item_id: Option<&ConversationItemId>,
+    ) -> bool {
+        let (bot, id) = (&turn.bot_id, &turn.id);
+        match Box::pin(self.run_waiting_call(bot, id, call)).await {
+            Ok(ToolCallFlow::Continue) => true,
+            // It needs the owner once more, for example to approve what was only connected.
+            Ok(ToolCallFlow::Parked) => {
+                self.park_on_decision(bot, id).await;
+                false
+            }
+            Err(err) => {
+                self.finish_tool_run_error(bot, id, turn.started_at, retry_item_id, &err)
                     .await;
-                    self.release_slot(&bot_id, &turn.conversation_id).await;
-                    return;
-                }
+                false
             }
         }
-
-        // Reload turn so `tainted` reflects durable DB state (NEVER cleared by approval!).
-        let refreshed_turn = self
-            .core
-            .turn_store
-            .get_turn(&turn_id)
-            .await
-            .ok()
-            .flatten()
-            .unwrap_or(turn);
-
-        self.execute_turn_async(refreshed_turn, retry_item_id, None)
-            .await;
     }
 
     /// Runs the one tool call that waited for a card: the owner approved it, or connected its service.
@@ -128,7 +117,13 @@ impl TurnEngine {
         )
         .map_err(|err| not_run(err.into()))?;
         let Some(connection_id) = connection_id else {
-            self.run_recorded_tool(next, &effects).await?;
+            let shown = ModelToolCall {
+                id: call.pi_tool_call_id.clone(),
+                name: call.tool_name.clone(),
+                arguments: args,
+            };
+            let run = Box::pin(self.run_recorded_tool(next, &effects));
+            self.show_step(bot_id, turn_id, &shown, run).await?;
             return Ok(ToolCallFlow::Continue);
         };
         let mut execution = None;
@@ -152,7 +147,8 @@ impl TurnEngine {
             tool_name: call.tool_name.clone(),
             args,
         };
-        self.run_recorded_connector_call(bot_id, turn_id, &call, tainted, approved_rule.as_deref())
-            .await
+        let rule = approved_rule.as_deref();
+        let run = Box::pin(self.run_recorded_connector_call(bot_id, turn_id, &call, tainted, rule));
+        self.show_step(bot_id, turn_id, &call.as_asked(), run).await
     }
 }

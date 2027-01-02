@@ -16,17 +16,17 @@ use super::{
     Arc, AsyncMutex, BrainMessage, BrainToolSpec, CliCursorRecord, FinishedCliSession,
     JUDGE_TURN_KIND, MAX_TOOL_STEPS_PER_TURN, McpToolExecutor, ModelToolCall, ProviderFailure,
     ProviderInvokeRequest, ProviderStepOutcome, ProviderStreamEvent, ResolvedBrainTarget,
-    ToolCallFlow, ToolRunError, TurnContextError, TurnEngine, TurnMcpToolExecutor, TurnRecord,
-    TurnReply, UnixMs, WAKE_TURN_KIND, compaction_trigger_tokens, compute_cli_cursor_prefix_hash,
-    estimate_tokens, invoke_brain_provider, io, is_session_resume_failure, mpsc, request_images,
-    tool_effect_for_name, wait_at_barrier,
+    ToolCallFlow, ToolIdempotencyRecord, ToolRunError, TurnContextError, TurnEngine,
+    TurnMcpToolExecutor, TurnRecord, TurnReply, UnixMs, WAKE_TURN_KIND, compaction_trigger_tokens,
+    compute_cli_cursor_prefix_hash, estimate_tokens, invoke_brain_provider, io,
+    is_session_resume_failure, mpsc, request_images, tool_effect_for_name, wait_at_barrier,
 };
 use crate::memory::HeldMemory;
 use crate::turn_machine::{
     ToolCallStatus, ToolExecutionResultState, TurnEffect, TurnEvent, TurnSnapshot,
     step as machine_step,
 };
-use sigo_types::id::{BotId, CliSessionId, ConversationId, ConversationItemId, ToolCallId, TurnId};
+use sigo_types::id::{BotId, CliSessionId, ConversationId, ConversationItemId, TurnId};
 
 /// How the tool calls of one step ended.
 enum StepCalls {
@@ -235,18 +235,19 @@ impl TurnEngine {
     }
 
     /// Runs a turn until it ends or waits for a person, then lets a wake-up that waited for it in.
+    /// `waiting` is the call that a card held back and that may run now.
     pub(super) fn execute_turn_async(
         &self,
         initial_turn: TurnRecord,
         retry_item_id: Option<ConversationItemId>,
-        preapproved_call_id: Option<ToolCallId>,
+        waiting: Option<ToolIdempotencyRecord>,
     ) -> sigo_types::BoxFuture<'_, ()> {
         Box::pin(async move {
             let bot = initial_turn.bot_id.clone();
             let conversation = initial_turn.conversation_id.clone();
             let turn = initial_turn.id.clone();
             let ended = initial_turn.clone();
-            Box::pin(self.run_turn(initial_turn, retry_item_id, preapproved_call_id)).await;
+            Box::pin(self.run_turn(initial_turn, retry_item_id, waiting)).await;
             if self
                 .turn_progress(&turn)
                 .await
@@ -313,7 +314,7 @@ impl TurnEngine {
         &self,
         initial_turn: TurnRecord,
         retry_item_id: Option<ConversationItemId>,
-        preapproved_call_id: Option<ToolCallId>,
+        waiting: Option<ToolIdempotencyRecord>,
     ) {
         let _lease = self.core.activity.acquire_lease();
         let (bot_id, turn_id) = (initial_turn.bot_id.clone(), initial_turn.id.clone());
@@ -325,6 +326,14 @@ impl TurnEngine {
         else {
             return;
         };
+
+        if let Some(call) = waiting
+            && !self
+                .has_run_waiting_call(&initial_turn, &call, retry_item_id.as_ref())
+                .await
+        {
+            return;
+        }
 
         // Another model is for the next turn. This one ends with the model, and the key, that it began with.
         let target = self.resolve_turn_target(&bot_id, kind).await;
@@ -540,12 +549,7 @@ impl TurnEngine {
 
                     let stopped_by_user = || *cancel_rx.borrow() && !turn_token.is_cancelled();
                     let ran = self
-                        .run_step_calls(
-                            &initial_turn,
-                            tool_calls,
-                            preapproved_call_id.as_ref(),
-                            stopped_by_user,
-                        )
+                        .run_step_calls(&initial_turn, tool_calls, stopped_by_user)
                         .await;
                     match ran {
                         Ok(StepCalls::Answered) => {}
@@ -580,7 +584,6 @@ impl TurnEngine {
         &self,
         turn: &TurnRecord,
         calls: Vec<ModelToolCall>,
-        preapproved: Option<&ToolCallId>,
         stopped_by_user: impl Fn() -> bool,
     ) -> Result<StepCalls, ToolRunError> {
         let (bot_id, turn_id) = (&turn.bot_id, &turn.id);
@@ -599,10 +602,7 @@ impl TurnEngine {
                 }
                 continue;
             }
-            match self
-                .run_model_call(bot_id, turn_id, call, preapproved)
-                .await?
-            {
+            match self.run_model_call(bot_id, turn_id, call).await? {
                 ToolCallFlow::Continue => {}
                 ToolCallFlow::Parked => parked = true,
             }
@@ -926,7 +926,6 @@ impl TurnEngine {
         bot_id: &BotId,
         turn_id: &TurnId,
         call: ModelToolCall,
-        preapproved_call_id: Option<&ToolCallId>,
         snapshot: TurnSnapshot,
     ) -> Result<ToolCallFlow, ToolRunError> {
         let now_ms = self.core.now_ms();
@@ -952,7 +951,7 @@ impl TurnEngine {
             tool_name: call.name.clone(),
             effect,
             args: call.arguments.clone(),
-            approved_for_call: preapproved_call_id == Some(&call.id),
+            approved_for_call: false,
             expires_at: None,
         };
         let Ok((next, effects)) = machine_step(snapshot, event, UnixMs(now_ms)) else {
