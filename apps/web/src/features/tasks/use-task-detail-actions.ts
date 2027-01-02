@@ -89,7 +89,9 @@ export function useTaskDetailActions({
           toastText = `Copied ${confirmed.identifier}`;
         } else {
           const href = pageHrefOr("https://sigo.sh/");
-          text = buildTaskShareUrl(href, workspace.id, confirmed.identifier, { serviceOrigin });
+          text = buildTaskShareUrl(href, workspace.address, confirmed.identifier, {
+            serviceOrigin,
+          });
           toastText = `Copied link to ${confirmed.identifier}`;
         }
         await copyTextToClipboard(text);

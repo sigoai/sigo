@@ -243,7 +243,7 @@ describe("Workspace API: create, list, get", () => {
     const valid = { name: "Payments", key: "PAY", address: "payments", color: "tile-1" };
     const invalid = [
       { ...valid, name: "   " },
-      { ...valid, address: undefined },
+      { ...valid, address: "" },
       { ...valid, address: "pricing" },
       { ...valid, address: "COMPUTERS" },
       { ...valid, name: "x".repeat(65) },

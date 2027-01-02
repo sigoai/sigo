@@ -656,25 +656,7 @@ pub struct ShellProjectionController {
 }
 
 impl ShellProjectionController {
-    #[must_use]
-    pub fn new(
-        store: ShellStore,
-        account: AccountController,
-        workbench: WorkbenchManager,
-        layout: LayoutController,
-        computers: ComputersManager,
-    ) -> Self {
-        Self::with_projection(
-            WorkbenchProjection::new(),
-            store,
-            account,
-            workbench,
-            layout,
-            computers,
-        )
-    }
-
-    pub(crate) fn with_projection(
+    pub(crate) fn new(
         projection: WorkbenchProjection,
         store: ShellStore,
         account: AccountController,
@@ -704,13 +686,19 @@ impl ShellProjectionController {
     }
 
     /// Starts background watchers feeding `sigo-shell-client::WorkbenchProjection`.
-    pub fn start(&self, runtime: &ShellRuntime, explainers: ExplainerReadyController) {
+    pub fn start(
+        &self,
+        runtime: &ShellRuntime,
+        explainers: ExplainerReadyController,
+        web: watch::Receiver<sigo_web_surface_client::Snapshot>,
+    ) {
         let sources = ProjectionSources {
             shell: Box::new(DesktopShell {
                 account_rx: self.account.subscribe(),
                 window: self.store.subscribe_window(),
                 connection: self.store.subscribe_connection(),
                 panes: self.store.subscribe_panes(),
+                web,
             }),
             session: Box::new(DesktopSession(self.account.clone())),
             computers: self.computers.client.subscribe(),
@@ -756,6 +744,7 @@ struct DesktopShell {
     window: watch::Receiver<ShellWindowSnapshot>,
     connection: watch::Receiver<ShellConnectionSnapshot>,
     panes: watch::Receiver<Vec<PaneSummarySnapshot>>,
+    web: watch::Receiver<sigo_web_surface_client::Snapshot>,
 }
 
 impl ShellSource for DesktopShell {
@@ -769,6 +758,7 @@ impl ShellSource for DesktopShell {
                 .to_owned(),
             signed_in: self.account_rx.borrow_and_update().phase == AccountStatus::SignedIn,
             reduced_motion: self.window.borrow_and_update().reduced_motion,
+            page: self.web.borrow_and_update().active_route.clone(),
             panes: self
                 .panes
                 .borrow_and_update()
@@ -798,6 +788,7 @@ impl ShellSource for DesktopShell {
                 res = self.window.changed() => res.is_ok(),
                 res = self.connection.changed() => res.is_ok(),
                 res = self.panes.changed() => res.is_ok(),
+                res = self.web.changed() => res.is_ok(),
                 res = self.account_rx.changed() => res.is_ok(),
             }
         })

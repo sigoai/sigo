@@ -1,3 +1,4 @@
+import { buildPageAddress } from "@sigo/commands";
 import type { SubjectUpdate } from "@sigo/comments/contract";
 import {
   resolveTaskStatus,
@@ -14,6 +15,7 @@ import { Link } from "@tanstack/react-router";
 import { memo } from "react";
 
 import { cn } from "../../ui/index.ts";
+import { officialService } from "../account/service-choice.ts";
 import { DocumentIcon } from "../documents/document-icons.tsx";
 import { displayDocumentTitle } from "../documents/document-tree-model.ts";
 import { documentLink } from "../workspaces/workspaces-links.ts";
@@ -104,6 +106,16 @@ export function TaskListItemRow({
 }) {
   const { rowState, display, actions, selection, shared, move, moves } = view;
   const { task, depth } = item;
+  const { workspace, serviceOrigin } = useWorkspaceTasksSession();
+  const href = buildPageAddress(
+    {
+      kind: "task",
+      address: workspace.address,
+      taskId: task.identifier ?? task.id,
+      service: serviceOrigin,
+    },
+    officialService?.origin,
+  );
   const occurrence = taskOccurrence(item);
   const active = useIsActiveTaskRow(rowState, display.resolveActive, occurrence);
   const picker = useTaskRowPicker(rowState, occurrence);
@@ -117,6 +129,7 @@ export function TaskListItemRow({
 
   return (
     <TaskListRow
+      href={href}
       task={task}
       hierarchy={{
         depth,
@@ -336,7 +349,7 @@ function DocumentUpdate({
   };
   return (
     <Link
-      {...documentLink(workspace.id, document.id, update.firstCommentId ?? undefined)}
+      {...documentLink(workspace.address, document.id, update.firstCommentId ?? undefined)}
       aria-label={title + ", Document, " + news.text + (news.needsYou ? ", needs you" : "")}
       data-slot="document-update"
       onFocus={() => rowState.select(update.id)}

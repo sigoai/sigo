@@ -40,7 +40,7 @@ body{margin:0}
   </main>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["request","pending","notSent","removed"],"default":"request"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["request","pending","notSent","removed","missing","offline"],"default":"request"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light';
@@ -50,6 +50,8 @@ class Component extends DCLogic {
     const page = {
       request: ask, notSent: { ...ask, problem: 'Not sent. You are offline.' },
       pending: { ...ask, title: 'You asked to join', body: 'This opens as soon as someone lets you in. You get an email too.', action: 'Take it back', cls: 'soft', account: false },
+      missing: { ...ask, title: 'This Workspace does not exist', body: 'Check the address or choose one of your Workspaces.', action: 'Go to Workspaces', account: false },
+      offline: { ...ask, title: 'Connect to open this Workspace', body: 'This computer has no copy of this Workspace. Connect to the internet and try again.', action: 'Go to Workspaces', account: false },
       // The page does not say whether the person was taken out or the Workspace was deleted
       removed: { ...ask, place: 'Payments', title: 'You are no longer in Payments', body: 'What you wrote there stays. Ask its Owner if you think this is a mistake.', action: 'Go to Workspaces', account: false }
     }[state];

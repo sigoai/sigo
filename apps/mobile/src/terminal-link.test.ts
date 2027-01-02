@@ -2,7 +2,6 @@ import { describe, expect, test } from "vitest";
 
 import {
   openTerminalLink,
-  relayTerminalHref,
   reuseTerminalLink,
   terminalLink,
   terminalPlaceSubtitle,
@@ -12,10 +11,33 @@ const SERVICE = new URL("https://sigo.example");
 const ENVIRONMENT = "3f1c9a2e-6b7d-4e5f-8a9b-0c1d2e3f4a5b";
 const reference = { environmentId: ENVIRONMENT, coreId: "core-1", terminalId: "t7" };
 
-describe("经中继的终端链接", () => {
-  test("记住的终端能原样读回：服务、电脑与终端引用", () => {
-    const href = relayTerminalHref(SERVICE, ENVIRONMENT, reference);
-    expect(href.startsWith("sigo://remote?")).toBe(true);
+describe("Terminal links through the Relay", () => {
+  test("a workbench link uses the active Service and decodes the terminal once", () => {
+    const path = `sigo://workbench/computers/${ENVIRONMENT}/terminals/c%2F1/t%252F`;
+    const link = openTerminalLink(path, SERVICE);
+    expect(link?.reference).toEqual({
+      environmentId: ENVIRONMENT,
+      coreId: "c/1",
+      terminalId: "t%2F",
+    });
+    expect(reuseTerminalLink(link, openTerminalLink(link!.href, SERVICE))).toBe(link);
+    for (const invalid of [
+      path.replace(ENVIRONMENT, "foreign"),
+      path.replace("c%2F1", ".."),
+      path + "?service=https%3A%2F%2Fevil.example",
+      path + "?service=https%3A%2F%2Fsigo.example&service=https%3A%2F%2Fsigo.example",
+      path + "#fragment",
+      path.replace("workbench", "user@workbench"),
+      path.replace("t%252F", "%FF"),
+    ]) {
+      expect(openTerminalLink(invalid, SERVICE)).toBeUndefined();
+    }
+  });
+  test("the copied link keeps the Service, Computer and terminal reference", () => {
+    const href = terminalLink(SERVICE, reference).href;
+    expect(href).toBe(
+      `sigo://workbench/computers/${ENVIRONMENT}/terminals/core-1/t7?service=https%3A%2F%2Fsigo.example`,
+    );
     expect(openTerminalLink(href, SERVICE)).toEqual({
       service: SERVICE,
       environmentId: ENVIRONMENT,
@@ -24,26 +46,26 @@ describe("经中继的终端链接", () => {
     });
   });
 
-  test("指向别的服务的链接不打开（服务切换另行确认）", () => {
-    const href = relayTerminalHref(new URL("https://evil.example"), ENVIRONMENT, reference);
+  test("a link cannot change the selected Service", () => {
+    const href = terminalLink(new URL("https://evil.example"), reference).href;
     expect(openTerminalLink(href, SERVICE)).toBeUndefined();
     expect(openTerminalLink(href, undefined)).toBeUndefined();
   });
 
-  test("缺电脑或终端引用的链接无效", () => {
+  test("a link needs a Computer and a terminal", () => {
     expect(
-      openTerminalLink(`sigo://remote?service=${SERVICE.origin}&remote=${ENVIRONMENT}`, SERVICE),
+      openTerminalLink(`sigo://workbench/computers/${ENVIRONMENT}/terminals/core-1/`, SERVICE),
     ).toBeUndefined();
   });
 
-  test("同 href 重开复用现有 link 对象，换终端才换对象", () => {
-    const href = relayTerminalHref(SERVICE, ENVIRONMENT, reference);
+  test("reopening a terminal reuses its link until the terminal changes", () => {
+    const href = terminalLink(SERVICE, reference).href;
     const first = openTerminalLink(href, SERVICE);
     const second = openTerminalLink(href, SERVICE);
     expect(second).not.toBe(first);
     expect(reuseTerminalLink(first, second)).toBe(first);
 
-    const other = terminalLink(SERVICE, ENVIRONMENT, { ...reference, terminalId: "t8" });
+    const other = terminalLink(SERVICE, { ...reference, terminalId: "t8" });
     expect(reuseTerminalLink(first, other)).toBe(other);
     expect(reuseTerminalLink(first, undefined)).toBeUndefined();
     expect(reuseTerminalLink(undefined, first)).toBe(first);

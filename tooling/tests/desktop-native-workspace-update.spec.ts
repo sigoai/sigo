@@ -135,7 +135,7 @@ async function startDesktopWorkspace(root: string, stops: Stops) {
   const openTasks = () =>
     client.webviewOpenTab({
       tabId: "tasks",
-      route: `/?workspaces=${workspace.id}`,
+      route: `/${workspace.address}/tasks`,
       title: "Payments",
     });
   return { client, installs, statusText, press, openTasks };

@@ -6,6 +6,7 @@ import {
   deviceReviewQueryOptions,
   resetServiceAccountQueries,
 } from "@sigo/accounts/headless";
+import { buildPageAddress } from "@sigo/commands";
 import { clearSessionInviteLinkSecrets } from "@sigo/workspaces/headless";
 import { isCancelledError, useQuery, type QueryClient } from "@tanstack/react-query";
 import { defaultParseSearch, redirect, type ParsedLocation } from "@tanstack/react-router";
@@ -21,7 +22,7 @@ import {
   redeemHandoff,
 } from "./account-api.ts";
 import { clearLark, completeLarkLink, larkAddressFlow, saveLarkResult } from "./lark-login.ts";
-import { selectedService } from "./service-choice.ts";
+import { selectedService, officialService } from "./service-choice.ts";
 
 // Route data and auth guards for account routes: session and the computer list are prefetched by route loaders and read from the same cache via useSuspenseQuery.
 // Unauthenticated visits to protected routes redirect to /login with the original URL; third-party sign-in always lands on the service's configured Web home
@@ -152,7 +153,8 @@ function takeReturnPath(service: URL, handoffKey: string): string | undefined {
 
 /** Original path: a home URL with only `service` does not need to be carried back (sign-in lands there by default). */
 function returnPathOf(location: ParsedLocation): string | undefined {
-  const path = location.pathname + location.searchStr;
+  // Keep encoded separators, spaces and literal percent signs through the sign-in handoff.
+  const path = location.href.split("#", 1)[0];
   if (location.pathname === "/" && Object.keys(location.search).every((key) => key === "service"))
     return undefined;
   const parsed = returnPathSchema.safeParse(path);
@@ -211,14 +213,16 @@ export async function requireAccount({
         replace: true,
       });
     }
-    const workspace = await completeLarkLink(service, location.hash, token);
+    const address = await completeLarkLink(service, location.hash, token);
     clearSessionInviteLinkSecrets(queryClient, service.origin);
     await resetServiceAccountQueries(queryClient, service.origin);
     // A sign-in link leads to its Workspace, also for someone who still has to ask for access there.
-    if (workspace && (!back || back.startsWith("/lark/"))) {
+    if (address && (!back || back.startsWith("/lark/"))) {
       throw redirect({
-        to: "/",
-        search: { service: service.origin, workspaces: workspace },
+        href: buildPageAddress(
+          { kind: "tasks", address, service: service.origin },
+          officialService?.origin,
+        ),
         replace: true,
       });
     }

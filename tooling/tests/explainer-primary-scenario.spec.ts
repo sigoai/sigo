@@ -25,6 +25,7 @@ import {
   runSigoCapture,
   trustNewDevices,
 } from "./host-daemon-fixture.ts";
+import { pageUrl } from "./page-url.ts";
 import { connectProtoLocalDaemon } from "./proto-backend/index.ts";
 import { openExplainers } from "./web-shell-page.ts";
 
@@ -526,11 +527,9 @@ test("completes the primary Explainer scenario end to end with default-on flag a
     // 6. Comment from a second authenticated Workspace member in an independent BrowserContext.
     const memberPage = await memberContext.newPage();
     await signInAs(memberPage, service, member.sessionToken);
-    const memberUrl = new URL(webOrigin);
-    memberUrl.searchParams.set("service", service.origin.origin);
-    memberUrl.searchParams.set("workspaces", workspaceId);
-    memberUrl.searchParams.set("tab", "explainers");
-    await memberPage.goto(memberUrl.href);
+    await memberPage.goto(
+      pageUrl(webOrigin, service, { kind: "sharedExplainers", address: "payments" }),
+    );
     await memberPage.getByRole("link", { name: new RegExp(TITLE) }).click();
     const memberFrame = memberPage.frameLocator('iframe[title="Explainer content"]');
     await expect(memberFrame.getByText("backoff")).toBeVisible({ timeout: 15_000 });

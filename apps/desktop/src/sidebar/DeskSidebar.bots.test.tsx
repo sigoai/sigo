@@ -18,9 +18,9 @@ test("a Bot row and New Bot open the routes that Rust built, and a Bot that need
   await app.press("id:sidebar-row-bot:bot-sentry");
   await app.press("id:sidebar-group-add-bots");
   expect(opened).toEqual([
-    ["bot:bot-iris", "/?bot=bot-iris&env=env-local&conversation=waiting", "Iris"],
-    ["bot:bot-sentry", "/?bot=bot-sentry&env=env-local", "Sentry on-call"],
-    ["bot:new", "/?bot=new&env=env-local", "New Bot"],
+    ["bot:bot-iris", "/computers/env-local/bots/bot-iris?conversation=waiting", "Iris"],
+    ["bot:bot-sentry", "/computers/env-local/bots/bot-sentry", "Sentry on-call"],
+    ["bot:new", "/computers/env-local/bots/new", "New Bot"],
   ]);
 });
 

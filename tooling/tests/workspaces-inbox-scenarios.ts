@@ -213,7 +213,7 @@ export async function nonMemberRequestsAccessScenario(
     const { id: workspaceId } = (await created.json()) as { id: string };
 
     const serviceParam = encodeURIComponent(service.origin.origin);
-    const taskLinkUrl = `${localEnv.href}?service=${serviceParam}&workspaces=${encodeURIComponent(workspaceId)}&task=PAY-42`;
+    const taskLinkUrl = `${localEnv.origin}/payments/tasks/PAY-42?service=${serviceParam}`;
     const workbenchUrl = `${localEnv.href}?service=${serviceParam}`;
 
     // Non-member (Raj) opens a Task link -> sees DeskWorkspaceNoAccess `request` state without leaking Workspace or Task names.
@@ -259,7 +259,7 @@ export async function nonMemberRequestsAccessScenario(
     // Owner opens workbench -> sees request in Updates, Share popover `Requests`, and Members `Pending`.
     await localEnv.signIn(page);
     await signInAs(page, service, owner.sessionToken);
-    await page.goto(`${workbenchUrl}&workspaces=${encodeURIComponent(workspaceId)}`, {
+    await page.goto(`${localEnv.origin}/payments/tasks?service=${serviceParam}`, {
       waitUntil: "domcontentloaded",
     });
 
@@ -418,7 +418,7 @@ export async function ownerTransfersOwnershipScenario(
     });
 
     const workbenchUrl = `${localEnv.href}?service=${encodeURIComponent(service.origin.origin)}`;
-    const workspacesUrl = `${workbenchUrl}&workspaces=open`;
+    const workspacesUrl = `${localEnv.origin}/workspaces?service=${encodeURIComponent(service.origin.origin)}`;
 
     // Owner opens Workspace settings > General and opens `Transfer ownership…` to verify Members and disabled Guest.
     await localEnv.signIn(page);

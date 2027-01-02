@@ -74,14 +74,15 @@ export const resolvedAddressSchema: z.ZodDiscriminatedUnion<
 ]);
 export type ResolvedAddress = z.infer<typeof resolvedAddressSchema>;
 
+/** A client from before Workspace addresses, such as Desktop 0.1.43, sends none. The Service then makes one. */
 export const createWorkspaceInputSchema: z.ZodObject<{
   name: z.ZodString;
-  address: z.ZodString;
+  address: z.ZodOptional<z.ZodString>;
   key: z.ZodString;
   color: typeof workspaceColorSchema;
 }> = z.object({
   name: workspaceNameSchema,
-  address: workspaceAddressSchema,
+  address: workspaceAddressSchema.optional(),
   key: workspaceKeySchema,
   color: workspaceColorSchema,
 });

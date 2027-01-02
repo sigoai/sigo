@@ -64,7 +64,6 @@ export {
   optimisticProjectAutoStart,
   deleteProjectOptimistically,
   restoreProjectOptimistically,
-  resolveProjectByWorkspaceKey,
   updateProjectOptimistically,
 } from "./client/project-client.ts";
 export { setProjectPinned, fetchPinnedProjects } from "./client/project-pin-client.ts";

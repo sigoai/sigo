@@ -2,6 +2,7 @@
 
 use sigo_types::id::DocumentId;
 use sigo_types::id::{WorkspaceId, WorkspaceMutationId};
+use sigo_types::page_address::Page;
 use std::collections::BTreeMap;
 use std::io::{IsTerminal, Read, Write};
 use std::path::Path;
@@ -359,9 +360,14 @@ pub async fn run_view(
     if web {
         let link_ref = document_link_reference(&chosen.title, &chosen.short_id);
         return open_workspace_web(
-            &state_dir,
-            &workspace.id,
-            Some(("document", link_ref.as_str())),
+            &workspace,
+            |address| {
+                Ok(Page::Document {
+                    address,
+                    document: link_ref.parse()?,
+                    comment: None,
+                })
+            },
             output,
         )
         .await;

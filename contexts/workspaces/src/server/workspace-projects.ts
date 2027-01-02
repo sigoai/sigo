@@ -19,11 +19,6 @@ import {
   PROJECT_EVIDENCE_COLLECTION,
 } from "../project-evidence-contract.ts";
 import {
-  projectLinkLookupSchema,
-  projectLinkReference,
-  RESOLVE_PROJECT_LINK_QUERY,
-} from "../project-links.ts";
-import {
   MARK_MET_MUTATION,
   REOPEN_OUTCOME_MUTATION,
   UPDATE_OUTCOME_MUTATION,
@@ -57,12 +52,7 @@ import {
 } from "./workspace-project-mutations.ts";
 import { addOutcome, changeOutcome, readProjectOutcomes } from "./workspace-project-outcomes.ts";
 import { readPinnedProjects, readProjectPins, setProjectPin } from "./workspace-project-pins.ts";
-import {
-  projectColumns,
-  readProjectEvents,
-  readProjects,
-  readStoredProject,
-} from "./workspace-project-rows.ts";
+import { readProjectEvents, readProjects } from "./workspace-project-rows.ts";
 import type { WorkspaceContentModule } from "./workspace-store-kernel.ts";
 
 export {
@@ -306,14 +296,6 @@ export function createProjectsWorkspaceModule(
     queries: {
       [PINNED_PROJECTS_QUERY]: ({ store, actorAccountId }) =>
         readPinnedProjects(store, actorAccountId),
-      [RESOLVE_PROJECT_LINK_QUERY]: ({ store }, input) => {
-        const lookup = projectLinkLookupSchema.parse(input);
-        const row =
-          lookup.by === "id"
-            ? store.get(`SELECT ${projectColumns} FROM projects WHERE id = ?`, lookup.value)
-            : store.get(`SELECT ${projectColumns} FROM projects WHERE short_id = ?`, lookup.value);
-        return row ? projectLinkReference(readStoredProject(row)) : null;
-      },
     },
     readSnapshot: (tx, _key, accountId) => [
       { collection: PROJECT_PINS_COLLECTION, items: readProjectPins(tx, accountId) },

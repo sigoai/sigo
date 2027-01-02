@@ -8,7 +8,7 @@ Date: 2026-12-14. Decided by the agent on delegation from the owner under the br
 
 Documents are the Workspace's knowledge base on Web and Desktop. The backend can already create, list, nest, and link Documents to Projects, and the CLI edits their bodies, but the Web has only a read-only Markdown preview. Before building the screen we surveyed closed products (Notion, Linear, Confluence, Google Docs, Coda/Superhuman Docs, Craft, Slite, Loop), the source of open products (Outline, Docmost, Plane, AFFiNE/BlockSuite, AppFlowy, Huly, Logseq DB, SiYuan, Notesnook, Anytype, Liveblocks), and the editor, CRDT, and sync ecosystem as of December 2026. The decisions below follow from that survey.
 
-> Amended 2027-01-02 by [ADR-0136](./0136-the-path-names-the-page.md) (accepted, not built): a Document link is `/<address>/documents/<slug>-<shortId>`.
+> Amended 2027-01-02 by [ADR-0136](./0136-the-path-names-the-page.md): a Document link is `/<address>/documents/<slug>-<shortId>`.
 
 ## Decision
 
@@ -40,7 +40,7 @@ Documents are the Workspace's knowledge base on Web and Desktop. The backend can
 
 - The tree lives in `WorkspaceStore`: `parentId` plus a jittered fractional-index string for sibling order, unlimited depth. A move carries its subtree; a child follows its root's Project (ADR-0064). The store refuses cycles in the same transaction and keeps a tree checksum so clients detect drift.
 - Deleting a Document moves it and its subtree to trash for **30 days** (revises ADR-0034's 7 days, matching Tasks and Projects). The person who deleted it or the Workspace Owner restores it to its former parent, or to the top level with a notice when that parent is gone. No subtree skips the trash.
-- Links are `?workspaces=<id>&document=<slug>-<shortId>`, resolved by `shortId` like Projects (ADR-0064). Because `documents.id` is a client-generated UUIDv7 whose first 12 hex digits are the 48-bit millisecond timestamp with zero randomness, a Document's `shortId` is its **last 12 hex digits** (`rand_b`, 48 random bits, unique in the Workspace). The `page` resource kind is removed without a compatibility path.
+- Links are `/<address>/documents/<slug>-<shortId>`, resolved by `shortId` like Projects (ADR-0064). Because `documents.id` is a client-generated UUIDv7 whose first 12 hex digits are the 48-bit millisecond timestamp with zero randomness, a Document's `shortId` is its **last 12 hex digits** (`rand_b`, 48 random bits, unique in the Workspace). The `page` resource kind is removed without a compatibility path.
 - **Backlinks**: each Document lists the Documents, Tasks, and Projects that mention it, derived from mention chips.
 
 ### Offline
@@ -126,5 +126,5 @@ Three deliberate splits: body content stays out of `documents` so syncing the tr
 
 - Design Decision 0077 must be revised for live editing, sync status, `These words are gone:`, per-change Suggestions, the block set, chips, and backlinks; the board drops the `conflict` state.
 - Adding block ids and tables to the shared schema changes Task descriptions and Project briefs; existing bodies are migrated once by the room on load.
-- Because `documents` sync rows no longer carry `markdown`, the Host daemon's Workspace replica syncs metadata only, `sigo document view` reads derived markdown via `documents.get` (and `--web` uses `document=<slug>-<shortId>`), and the CLI's checked block saves address blocks by `blockId`.
+- Because `documents` sync rows no longer carry `markdown`, the Host daemon's Workspace replica syncs metadata only, `sigo document view` reads derived markdown via `documents.get` (and `--web` opens `/<address>/documents/<slug>-<shortId>`), and the CLI's checked block saves address blocks by `blockId`.
 - Mobile is out of scope, but the schema and contracts are shared so it can follow.

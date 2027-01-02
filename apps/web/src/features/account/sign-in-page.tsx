@@ -85,7 +85,7 @@ export function SignInPage({
 }) {
   const path = returnPath ?? "/login";
   const pendingLark = larkAddressFlow(service, path);
-  // The page that asks for a Workspace name, and why going to Lark directly did not work.
+  // The page that asks for a Workspace URL, and why going to Lark directly did not work.
   const [lark, setLark] = useState<{ failed?: LarkPageProblem | undefined } | undefined>(() =>
     pendingLark ? {} : undefined,
   );
@@ -273,7 +273,7 @@ export function SignInPage({
               pending={metadata.isPending}
               conflict={conflict}
               returnPath={returnPath}
-              lark={canUseLark ? { path, onEnterName: (failed) => setLark({ failed }) } : undefined}
+              lark={canUseLark ? { path, onEnterUrl: (failed) => setLark({ failed }) } : undefined}
             />
           )}
           <ul className="m-0 flex list-none flex-col gap-2.5 border-t border-line-hair pt-4 pl-0 text-label leading-4.5 text-fg-muted">

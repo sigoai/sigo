@@ -6,6 +6,7 @@ import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.
 import { workspaceSchema } from "../../contexts/workspaces/src/contract.ts";
 import { signInAs, startAccountSite } from "./account-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
+import { pageUrl } from "./page-url.ts";
 
 async function capture(page: Page, state: string) {
   if (!process.env.SIGO_DESIGN_SHOTS) return;
@@ -73,11 +74,9 @@ test("Guests manage anchored discussions on a Document they cannot edit", async 
       mutationId: crypto.randomUUID(),
       payload: { id: "refund", title: "Refund flow" },
     });
-    const baseUrl = new URL("/", site.webOrigin);
-    baseUrl.searchParams.set("service", service.origin.origin);
-    baseUrl.searchParams.set("workspaces", workspace.id);
+    const baseUrl = pageUrl(site.webOrigin, service, { kind: "tasks", address: workspace.address });
 
-    const leenPage = await openAuthedPage(owner.sessionToken, baseUrl.href);
+    const leenPage = await openAuthedPage(owner.sessionToken, baseUrl);
     await leenPage.getByRole("tab", { name: "Documents", exact: true }).click();
     await leenPage.locator('[data-slot="documents-empty-create"]').click();
 
@@ -94,7 +93,7 @@ test("Guests manage anchored discussions on a Document they cannot edit", async 
     await leenPage.keyboard.press("Enter");
     await leenPage.keyboard.type("Gamma block");
 
-    await expect(leenPage).toHaveURL(/document=block-handle-runbook-[0-9a-f]{12}/);
+    await expect(leenPage).toHaveURL(/\/documents\/block-handle-runbook-[0-9a-f]{12}/);
     const docUrl = leenPage.url();
     const guestPage = await openAuthedPage(guest.sessionToken, docUrl);
     const guestBody = guestPage.getByRole("textbox", { name: "Document body" });

@@ -72,7 +72,7 @@ for (const { editor, actions, parameter } of [
         await mutate(CREATE_DOCUMENT_MUTATION, { id, title });
         slug = "checkout-" + documentShortIdFromId(id);
       } else await mutate(CREATE_TASK_MUTATION, { id: "pay-click", title });
-      const route = `/?workspaces=${workspace.id}&${parameter}=${slug}`;
+      const route = `/${workspace.address}/${parameter}s/${slug}`;
       const url = new URL(route, site.webOrigin);
       url.searchParams.set("service", site.service.origin.origin);
       await signInAs(page, site.service, member.sessionToken);

@@ -64,7 +64,7 @@ body{margin:0}
      A link supplies Payments. Otherwise the last address on this server is prefilled. Cancellation goes back to the same entry, with the address intact.
      A sign-in link (sigo.sh/lark/acme) goes to Lark by itself, once. Coming back without finishing stops on a page that waits for a press.
      Someone already signed in goes straight to the Workspace, or sees signedIn when this account is not a Member yet.
-     The address field is the end of that same link. People know the Workspace name, so the page never says address. What they type becomes the link form as they type: Payments Team is payments-team.
+     Enter the Workspace URL, its first path segment or a sign-in link. Keep the text exactly as entered. A Workspace name cannot identify one company.
      Pasting the whole link keeps only its end. The host is the one of this site.
      Only Create account creates one. Existing accounts link after a fresh sign-in. A conflict never merges accounts. -->
 <div class="{{themeClass}} page"><main class="card">
@@ -75,7 +75,7 @@ body{margin:0}
     <p>{{body}}</p>
     <sc-if value="{{address}}" hint-placeholder-val="{{ false }}">
       <div class="address">
-        <span class="field"><span id="workspace-link">sigo.sh/lark/</span><input id="workspace" value="{{value}}" aria-label="Workspace name" placeholder="workspace-name" aria-invalid="{{invalid}}" aria-describedby="workspace-link {{description}}"></span>
+        <span class="field"><input id="workspace" value="{{value}}" aria-label="Workspace URL" placeholder="sigo.sh/acme" aria-invalid="{{invalid}}" aria-describedby="{{description}}"></span>
         <sc-if value="{{fieldError}}" hint-placeholder-val="{{ false }}"><p class="problem" id="address-error" role="alert">{{fieldError}}</p></sc-if>
       </div>
     </sc-if>
@@ -112,7 +112,7 @@ class Component extends DCLogic {
     const larkMark = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjI2IDAgNjcwIDY3MCI+PHBhdGggZmlsbD0iIzAwRDZCOSIgZD0iTTE1MyA4Mkg0MjJRNDM4IDgyIDQ0OSA5NkM0ODIgMTM4IDUwNyAxODUgNTE3IDIzNEw0MzQgMjg0IDM3MyAzNDRDMzE1IDI0MCAyNDIgMTU3IDE1MCA5MlExNDMgODQgMTUzIDgyWiI+PC9wYXRoPjxwYXRoIGZpbGw9IiMxMzNDOUEiIGQ9Ik0yOTIgNDAyQzMyMiAzODcgMzUwIDM2NiAzNzMgMzQ0TDQzNCAyODRDNDk3IDIyMiA1OTAgMjA2IDY3NCAyNDZDNjU3IDI2MyA2NDMgMjgyIDYzMyAzMDNMNTk3IDM3NEM1NjUgNDQwIDUwMCA0NzAgNDMwIDQ1MkMzODAgNDM5IDMzNSA0MjEgMjkyIDQwMloiPjwvcGF0aD48cGF0aCBmaWxsPSIjMzM3MEZGIiBkPSJNNDggMjM0UTUxIDIyNiA1OCAyMzJDMTU1IDMzMyAyODUgNDE0IDQzMCA0NTJDNTAwIDQ3MCA1NjUgNDQwIDU5NyAzNzRDNDkwIDU5MCAyNTAgNjQwIDYzIDUxOFE0OCA1MDcgNDggNDkwWiI+PC9wYXRoPjwvc3ZnPg==';
     const googleMark = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxNiIgaGVpZ2h0PSIxNiIgdmlld0JveD0iMCAwIDI0IDI0Ij48cGF0aCBmaWxsPSIjNDI4NUY0IiBkPSJNMjMuNDkgMTIuMjdjMC0uNzktLjA3LTEuNTQtLjE5LTIuMjdIMTJ2NC41MWg2LjQ3Yy0uMjkgMS40OC0xLjE0IDIuNzMtMi40IDMuNTh2M2gzLjg2YzIuMjYtMi4wOSAzLjU2LTUuMTcgMy41Ni04LjgyeiI+PC9wYXRoPjxwYXRoIGZpbGw9IiMzNEE4NTMiIGQ9Ik0xMiAyNGMzLjI0IDAgNS45NS0xLjA4IDcuOTMtMi45MWwtMy44Ni0zYy0xLjA4LjcyLTIuNDUgMS4xNi00LjA3IDEuMTYtMy4xMyAwLTUuNzgtMi4xMS02LjczLTQuOTZIMS4yOXYzLjA5QzMuMjYgMjEuMyA3LjMxIDI0IDEyIDI0eiI+PC9wYXRoPjxwYXRoIGZpbGw9IiNGQkJDMDUiIGQ9Ik01LjI3IDE0LjI5Yy0uMjUtLjcyLS4zOC0xLjQ5LS4zOC0yLjI5cy4xNC0xLjU3LjM4LTIuMjlWNi42MkgxLjI5Qy40NyA4LjI0IDAgMTAuMDYgMCAxMnMuNDcgMy43NiAxLjI5IDUuMzhsMy45OC0zLjA5eiI+PC9wYXRoPjxwYXRoIGZpbGw9IiNFQTQzMzUiIGQ9Ik0xMiA0Ljc1YzEuNzcgMCAzLjM1LjYxIDQuNiAxLjhsMy40Mi0zLjQyQzE3Ljk1IDEuMTkgMTUuMjQgMCAxMiAwIDcuMzEgMCAzLjI2IDIuNyAxLjI5IDYuNjJsMy45OCAzLjA5Yy45NS0yLjg1IDMuNi00Ljk2IDYuNzMtNC45NnoiPjwvcGF0aD48L3N2Zz4=';
     const lark = 'Continue with Lark';
-    const enter = { title: 'Sign in with Lark', body: 'Enter your Workspace name or paste its sign-in link.', primary: lark, back: 'Back' };
+    const enter = { title: 'Sign in with Lark', body: 'Enter the Workspace URL from Workspace settings > General or paste the sign-in link.', primary: lark, back: 'Back' };
     const link = { title: 'Join Payments?', body: 'Leen invited you to join as a Member. Sign in to continue.', primary: lark, back: 'Other ways to sign in' };
     const page = {
       login: { title: 'Sign in to Sigo', body: 'See your computers and Bots from any browser.', other: lark },
@@ -124,12 +124,12 @@ class Component extends DCLogic {
       link,
       cancelled: { ...link, problem: 'You cancelled sign-in. Try again or choose another way.' },
       address: enter,
-      remembered: { ...enter, body: 'You last signed in to Payments. Continue or enter another Workspace.' },
+      remembered: { ...enter, body: 'You last signed in to Payments. Continue or enter another Workspace URL.' },
       checking: { ...enter, primary: 'Checking…' },
-      unknown: { ...enter, fieldError: 'Sigo could not find this Workspace. Check the name or ask the Owner for the sign-in link.' },
-      unavailable: { ...enter, fieldError: 'This Workspace has no Lark sign-in. Ask the Owner to set it up or use another method.' },
+      unknown: { ...enter, fieldError: 'Check the Workspace URL in Workspace settings > General or ask the Owner for the sign-in link.' },
+      unavailable: { ...enter, fieldError: 'Check the Workspace URL in Workspace settings > General or ask the Owner for the sign-in link.' },
       limited: { ...enter, fieldError: 'Too many attempts. Wait a minute and try again.' },
-      offline: { ...enter, fieldError: 'You are offline. Reconnect and try again.' },
+      offline: { ...enter, fieldError: 'Check your connection and try again.' },
       mismatch: { title: 'Payments is for Acme', body: 'Use your Acme account in Lark to join this Workspace.', primary: 'Use another account', back: 'Back' },
       failed: { ...link, problem: 'Lark could not sign you in. Ask the Owner to check the app, then try again.' },
       expired: { ...link, problem: 'Your sign-in expired. Start again with Lark.' },

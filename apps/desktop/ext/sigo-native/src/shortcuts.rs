@@ -366,10 +366,7 @@ impl DispatchPort for DesktopPort<'_> {
                 Action::StepPane(delta) => LayoutShellIntent::StepPaneFocus { delta },
                 Action::InsertFile => LayoutShellIntent::InsertFile { pane_id: None },
                 Action::CopyTerminalId => LayoutShellIntent::CopyTerminalId { terminal_id: None },
-                Action::SelectSpace(space_id) => LayoutShellIntent::SelectSpace {
-                    target: None,
-                    space_id,
-                },
+                Action::SelectSpace(space_id) => LayoutShellIntent::select_space(None, space_id),
                 Action::SelectTab(tab_id) => LayoutShellIntent::SelectTab {
                     space_id: None,
                     tab_id,

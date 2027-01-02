@@ -18,6 +18,7 @@ import { startAccountWebHost } from "./account-web-host.ts";
 import { coreRpc } from "./core-fixture.ts";
 import { approvePublicationConsent } from "./explainer-original-fixture.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
+import { pageUrl } from "./page-url.ts";
 import { withComputers } from "./remote-computer-fixture.ts";
 
 const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
@@ -347,12 +348,13 @@ test("delivers merged comments with prompt-injection isolation, private answers,
         try {
           const meiPage = await meiContext.newPage();
           await signInAs(meiPage, service, mei.sessionToken);
-          const sharedUrl = new URL("/", webOrigin);
-          sharedUrl.searchParams.set("service", service.origin.origin);
-          sharedUrl.searchParams.set("workspaces", workspaceId);
-          sharedUrl.searchParams.set("tab", "explainers");
-          sharedUrl.searchParams.set("sharedExplainer", entryId);
-          await meiPage.goto(sharedUrl.href);
+          await meiPage.goto(
+            pageUrl(webOrigin, service, {
+              kind: "sharedExplainer",
+              address: "payments",
+              explainerId: entryId,
+            }),
+          );
           await expect(meiPage.getByRole("heading", { name: "Phone terminal access" })).toBeVisible(
             { timeout: 25_000 },
           );
@@ -376,10 +378,9 @@ test("delivers merged comments with prompt-injection isolation, private answers,
         await page.locator(`a[href^="/computers/${environmentId}"]`).first().click();
         await expect(page.getByRole("button", { name: /^Inbox/ })).toBeVisible({ timeout: 30_000 });
 
-        const explainerUrl = new URL(`/computers/${environmentId}`, webOrigin);
-        explainerUrl.searchParams.set("service", service.origin.origin);
-        explainerUrl.searchParams.set("explainers", explainerId);
-        await page.goto(explainerUrl.href);
+        await page.goto(
+          pageUrl(webOrigin, service, { kind: "explainer", explainerId: explainerId }),
+        );
         await expect(page.getByRole("heading", { name: "Phone terminal access" })).toBeVisible({
           timeout: 25_000,
         });

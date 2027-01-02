@@ -36,7 +36,7 @@ export function DesktopHostBridgeSync() {
   // Open Workspace Tasks, Projects and Documents from the local replica; empty when no Workspace is loaded.
   const taskSource = useTaskPaletteSource(true);
   const workspaceSource = useWorkspacePaletteSource();
-  const workspaceName = useActiveWorkspaceTasksBridge()?.workspace.name;
+  const workspace = useActiveWorkspaceTasksBridge()?.workspace;
   const paletteSourcesRef = useRef<Omit<DesktopPaletteSearchSources, "explainers">>({
     taskItems: [],
     workspaceItems: [],
@@ -46,10 +46,10 @@ export function DesktopHostBridgeSync() {
       taskItems: taskSource.items,
       workspaceItems: workspaceSource.items,
       linkReference: workspaceSource.linkReference,
-      workspaceName,
+      workspace,
       taskRouteKey: taskSource.routeKey,
     };
-  }, [taskSource, workspaceSource, workspaceName]);
+  }, [taskSource, workspaceSource, workspace]);
 
   const activeRows = (explainerReplica?.rows ?? []).filter((row) => row.deletedAt == null);
   const explainerCount = explainerAccess.enabled ? activeRows.length : 0;

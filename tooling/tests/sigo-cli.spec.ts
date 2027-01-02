@@ -68,7 +68,7 @@ test("help and usage errors use the JSON contract on stdout", () => {
     schemaVersion: 1,
     ...(process.platform === "darwin"
       ? { type: "open", url: "sigo://open" }
-      : { type: "web_open", url: "https://sigo.sh/?service=https%3A%2F%2Fapi.sigo.sh" }),
+      : { type: "web_open", url: "https://sigo.sh/" }),
   });
   expect(runSigo(env, "inbox", "--json")).toMatchObject({ code: 5 });
 });

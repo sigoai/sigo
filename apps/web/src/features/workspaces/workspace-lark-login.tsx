@@ -7,7 +7,7 @@ import { Brand } from "../account/account-chrome.tsx";
 import { saveReturnPath } from "../account/account-session.ts";
 import { LarkMark } from "../account/brand-icons.tsx";
 import { clearLark, linkLark } from "../account/lark-login.ts";
-import { LarkNameInput } from "../account/lark-name-input.tsx";
+import { LarkUrlInput } from "../account/lark-url-input.tsx";
 import { leaveApp } from "../account/page-location.ts";
 import { PROVIDERS } from "../account/sign-in-providers.tsx";
 import { useLarkLogin, type LarkLoginTarget } from "./use-lark-login.ts";
@@ -65,7 +65,7 @@ export function WorkspaceLarkLogin({ state, providers, onBack, ...target }: Prop
           <p className="m-0 mt-1.5 text-body-lg text-balance text-fg-muted">{body}</p>
           {enteringAddress && (
             <div className="mt-6">
-              <LarkNameInput
+              <LarkUrlInput
                 autoFocus
                 value={address}
                 disabled={pending}
@@ -102,7 +102,7 @@ export function WorkspaceLarkLogin({ state, providers, onBack, ...target }: Prop
                 <p className="m-0 mt-4 text-body text-balance text-fg-muted">
                   Or use another Workspace where you already sign in with Lark.
                 </p>
-                <LarkNameInput value={otherAddress} onChange={setOtherAddress} />
+                <LarkUrlInput value={otherAddress} onChange={setOtherAddress} />
                 <Button
                   type="button"
                   disabled={!otherAddress.trim() || pending}

@@ -42,6 +42,8 @@ pub struct ShellInput {
     pub connection: String,
     pub signed_in: bool,
     pub reduced_motion: bool,
+    /// The address of the Web page in front. Empty without one.
+    pub page: String,
     pub panes: Vec<PaneInput>,
 }
 
@@ -64,6 +66,7 @@ pub struct ProjectionSources {
 struct FeatureRetries {
     bots: Notify,
     inbox: Notify,
+    workspaces: Notify,
 }
 
 #[derive(Clone)]
@@ -169,6 +172,7 @@ impl ProjectionDriver {
         sessions: &watch::Sender<Option<AccountSession>>,
     ) {
         let mut last_signed_in = None;
+        let mut last_page = String::new();
         loop {
             let input = source.current();
             self.projection.set_shell_flags(
@@ -185,6 +189,10 @@ impl ProjectionDriver {
                 signed_in.send_replace(input.signed_in);
             }
             last_signed_in = Some(input.signed_in);
+            if last_page != input.page {
+                self.list_workspace_of(&input.page);
+                last_page = input.page;
+            }
             let now = now_unix_ms();
             for pane in input.panes {
                 self.projection.push_pane_title(&pane.id, pane.title, now);
@@ -418,6 +426,7 @@ mod tests {
                 connection: "connected".into(),
                 signed_in: *self.updates.borrow_and_update(),
                 reduced_motion: false,
+                page: String::new(),
                 panes: Vec::new(),
             }
         }

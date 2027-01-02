@@ -3,22 +3,12 @@ import { useState } from "react";
 import { Alert, Text, View } from "react-native";
 
 import { Button, SheetHeader, SheetScrollView, Toggle } from "../ui/index.ts";
-import type {
-  useMobileExplainerShare,
-  useMobilePublicLink,
-  useMobileShareWorkspaces,
+import {
+  useWorkspaceExplainerLink,
+  type useMobileExplainerShare,
+  type useMobilePublicLink,
+  type useMobileShareWorkspaces,
 } from "./explainer-sharing.ts";
-
-export function workspaceExplainerLink(service: URL, workspaceId: string, id: string): string {
-  const url = new URL("https://app.sigo.sh/");
-  url.search = new URLSearchParams({
-    service: service.origin,
-    workspaces: workspaceId,
-    tab: "explainers",
-    sharedExplainer: id,
-  }).toString();
-  return url.href;
-}
 
 export function ExplainerShareSheet({
   service,
@@ -38,8 +28,9 @@ export function ExplainerShareSheet({
   const current = workspace.share.isSuccess ? workspace.share.data : undefined;
   const publicState = publicLink.status.isSuccess ? publicLink.status.data : undefined;
   const publicCopy = publicState?.link;
-  const workspaceName =
-    audiences.data?.find(({ id }) => current?.workspaceId === id)?.name ?? "Workspace";
+  const shared = audiences.data?.find(({ id }) => current?.workspaceId === id);
+  const workspaceName = shared?.name ?? "Workspace";
+  const { href, failed, retry } = useWorkspaceExplainerLink(service, audiences, current);
 
   const eligible = audiences.isSuccess ? audiences.data.filter(({ role }) => role !== "guest") : [];
 
@@ -105,15 +96,18 @@ export function ExplainerShareSheet({
               </Button>
             ) : null}
           </View>
-          {current && (
-            <Button
-              variant="secondary"
-              onPress={() =>
-                void copy(workspaceExplainerLink(service, current.workspaceId, current.entryId))
-              }
-            >
+          {href && (
+            <Button variant="secondary" onPress={() => void copy(href)}>
               Copy Workspace link
             </Button>
+          )}
+          {failed && (
+            <>
+              <Text className="text-caption text-danger">Could not load the Workspace link.</Text>
+              <Button variant="ghost" onPress={retry}>
+                Try again
+              </Button>
+            </>
           )}
           {workspace.share.isError && (
             <Text className="text-caption text-danger">Could not check Workspace sharing.</Text>

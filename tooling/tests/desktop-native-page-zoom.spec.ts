@@ -118,7 +118,7 @@ test.describe("native Desktop page zoom @desktop-native", () => {
     const items = ["Actual Size  ⌘0", "Zoom In  ⌘+", "Zoom Out  ⌘-"] as const;
     for (const item of items) expect(await viewItem(item)).toBe(false);
 
-    await client().webviewOpenTab({ tabId: "zoom", route: "/?explainers=list", title: "Zoom" });
+    await client().webviewOpenTab({ tabId: "zoom", route: "/explainers", title: "Zoom" });
     await ready();
     await focusPage();
     expect(await pageZoom()).toBe(1);
@@ -225,7 +225,7 @@ test.describe("native Desktop page zoom @desktop-native", () => {
     await session.close();
     session = await launch();
     await expect.poll(async () => (await client().layoutSnapshot()).focusedPaneId).toBe(PANE);
-    await client().webviewOpenExplainerPeek({ route: "/?explainers=list", title: "Peek" });
+    await client().webviewOpenExplainerPeek({ route: "/explainers", title: "Peek" });
     await ready();
     expect(await pageZoom()).toBeCloseTo(0.6);
 

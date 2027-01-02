@@ -3,6 +3,8 @@ import { describe, expect, test } from "vitest";
 
 import { clampPaletteSearchLimit, searchDesktopPaletteItems } from "./desktop-palette-search.ts";
 
+const ACME = { name: "Acme", address: "acme" };
+
 function taskItem(taskId: string, title: string): PaletteItem {
   return {
     ref: { kind: "task", workspaceId: "ws-1", taskId },
@@ -49,7 +51,7 @@ describe("searchDesktopPaletteItems", () => {
       taskItems: [taskItem("t-1", "SIGO-1 Roadmap review"), taskItem("t-2", "SIGO-2 Unrelated")],
       workspaceItems: [workspaceRow, documentItem("d-1", "Roadmap 2027")],
       explainers: [{ id: "e-1", title: "Roadmap explainer" }],
-      workspaceName: "Acme",
+      workspace: ACME,
       taskRouteKey: (taskId) => (taskId === "t-1" ? "SIGO-1" : undefined),
     });
 
@@ -59,7 +61,7 @@ describe("searchDesktopPaletteItems", () => {
         id: "t-1",
         title: "SIGO-1 Roadmap review",
         subtitle: "Acme · In progress",
-        route: "/?workspaces=ws-1&task=SIGO-1",
+        route: "/acme/tasks/SIGO-1",
         workspaceId: "ws-1",
         workspaceName: "Acme",
       },
@@ -68,7 +70,7 @@ describe("searchDesktopPaletteItems", () => {
         id: "d-1",
         title: "Roadmap 2027",
         subtitle: "Document",
-        route: "/?workspaces=ws-1&document=d-1",
+        route: "/acme/documents/d-1",
         workspaceId: "ws-1",
         workspaceName: "Acme",
       },
@@ -77,7 +79,7 @@ describe("searchDesktopPaletteItems", () => {
         id: "e-1",
         title: "Roadmap explainer",
         subtitle: "Explainer",
-        route: "/?explainers=e-1",
+        route: "/explainers/e-1",
       },
     ]);
   });
@@ -92,7 +94,7 @@ describe("searchDesktopPaletteItems", () => {
         documentItem("d-1", "Checkout brief"),
       ],
       explainers: [],
-      workspaceName: "Acme",
+      workspace: ACME,
       linkReference: (ref) =>
         ref.kind === "project" && ref.projectId === "p-1"
           ? "payments-0123456789ab"
@@ -102,13 +104,13 @@ describe("searchDesktopPaletteItems", () => {
     });
 
     expect(items.map(({ kind, id, route }) => ({ kind, id, route }))).toEqual([
-      { kind: "project", id: "p-1", route: "/?workspaces=ws-1&project=payments-0123456789ab" },
+      { kind: "project", id: "p-1", route: "/acme/projects/payments-0123456789ab" },
       {
         kind: "document",
         id: "d-1",
-        route: "/?workspaces=ws-1&document=checkout-brief-ba9876543210",
+        route: "/acme/documents/checkout-brief-ba9876543210",
       },
-      { kind: "project", id: "p-2", route: "/?workspaces=ws-1&project=p-2" },
+      { kind: "project", id: "p-2", route: "/acme/projects/p-2" },
     ]);
     expect(items[0]).toMatchObject({ title: "Payments", subtitle: "Acme · In progress" });
   });
@@ -127,6 +129,7 @@ describe("searchDesktopPaletteItems", () => {
       taskItems: [taskItem("t-1", "A"), taskItem("t-2", "B"), taskItem("t-3", "C")],
       workspaceItems: [documentItem("d-1", "Doc")],
       explainers: [{ id: "e-1", title: "Explainer" }],
+      workspace: ACME,
     });
     expect(items.map((item) => `${item.kind}:${item.id}`)).toEqual([
       "task:t-1",
@@ -141,8 +144,9 @@ describe("searchDesktopPaletteItems", () => {
       taskItems: [taskItem("t-9", "SIGO-9 Fix")],
       workspaceItems: [],
       explainers: [],
+      workspace: ACME,
     });
-    expect(first?.route).toBe("/?workspaces=ws-1&task=t-9");
+    expect(first?.route).toBe("/acme/tasks/t-9");
     expect(clampPaletteSearchLimit(0)).toBe(20);
     expect(clampPaletteSearchLimit(500)).toBe(50);
     expect(clampPaletteSearchLimit(-3)).toBe(1);

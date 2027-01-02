@@ -5,10 +5,10 @@ import { WorkspaceDocumentsView } from "../documents/index.ts";
 import { documentLink, type LinkedWorkspaceResource } from "./workspaces-links.ts";
 
 export function LinkedWorkspaceDocuments({
-  workspaceId,
+  address,
   resource,
 }: {
-  workspaceId: string;
+  address: string;
   resource: LinkedWorkspaceResource | undefined;
 }) {
   const navigate = useNavigate();
@@ -16,9 +16,13 @@ export function LinkedWorkspaceDocuments({
     <DocumentCommentLinkContext value={resource?.commentId}>
       <WorkspaceDocumentsView
         selectedReference={resource?.id}
-        onOpenDocument={(doc) => void navigate(documentLink(workspaceId, doc))}
-        onCanonicalizeDocument={(id, doc) =>
-          void navigate({ ...documentLink(id, doc, resource?.commentId), replace: true })
+        onOpenDocument={(doc) => void navigate(documentLink(address, doc))}
+        onCanonicalizeDocument={(_id, doc) =>
+          void navigate({
+            ...documentLink(address, doc, resource?.commentId),
+            replace: true,
+            state: true,
+          })
         }
       />
     </DocumentCommentLinkContext>

@@ -13,7 +13,7 @@ What each computer is signed in to, who uses it, and where a sign-in is ended (`
 - One group per computer. A connection is its mark, its service, the account with the state in words, and the Bots that use it with their level.
 - The button that fixes a row is on the row (`Reconnect`, `Review`); `Sign in again` and `Disconnect…` are behind the dots.
 - `Disconnect…` asks first and names every Bot that loses the connection. What is left to do at the service stands above the groups until it is dismissed.
-- `Reconnect`, `Review` and `Sign in again` open the dialog of Bot settings over the main window (`/?connector=<id>&env=<environmentId>`). This page reads its computers again when that dialog is gone.
+- `Reconnect`, `Review` and `Sign in again` open the dialog of Bot settings over the main window (`/computers/<environmentId>/connectors/<id>`). This page reads its computers again when that dialog is gone.
 
 ## Variants
 

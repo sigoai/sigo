@@ -461,7 +461,7 @@ fn cancel_needs_space_returns_original_web_focus_and_advances_generation() {
     core.refresh_root_available(None);
     let generation = core.begin_needs_space(Some(FocusReturn::Web {
         tab_id: Some("tab-1".parse().unwrap()),
-        route: "/?workspaces=ws-1&task=task-1".into(),
+        route: "/payments/tasks/PAY-1".into(),
     }));
     let snap = core.snapshot();
     assert_eq!(snap.phase, ScratchPhase::NeedsSpace);
@@ -471,7 +471,7 @@ fn cancel_needs_space_returns_original_web_focus_and_advances_generation() {
         restore,
         FocusReturn::Web {
             tab_id: Some("tab-1".parse().unwrap()),
-            route: "/?workspaces=ws-1&task=task-1".into(),
+            route: "/payments/tasks/PAY-1".into(),
         }
     );
     assert_eq!(core.snapshot().phase, ScratchPhase::Hidden);

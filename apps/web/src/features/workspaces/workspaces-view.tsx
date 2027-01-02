@@ -1,41 +1,40 @@
+import type { Page } from "@sigo/commands";
 import { WORKSPACE_ERROR_CODES, type WorkspaceRole } from "@sigo/workspaces/contract";
 import {
   workspaceErrorCode,
   workspacesQueryKeys,
   useDeletedWorkspaces,
   useRestoreWorkspace,
-  useWorkspace,
-  useWorkspaceMembers,
-  useWorkspaces,
 } from "@sigo/workspaces/headless";
 import { onlineManager, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useNavigate, useRouter } from "@tanstack/react-router";
+import { useState } from "react";
 
 import { LimitNotice } from "../../ui/index.ts";
+import { AddressSettledContext } from "../desktop-host/page-on-screen.ts";
 import { WorkspaceNewDocumentButton } from "../documents/index.ts";
 import { useExplainerAccess } from "../explainers/explainer-availability.ts";
 import { WorkspaceExplainerView } from "../explainers/workspace-explainer-view.tsx";
 import { eraseWorkspaceTaskStorage } from "../security/access-scopes.ts";
 import { settingsLink } from "../settings/settings-links.ts";
-import { useRestoredFallback } from "../shell/restore-location.ts";
 import {
   WorkspaceNewTaskButton,
   WorkspaceOfflineStatus,
   WorkspaceTabsPill,
   WorkspaceTasksCardContent,
 } from "../tasks/index.ts";
-import { useKnownMembers } from "./known-members.ts";
+import { useTaskListCapture, useTaskListPosition } from "../tasks/task-list-history.ts";
 import { LinkedWorkspaceDocuments } from "./linked-workspace-documents.tsx";
 import { NewWorkspaceDialog } from "./new-workspace-dialog.tsx";
 import {
   WorkspaceNewProjectButton,
   WorkspaceProjectContent,
 } from "./projects/workspace-project-content.tsx";
-import { useKnownWorkspaces } from "./use-known-workspaces.ts";
+import { useWorkspaceResolution } from "./use-workspace-resolution.ts";
 import { workspaceFailureMessage } from "./workspace-copy.ts";
-import { useVerificationAccess, VerificationNotice } from "./workspace-lark-verification.tsx";
+import { VerificationNotice } from "./workspace-lark-verification.tsx";
 import { WorkspaceNoAccessRemoved } from "./workspace-no-access.tsx";
+import { useWorkspaceLocation } from "./workspace-page-location.ts";
 import { RecoveryButton, RecoveryGate } from "./workspace-recovery.tsx";
 import { WorkspaceSettingsDialog } from "./workspace-settings-dialog.tsx";
 import { WorkspaceSharePopover } from "./workspace-share-popover.tsx";
@@ -45,12 +44,10 @@ import { WorkspaceWaiting } from "./workspace-waiting.tsx";
 import { useWorkspacesApi } from "./workspaces-api.ts";
 import { WorkspacesForeignLink } from "./workspaces-foreign-state.tsx";
 import {
-  closeTaskLink,
   documentLink,
-  shownWorkspaceId,
+  pageLink,
   projectLink,
   taskLink,
-  WORKSPACES_OPEN,
   workspaceSettingsLink,
   workspacesLink,
   workspaceTabLink,
@@ -70,7 +67,8 @@ import { WorkspacesTasksSyncGate } from "./workspaces-tasks-sync-gate.tsx";
 // DeskWorkspaceNoAccess `removed` state without disclosing whether the member was removed or the Workspace was deleted.
 
 interface WorkspacesViewProps {
-  readonly requested: string;
+  readonly requested: string | undefined;
+  readonly page?: Extract<Page, { address: string } | { kind: "workspaces" }>;
   readonly settings: WorkspaceSettingsPage | undefined;
   readonly resource?: LinkedWorkspaceResource | undefined;
   readonly tab?: "projects" | "documents" | "explainers" | undefined;
@@ -88,6 +86,7 @@ export function WorkspacesView(props: WorkspacesViewProps) {
 function SignedInWorkspacesView({
   api,
   requested,
+  page,
   settings,
   resource,
   tab,
@@ -95,9 +94,9 @@ function SignedInWorkspacesView({
   ...taskSearch
 }: WorkspacesViewProps & { readonly api: NonNullable<ReturnType<typeof useWorkspacesApi>> }) {
   const navigate = useNavigate();
+  const { history } = useRouter();
   const queryClient = useQueryClient();
   const explainers = useExplainerAccess();
-  const workspaces = useWorkspaces(api);
   const deleted = useDeletedWorkspaces(api);
   const restore = useRestoreWorkspace(api);
   const [creating, setCreating] = useState(false);
@@ -106,92 +105,44 @@ function SignedInWorkspacesView({
   const [liveRoleOverride, setLiveRoleOverride] = useState<
     { readonly workspaceId: string; readonly role: WorkspaceRole } | undefined
   >(undefined);
-  // Tracks the Workspace currently open in this view so a sudden removal (`NOT_FOUND`) still knows its name,
-  // while voluntary delete/leave clears it so the view moves smoothly to the next Workspace.
-  const [tracked, setTracked] = useState<
-    { readonly id: string; readonly name: string } | undefined
-  >(undefined);
-  const { list, hasCachedList } = useKnownWorkspaces(api, workspaces);
-
-  const currentId = shownWorkspaceId(requested, list);
-  const current = list.find(({ id }) => id === currentId);
-  const verification = useVerificationAccess();
-  const accessId = requested === WORKSPACES_OPEN ? (tracked?.id ?? currentId) : requested;
-  const access = verification.data?.find((item) =>
-    accessId ? item.id === accessId : item.status === "paused",
-  );
-  const pausedAccess = access?.status === "paused";
-  const isForeignLink =
-    requested !== WORKSPACES_OPEN && workspaces.isSuccess && !current && tracked?.id !== requested;
-
-  if (current && (tracked?.id !== current.id || tracked.name !== current.name)) {
-    // Only follow `current` when we have not already been watching another Workspace that vanished from `list`.
-    const watchedStillListed = !tracked || list.some(({ id }) => id === tracked.id);
-    if (watchedStillListed) {
-      setTracked({ id: current.id, name: current.name });
-    }
-  }
-
-  const watchedId = isForeignLink ? undefined : (tracked?.id ?? current?.id);
-  const detail = useWorkspace(api, watchedId ?? "", {
-    enabled: Boolean(watchedId) && !pausedAccess,
-  });
-  const membersQuery = useWorkspaceMembers(api, watchedId ?? "", {
-    enabled: Boolean(watchedId) && !pausedAccess,
-  });
-
-  const members = useKnownMembers(api, watchedId, membersQuery);
-
-  useEffect(() => {
-    if (!watchedId || pausedAccess) return;
-    // TanStack Query v5 only listens to `visibilitychange`; desktop/web window focus also refetches (ADR-0052).
-    const onFocus = () => {
-      void detail.refetch();
-    };
-    window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
-  }, [watchedId, detail, pausedAccess]);
-
-  const detailNotFound =
-    detail.isError &&
-    (workspaceErrorCode(detail.error) === WORKSPACE_ERROR_CODES.notFound ||
-      workspaceErrorCode(detail.error) === WORKSPACE_ERROR_CODES.memberPaused);
-  const trackedVanished =
-    tracked !== undefined && workspaces.isSuccess && !list.some(({ id }) => id === tracked.id);
-
-  useEffect(() => {
-    if (!isForeignLink && (pausedAccess || detailNotFound || trackedVanished) && tracked?.id) {
-      void eraseWorkspaceTaskStorage(api.origin, tracked.id);
-    }
-  }, [isForeignLink, pausedAccess, detailNotFound, trackedVanished, tracked?.id, api.origin]);
-
-  const missing = isForeignLink || detailNotFound || trackedVanished;
-  const checkingAccess = (missing || !current) && verification.isFetching && !verification.data;
-  let target: "there" | "gone" | undefined;
-  if (pausedAccess) target = "there";
-  else if (missing && !checkingAccess) target = "gone";
-  else if (current && workspaces.isSuccess && detail.isSuccess) target = "there";
-  useRestoredFallback(target);
-
-  if (access?.status === "paused") return <VerificationNotice access={access} />;
+  const {
+    access,
+    baseWorkspace,
+    members,
+    list,
+    hasCachedList,
+    workspaces,
+    isForeignLink,
+    lookup,
+    offline,
+    checkingAccess,
+    removed,
+    removedName,
+    clearTracked,
+    watchedId,
+  } = useWorkspaceResolution(api, requested);
+  const position = useTaskListPosition(watchedId ?? "");
+  const remember = useTaskListCapture(watchedId ?? "");
+  const activeWorkspace = applyWorkspaceRoleOverride(baseWorkspace, liveRoleOverride);
+  const pausedAccess = access?.status === "paused" ? access : undefined;
+  const settled = useWorkspaceLocation(page, removed || pausedAccess ? undefined : activeWorkspace);
+  // Without a requested Workspace the switcher stays, so that someone who cannot verify can still make or restore one.
+  if (pausedAccess && requested) return <VerificationNotice access={pausedAccess} />;
   if (checkingAccess) return <WorkspacesLoading />;
-  if (isForeignLink)
-    return <WorkspacesForeignLink api={api} requested={requested} resource={resource} />;
+  if (isForeignLink) return <WorkspacesForeignLink api={api} lookup={lookup} offline={offline} />;
 
-  if (detailNotFound || trackedVanished) {
+  if (removed) {
     return (
       <WorkspaceNoAccessRemoved
-        workspaceName={tracked?.name ?? detail.data?.name ?? current?.name}
+        workspaceName={removedName}
         onGoToWorkspaces={() => {
-          setTracked(undefined);
+          clearTracked();
           void navigate(workspacesLink());
         }}
       />
     );
   }
 
-  const baseWorkspace = detail.data && detail.data.id === current?.id ? detail.data : current;
-  const activeWorkspace = applyWorkspaceRoleOverride(baseWorkspace, liveRoleOverride);
   const linkedDocument = resource?.kind === "document" ? resource : undefined;
   const projectReference = resource?.kind === "project" ? resource.id : undefined;
   const showDocuments = Boolean(linkedDocument || (!resource && tab === "documents"));
@@ -214,7 +165,13 @@ function SignedInWorkspacesView({
     isSuccess: workspaces.isSuccess,
   });
 
-  const viewLink = workspaceTaskViewLink(activeWorkspace?.id, requested, taskSearch, navigate);
+  const viewLink = workspaceTaskViewLink(
+    activeWorkspace?.address,
+    taskSearch,
+    navigate,
+    position,
+    remember,
+  );
   const switcher =
     workspaces.isSuccess || hasCachedList ? (
       <WorkspaceSwitcher
@@ -223,8 +180,7 @@ function SignedInWorkspacesView({
         deleted={deleted.data ?? []}
         onSelect={(id) => {
           const next = list.find((item) => item.id === id);
-          setTracked(next ? { id: next.id, name: next.name } : undefined);
-          void navigate(workspacesLink(id));
+          if (next) void navigate(workspacesLink(next.address));
         }}
         onRestore={(id) => restore.mutate({ id })}
         onNewWorkspace={() => setCreating(true)}
@@ -251,7 +207,7 @@ function SignedInWorkspacesView({
             tab={activeTab}
             onTabChange={(next) => {
               setNewProjectWorkspace(null);
-              void navigate(workspaceTabLink(activeWorkspace.id, next));
+              void navigate(workspaceTabLink(activeWorkspace.address, next));
             }}
           />
         )}
@@ -281,7 +237,7 @@ function SignedInWorkspacesView({
           )}
         {activeWorkspace && showDocuments && (
           <WorkspaceNewDocumentButton
-            onCreated={(created) => void navigate(documentLink(activeWorkspace.id, created))}
+            onCreated={(created) => void navigate(documentLink(activeWorkspace.address, created))}
           />
         )}
       </header>
@@ -302,7 +258,8 @@ function SignedInWorkspacesView({
         className="ring-hairline isolate mr-2 mb-2 ml-3 flex min-h-0 flex-1 flex-col overflow-hidden rounded-panel bg-surface-card text-body text-fg-muted shadow-rest ring-line-hair"
       >
         {workspaces.isPending && !paused && !activeWorkspace && <WorkspacesLoading />}
-        {status && (
+        {pausedAccess && <VerificationNotice access={pausedAccess} />}
+        {status && !pausedAccess && (
           <WorkspacesStatus
             kind={status}
             retrying={workspaces.isFetching}
@@ -320,7 +277,7 @@ function SignedInWorkspacesView({
         {activeWorkspace && showDocuments && (
           <LinkedWorkspaceDocuments
             key={activeWorkspace.id}
-            workspaceId={activeWorkspace.id}
+            address={activeWorkspace.address}
             resource={linkedDocument}
           />
         )}
@@ -338,15 +295,50 @@ function SignedInWorkspacesView({
             key={activeWorkspace.id}
             selectedTaskKey={resource?.kind === "task" ? resource.id : undefined}
             linkedCommentId={resource?.commentId}
-            onOpenTask={(taskKey) => void navigate(taskLink(activeWorkspace.id, taskKey))}
+            onOpenTask={(taskKey) => {
+              const taskList = history.location.state.taskList;
+              void navigate({
+                ...taskLink(activeWorkspace.address, taskKey),
+                state: {
+                  taskList: taskList && {
+                    ...taskList,
+                    label: taskSearch.taskLabel,
+                    status: taskSearch.taskStatus,
+                  },
+                },
+              });
+            }}
             onStepToTask={(taskKey) =>
-              void navigate({ ...taskLink(activeWorkspace.id, taskKey), replace: true })
+              void navigate({
+                ...taskLink(activeWorkspace.address, taskKey),
+                // The list that the first one was opened from is still the one to go back to.
+                state: { taskList: history.location.state.taskList },
+                replace: true,
+              })
             }
-            onOpenProject={(project) => void navigate(projectLink(activeWorkspace.id, project))}
-            onCloseTask={() => void navigate(closeTaskLink())}
+            onOpenProject={(project) =>
+              void navigate(projectLink(activeWorkspace.address, project))
+            }
+            onCloseTask={() =>
+              void navigate({
+                ...pageLink({
+                  kind: "tasks",
+                  address: activeWorkspace.address,
+                  view: position?.label || position?.status ? undefined : position?.view,
+                  label: position?.label,
+                  status: position?.status,
+                }),
+                state: { taskList: position },
+              })
+            }
             onCanonicalizeTask={(workspaceId, taskKey) =>
               void navigate({
-                ...taskLink(workspaceId, taskKey, resource?.commentId),
+                ...taskLink(
+                  list.find((item) => item.id === workspaceId)?.address ?? activeWorkspace.address,
+                  taskKey,
+                  resource?.commentId,
+                ),
+                state: true,
                 replace: true,
               })
             }
@@ -363,7 +355,7 @@ function SignedInWorkspacesView({
           page={settings}
           onWorkspaceExit={() => {
             void eraseWorkspaceTaskStorage(api.origin, activeWorkspace.id);
-            setTracked(undefined);
+            clearTracked();
           }}
         />
       )}
@@ -374,35 +366,36 @@ function SignedInWorkspacesView({
         onOpenChange={setCreating}
         onCreated={(workspace) => {
           setCreating(false);
-          setTracked({ id: workspace.id, name: workspace.name });
-          void navigate(workspacesLink(workspace.id));
+          void navigate(workspacesLink(workspace.address));
         }}
       />
     </div>
   );
 
   return (
-    <WorkspacesTasksSyncGate
-      workspace={activeWorkspace}
-      members={members}
-      taskCreationEnabled={activeTab === "Tasks"}
-      viewLink={viewLink}
-      openTaskKey={resource?.kind === "task" ? resource.id : undefined}
-      api={api}
-      queryClient={queryClient}
-      onManageLabels={() => void navigate(workspaceSettingsLink("labels"))}
-      onRoleChanged={(nextRole) => {
-        if (!activeWorkspace) return;
-        setLiveRoleOverride({ workspaceId: activeWorkspace.id, role: nextRole });
-        void queryClient.invalidateQueries({ queryKey: workspacesQueryKeys.list(api.origin) });
-        void queryClient.invalidateQueries({
-          queryKey: workspacesQueryKeys.detail(api.origin, activeWorkspace.id),
-        });
-      }}
-    >
-      <RecoveryGate active={!!activeWorkspace} switcher={switcher}>
-        {content}
-      </RecoveryGate>
-    </WorkspacesTasksSyncGate>
+    <AddressSettledContext value={settled}>
+      <WorkspacesTasksSyncGate
+        workspace={activeWorkspace}
+        members={members}
+        taskCreationEnabled={activeTab === "Tasks"}
+        viewLink={viewLink}
+        openTaskKey={resource?.kind === "task" ? resource.id : undefined}
+        api={api}
+        queryClient={queryClient}
+        onManageLabels={() => void navigate(workspaceSettingsLink("labels"))}
+        onRoleChanged={(nextRole) => {
+          if (!activeWorkspace) return;
+          setLiveRoleOverride({ workspaceId: activeWorkspace.id, role: nextRole });
+          void queryClient.invalidateQueries({ queryKey: workspacesQueryKeys.list(api.origin) });
+          void queryClient.invalidateQueries({
+            queryKey: workspacesQueryKeys.detail(api.origin, activeWorkspace.id),
+          });
+        }}
+      >
+        <RecoveryGate active={!!activeWorkspace} switcher={switcher}>
+          {content}
+        </RecoveryGate>
+      </WorkspacesTasksSyncGate>
+    </AddressSettledContext>
   );
 }

@@ -5,6 +5,7 @@ import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
 import { signInAs, startAccountSite } from "./account-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
+import { pageUrl } from "./page-url.ts";
 
 const origin = "https://pages.sigo.sh";
 const bindings = {
@@ -143,10 +144,9 @@ test("reviews and turns off an isolated public Explainer", async ({ page, browse
     const { service } = site;
     const account = await createTestAccount(await service.d1());
     const id = await publishExplainer(service, account.sessionToken);
-    const entry = new URL(site.entry);
-    entry.searchParams.set("explainers", id);
+    const entry = pageUrl(site.entry, service, { kind: "explainer", explainerId: id });
     await signInAs(page, service, account.sessionToken);
-    await page.goto(entry.href);
+    await page.goto(entry);
     const review = await openReview(page);
     await expect(review.getByText("No secrets found by automatic check")).toBeVisible();
     await capture(page, "DeskExplainerPublicReview", "clean");

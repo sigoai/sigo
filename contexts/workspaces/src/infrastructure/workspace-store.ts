@@ -6,6 +6,7 @@ import {
 } from "../application/workspace-entitlement.ts";
 import {
   MAX_WORKSPACES_PER_OWNER,
+  workspaceAddressFrom,
   type CreateWorkspaceInput,
   type Workspace,
   type UpdateWorkspaceInput,
@@ -63,6 +64,9 @@ export type UpdateWorkspaceResult =
 
 const NEVER = sql<boolean>`0`;
 
+/** How often an address that the Service makes may lose a race for its free spelling. */
+const ADDRESS_TRIES = 5;
+
 // A batch that trips a unique index while the re-read finds the key free lost a race with a row that vanished in
 // between (nothing of the batch applied); such a write is retried once, and a second failure is rethrown.
 
@@ -70,20 +74,30 @@ const NEVER = sql<boolean>`0`;
  * Creates a Workspace, its Owner membership (`via` created), and the Owner's `joined` event in one batch. The live-Workspace limit, per-Owner key uniqueness (live, deleted,
  * and former keys), and the Account eligibility predicate are evaluated inside the guarded insert, so concurrent
  * creates cannot exceed the limit or share a key; the unique index on `(owner_account_id, key)` is the backstop.
+ * Without an address it gets the first free one for its name or key.
  */
-export function createWorkspace(
+export async function createWorkspace(
   db: WorkspacesDatabase,
   write: CreateContext,
   workspace: CreateWorkspaceInput,
   entitlement: WorkspaceEntitlement = alwaysAllowWorkspaceEntitlement,
 ): Promise<CreateWorkspaceResult> {
-  return createWorkspaceOnce(db, write, workspace, entitlement, false);
+  const { address } = workspace;
+  if (address) return createWorkspaceOnce(db, write, { ...workspace, address }, entitlement, false);
+  const wanted = workspaceAddressFrom(workspace.name, workspace.key);
+  if (!wanted) throw new Error("A Workspace key always makes an address");
+  for (let tries = 1; ; tries++) {
+    const { suggestion } = await checkAddress(db, wanted);
+    const input = { ...workspace, address: suggestion };
+    const result = await createWorkspaceOnce(db, write, input, entitlement, false);
+    if (result.ok || result.reason !== "address_taken" || tries === ADDRESS_TRIES) return result;
+  }
 }
 
 async function createWorkspaceOnce(
   db: WorkspacesDatabase,
   context: CreateContext,
-  workspace: CreateWorkspaceInput,
+  workspace: CreateWorkspaceInput & { readonly address: string },
   entitlement: WorkspaceEntitlement,
   retried: boolean,
 ): Promise<CreateWorkspaceResult> {

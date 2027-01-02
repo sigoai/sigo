@@ -22,7 +22,7 @@ interface Props {
   conflict: SignInConflict | undefined;
   returnPath: string | undefined;
   /** Undefined where the Service has no Lark sign-in. */
-  lark: { path: string; onEnterName: (failed?: LarkPageProblem) => void } | undefined;
+  lark: { path: string; onEnterUrl: (failed?: LarkPageProblem) => void } | undefined;
 }
 
 /** The buttons of the sign-in page. Someone who came with Lark last time finds it first. */
@@ -77,7 +77,7 @@ export function SignInWays({ service, providers, pending, conflict, returnPath, 
           <p className="m-0 text-body text-balance text-fg-muted">
             Lark signs you in to {remembered.name}.
           </p>
-          <Button type="button" variant="ghost" size="large" onClick={() => lark.onEnterName()}>
+          <Button type="button" variant="ghost" size="large" onClick={() => lark.onEnterUrl()}>
             Use another Workspace
           </Button>
         </div>
@@ -91,7 +91,7 @@ function LarkButton({
   address,
   lastUsed,
   path,
-  onEnterName,
+  onEnterUrl,
 }: NonNullable<Props["lark"]> & {
   service: URL;
   address: string | undefined;
@@ -102,7 +102,7 @@ function LarkButton({
       saveReturnPath(service, path);
       leaveApp(await launchLark(service, { address: known }, path));
     },
-    onError: (error) => onEnterName(error instanceof LarkProblem ? error.code : "offline"),
+    onError: (error) => onEnterUrl(error instanceof LarkProblem ? error.code : "offline"),
   });
   useEffect(() => {
     // Back from Lark, the browser may show this page as it was left.
@@ -117,7 +117,7 @@ function LarkButton({
       leftIcon={<LarkMark />}
       className="gap-2 text-body-lg font-medium sm:gap-2.5 [&_img]:size-4.5"
       loading={isPending}
-      onClick={() => (address ? mutate(address) : onEnterName())}
+      onClick={() => (address ? mutate(address) : onEnterUrl())}
     >
       <span>Continue with Lark</span>
       {lastUsed && <LastUsed filled={false} />}

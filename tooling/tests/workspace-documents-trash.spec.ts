@@ -11,6 +11,7 @@ import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.
 import { workspaceSchema } from "../../contexts/workspaces/src/contract.ts";
 import { signInAs, startAccountSite } from "./account-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
+import { pageUrl } from "./page-url.ts";
 
 // End-to-end acceptance tests for Document soft delete, live read-only + seamless Undo,
 // Trash list & permissions, former-parent top-level restore notice, and `trash` design screenshots (SIGO-794).
@@ -117,19 +118,21 @@ test("Document soft delete, live read-only and seamless Undo, Trash permissions,
     const oldRefundFlowId = await createDoc(memberClient, "Old refund flow");
     await createDoc(memberClient, "Legacy chargeback notes", oldRefundFlowId);
 
-    const runbookUrl = new URL("/", site.webOrigin);
-    runbookUrl.searchParams.set("service", service.origin.origin);
-    runbookUrl.searchParams.set("workspaces", workspace.id);
-    runbookUrl.searchParams.set("document", `checkout-runbook-${documentShortIdFromId(runbookId)}`);
+    const runbookUrl = pageUrl(site.webOrigin, service, {
+      kind: "document",
+      address: workspace.address,
+      document: `checkout-runbook-${documentShortIdFromId(runbookId)}`,
+    });
 
-    const drillUrl = new URL("/", site.webOrigin);
-    drillUrl.searchParams.set("service", service.origin.origin);
-    drillUrl.searchParams.set("workspaces", workspace.id);
-    drillUrl.searchParams.set("document", `safari-drill-notes-${documentShortIdFromId(drillId)}`);
+    const drillUrl = pageUrl(site.webOrigin, service, {
+      kind: "document",
+      address: workspace.address,
+      document: `safari-drill-notes-${documentShortIdFromId(drillId)}`,
+    });
 
     // 1. Open "Checkout runbook" as Leen (Owner) and its child "Safari drill notes" as Mei (Member).
-    const leenPage = await openAuthedPage(owner.sessionToken, runbookUrl.href);
-    const meiPage = await openAuthedPage(member.sessionToken, drillUrl.href);
+    const leenPage = await openAuthedPage(owner.sessionToken, runbookUrl);
+    const meiPage = await openAuthedPage(member.sessionToken, drillUrl);
 
     await expect(leenPage.getByRole("textbox", { name: "Document title" })).toHaveText(
       "Checkout runbook",
@@ -321,7 +324,7 @@ test("Document soft delete, live read-only and seamless Undo, Trash permissions,
     await captureTrashDesign(meiPage);
 
     // 8. Guest opens Trash: sees Deleted Documents list, ZERO Restore buttons, ZERO member hint!
-    const guestPage = await openAuthedPage(guest.sessionToken, runbookUrl.href);
+    const guestPage = await openAuthedPage(guest.sessionToken, runbookUrl);
     await guestPage.locator('[data-slot="document-tree-trash"]').click();
     await expect(guestPage.locator('[data-slot="documents-trash-view"]')).toBeVisible();
     await expect(guestPage.locator('[data-slot="document-trash-row"]')).toHaveCount(3);

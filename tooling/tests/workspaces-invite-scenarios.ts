@@ -33,7 +33,7 @@ export async function inviteLinkScenario(
       body: { name: "Payments", key: "PAY", address: "payments", color: "tile-1" },
     });
     expect(created.ok).toBe(true);
-    const workspacesUrl = `${localEnv.href}?service=${encodeURIComponent(service.origin.origin)}&workspaces=open`;
+    const workspacesUrl = `${localEnv.origin}/workspaces?service=${encodeURIComponent(service.origin.origin)}`;
 
     // Grant clipboard permissions on the Owner page so Copy link writes directly to navigator.clipboard.
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"], {

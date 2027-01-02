@@ -3,10 +3,9 @@ import { describe, expect, test } from "vitest";
 import {
   closeWebTabPool,
   createInitialWebTabPool,
-  desktopBotRoute,
+  desktopPageAt,
   MAX_MOUNTED_WEB_TABS,
   navigateWebTabPool,
-  parseDesktopWebRoute,
 } from "./desktop-web-tab-pool-state.ts";
 
 describe("desktop-web-tab-pool-state", () => {
@@ -14,7 +13,7 @@ describe("desktop-web-tab-pool-state", () => {
     const current = navigateWebTabPool(createInitialWebTabPool("/"), {
       requestId: "12",
       tabId: "workspace",
-      route: "/?workspaces=ws-1&tab=documents",
+      route: "/payments/documents",
       activate: true,
       peek: false,
     });
@@ -22,7 +21,7 @@ describe("desktop-web-tab-pool-state", () => {
       navigateWebTabPool(current, {
         requestId: "11",
         tabId: "workspace",
-        route: "/?workspaces=ws-1",
+        route: "/payments/tasks",
         activate: true,
         peek: false,
       }),
@@ -33,7 +32,7 @@ describe("desktop-web-tab-pool-state", () => {
     let pool = createInitialWebTabPool("/");
     pool = navigateWebTabPool(
       pool,
-      { tabId: "tab-1", route: "/?workspaces=ws-1", activate: true, peek: false },
+      { tabId: "tab-1", route: "/payments/tasks", activate: true, peek: false },
       3,
     );
     expect(pool.tabs.map((t) => t.tabId)).toEqual(["tab-1"]);
@@ -41,7 +40,7 @@ describe("desktop-web-tab-pool-state", () => {
 
     pool = navigateWebTabPool(
       pool,
-      { tabId: "tab-2", route: "/?explainers=list", activate: true, peek: false },
+      { tabId: "tab-2", route: "/explainers", activate: true, peek: false },
       3,
     );
     pool = navigateWebTabPool(
@@ -52,7 +51,7 @@ describe("desktop-web-tab-pool-state", () => {
     // Touch tab-1 so tab-2 becomes least recently used.
     pool = navigateWebTabPool(
       pool,
-      { tabId: "tab-1", route: "/?workspaces=ws-1", activate: true, peek: false },
+      { tabId: "tab-1", route: "/payments/tasks", activate: true, peek: false },
       3,
     );
     pool = navigateWebTabPool(
@@ -66,16 +65,16 @@ describe("desktop-web-tab-pool-state", () => {
   });
 
   test("closeWebTabPool evicts target tab and activates most recent remaining tab", () => {
-    let pool = createInitialWebTabPool("/?workspaces=ws-1");
+    let pool = createInitialWebTabPool("/payments/tasks");
     pool = navigateWebTabPool(pool, {
       tabId: "tab-a",
-      route: "/?workspaces=ws-1",
+      route: "/payments/tasks",
       activate: true,
       peek: false,
     });
     pool = navigateWebTabPool(pool, {
       tabId: "tab-b",
-      route: "/?explainers=exp-1",
+      route: "/explainers/exp-1",
       activate: true,
       peek: true,
     });
@@ -84,92 +83,40 @@ describe("desktop-web-tab-pool-state", () => {
     expect(pool.activeTabId).toBe("tab-a");
   });
 
-  test("parseDesktopWebRoute maps workspaces and explainers routes", () => {
-    expect(
-      parseDesktopWebRoute("/?workspaces=ws-1&tab=projects&taskLabel=lbl-bug&project=proj-9"),
-    ).toEqual({
-      kind: "workspaces",
-      requested: "ws-1",
-      settings: undefined,
-      resource: { kind: "project", id: "proj-9" },
-      tab: "projects",
-      sharedExplainer: undefined,
-      taskLabel: "lbl-bug",
-      taskStatus: undefined,
-      taskView: undefined,
-    });
-    expect(parseDesktopWebRoute("/?explainers=exp-42&followUp=fu-1")).toEqual({
-      kind: "explainers",
-      requested: "exp-42",
-      followUpId: "fu-1",
-    });
-  });
-
-  test("parseDesktopWebRoute maps the Bot, New Bot, and Design routes native entries open", () => {
-    expect(parseDesktopWebRoute("/?bot=b&env=e")).toEqual({
-      kind: "bot",
-      botId: "b",
-      environmentId: "e",
-    });
-    expect(parseDesktopWebRoute("/?bot=b&env=e&connectors=add")).toEqual({
-      kind: "bot",
-      botId: "b",
-      environmentId: "e",
-      connectors: "add",
-    });
-    expect(parseDesktopWebRoute("/?connector=conn_1&env=e")).toEqual({
-      kind: "connector",
-      connectionId: "conn_1",
-      environmentId: "e",
-    });
-    expect(parseDesktopWebRoute("/?bot=new&env=e")).toEqual({
-      kind: "new-bot",
-      environmentId: "e",
-    });
-    expect(parseDesktopWebRoute("/?bot=b&env=e&task=t")).toEqual({
-      kind: "local-task",
-      botId: "b",
-      environmentId: "e",
-      taskId: "t",
-    });
-    expect(parseDesktopWebRoute("/?workspaces=w&design=d")).toMatchObject({
-      kind: "workspaces",
-      requested: "w",
-      resource: { kind: "design", id: "d" },
-    });
-    // `bots` is not a route: one spelling, no alias.
-    expect(parseDesktopWebRoute("/?bots=b")).toEqual({ kind: "home" });
-  });
-
-  test("desktopBotRoute builds the same route as the native sidebar row", () => {
-    expect(desktopBotRoute("bot-1", "env-local")).toBe("/?bot=bot-1&env=env-local");
-    expect(desktopBotRoute("a&b", "c d")).toBe("/?bot=a%26b&env=c+d");
-  });
-
-  test("the route of a Bot names the conversation that is open, after what the sidebar row has", () => {
-    const route = desktopBotRoute("bot-1", "env-local", { conversation: "side_1" });
-    expect(route).toBe("/?bot=bot-1&env=env-local&conversation=side_1");
-    expect(parseDesktopWebRoute(route)).toEqual({
-      kind: "bot",
-      botId: "bot-1",
-      environmentId: "env-local",
-      conversation: "side_1",
-    });
-    // An ID stays the text that it is.
-    expect(parseDesktopWebRoute("/?bot=b&env=e&conversation=123")).toMatchObject({
-      conversation: "123",
-    });
-    expect(desktopBotRoute("b", "e", { outside: "group_1" })).toBe("/?bot=b&env=e&outside=group_1");
-  });
-
-  test("never routes Settings pages to Web content under host: desktop", () => {
-    for (const page of ["appearance", "tokens", "account", "devices", "models"]) {
-      expect(parseDesktopWebRoute(`/?settings=${page}`)).toEqual({ kind: "home" });
+  test("a tab shows the pages of the shared addresses, with an ID as the text that it is", () => {
+    for (const [route, page] of [
+      ["/", { kind: "home" }],
+      ["/workspaces", { kind: "workspaces" }],
+      ["/payments/projects/auth-1", { kind: "project", address: "payments", project: "auth-1" }],
+      ["/explainers/exp-42", { kind: "explainer", explainerId: "exp-42" }],
+      [
+        "/computers/e/bots/b?conversation=123",
+        { kind: "bot", environmentId: "e", botId: "b", conversation: "123" },
+      ],
+      ["/computers/e/bots/new", { kind: "newBot", environmentId: "e" }],
+      [
+        "/computers/e/bots/b/tasks/t",
+        { kind: "localTask", environmentId: "e", botId: "b", taskId: "t" },
+      ],
+      [
+        "/computers/e/connectors/conn.1",
+        { kind: "connector", environmentId: "e", connectionId: "conn.1" },
+      ],
+    ] as const) {
+      expect(desktopPageAt(route)).toEqual(page);
     }
-    expect(parseDesktopWebRoute("/?settings=models&bot=b-1&env=e-1")).toEqual({
-      kind: "bot",
-      botId: "b-1",
-      environmentId: "e-1",
-    });
+  });
+
+  test("a native place and an address of an older version are no page of a tab", () => {
+    for (const route of [
+      "/computers/e",
+      "/computers/e/spaces/core/s",
+      "/computers/e/terminals/core/t",
+      "/?bot=b&env=e",
+      "/?workspaces=ws-1&task=PAY-1",
+      "/?explainers=list",
+    ]) {
+      expect(desktopPageAt(route)).toBeUndefined();
+    }
   });
 });

@@ -22,10 +22,8 @@ import { TaskDetailPropertiesSidebar, type DetailPickerKind } from "./task-detai
 import { TaskDetailPropertyChips } from "./task-detail-property-chips.tsx";
 import type { TaskDetailViewProps } from "./task-detail-view-types.ts";
 import { useTaskListClock } from "./use-task-list-clock.ts";
-export type {
-  TaskDetailDescriptionSlotProps,
-  TaskDetailViewProps,
-} from "./task-detail-view-types.ts";
+import { useTaskLocation } from "./use-task-location.ts";
+export type * from "./task-detail-view-types.ts";
 import { TaskDetailTitle } from "./task-detail-title.tsx";
 import { taskAncestors } from "./task-detail-tree.ts";
 import { TaskLabelControls, useWorkspaceTaskLabels } from "./task-label-controls.tsx";
@@ -164,6 +162,7 @@ export function TaskDetailView({
 
   const refLabel = formatTaskRef(task, workspaceKey);
   const displayIdentifier = formatTaskNumber(task, workspaceKey);
+  useTaskLocation(workspace, task, displayIdentifier, linkedCommentId, embedded);
   const currentStatus = resolveTaskStatus(task.statusId, statusById);
 
   const changes = useTaskDetailChanges({

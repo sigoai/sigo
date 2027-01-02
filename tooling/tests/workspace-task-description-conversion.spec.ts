@@ -12,6 +12,7 @@ import {
   formatTaskDescriptionRoomId,
   markdownToYjsState,
 } from "../../packages/collab/src/schema.ts";
+import { paymentsTaskUrl } from "./page-url.ts";
 import {
   projectMod,
   startProjectAcceptance,
@@ -38,9 +39,7 @@ function undo(page: Page) {
 
 async function openTask(page: Page, number = 1) {
   await page.getByRole("tab", { name: "Tasks", exact: true }).click();
-  const url = new URL(page.url());
-  url.searchParams.set("task", `PAY-${number}`);
-  await page.goto(url.href);
+  await page.goto(paymentsTaskUrl(page.url(), `PAY-${number}`));
   await expect(description(page)).toBeVisible();
 }
 
@@ -571,9 +570,7 @@ test("Two members and a Guest follow the same sub-task lifecycle", async ({ brow
         expect(page.getByRole("heading", { name: "PAY-1 was deleted" })).toBeVisible(budget),
     );
     await expect(guest.getByRole("button", { name: /^Restore/ })).toHaveCount(0);
-    const deletedChildUrl = new URL(member.url());
-    deletedChildUrl.searchParams.set("task", "PAY-2");
-    await member.goto(deletedChildUrl.href);
+    await member.goto(paymentsTaskUrl(member.url(), "PAY-2"));
     await expect(member.getByRole("heading", { name: "Deleted with PAY-1" })).toBeVisible();
     await observe(
       "restore",

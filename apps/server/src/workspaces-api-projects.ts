@@ -1,14 +1,6 @@
 import { WebCors, type AccountService } from "@sigo/accounts/server";
-import {
-  PINNED_PROJECTS_QUERY,
-  PROJECT_PINS_PATH,
-  pinnedProjectsSchema,
-  parseProjectLinkReference,
-  RESOLVE_PROJECT_LINK_QUERY,
-  resolvedProjectLinkSchema,
-  workspaceKeySchema,
-} from "@sigo/workspaces/contract";
-import { findWorkspacesByKeyOrAlias, listMemberWorkspaceRosters } from "@sigo/workspaces/server";
+import { PINNED_PROJECTS_QUERY, pinnedProjectsSchema } from "@sigo/workspaces/contract";
+import { listMemberWorkspaceRosters } from "@sigo/workspaces/server";
 
 import { bearerAuthRequest, readBearerToken } from "./account-sync-auth.ts";
 import type { Database } from "./database.ts";
@@ -16,7 +8,7 @@ import { activeStore, type GrantNamespace } from "./workspace-admission.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
 import { WORKSPACES_RATE_LIMIT } from "./workspaces-api-shared.ts";
 
-export async function handleProjectLookupApi(
+export async function handleProjectPinsApi(
   request: Request,
   deps: {
     db: Database;
@@ -32,7 +24,7 @@ export async function handleProjectLookupApi(
       Response.json(body, { status, headers: { "Cache-Control": "no-store", ...headers } }),
     );
   if (request.method !== "GET") return respond({ error: "method_not_allowed" }, 405);
-  const { db, accounts, workspaceStore, grants } = deps;
+  const { accounts } = deps;
   if (!(await accounts.consumeRateLimit(request, WORKSPACES_RATE_LIMIT))) {
     return respond({ error: "rate_limited" }, 429, { "Retry-After": "60" });
   }
@@ -42,40 +34,12 @@ export async function handleProjectLookupApi(
     : undefined;
   if (!accountId) return respond({ error: "unauthorized" }, 401);
 
-  const { pathname, searchParams } = new URL(request.url);
-  if (pathname === PROJECT_PINS_PATH) {
-    return respond(await pinnedProjects(deps, accountId), 200);
-  }
-  const key = workspaceKeySchema.safeParse(searchParams.get("key")?.toUpperCase());
-  const lookup = parseProjectLinkReference(searchParams.get("project") ?? "");
-  if (!key.success || !lookup) return respond({ error: "not_found" }, 404);
-
-  const candidates = await findWorkspacesByKeyOrAlias(db, accountId, key.data);
-  for (const candidate of candidates) {
-    try {
-      const rawJson = await (
-        await activeStore(workspaceStore, grants, candidate.id)
-      ).queryJson({
-        workspaceId: candidate.id,
-        accountId,
-        type: RESOLVE_PROJECT_LINK_QUERY,
-        payloadJson: JSON.stringify(lookup),
-        expectedRosterVersion: candidate.rosterVersion,
-      });
-      const reference: unknown = JSON.parse(rawJson);
-      if (reference === null) continue;
-      const match = resolvedProjectLinkSchema.parse({ workspaceId: candidate.id, reference });
-      return respond(match, 200);
-    } catch {
-      return respond({ error: "unavailable" }, 503);
-    }
-  }
-  return respond({ error: "not_found" }, 404);
+  return respond(await pinnedProjects(deps, accountId), 200);
 }
 
 /** Only navigation metadata crosses the Workspace boundary. A failed or isolated store contributes no rows. */
 async function pinnedProjects(
-  { db, grants, workspaceStore }: Parameters<typeof handleProjectLookupApi>[1],
+  { db, grants, workspaceStore }: Parameters<typeof handleProjectPinsApi>[1],
   accountId: string,
 ) {
   const workspaces = await listMemberWorkspaceRosters(db, accountId);

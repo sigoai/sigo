@@ -10,13 +10,9 @@ import { useWorkspaceTasksSession } from "../../tasks/workspace-tasks-sync-conte
 export function useCopyProjectLink(project: WorkspaceProject) {
   const { workspace, serviceOrigin, showInfoToast } = useWorkspaceTasksSession();
   async function copyLink() {
-    const href = new URL(pageHrefOr("https://sigo.sh/"));
-    const service = href.searchParams.get("service");
-    const base = new URL("/", href);
-    if (service) base.searchParams.set("service", service);
     const url = buildWorkspaceResourceShareUrl(
-      base.href,
-      workspace.id,
+      pageHrefOr("https://sigo.sh/"),
+      workspace.address,
       { kind: "project", id: projectLinkReference(project) },
       { serviceOrigin },
     );

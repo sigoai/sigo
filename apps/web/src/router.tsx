@@ -1,7 +1,12 @@
 import { accountQueryKeys, clearServiceAccountQueries } from "@sigo/accounts/headless";
 import { createSigoQueryClient } from "@sigo/state/react";
 import type { QueryClient } from "@tanstack/react-query";
-import { createRouter, type RouterHistory } from "@tanstack/react-router";
+import {
+  createRouter,
+  defaultParseSearch,
+  defaultStringifySearch,
+  type RouterHistory,
+} from "@tanstack/react-router";
 
 import type { AccountNotice } from "./features/account/account-session.ts";
 import { clearRetiredDesktopHandoff } from "./features/account/page-location.ts";
@@ -24,10 +29,42 @@ export interface RouterContext {
   queryClient: QueryClient;
 }
 
+const pageTextFields = [
+  "view",
+  "label",
+  "status",
+  "comment",
+  "tab",
+  "conversation",
+  "outside",
+  "decision",
+  "task",
+  "message",
+] as const;
+
 /** Router factory shared by app entrypoint and tests; tests inject a mock context and memory history. */
 export function createAppRouter(context: RouterContext, history?: RouterHistory) {
   return createRouter({
     routeTree,
+    // Page identifiers are text even when they look like JSON (e.g. 1e5 or true).
+    parseSearch: (search) => {
+      const parsed: Record<string, unknown> = defaultParseSearch(search);
+      const query = new URLSearchParams(search);
+      for (const key of pageTextFields) {
+        const values = query.getAll(key);
+        if (values.length === 1) parsed[key] = values[0];
+      }
+      return parsed;
+    },
+    stringifySearch: (search) => {
+      const encoded = defaultStringifySearch(search);
+      const query = new URLSearchParams(encoded);
+      for (const key of pageTextFields) {
+        const value = search[key];
+        if (typeof value === "string") query.set(key, value);
+      }
+      return encoded ? "?" + query.toString() : "";
+    },
     context,
     defaultPendingComponent: RoutePending,
     // Replace loading state as soon as data arrives instead of holding the page for the default 500ms minimum.

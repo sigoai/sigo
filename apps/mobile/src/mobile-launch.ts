@@ -4,7 +4,8 @@ import { readBotPlaceLink } from "@sigo/bots/contract";
 import { z } from "zod";
 
 import { parseInboxLink } from "./inbox/inbox-link.ts";
-import { openTerminalLink, type TerminalLink } from "./terminal-link.ts";
+import { readServicePage } from "./page-links.ts";
+import { readWorkbenchLink, type TerminalLink } from "./terminal-link.ts";
 import { parseWorkspaceJoinLink } from "./workspaces/workspace-join-link.ts";
 
 export interface MobileExplainerTarget {
@@ -14,40 +15,34 @@ export interface MobileExplainerTarget {
   readonly review?: true | undefined;
 }
 
+/** An Explainer that a link names by the address of its Workspace. The reader finds the Workspace. */
+export interface MobileExplainerLink {
+  readonly id: string;
+  readonly address: string;
+}
+
+export type MobileExplainerPlace = MobileExplainerTarget | MobileExplainerLink;
+
 const explainerId = z.uuid();
 
 function readExplainerLink(
   input: string,
   service: URL | undefined,
-): MobileExplainerTarget | undefined {
-  if (!service) return;
-  let link: URL;
-  try {
-    link = new URL(input);
-  } catch {
-    return;
-  }
-  const appLink =
-    link.protocol === "https:" &&
-    link.pathname === "/" &&
-    (link.origin === "https://app.sigo.sh" || link.origin === "https://sigo.sh");
-  if (!appLink && !(link.protocol === "sigo:" && link.hostname === "explainers")) return;
-  const origins = link.searchParams.getAll("service");
-  if (origins.length > 0 && (origins.length !== 1 || origins[0] !== service.origin)) return;
-  const shared = link.searchParams.get("sharedExplainer");
-  const parsed = explainerId.safeParse(shared ?? link.searchParams.get("explainers"));
-  if (!parsed.success) return;
-  if (shared === null) return { id: parsed.data };
-  const workspaceId = link.searchParams.get("workspaces");
-  if (workspaceId && workspaceId.length <= 256) return { id: parsed.data, workspaceId };
+): MobileExplainerPlace | undefined {
+  const page = service && readServicePage(input, service);
+  if (page?.kind !== "explainer" && page?.kind !== "sharedExplainer") return;
+  const id = explainerId.safeParse(page.explainerId).data;
+  if (!id) return;
+  return page.kind === "explainer" ? { id } : { id, address: page.address };
 }
 
 export type MobileDestination =
   | ({ kind: "bot" } & NonNullable<ReturnType<typeof readBotPlaceLink>>)
   | { kind: "inbox" }
-  | { kind: "explainer"; target: MobileExplainerTarget }
+  | { kind: "explainer"; target: MobileExplainerPlace }
   | { kind: "pair"; code: AddDeviceCode }
   | { kind: "terminal"; link: TerminalLink }
+  | { kind: "computer"; environmentId: string }
   /** Sigo was closed while the page of a service was open, so nobody waits for its answer. */
   | { kind: "lost_connector_sign_in" }
   | { kind: "workspace_join"; token: string; source: "invitation" | "link"; service?: URL };
@@ -72,8 +67,7 @@ export function readMobileLink(
   if (explainer) return { kind: "explainer", target: explainer };
   const code = readAddDeviceLink(input);
   if (code) return { kind: "pair", code };
-  const link = openTerminalLink(input, service);
-  if (link) return { kind: "terminal", link };
+  return readWorkbenchLink(input, service);
 }
 
 export function resolveMobileLaunch(

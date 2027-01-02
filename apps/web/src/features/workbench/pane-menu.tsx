@@ -38,7 +38,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "../../ui/index.ts";
-import { computerLink } from "../environment/computer-links.ts";
+import { spaceLink } from "../environment/computer-links.ts";
 import { environmentKey } from "../environment/environment-api.ts";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
 import { filesRailTab } from "../files/files-rail-store.ts";
@@ -169,12 +169,7 @@ function PaneItems({
                     <Item
                       key={path}
                       onSelect={() =>
-                        void navigate(
-                          computerLink(client.target.environmentId, {
-                            core: coreId,
-                            space: space.id,
-                          }),
-                        )
+                        void navigate(spaceLink(client.target.environmentId, coreId, space.id))
                       }
                     >
                       <GitBranch aria-hidden="true" />

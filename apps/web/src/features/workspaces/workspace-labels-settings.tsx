@@ -225,7 +225,7 @@ function ConnectedWorkspaceLabels({ sync }: { readonly sync: WorkspaceTasksConte
         ) : (
           <WorkspaceLabelSettingsRow
             label={label}
-            workspaceId={workspace.id}
+            address={workspace.address}
             count={count}
             author={author}
             colorOpen={colorOpen === label.id}

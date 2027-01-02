@@ -44,7 +44,7 @@ vi.mock("./ui/index.ts", async () => ({
   Tag: "Tag",
 }));
 
-const href = "sigo://remote?terminal=t2";
+const href = "sigo://workbench/computers/env/terminals/core/t2";
 function TerminalMenu({ capture }: { capture: (item: PageHeaderItem) => void }) {
   const tools = useTerminalTools({
     href,

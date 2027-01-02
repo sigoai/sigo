@@ -274,12 +274,12 @@ const TASK_PROBE_SCRIPT = `(() => {
 
 async function openDocumentTab(
   session: NativeDesktopSession,
-  workspaceId: string,
+  address: string,
   documentRef: string,
 ) {
   await session.client.webviewOpenTab({
     tabId: "tab-doc",
-    route: `/?workspaces=${encodeURIComponent(workspaceId)}&tab=documents&document=${encodeURIComponent(documentRef)}`,
+    route: `/${address}/documents/${encodeURIComponent(documentRef)}`,
     title: "Scratch Notes",
   });
   // The first page starts WebKit.
@@ -362,7 +362,7 @@ test.describe("native NSH desktop Workspace Scratch @desktop-native", () => {
 
   async function launchWithLayout(
     mode: "repo" | "chooser" | "no-tab",
-  ): Promise<{ workspaceId: string; identifier: string; documentRef: string }> {
+  ): Promise<{ address: string; identifier: string; documentRef: string }> {
     root = mkdtempSync("/tmp/sigo-n1191-");
     chmodSync(root, 0o700);
     files = createFilesRepoFixture("sigo-1191-fixture-");
@@ -460,7 +460,7 @@ test.describe("native NSH desktop Workspace Scratch @desktop-native", () => {
     const jwt = await session.client.accountMintJwt(false);
     const seeded = await seedWorkspace(site.service, jwt.token);
     return {
-      workspaceId: seeded.workspace.id,
+      address: seeded.workspace.address,
       identifier: seeded.identifier,
       documentRef: seeded.documentRef,
     };
@@ -468,10 +468,10 @@ test.describe("native NSH desktop Workspace Scratch @desktop-native", () => {
 
   test("Workspace Cmd+J uses retained root, restores Document draft/selection/scroll, keeps root across page switches, and Open as pane succeeds/fails over the page", async () => {
     test.setTimeout(180_000);
-    const { workspaceId, identifier, documentRef } = await launchWithLayout("repo");
+    const { address, identifier, documentRef } = await launchWithLayout("repo");
     const shotDir = evidenceDir("SIGO-1191");
 
-    const documentBefore = await openDocumentTab(session!, workspaceId, documentRef);
+    const documentBefore = await openDocumentTab(session!, address, documentRef);
     expect(documentBefore.draft).toContain("Draft before Scratch");
     expect(documentBefore.selected.length).toBeGreaterThan(0);
 
@@ -533,7 +533,7 @@ test.describe("native NSH desktop Workspace Scratch @desktop-native", () => {
     expect((await session!.client.scratchSnapshot()).terminalId).toBe(opened.terminalId);
     await session!.client.webviewOpenTab({
       tabId: "tab-task",
-      route: `/?workspaces=${encodeURIComponent(workspaceId)}&task=${encodeURIComponent(identifier)}`,
+      route: `/${address}/tasks/${encodeURIComponent(identifier)}`,
       title: "Workspace Scratch task",
     });
     await expect
@@ -665,9 +665,9 @@ test.describe("native NSH desktop Workspace Scratch @desktop-native", () => {
 
   test("Space chooser appears without a usable root, cancel preserves page state, and selecting a Space opens its Scratch over the page", async () => {
     test.setTimeout(150_000);
-    const { workspaceId, documentRef } = await launchWithLayout("chooser");
+    const { address, documentRef } = await launchWithLayout("chooser");
     const shotDir = evidenceDir("SIGO-1191");
-    const documentBefore = await openDocumentTab(session!, workspaceId, documentRef);
+    const documentBefore = await openDocumentTab(session!, address, documentRef);
 
     await pressToggleScratch(session!);
     await expect
@@ -747,9 +747,9 @@ test.describe("native NSH desktop Workspace Scratch @desktop-native", () => {
 
   test("layout failure preserves the page, Scratch session/output, and shows a persistent retry/dismiss prompt", async () => {
     test.setTimeout(150_000);
-    const { workspaceId, documentRef } = await launchWithLayout("no-tab");
+    const { address, documentRef } = await launchWithLayout("no-tab");
     const shotDir = evidenceDir("SIGO-1191");
-    const documentBefore = await openDocumentTab(session!, workspaceId, documentRef);
+    const documentBefore = await openDocumentTab(session!, address, documentRef);
 
     await pressToggleScratch(session!);
     await expect

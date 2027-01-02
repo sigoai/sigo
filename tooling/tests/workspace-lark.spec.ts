@@ -9,6 +9,7 @@ import { seedWorkspaces } from "../../apps/server/test/workspaces.ts";
 import { routeGitHub, signInAs } from "./account-fixture.ts";
 import { startAccountWebHost } from "./account-web-host.ts";
 import { recordDesignShot } from "./design-shot.ts";
+import { pageUrl } from "./page-url.ts";
 import { relayPort } from "./relay-port.ts";
 
 test.use({ deviceScaleFactor: 2 });
@@ -45,12 +46,11 @@ test("An Owner connects a Lark app after confirming the company", async ({ page,
       });
     });
     await page.goto(
-      webOrigin +
-        "/?service=" +
-        encodeURIComponent(service.origin.origin) +
-        "&workspaces=" +
-        id +
-        "&workspaceSettings=general",
+      pageUrl(webOrigin, service, {
+        kind: "tasks",
+        address: "payments",
+        workspaceSettings: "general",
+      }),
     );
     const dialog = page.getByRole("dialog", { name: "Workspace settings: Payments" });
     await dialog.getByRole("link", { name: "Lark" }).click();

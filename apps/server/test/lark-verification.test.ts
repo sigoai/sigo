@@ -151,13 +151,15 @@ test("Only the Owner can review the affected Members and enable a confirmed app"
   });
   expect((await request(owner, path)).status).toBe(200);
   expect(await (await request(member, "/v1/lark/access")).json()).toMatchObject({
-    workspaces: [{ id, deadline, company: "Acme", status: "paused", key: "PAY" }],
+    workspaces: [
+      { id, deadline, company: "Acme", status: "paused", key: "PAY", address: "payments" },
+    ],
   });
   expect((await verify(member)).status).toBe(200);
   const browser = await service.fetch("/v1/lark/verify?workspaceId=" + id);
   const target = new URL(z.url().parse(browser.headers.get("location")));
   expect(target.origin).toBe(service.webOrigin);
-  expect(target.searchParams.get("workspaces")).toBe(id);
+  expect(target.pathname).toBe("/payments/tasks");
   expect(target.searchParams.get("service")).toBe(service.origin.origin);
   expect(await (await request(owner, verification)).json()).toMatchObject({
     members: [{ status: "verified" }],
