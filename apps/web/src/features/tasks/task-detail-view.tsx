@@ -315,9 +315,9 @@ export function TaskDetailView({
                 delivery={newest}
                 isUnsent={delivered.unsentId === newest.id}
                 reference={refLabel}
-                statuses={statuses}
                 now={now}
                 onAssign={changes.changeAssignee}
+                onOpenTask={openRelatedTask}
               />
             )
           }

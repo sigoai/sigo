@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 import { startAccountWebHost } from "./account-web-host.ts";
 
@@ -32,7 +32,9 @@ test.describe("Without JavaScript", () => {
   test("Official home has static copy", async ({ page }) => {
     await page.goto(site);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-    await expect(page.getByText("Hand it off")).toBeVisible();
+    await expect(page.getByText("Real terminals, on computers you own.")).toBeVisible();
+    await expect(page.locator(".wh-sky")).toHaveCSS("mask-image", /sky\.svg/);
+    await expect(page.locator(".wh-pause")).toBeHidden();
     await expect(page.locator('meta[property="og:image"]')).toHaveAttribute(
       "content",
       site + "home/share.png",
@@ -40,18 +42,17 @@ test.describe("Without JavaScript", () => {
   });
 });
 
-for (const [visitor, userAgent, width, primary, secondary, note] of [
-  ["mac", "Macintosh", 1440, "Download for Mac", "Get the phone app", "For Mac with Apple Silicon"],
-  ["other", "Windows NT", 1440, "Get the phone app", "Add a Linux computer", "On Linux"],
-  ["ios", "iPhone", 390, "Get Sigo for iPhone", "See how it works", "Open sigo.sh on your Mac"],
+for (const [visitor, userAgent, width, buttons, note] of [
+  ["mac", "Macintosh", 1440, ["Download for Mac"], "For Mac with Apple Silicon"],
   [
-    "android",
-    "Android",
-    390,
-    "Get Sigo for Android",
-    "See how it works",
-    "Open sigo.sh on your Mac",
+    "other",
+    "Windows NT",
+    1440,
+    ["Add a Linux computer", "Open in browser"],
+    "Sigo Desktop is for Mac with Apple Silicon",
   ],
+  ["ios", "iPhone", 390, ["Get Sigo for iPhone"], "open sigo.sh on your Mac"],
+  ["android", "Android", 390, ["Get Sigo for Android"], "open sigo.sh on your Mac"],
 ] as const) {
   test.describe(visitor, () => {
     test.use({ userAgent, viewport: { width, height: 900 }, deviceScaleFactor: 2 });
@@ -62,22 +63,20 @@ for (const [visitor, userAgent, width, primary, secondary, note] of [
           scripts.push(request.url());
       });
       await page.goto(site);
-      await expect(page.locator(".wh-btn-fill:visible")).toHaveText([primary, primary]);
-      await expect(page.locator(".wh-side .wh-btn:visible")).toHaveText([primary, secondary]);
-      await expect(page.locator(".wh-side .wh-note:visible")).toContainText(note);
+      await expect(page.locator(".wh-btn:visible")).toHaveCount(1);
+      await expect(page.locator(".wh-cta > a:visible")).toHaveText(buttons);
+      await expect(page.locator(".wh-note:visible")).toContainText(note);
+      await expect(page.locator(".wh-btn:visible")).toBeInViewport({ ratio: 1 });
       expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
-      const links = page.locator("a:visible");
-      for (const link of await links.all()) {
+      const controls = page.locator("a:visible, button:visible");
+      for (const control of await controls.all()) {
         await page.keyboard.press("Tab");
-        await expect(link).toBeFocused();
+        await expect(control).toBeFocused();
       }
       expect(scripts).toEqual([
         site + "appearance-boot.js",
         expect.stringMatching(/\/home\/entry-[0-9a-f]{10}\.js$/),
       ]);
-      await page.locator(".wh-side .wh-btn-soft:visible").click();
-      const anchor = visitor === "mac" ? "#get" : visitor === "other" ? "#computers" : "#how";
-      await expect(page.locator(anchor)).toBeInViewport();
       await page.addInitScript({
         path: createRequire(import.meta.url).resolve("axe-core/axe.min.js"),
       });
@@ -100,7 +99,7 @@ for (const [visitor, userAgent, width, primary, secondary, note] of [
         });
         expect.soft(violations).toEqual([]);
       }
-      for (const w of [320, 600, 768, 1024, 1200]) {
+      for (const w of [320, 600, 768, 1024, 1200, 2560]) {
         await page.setViewportSize({ width: w, height: 800 });
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(w);
       }
@@ -229,10 +228,43 @@ test("Deep links, account routes and Desktop keep the SPA shell", async ({ page 
   }
 });
 
-test("The sky drifts only with motion allowed", async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: "no-preference" });
-  await page.goto(site);
-  await expect(page.locator(".wh-field-hero")).toHaveCSS("animation-name", "drift");
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await expect(page.locator(".wh-field-hero")).toHaveCSS("animation-name", "none");
+test.describe("The star field", () => {
+  const frame = (page: Page) =>
+    page.locator(".wh-sky canvas").evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+  const moves = async (page: Page) => {
+    const before = await frame(page);
+    await page.waitForTimeout(250);
+    return before !== (await frame(page));
+  };
+
+  test("plays by itself, and its button pauses it", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto(site);
+    await expect.poll(() => moves(page)).toBe(true);
+    await page.getByRole("button", { name: "Pause animation" }).click();
+    expect(await moves(page)).toBe(false);
+    await page.getByRole("button", { name: "Play animation" }).click();
+    expect(await moves(page)).toBe(true);
+  });
+
+  test("stops while it is out of view", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto(site);
+    await page.locator(".wh-foot").scrollIntoViewIfNeeded();
+    await expect(page.locator(".wh-sky")).not.toBeInViewport();
+    await expect.poll(() => moves(page)).toBe(false);
+    await page.locator(".wh-nav").scrollIntoViewIfNeeded();
+    await expect.poll(() => moves(page)).toBe(true);
+  });
+
+  test("rests with reduced motion until its button is pressed", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(site);
+    await page.evaluate(() => document.fonts.ready);
+    const play = page.getByRole("button", { name: "Play animation" });
+    await expect(play).toBeVisible();
+    await expect.poll(() => moves(page)).toBe(false);
+    await play.click();
+    expect(await moves(page)).toBe(true);
+  });
 });

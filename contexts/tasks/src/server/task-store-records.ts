@@ -26,7 +26,7 @@ import {
   type TaskWork,
   type TaskWorkOutcome,
 } from "../contract.ts";
-import { askForReview } from "./task-delivery-records.ts";
+import { askForReview } from "./task-review.ts";
 import {
   TASK_SELECT_COLUMNS,
   parseStoredTaskRowFast,

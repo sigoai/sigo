@@ -3,10 +3,11 @@ import {
   assigneeAccountId,
   isStatusCategoryClosed,
   resolveTaskStatus,
+  selectTaskReview,
   type TaskDeliveryRow,
   type TaskRow,
-  type TaskStatusRow,
 } from "@sigo/tasks/contract";
+import { useWorkspaceTasks, useWorkspaceTaskStatuses } from "@sigo/tasks/headless";
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
 
 import { AgentMark } from "../../ui/index.ts";
@@ -31,9 +32,9 @@ export function TaskReviewCard({
   delivery,
   isUnsent,
   reference,
-  statuses,
   now,
   onAssign,
+  onOpenTask,
 }: {
   readonly task: TaskRow;
   /** The newest one. */
@@ -42,12 +43,15 @@ export function TaskReviewCard({
   readonly isUnsent: boolean;
   /** `PAY-41`. */
   readonly reference: string;
-  readonly statuses: readonly TaskStatusRow[];
   readonly now: number;
   readonly onAssign: (accountId: string | null) => void;
+  readonly onOpenTask: (task: TaskRow) => void;
 }) {
   const { session, members, currentAccountId, canMutate, commentDrafts, isOffline, showInfoToast } =
     useWorkspaceTasksSession();
+  const { items: rows } = useWorkspaceTasks(session);
+  const { items: statuses } = useWorkspaceTaskStatuses(session);
+  const { reviewedWith, included } = selectTaskReview(task, rows, statuses);
   const target = `review:${task.id}` as const;
   const draft = useTaskCommentDraft(commentDrafts, target);
   const card = useRef<HTMLElement>(null);
@@ -60,12 +64,14 @@ export function TaskReviewCard({
     delivery,
     // With a connection it is on its way, and there is nothing to tell.
     isUnsent: isUnsent && isOffline,
+    reviewedWith,
     currentAccountId,
     roster,
   });
   const asks = step?.kind === "decide";
+  const canSendBack = asks || (step?.kind === "above" && step.isMine);
   useCardFocus(card, asks, isWriting);
-  const { read, isNewer, readNewest } = useReadDelivery(delivery, asks);
+  const { read, isNewer, readNewest } = useReadDelivery(delivery, canSendBack);
   const newer = `${deliveryName(delivery)} came in after ${deliveryName(read)}.`;
 
   function showNewest() {
@@ -94,7 +100,7 @@ export function TaskReviewCard({
     });
   }
 
-  if (asks && canMutate && isWriting)
+  if (canSendBack && canMutate && isWriting)
     return (
       <StepSurface ref={card} title={`What should change in ${deliveryName(read)}?`}>
         {(titleId) => (
@@ -113,7 +119,7 @@ export function TaskReviewCard({
       </StepSurface>
     );
 
-  if (asks && canMutate && isNewer)
+  if (canSendBack && canMutate && isNewer)
     return (
       <StepSurface
         ref={card}
@@ -128,7 +134,7 @@ export function TaskReviewCard({
     );
 
   // The person may not decide any more, so there is no field that the words could be in.
-  const stranded = !asks && draft?.text && (
+  const stranded = !canSendBack && draft?.text && (
     <div className="flex w-full max-w-178 flex-none self-center px-4 pt-2.5 last:pb-4">
       <UnsentTaskComment
         target={target}
@@ -150,7 +156,9 @@ export function TaskReviewCard({
           reference={reference}
           now={now}
           canMutate={canMutate}
-          onAccept={() => decide({ decision: "accepted" })}
+          included={included}
+          onOpenTask={onOpenTask}
+          onAccept={() => decide({ decision: "accepted", includes: included })}
           onRequestChanges={() => setWriting(true)}
           onTake={() => currentAccountId !== null && onAssign(currentAccountId)}
           assign={
@@ -223,6 +231,8 @@ function Step({
   reference,
   now,
   canMutate,
+  included,
+  onOpenTask,
   onAccept,
   onRequestChanges,
   onTake,
@@ -235,6 +245,8 @@ function Step({
   readonly reference: string;
   readonly now: number;
   readonly canMutate: boolean;
+  readonly included: readonly TaskRow[];
+  readonly onOpenTask: (task: TaskRow) => void;
   readonly onAccept: () => void;
   readonly onRequestChanges: () => void;
   readonly onTake: () => void;
@@ -267,7 +279,7 @@ function Step({
             </>
           }
           title={`${name} waits for your review`}
-          text={describeAccept(delivery, task.work)}
+          text={describeAccept(delivery, task.work, included)}
           onShortcut={canMutate ? onAccept : undefined}
         >
           {canMutate && (
@@ -280,6 +292,26 @@ function Step({
           )}
         </StepSurface>
       );
+    case "above": {
+      const { above } = step;
+      const aboveName = above.identifier ?? above.title;
+      return (
+        <StepSurface
+          ref={ref}
+          title={`${name} is reviewed with ${aboveName}`}
+          text={
+            above.delivery?.state === "open" && !above.work
+              ? `${aboveName} has its result now. Accepting it accepts this one too.`
+              : `${aboveName} is still being worked on. Its review includes this result.`
+          }
+        >
+          <StepButton onClick={() => onOpenTask(above)}>{`Open ${aboveName}`}</StepButton>
+          {canMutate && step.isMine && (
+            <StepButton onClick={onRequestChanges}>{"Request changes\u2026"}</StepButton>
+          )}
+        </StepSurface>
+      );
+    }
     case "teammate":
       return (
         <StepSurface

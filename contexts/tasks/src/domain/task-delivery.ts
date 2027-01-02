@@ -10,10 +10,13 @@ export type TaskDeliveryState = (typeof TASK_DELIVERY_STATES)[number];
 export const taskDeliverySummarySchema: z.ZodObject<{
   revision: z.ZodNumber;
   state: z.ZodEnum<{ open: "open"; accepted: "accepted"; changes_requested: "changes_requested" }>;
+  unmet: z.ZodOptional<z.ZodNumber>;
 }> = z.object({
   revision: z.number().int().positive(),
   /** `open` until a person decides. It stays so while the Task is closed without a decision. */
   state: z.enum(TASK_DELIVERY_STATES),
+  /** Items that are not met or not verified. Absent in rows from before the Service counted them. */
+  unmet: z.number().int().nonnegative().optional(),
 });
 export type TaskDeliverySummary = z.infer<typeof taskDeliverySummarySchema>;
 

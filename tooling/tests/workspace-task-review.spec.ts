@@ -74,10 +74,16 @@ async function deliveries(fixture: ProjectAcceptance) {
   expect((await link(service, owner, computer, COMPUTER)).status).toBe(200);
   const send = (type: string, payload: object, mutationId: string = randomUUID()) =>
     client.mutate({ type, payload, mutationId });
-  const create = (id: string, title: string, items: readonly string[] = ITEMS) =>
+  const create = (
+    id: string,
+    title: string,
+    items: readonly string[] = ITEMS,
+    parentTaskId: string | null = null,
+  ) =>
     send(CREATE_TASK_MUTATION, {
       id,
       title,
+      parentTaskId,
       // As the CLI writes it. The page has a room for it otherwise.
       descriptionSource: "markdown",
       descriptionMarkdown: items.length > 0 ? `${ABOUT}\n\n${checklist(items)}` : ABOUT,
@@ -408,6 +414,56 @@ test("a result says what it leaves open, whatever the report has in it", async (
       { timeout: 20_000 },
     );
     await captureResult(page, "list-changed");
+  } finally {
+    await fixture.dispose();
+  }
+});
+
+test("one round of work is reviewed once, with the Task above", async ({ browser }) => {
+  test.setTimeout(90_000);
+  const fixture = await startProjectAcceptance(browser);
+  try {
+    const agent = await deliveries(fixture);
+    await agent.create("checkout", "Safari checkout fixes", [ITEMS[0]]);
+    await agent.create("click", "Fix Safari pay click", ITEMS, "checkout");
+    await agent.create("errors", "Show an error when the window is blocked", [], "checkout");
+    const round = await agent.start("checkout");
+    await agent.deliver("click");
+    await agent.deliver("errors", { findings: [] });
+
+    // Two results are in, and nobody is asked anything.
+    const page = await fixture.openOwner();
+    const waiting = page.locator('[data-slot="waiting-mention"]');
+    await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+    await expect(
+      page.locator('[data-slot="task-row"]', { hasText: "Show an error when the window" }),
+    ).toBeVisible();
+    await expect(page.getByRole("img", { name: "Waits for your review" })).toHaveCount(0);
+    await expect(waiting).toHaveCount(0);
+    await openTask(page, "Fix Safari pay click");
+    const above = step(page, "r1 is reviewed with PAY-1");
+    await expect(above).toContainText("PAY-1 is still being worked on.");
+    await expect(above.getByRole("button", { name: /^Accept/ })).toHaveCount(0);
+    await captureProjectDesign(page, "web", "DeskTaskDetail", { state: "review-above" });
+
+    // The whole is delivered: one question, and one answer for all of it.
+    await agent.deliver("checkout", { findings: [REPORT.findings[0]] }, round);
+    await expect(above).toContainText("PAY-1 has its result now.");
+    await captureProjectDesign(page, "web", "DeskTaskDetail", { state: "review-above-ready" });
+    await expect(waiting).toContainText("Claude Code delivered PAY-1");
+    await above.getByRole("button", { name: "Open PAY-1" }).click();
+    const review = step(page, "r1 waits for your review");
+    await expect(review).toContainText(
+      "Accept also settles 2 sub-tasks. Not everything is met and verified in PAY-2.",
+    );
+    await captureProjectDesign(page, "web", "DeskTaskDetail", { state: "review-includes" });
+    await review.getByRole("button", { name: /^Accept/ }).click();
+    await expect(card(page)).toHaveCount(0);
+    for (const id of ["checkout", "click", "errors"])
+      await expect
+        .poll(() => agent.task(id))
+        .toMatchObject({ statusId: "status_accepted", delivery: { state: "accepted" } });
+    await expect(waiting).toHaveCount(0);
   } finally {
     await fixture.dispose();
   }

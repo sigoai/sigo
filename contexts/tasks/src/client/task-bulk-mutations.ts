@@ -14,7 +14,7 @@ import {
   type TaskBulkUpdateResult,
   type TaskRow,
 } from "../contract.ts";
-import { taskDeletionRows } from "../domain/task-subtree.ts";
+import { selectTaskSubtree } from "../domain/task-subtree.ts";
 import { tasksCollectionDescriptor } from "./task-collections.ts";
 
 export interface TaskBulkMutationHandle {
@@ -93,7 +93,7 @@ export function deleteTaskBatch(
   selected: readonly TaskRow[],
 ): TaskBulkMutationHandle {
   const tasks = session.getCollection(tasksCollectionDescriptor);
-  const rows = taskDeletionRows(tasks.list(), ...selected);
+  const rows = selectTaskSubtree(tasks.list(), ...selected);
   const mutationId = uuidv7();
   const confirmed = session
     .mutate({
