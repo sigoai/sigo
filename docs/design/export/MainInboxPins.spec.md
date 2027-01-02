@@ -3,7 +3,7 @@
 # Desktop · Workbench · Sidebar states (MainInboxPins)
 
 - Source: [MainInboxPins.dc.html](../MainInboxPins.dc.html)
-- Source hash: `sha256:e61b6ab094c2cd32`
+- Source hash: `sha256:a65267f9cb76bba7`
 - Page title: Main window · Pinned, reminders and closed Spaces
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -22,8 +22,10 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=pinned / rowMenu | desktop | partial | 1 |
-| state=pinned / rowMenu | web | partial | 0 |
+| state=pinned | desktop | not-started | 0 |
+| state=pinned | web | not-started | 0 |
+| state=rowMenu | desktop | partial | 1 |
+| state=rowMenu | web | partial | 0 |
 | state=reminder / closed | web | not-started | 0 |
 | state=reminder / closed | desktop | partial | 0 |
 
@@ -64,7 +66,6 @@ The template has no copy.
 
 - “SIGO-13 wrap-up”
 - “Review MR 769”
-- “Metrics API”
 - “Computer slowdown check”
 - “MacBook Pro”
 - “Working”

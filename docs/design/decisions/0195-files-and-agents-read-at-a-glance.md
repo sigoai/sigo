@@ -7,6 +7,8 @@ date: 2026-12-25
 
 # 0195 Changed files and agents read at a glance, and scroll bars and menus have one look
 
+> Amended by [0278](./0278-what-a-person-pins-is-on-top-of-the-sidebar.md) (2027-01-02, not built yet): `Pinned` is no group of `Agents` any more.
+
 > 2026-12-25, accepted. The owner asked for it after a day with the desktop app and confirmed it on the comparison page the same day.
 
 > Partly superseded by [0231](./0231-agent-groups-fold-only-by-hand.md) (2026-12-28): `Done` stands above `Working` and shows only while an agent is in it. By [0254](./0254-the-sidebar-shows-only-what-is-there.md) (2026-12-30) that holds for every state.

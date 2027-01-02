@@ -74,7 +74,7 @@ const WORKSPACE_HOME = [
  * Add a path only when the file genuinely talks about the shared container.
  */
 const WORKSPACE_CONSUMERS = [
-  // Page addresses refer to both local Spaces and shared Workspaces (ADR-0135).
+  // Page addresses refer to both local Spaces and shared Workspaces (ADR-0136).
   /^packages\/commands\/src\/page-address\.ts$/,
   // Lark sign-in resolves a Workspace address, then opens the Workspace after authentication.
   /^contexts\/accounts\/src\/infrastructure\/lark-(?:login|mobile)\.ts$/,

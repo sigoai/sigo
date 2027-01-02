@@ -11,7 +11,7 @@ Replaces `/Applications/Sigo.app`, the Host daemon, and `sigo` in the terminal (
 | -------------------------------- | ------------------------------------------ |
 | Build and install                | `pnpm install:local`                       |
 | Build and check, install nothing | `pnpm install:local --build-only`          |
-| What is installed                | `pnpm install:local --status`              |
+| What is installed, and its state | `pnpm install:local --status`              |
 | Back to the release              | `pnpm install:local --restore`             |
 | Back to the release and its data | `pnpm install:local --restore --with-data` |
 
@@ -20,8 +20,9 @@ For an isolated preview that leaves the daily Sigo alone, use [verify-desktop](.
 ## Before installing
 
 - Install only when the user asks for it. It quits Sigo Desktop and restarts the Host daemon: phones and browsers disconnect for a moment, terminals continue in `herdr-core`. It waits for a running Bot turn first. A release whose `sigo status --json` has no `activity` cannot tell: the command stops, and only `--interrupt-bots` continues. Ask the user whether a Bot is working before you add it.
-- Build what the user means. Report the branch and `git status`; do not pull, switch, or stash on your own.
-- Run it in the background. The first build compiles everything; later ones reuse `target/install-local`.
+- Build what the user means. Report the branch and `git status`; do not pull, switch, or stash on your own. The command fetches and prints how many commits of `origin/main` the checkout lacks: when the user asked for the latest code and the number is not 0, tell them.
+- Run it in the background. The first build compiles everything; later ones reuse `target/install-local`. Its output is only the steps; the build log is `.scratch/install-local.log`.
+- The checkout has to stay as it is until the build ends. A change by another agent stops the install.
 - `--restore --with-data` returns the databases to the moment before the first local build. Everything written since leaves the app (a copy stays in `~/.sigo-local/replaced-state-*`). Ask before running it.
 
 ## What protects the installed Sigo
@@ -33,7 +34,7 @@ For an isolated preview that leaves the daily Sigo alone, use [verify-desktop](.
 
 ## Report
 
-The commit that runs (`--status`), whether the Host daemon serves (`sigo daemon status`), and what was not checked. Opening the app is not verification of a feature.
+An install and a restore end with the output of `--status`, which covers the app, its signature, the Host daemon, and `sigo` in the terminal. Report that, the missing `origin/main` commits, and what was not checked. Opening the app is not verification of a feature.
 
 ## Troubleshooting
 

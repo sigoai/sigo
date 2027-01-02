@@ -11,8 +11,8 @@
 <helmet><style>body{margin:0}</style></helmet>
 <!-- Decisions 0166, 0168, 0181 and 0188: each kind of row has its own right-click menu, and every menu row has one anatomy: 28px, 13/18 regular in fg, a 14px icon in fg-muted, a note in fg-subtle on the right.
      Worktrees are not rows, so they sit on the Space, on its + and behind the branch in the title menu (DeskPaneName, state menu) -->
-<main class="{{themeClass}}" style="box-sizing: border-box; width: 100%; height: 2560px; display: grid; grid-template-columns: repeat(4, 416px); grid-template-rows: repeat(6, 380px); gap: 40px 48px; padding: 48px; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
-  <sc-for list="{{cells}}" as="c" hint-placeholder-count="20">
+<main class="{{themeClass}}" style="box-sizing: border-box; width: 100%; height: 3346px; display: grid; grid-template-columns: repeat(4, 416px); grid-template-rows: repeat(7, 430px); gap: 40px 48px; padding: 48px; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
+  <sc-for list="{{cells}}" as="c" hint-placeholder-count="28">
     <section aria-label="{{c.title}} menu" style="position: relative">
       <h2 style="margin: 0; font-size: 13px; line-height: 18px; font-weight: 500">{{c.title}}</h2>
       <p style="margin: 2px 0 14px; font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{c.sub}}</p>
@@ -73,11 +73,11 @@
         </div>
       </sc-if>
       <sc-if value="{{c.notice}}" hint-placeholder-val="{{ false }}">
-        <div role="status" style="position: absolute; left: 0; top: 346px; box-sizing: border-box; max-width: 372px; min-height: 36px; display: flex; align-items: center; gap: 4px; padding: 4px 4px 4px 16px; border-radius: var(--radius-capsule); background: var(--surface-popover); box-shadow: var(--elevation-composer-focus); color: var(--fg-on-popover)"><span style="min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{c.notice}}</span><button type="button" style="flex: none; height: 28px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: inherit; font: inherit; font-size: 12px; font-weight: 500">Undo</button><button type="button" aria-label="Close message" style="flex: none; width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+        <div role="status" style="position: absolute; left: 0; top: 380px; box-sizing: border-box; max-width: 372px; min-height: 36px; display: flex; align-items: center; gap: 4px; padding: 4px 4px 4px 16px; border-radius: var(--radius-capsule); background: var(--surface-popover); box-shadow: var(--elevation-composer-focus); color: var(--fg-on-popover)"><span style="min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{c.notice}}</span><button type="button" style="flex: none; height: 28px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: inherit; font: inherit; font-size: 12px; font-weight: 500">Undo</button><button type="button" aria-label="Close message" style="flex: none; width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
       </sc-if>
       <sc-if value="{{c.ask}}" hint-placeholder-val="{{ false }}">
         <!-- The one question (rules D1 to D3, D10). In the window it is centered over what was there, out of focus (rule D1); here it stands under the menu that asks it. A close that Undo brings back can be told not to ask again, and General in Settings turns the question on again (decision 0197). Of the two questions on this board only one shows its key (rule A7) -->
-        <div role="alertdialog" aria-label="{{c.ask}}" style="position: absolute; left: 0; top: 190px; box-sizing: border-box; width: 400px; padding: 24px; border-radius: var(--radius-panel); background: var(--surface-float); box-shadow: var(--elevation-modal), 0 0 0 0.5px var(--line); line-height: 20px">
+        <div role="alertdialog" aria-label="{{c.ask}}" style="position: absolute; left: 0; top: {{c.askTop}}; box-sizing: border-box; width: 400px; padding: 24px; border-radius: var(--radius-panel); background: var(--surface-float); box-shadow: var(--elevation-modal), 0 0 0 0.5px var(--line); line-height: 20px">
           <h3 style="margin: 0; font-size: 17px; line-height: 24px; font-weight: 600">{{c.ask}}</h3>
           <p style="margin: 4px 0 24px; color: var(--fg-muted)">{{c.askWhy}}</p>
           <div style="display: flex; align-items: center; justify-content: flex-end; gap: 8px">
@@ -91,7 +91,7 @@
   </sc-for>
 </main>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1904,"height":2560}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1904,"height":3346}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -100,6 +100,7 @@ class Component extends DCLogic {
       filter: 'M4 7h16M7 12h10M10 17h4', mini: 'M4 8h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2zM17.500 12.500h.01', all: 'm12 2 10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5',
       folder: 'M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.900a2 2 0 0 1-1.690-.900L9.600 3.900A2 2 0 0 0 7.930 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z', open: 'm6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2', plus: 'M5 12h14M12 5v14', pencil: 'M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z',
       copy: 'M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2zM4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2',
+      up: 'M12 19V5M5 12l7-7 7 7', down: 'M12 5v14M19 12l-7 7-7-7',
       branch: 'M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9a9 9 0 0 1-9 9',
       laptop: 'M5 4h14a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM2 20h20', filter: 'M3 6h18M7 12h10M10 18h4', collapse: 'm17 11-5-5-5 5M17 18l-5-5-5 5',
       pin: 'M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z', check: 'M20 6 9 17l-5-5', states: 'M6 4.6a2.4 2.4 0 1 0 0 4.8a2.4 2.4 0 1 0 0-4.8M6 6.1a.9.9 0 1 0 0 1.8a.9.9 0 1 0 0-1.8M6 14.4a2.6 2.6 0 1 0 0 5.2a2.6 2.6 0 1 0 0-5.2M13 7h8M13 17h8', clock: 'M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20M12 6v6l4 2', mute: 'M10.268 21a2 2 0 0 0 3.464 0M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742M2 2l20 20M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05',
@@ -128,14 +129,16 @@ class Component extends DCLogic {
     })).join('');
     const row = (name, o = {}) => ({ name, icon: o.icon ?? '', iconSize: o.computer ? 14 : 16, iconGap: o.computer ? '1px' : '0', img: o.img ?? '', letter: o.letter ?? '', extra: o.extra ?? '', add: !!o.add, end: o.end ? I.trash : '', count: o.count ?? '', ends: o.ends ?? '', choose: o.choose ? I[o.choose] : '', dots: o.bot ? face(o.bot) : o.space === undefined ? '' : mark(typeof o.space === 'string' ? o.space : o.space ? 'top right' : 'bottom left'), color: o.color ?? (o.bot ? ['var(--fg-bot-1)', 'var(--fg-bot-2)', 'var(--fg-bot-3)'][o.bot - 1] : o.space ? 'var(--label-violet)' : 'var(--label-blue)'),
       style: 'position: relative; height: ' + (o.computer || o.head ? 26 : 30) + 'px; box-sizing: border-box; display: flex; align-items: center; gap: 9px; padding: 0 10px 0 ' + (o.nested ? 34 : 9) + 'px; border-radius: var(--radius-row); text-decoration: none; '
-        + (o.head ? 'font-size: 12px; ' + (o.group ? 'font-weight: 400; color: var(--fg-subtle);' : 'font-weight: 600; color: var(--fg-muted);') : o.computer ? 'font-size: 11px; color: var(--fg-subtle);' : 'color: ' + (o.off ? 'var(--fg-subtle)' : 'var(--fg)') + ';') + (o.on ? ' background: var(--fill-hover);' : '') });
+        + (o.head ? 'font-size: 12px; ' + (o.group ? 'font-weight: 400; color: var(--fg-subtle);' : 'font-weight: 600; color: var(--fg-muted);') : o.computer ? 'font-size: 11px; color: var(--fg-subtle);' : 'color: ' + (o.off ? 'var(--fg-subtle)' : 'var(--fg)') + ';') + (o.on || o.slot ? ' background: var(--fill-hover);' : '')
+        // A row that is dragged floats over the place it will take, which the others have made free
+        + (o.lifted ? ' z-index: 2; margin: -37px -12px 6px 12px; background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); cursor: grabbing;' : '') });
     // A row says why it is off, or what it means, in brackets after its name: a native menu has one text for each row, and no red
     const item = (icon, label, o = {}) => ({ sep: false, head: '', icon: I[icon] ?? '', who: I[icon] ? '' : icon, label: o.why ? label + ' (' + o.why + ')' : label, note: o.note ?? '', noteColor: o.on ? 'var(--fg-muted)' : 'var(--fg-subtle)', role: o.checked === undefined ? 'menuitem' : 'menuitemradio', checked: o.checked === undefined ? null : String(o.checked), choice: o.checked !== undefined, tick: o.checked ? I.check : '', off: o.off ? 'true' : 'false',
       style: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); font: inherit; text-align: left; white-space: nowrap; color: ' + (o.off ? 'var(--fg-disabled)' : 'inherit') + '; background: ' + (o.on ? 'var(--fill-strong)' : 'transparent') + ';',
       icoStyle: 'flex: none; margin: 0 1px; color: ' + (o.off ? 'var(--fg-disabled)' : 'var(--fg-muted)') + ';' });
     const sep = { sep: true, head: '', label: '' }, head = (text) => ({ sep: false, head: text, label: '' });
     const cell = (title, sub, rows, at, items, foot, menuLabel, more = {}) => ({ title, sub, rows, items, foot: foot ?? '', menuLabel: menuLabel ?? title,
-      picker: !!more.picker, notice: more.notice ?? '', bar: more.bar ?? '', ask: more.ask ?? '', askWhy: more.askWhy ?? '', askDo: more.askDo ?? '', askOnce: !!more.askOnce, askKeys: !more.askOnce,
+      picker: !!more.picker, notice: more.notice ?? '', bar: more.bar ?? '', ask: more.ask ?? '', askWhy: more.askWhy ?? '', askDo: more.askDo ?? '', askTop: more.askTop ?? '190px', askOnce: !!more.askOnce, askKeys: !more.askOnce,
       menuStyle: (items.length ? '' : 'display: none; ') + 'position: absolute; z-index: 2; left: ' + at[0] + 'px; top: ' + at[1] + 'px; box-sizing: border-box; min-width: 200px; padding: 4px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover)' });
     const offline = { why: 'Offline', off: true };
     // The colors that are not a state: red, green, orange and what is close to them stay out (decision 0179)
@@ -146,6 +149,9 @@ class Component extends DCLogic {
       { label: 'Dots', below: '0', options: Object.keys(shapes).map((name) => pick(name[0].toUpperCase() + name.slice(1), name, chosen.color, name === chosen.shape)) }
     ];
     const agent = (title, time, o) => row('sigo \u00b7 ' + title, { img: claude, extra: time, ends: 'done', ...o }), done = (count, o) => row('Done', { head: true, group: true, count, ...o });
+    const pinnedHead = row('Pinned', { head: true }), pinnedSpace = (o) => row('shop-web', { space: 1, ...o }), pinnedProject = (o) => row('Payments v2', { icon: I.card, ends: 'needs', ...o });
+    // The first row cannot go up and the last one not down: that is in sight and needs no reason
+    const moves = (at = {}) => [item('pin', 'Unpin', at.offline ? offline : {}), item('up', 'Move Up', { off: at.first }), item('down', 'Move Down', { off: at.last })];
     const picked = [
       done(4), agent('Audit terminal shortcuts', '1h', { on: true }), agent('SIGO-19 mobile forms', '3h', { on: true }), agent('SIGO-20 mobile overlays', '5h', { on: true }), agent('SIGO-21 mobile display', '8h')
     ];
@@ -170,7 +176,7 @@ class Component extends DCLogic {
         cell('Space', 'Its agents end 5 seconds later, unless Undo. It asks first when one works', [
           row('sigo', { space: 0, add: true, on: true }), row('shop-web', { space: 1 })
         ], [92, 72], [
-          item('open', 'Reveal in Finder', { on: true }), item('pencil', 'Rename'), item('dots', 'Icon\u2026'), item('copy', 'Copy path'), sep, item('plus', 'New worktree\u2026'), item('branch', 'Open worktree\u2026'), sep, item('close', 'Close Space')
+          item('open', 'Reveal in Finder', { on: true }), item('pencil', 'Rename'), item('dots', 'Icon\u2026'), item('copy', 'Copy path'), sep, item('pin', 'Pin'), sep, item('plus', 'New worktree\u2026'), item('branch', 'Open worktree\u2026'), sep, item('close', 'Close Space')
         ], 'main \u00b7 3 commits behind remote', '', { notice: 'Closed sigo and its 3 agents' }),
         cell('Icon of a Space', 'From Icon\u2026 in its menu. The row changes at once', [
           row('sigo', { space: 'ring', color: 'var(--label-teal)', add: true, on: true })
@@ -178,12 +184,12 @@ class Component extends DCLogic {
         cell('Worktree', 'Indented under its Space', [
           row('shop-web', { space: 1 }), row('fix/safari-pay', { icon: I.branch, nested: true, on: true })
         ], [92, 102], [
-          item('open', 'Reveal in Finder', { on: true }), item('pencil', 'Rename'), item('copy', 'Copy path'), sep, item('close', 'Close Space'), sep, item('trash', 'Remove worktree\u2026')
+          item('open', 'Reveal in Finder', { on: true }), item('pencil', 'Rename'), item('copy', 'Copy path'), sep, item('pin', 'Pin'), sep, item('close', 'Close Space'), sep, item('trash', 'Remove worktree\u2026')
         ], 'Worktree of shop-web'),
         cell('Space on another computer', 'Offline, or on a Remote machine: what is off says why', [
           row('vps-tokyo', { icon: I.server, computer: true, off: true, extra: 'Offline' }), row('service-api', { space: 0, off: true, on: true })
         ], [92, 102], [
-          item('pencil', 'Rename', offline), item('dots', 'Icon\u2026', { on: true }), item('copy', 'Copy path'), sep, item('plus', 'New worktree\u2026', offline), item('branch', 'Open worktree\u2026', offline), sep, item('close', 'Close Space', offline)
+          item('pencil', 'Rename', offline), item('dots', 'Icon\u2026', offline), item('copy', 'Copy path', { on: true }), sep, item('pin', 'Pin', offline), sep, item('plus', 'New worktree\u2026', offline), item('branch', 'Open worktree\u2026', offline), sep, item('close', 'Close Space', offline)
         ]),
         cell('+ of a Space', 'Click. The same as the + after the tabs', [
           row('sigo', { space: 0, add: true, on: true }), row('shop-web', { space: 1 })
@@ -193,7 +199,7 @@ class Component extends DCLogic {
         cell('Agent', 'On its tab the last row is Close. Delete\u2026 asks once', [
           agent('Audit terminal shortcuts', '1h', { on: true })
         ], [120, 72], [
-          item('pencil', 'Rename', { on: true }), item('pin', 'Pin'), item('check', 'Mark as unread'), item('clock', 'Remind in 1 hour'), sep, item('mute', 'Mute', { why: 'push only' }), sep, item('trash', 'Delete\u2026')
+          item('pencil', 'Rename', { on: true }), item('check', 'Mark as unread'), item('clock', 'Remind in 1 hour'), sep, item('pin', 'Pin'), sep, item('mute', 'Mute', { why: 'push only' }), sep, item('trash', 'Delete\u2026')
         ]),
         cell('Group of agents', 'Done and Idle only: what works or needs you is deleted one by one', [
           done(9, { on: true }), agent('Audit terminal shortcuts', '1h')
@@ -208,8 +214,8 @@ class Component extends DCLogic {
         cell('Bot', 'Delete\u2026 asks once. While its computer is offline it is off and says so', [
           row('Iris', { bot: 1, on: true }), row('Sentry on-call', { bot: 3 }), row('PR acceptance', { bot: 2 })
         ], [92, 72], [
-          item('plus', 'New Bot', { on: true }), item('hide', 'Hide from sidebar'), sep, item('trash', 'Delete\u2026')
-        ], '', '', { ask: 'Delete Iris?', askWhy: 'Its Tasks are assigned to you. Work in progress continues. Its conversation and memory are deleted.', askDo: 'Delete Bot' }),
+          item('plus', 'New Bot', { on: true }), sep, item('pin', 'Pin'), item('hide', 'Hide from sidebar'), sep, item('trash', 'Delete\u2026')
+        ], '', '', { askTop: '222px', ask: 'Delete Iris?', askWhy: 'Its Tasks are assigned to you. Work in progress continues. Its conversation and memory are deleted.', askDo: 'Delete Bot' }),
         cell('Name at the foot', 'Click. Signed out, Sign in stands there and has no menu', [
           row('zio-314', { letter: 'Z', on: true })
         ], [0, 86], [
@@ -243,18 +249,42 @@ class Component extends DCLogic {
         ]),
         cell('Several agents', '\u2318-click adds or drops one, \u21e7-click takes all from the last one', picked, [0, 0], [], '', '', { bar: '3' }),
         cell('Menu of several agents', 'On any of them. On another row it lets go of them first', picked, [120, 104], [
-          item('pin', 'Pin', { on: true }), item('check', 'Mark as read'), item('clock', 'Remind in 1 hour'), sep, item('trash', 'Delete 3\u2026', { note: '\u2318\u232b' })
-        ]),
-        cell('Pinned Project', 'A row names its Workspace only when they come from several', [
-          row('Projects', { head: true }), row('Payments v2', { icon: I.card, extra: 'Payments', ends: 'needs', on: true }), row('First customers', { icon: I.flag, extra: 'Side project' })
-        ], [92, 136], [
-          item('go', 'Open', { on: true }), item('link', 'Copy link'), item('pin', 'Unpin'), sep, item('trash', 'Delete')
+          item('check', 'Mark as read', { on: true }), item('clock', 'Remind in 1 hour'), sep, item('pin', 'Pin'), sep, item('trash', 'Delete 3\u2026', { note: '\u2318\u232b' })
         ]),
         cell('Agents without a tab', 'Idle, or done for more than a day. A click shows one over the page', [
           row('Agents', { head: true, count: 4 }), row('Without a tab', { head: true, group: true, count: 37, on: true, extra: '\u203a' })
         ], [146, 84], [
           item('check', 'Mark all as read', { on: true }), sep, item('trash', 'Delete all 37\u2026')
-        ])
+        ]),
+        // Pinned (decision 0278): the menu a row has elsewhere, with Unpin in the place of Pin and the two moves after it
+        cell('Pinned Bot', 'A pinned Bot is always shown, so nothing here hides it', [
+          pinnedHead, row('Iris', { bot: 1, ends: 'needs', on: true }), pinnedSpace()
+        ], [92, 104], [
+          item('plus', 'New Bot', { on: true }), sep, ...moves({ first: true }), sep, item('trash', 'Delete\u2026')
+        ]),
+        cell('Pinned Space', 'It takes its worktrees along. A worktree can be pinned alone', [
+          pinnedHead, row('Iris', { bot: 1, ends: 'needs' }), pinnedSpace({ on: true, add: true }), row('fix/safari-pay', { icon: I.branch, nested: true }), pinnedProject()
+        ], [120, 134], [
+          item('open', 'Reveal in Finder', { on: true }), item('pencil', 'Rename'), item('dots', 'Icon\u2026'), item('copy', 'Copy path'), sep, ...moves(), sep, item('plus', 'New worktree\u2026'), item('branch', 'Open worktree\u2026'), sep, item('close', 'Close Space')
+        ]),
+        cell('Pinned agent', 'It stays here when it needs you, and is not in Needs you', [
+          pinnedHead, row('Iris', { bot: 1 }), agent('SIGO-13 wrap-up', '12m', { ends: 'needs', on: true }), pinnedProject()
+        ], [120, 134], [
+          item('pencil', 'Rename', { on: true }), item('check', 'Mark as unread'), item('clock', 'Remind in 1 hour'), sep, ...moves(), sep, item('mute', 'Mute', { why: 'push only' }), sep, item('trash', 'Delete\u2026')
+        ]),
+        cell('Pinned Project', 'A row names its Workspace only when they come from several', [
+          pinnedHead, pinnedProject({ extra: 'Payments', ends: 'needs' }), row('First customers', { icon: I.flag, extra: 'Side project', on: true })
+        ], [92, 134], [
+          item('go', 'Open', { on: true }), item('link', 'Copy link'), sep, ...moves({ last: true }), sep, item('trash', 'Delete')
+        ]),
+        cell('Pinned, and its computer is offline', 'The computer keeps the pin, this device the order: only the moves work', [
+          pinnedHead, row('Iris', { bot: 1, ends: 'needs' }), row('service-api', { space: 0, off: true, extra: 'Offline', on: true }), pinnedProject()
+        ], [92, 134], [
+          item('pencil', 'Rename', offline), item('dots', 'Icon\u2026', offline), item('copy', 'Copy path', { on: true }), sep, ...moves({ offline: true }), sep, item('plus', 'New worktree\u2026', offline), item('branch', 'Open worktree\u2026', offline), sep, item('close', 'Close Space', offline)
+        ]),
+        cell('A pinned row is dragged', 'The others make room. Outside of Pinned a drop does nothing', [
+          pinnedHead, row('Iris', { bot: 1, ends: 'needs' }), row('', { slot: true }), pinnedProject({ lifted: true }), pinnedSpace(), row('fix/safari-pay', { icon: I.branch, nested: true }), agent('SIGO-13 wrap-up', '12m', { ends: 'needs' })
+        ], [0, 0], [])
       ]
     };
   }

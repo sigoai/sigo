@@ -1,4 +1,4 @@
-//! Site-relative page addresses (ADR-0135).
+//! Site-relative page addresses (ADR-0136).
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;

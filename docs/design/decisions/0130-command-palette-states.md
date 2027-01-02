@@ -7,6 +7,8 @@ date: 2026-12-12
 
 # 0130 Command palette: one ranked list, Scope chips, an action panel, and going inside a Space
 
+> Amended by [0278](./0278-what-a-person-pins-is-on-top-of-the-sidebar.md) (2027-01-02, not built yet): the empty palette has no `Favorites`.
+
 > 2026-12-12, decided by the agent on delegation from the owner. Implements [ADR-0065](../../adr/0065-command-registry-and-command-palette.md) on [`DeskPalette`](../DeskPalette.dc.html) (`view` = `empty`, `results`, `spaces`, `spaces-switching`, `actions`, `inside`).
 
 > **Revised 2026-12-31 by [0262](./0262-the-palette-is-one-sheet-of-glass.md).** The palette is glass of one size, rows have their real marks, and the footer is a capsule with what Return does and `Actions`.

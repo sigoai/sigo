@@ -8,7 +8,7 @@ Date: 2026-12-14. Decided by the agent on delegation from the owner under the br
 
 Documents are the Workspace's knowledge base on Web and Desktop. The backend can already create, list, nest, and link Documents to Projects, and the CLI edits their bodies, but the Web has only a read-only Markdown preview. Before building the screen we surveyed closed products (Notion, Linear, Confluence, Google Docs, Coda/Superhuman Docs, Craft, Slite, Loop), the source of open products (Outline, Docmost, Plane, AFFiNE/BlockSuite, AppFlowy, Huly, Logseq DB, SiYuan, Notesnook, Anytype, Liveblocks), and the editor, CRDT, and sync ecosystem as of December 2026. The decisions below follow from that survey.
 
-> Amended 2027-01-02 by [ADR-0135](./0135-the-path-names-the-page.md) (accepted, not built): a Document link is `/<address>/documents/<slug>-<shortId>`.
+> Amended 2027-01-02 by [ADR-0136](./0136-the-path-names-the-page.md) (accepted, not built): a Document link is `/<address>/documents/<slug>-<shortId>`.
 
 ## Decision
 

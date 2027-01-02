@@ -7,6 +7,8 @@ date: 2026-12-26
 
 # 0212 The sidebar and Search start with one computer, and a Remote machine folds
 
+> Amended by [0278](./0278-what-a-person-pins-is-on-top-of-the-sidebar.md) (2027-01-02, not built yet): the filter does not hide what is pinned, and opening a pinned row does not move it.
+
 > 2026-12-26, decided by a maintainer in an interview. Boards: [DeskShell](../DeskShell.dc.html) (`computers`, `machines`), [DeskSidebarMenus](../DeskSidebarMenus.dc.html) and [DeskPalette](../DeskPalette.dc.html) (`range`, `only-elsewhere`).
 
 > Amended by [0272](./0272-the-browser-has-the-desktop-window.md) (2027-01-01): in the browser the filter starts at all computers, and no computer is `This computer`. On both clients an offline computer is open only while it is in use, or when a person opened it or it is the only one listed.

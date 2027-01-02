@@ -7,6 +7,8 @@ date: 2026-12-03
 
 # 0043 Inbox pinning and marking as unread
 
+> Amended by [0278](./0278-what-a-person-pins-is-on-top-of-the-sidebar.md) (2027-01-02, not built yet): on Desktop and in the browser a pinned agent is in the group on top of the sidebar, with Bots, Spaces and Projects.
+
 ## Background
 
 SIGO-276 confirmed, after comparing with Herdr App, that Agent rows need pinning. SIGO-279 added "mark as unread" after comparing with Rex. After switching devices, users need to quickly find the few Agents they are following. Core has no concept of pinning. The existing Inbox markers (read, remind later, mute) live on the environment side, and all trusted devices read the same copy.

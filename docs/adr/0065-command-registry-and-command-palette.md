@@ -4,6 +4,8 @@ status: accepted
 
 # Command Registry and Command Palette as the Universal Entry Point
 
+> Amended by [ADR-0135](./0135-a-pin-is-kept-by-the-owner-of-what-is-pinned.md) (2027-01-02, not implemented yet): Favorites are removed. A Pin takes their place, in the sidebar.
+
 Workbench terminal Command targeting is specified in [ADR-0073](./0073-terminal-command-routing-by-focus.md).
 
 Date: 2026-12-12. Decided by the agent on delegation from the owner under the brief "best possible user experience, systematic, no legacy constraints", revised after review, and accepted by the owner.
