@@ -84,8 +84,9 @@ use self::adapters::is_session_resume_error_text;
 use self::adapters::mcp_bridge::{McpToolCallResult, McpToolExecutor};
 use self::compaction::{CompactionMirrorRecord, estimate_tokens, render_compaction_mirror_section};
 use self::provider::{
-    BrainMessage, BrainToolSpec, ModelToolCall, ProviderFailure, ProviderInvokeRequest,
-    ProviderStepOutcome, ProviderStreamEvent, ResolvedBrainTarget, invoke_brain_provider,
+    BrainMessage, BrainToolSpec, FailureCode, ModelToolCall, ProviderFailure,
+    ProviderInvokeRequest, ProviderStepOutcome, ProviderStreamEvent, ResolvedBrainTarget,
+    invoke_brain_provider,
 };
 pub(crate) use self::store::EarlierTurn;
 use self::store::{
@@ -719,7 +720,7 @@ impl McpToolExecutor for TurnMcpToolExecutor {
 }
 
 fn is_session_resume_failure(failure: &ProviderFailure) -> bool {
-    if failure.failure_code == adapters::SESSION_LOST {
+    if failure.failure_code == FailureCode::SessionLost {
         return true;
     }
     if is_session_resume_error_text(&failure.summary) {

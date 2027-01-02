@@ -110,6 +110,6 @@ mod tests {
         };
         assert_eq!(calls(14), ["new", "middle"]);
         assert_eq!(calls(15), ["new", "middle", "old"]);
-        assert!(calls(0).is_empty());
+        assert_eq!(calls(0).len(), 0);
     }
 }

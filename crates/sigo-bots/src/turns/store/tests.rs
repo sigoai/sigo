@@ -1272,7 +1272,7 @@ async fn a_turn_that_ends_with_a_decision_still_tells_what_it_changed_in_the_mem
             .map(|item| serde_json::from_str(&item.payload_json).unwrap())
             .collect();
         match note {
-            None => assert!(told.is_empty()),
+            None => assert_eq!(told.len(), 0),
             Some(note) => {
                 assert_eq!(told.len(), 1);
                 assert_eq!(told[0]["entries"][0]["after"], note);

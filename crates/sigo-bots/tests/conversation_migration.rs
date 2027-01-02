@@ -37,11 +37,12 @@ fn messages_keep_their_rows_when_they_get_their_indexes() {
     let was = tables.map(|sql| rows(&db, sql));
     rehearse_and_apply(&sample.path, &mut db, &plan).unwrap();
     assert_eq!(tables.map(|sql| rows(&db, sql)), was);
+    let none = Vec::<Vec<Value>>::new();
     for check in [
         "PRAGMA foreign_key_check",
         "SELECT * FROM bot_deleted_sides",
     ] {
-        assert_eq!(rows(&db, check), Vec::<Vec<Value>>::new(), "{check}");
+        assert_eq!(rows(&db, check), none, "{check}");
     }
     db.execute(
         "INSERT INTO bot_deleted_sides VALUES ('aa', 'side', 'op-side')",
@@ -50,7 +51,7 @@ fn messages_keep_their_rows_when_they_get_their_indexes() {
     .unwrap();
     db.execute("DELETE FROM bot_bots WHERE id = 'aa'", [])
         .unwrap();
-    assert!(rows(&db, "SELECT * FROM bot_deleted_sides").is_empty());
+    assert_eq!(rows(&db, "SELECT * FROM bot_deleted_sides"), none);
 }
 
 struct Sample {

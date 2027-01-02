@@ -8,7 +8,7 @@ use serde::Deserialize;
 use sigo_types::id::{BotId, ConversationId, ConversationItemId};
 
 use super::messaging::Words;
-use super::provider::{ProviderFailure, ResolvedBrainTarget};
+use super::provider::{FailureCode, ProviderFailure, ResolvedBrainTarget};
 use super::store::{CANCELED_MESSAGE, TurnRecord, WaitingChange};
 use super::{MessageSource, TurnCommandError, TurnEngine, Value, bot_summary_to_json, shared_lock};
 use crate::records::{BotConversationItem, MessageWait, WaitReason};
@@ -49,13 +49,13 @@ impl WaitReason {
             Some(ResolvedBrainTarget::HttpApi { provider, .. }) => (None, provider.clone()),
             None => (None, String::new()),
         };
-        match (failure.failure_code.as_str(), coding_plan) {
-            ("limit_reached", coding_plan) => Self::Limit {
+        match (failure.failure_code, coding_plan) {
+            (FailureCode::LimitReached, coding_plan) => Self::Limit {
                 coding_plan,
                 resets_at: failure.resets_at,
             },
-            ("auth_failed", Some(coding_plan)) => Self::SignIn { coding_plan },
-            ("out_of_credit", _) => Self::NoCredit { provider_name },
+            (FailureCode::AuthFailed, Some(coding_plan)) => Self::SignIn { coding_plan },
+            (FailureCode::OutOfCredit, _) => Self::NoCredit { provider_name },
             _ => Self::KeyRejected,
         }
     }
@@ -151,11 +151,7 @@ impl TurnEngine {
     /// Lets a turn of the owner wait that `failure` ended for a reason that goes away. `false` when it
     /// fails.
     pub(super) async fn wait_after(&self, turn: &TurnRecord, failure: &ProviderFailure) -> bool {
-        let goes_away = matches!(
-            failure.failure_code.as_str(),
-            "limit_reached" | "auth_failed" | "invalid_key" | "out_of_credit" | "model_access"
-        );
-        if !goes_away || turn.kind != "user" {
+        if !failure.failure_code.is_about_access() || turn.kind != "user" {
             return false;
         }
         // Only what Model access knows of has an end that somebody tells about. A turn that failed with the

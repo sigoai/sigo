@@ -118,11 +118,7 @@ impl TurnEngine {
                 Draft::read(&text).ok_or_else(|| no_summary("the model wrote something else"))
             }
             Ok(ProviderStepOutcome::Failed(mut failure))
-                if failure.is_quota_exhausted
-                    || matches!(
-                        failure.failure_code.as_str(),
-                        "out_of_credit" | "invalid_key" | "auth_failed"
-                    ) =>
+                if failure.failure_code.is_about_access() =>
             {
                 failure.target = Some(Box::new(target.clone()));
                 // Nothing is said of it here. A turn that meets the same tells what its message waits for.
