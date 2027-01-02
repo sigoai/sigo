@@ -146,7 +146,7 @@ export function TaskReviewCard({
 
   // The person may not decide any more, so there is no field that the words could be in.
   const stranded = !asks && draft?.text && (
-    <div className="pointer-events-auto flex w-full flex-none rounded-panel bg-surface-popover p-4 shadow-composer">
+    <div className="pointer-events-auto mx-4 flex max-w-110 flex-none rounded-card bg-surface-popover shadow-composer">
       <UnsentTaskComment
         target={target}
         text={draft.text}

@@ -32,7 +32,7 @@ date: 2027-01-01
 - The order is the summary, the pictures, the checks that did not pass, those that passed in one line, the pull request, and what Sigo recorded.
 - **The heading names who speaks**: `r2 by Claude Code`. All of it down to the line is the agent's claim. Below the line, `Recorded by Sigo` has the changed files, the branch and the commit in one row.
 - **A check that failed has the neutral mark of `Not met`** and its word, not a red cross: red is for what needs you and for errors (rule [A15](../rules/answering.md)). One that was skipped stays open too.
-- **A picture opens in a viewer over the window.** The left and right arrows go round all files of the result, `Esc` closes it, and the focus returns to the picture. `⌘⏎` and `J` do nothing while it is open.
+- **A picture opens in a viewer over the window.** In the Desktop app it lies over the page, because a page draws only inside of its own frame. The left and right arrows go round all files of the result, `Esc` closes it, and the focus returns to the picture. `⌘⏎` and `J` do nothing while it is open.
 - A Bot's result looks the same as the one of a person's own agent. There is one Result and one checklist.
 
 ### The next step
@@ -45,7 +45,7 @@ date: 2027-01-01
 - `J` is the next Task of the list everywhere on this page. `Review next` shows `J` only while both lead to the same Task.
 - After the card changed it takes no key and no click for 600ms, so a second `⌘⏎` neither accepts the next result nor leaves the page.
 - Everything else that the card says today stays: a newer result, a teammate, nobody, offline, changes asked for. Choosing a Bot, answering a question and a failure keep the taller card, because they need more than one line.
-- **It lies over the page and covers nothing for good**: the page ends 24px above it.
+- **It lies over the page and covers nothing for good**: the page ends 24px above it. The line that somebody writes stays above it too.
 
 ### `Undo` needs the Service
 

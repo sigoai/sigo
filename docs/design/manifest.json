@@ -22900,6 +22900,15 @@
           "what": "There is no `Undo` after Accept.",
           "reason": "The Service refuses a decision on a closed Task. `Undo` needs a withdrawal of the decision that is recorded and synced (Design Decision 0273).",
           "ticket": "SIGO-1592"
+        },
+        {
+          "state": {
+            "state": "review-picture",
+            "platform": "desktop",
+            "width": "wide"
+          },
+          "what": "The viewer lies over the page and not over the sidebar.",
+          "reason": "The page is a Web surface in the native window, and it draws only inside of its own frame."
         }
       ]
     },

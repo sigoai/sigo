@@ -11,6 +11,7 @@ import { createPortal } from "react-dom";
 
 import { cn } from "../../ui/index.ts";
 import { pageEntryKey } from "../account/page-location.ts";
+import { useCaretInSight } from "./use-caret-in-sight.ts";
 import { useKeptScroll } from "./use-kept-scroll.ts";
 
 const OverPage = createContext<HTMLElement | null>(null);
@@ -43,6 +44,7 @@ export function TaskPageScroll({
   const [place, setPlace] = useState<HTMLElement | null>(null);
   const [step, stepHeight] = useHeight();
   const scroller = useRef<HTMLElement>(null);
+  useCaretInSight(scroller);
   useKeptScroll(scroller, () => {
     const entry = pageEntryKey();
     return opensAt === "comment" || entry === undefined ? undefined : `task:${entry}`;

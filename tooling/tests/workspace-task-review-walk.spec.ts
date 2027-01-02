@@ -62,6 +62,36 @@ test("a person goes from one result to the next until nothing waits", async ({ b
       await captureProjectDesign(page, "web", "DeskTaskDetail", { state: "review-scrolled" });
     });
 
+    await test.step("the card never covers the line that is written", async () => {
+      await page.setViewportSize({ width: 1440, height: 560 });
+      const comment = page.getByRole("textbox", { name: "Add a comment" });
+      await comment.click();
+      for (let line = 0; line < 8; line += 1) {
+        await page.keyboard.type("line");
+        await page.keyboard.press("Enter");
+      }
+      const caretEnd = () =>
+        comment.evaluate((element) => element.lastElementChild?.getBoundingClientRect().bottom);
+      const cardTop = (await card(page).boundingBox())?.y ?? 0;
+      await expect.poll(caretEnd).toBeLessThanOrEqual(cardTop);
+      // Who scrolls away from the caret and presses something is not taken back to it.
+      await page.mouse.move(700, 300);
+      await page.mouse.wheel(0, -400);
+      const scrollTop = () =>
+        page.locator('[data-slot="task-detail-scroll"]').evaluate((element) => element.scrollTop);
+      await expect.poll(async () => (await caretEnd()) ?? 0).toBeGreaterThan(cardTop);
+      const before = await scrollTop();
+      await page.mouse.down();
+      await page.evaluate(() => new Promise((done) => setTimeout(done, 100)));
+      await page.mouse.up();
+      expect(await scrollTop()).toBe(before);
+      await comment.click();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.press("Backspace");
+      await page.keyboard.press("Escape");
+      await page.setViewportSize({ width: 1440, height: 900 });
+    });
+
     await test.step("the viewer goes round all files and gives the focus back", async () => {
       const opener = result(page).getByRole("button", { name: "Open safari-17.png" });
       await opener.click();
