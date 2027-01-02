@@ -742,7 +742,10 @@ impl Process {
         resume: Option<&CliSessionId>,
         prompt: &Prompt,
     ) -> std::io::Result<Self> {
-        let directory = PrivateDirectory::create(&launch.state_dir)?;
+        let mut directory = PrivateDirectory::create(&launch.state_dir)?;
+        if launch.is_claude() {
+            directory.of_claude();
+        }
         let bridge = if launch.tools.is_empty() {
             None
         } else {

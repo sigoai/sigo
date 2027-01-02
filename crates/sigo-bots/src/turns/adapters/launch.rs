@@ -12,7 +12,11 @@ use super::mcp_bridge::{CliMcpBridge, MCP_TOKEN_ENV};
 
 /// A new private working directory for every process, including resumes. It goes with the process.
 /// Keep the login home intact and the bridge configuration outside the working directory.
-pub(super) struct PrivateDirectory(pub(super) PathBuf);
+pub(super) struct PrivateDirectory(
+    pub(super) PathBuf,
+    /// What Claude Code keeps for it. It is empty when the session of its process is another folder's.
+    Option<PathBuf>,
+);
 
 /// What the directories of the processes of one Runtime begin with. They are not in the state directory:
 /// a CLI also reads instructions from the folders above the one it works in.
@@ -20,6 +24,29 @@ fn prefix(state_dir: &Path) -> String {
     let mut whose = sigo_platform::digest::sha256_hex(state_dir.as_os_str().as_encoded_bytes());
     whose.truncate(16);
     format!("sigo-brain-{whose}-")
+}
+
+/// Whether `folder`, a name that Claude Code makes of the path of a directory, stands for one of these.
+pub(crate) fn is_private_directory(folder: &str) -> bool {
+    let Some((_, own)) = folder.rsplit_once("-sigo-brain-") else {
+        return false;
+    };
+    own.split_once('-').is_some_and(|(whose, id)| {
+        whose.len() == 16
+            && whose.bytes().all(|byte| byte.is_ascii_hexdigit())
+            && id.len() == 36
+            && uuid::Uuid::try_parse(id).is_ok()
+    })
+}
+
+/// The folder in `projects` that Claude Code keeps for the working directory `path`: every character of the path that
+/// is no letter and no digit is a dash.
+fn claude_folder(projects: &Path, path: &Path) -> Option<PathBuf> {
+    let path = path.canonicalize().ok()?;
+    let name = path
+        .to_str()?
+        .replace(|c: char| !c.is_ascii_alphanumeric(), "-");
+    Some(projects.join(name))
 }
 
 /// Before the first turn: a Runtime that was killed left the directories of its processes, and in them
@@ -49,7 +76,12 @@ impl PrivateDirectory {
         #[cfg(unix)]
         builder.mode(0o700);
         builder.create(&path)?;
-        Ok(Self(path))
+        Ok(Self(path, None))
+    }
+
+    pub(super) fn of_claude(&mut self) {
+        let projects = super::claude::config_dir().map(|dir| dir.join("projects"));
+        self.1 = projects.and_then(|projects| claude_folder(&projects, &self.0));
     }
 
     pub(super) fn bridge_config(&self) -> PathBuf {
@@ -73,6 +105,9 @@ impl PrivateDirectory {
 impl Drop for PrivateDirectory {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
+        if let Some(folder) = &self.1 {
+            crate::cli_sessions::delete_claude_folder(folder);
+        }
     }
 }
 

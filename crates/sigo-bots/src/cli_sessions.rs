@@ -22,6 +22,7 @@ use tokio::fs;
 use crate::attachments::PicturesSeen;
 use crate::turns::adapters::agent_display_name;
 use crate::turns::adapters::kept::KeptSessions;
+use crate::turns::adapters::launch::is_private_directory;
 use crate::turns::adapters::session::{CliSession, Launch};
 
 const CLAUDE_CODE: &str = "claude-agent-sdk";
@@ -70,8 +71,24 @@ impl CliSessionFolders {
         };
         for file in &files {
             fs::remove_file(file).await?;
+            if adapter == CLAUDE_CODE
+                && let Some(folder) = file.parent()
+            {
+                delete_claude_folder(folder);
+            }
         }
         Ok(!files.is_empty())
+    }
+}
+
+/// Deletes what Claude Code keeps for a directory that it was started in, when that is a
+/// [private one](crate::turns::adapters::launch::PrivateDirectory) of Sigo and nothing is left in it. Claude Code puts
+/// an empty `memory` there. Only an empty folder can be deleted this way, and never one that a link leads to.
+pub(crate) fn delete_claude_folder(folder: &Path) {
+    let name = folder.file_name().and_then(|name| name.to_str());
+    if name.is_some_and(is_private_directory) {
+        let _ = std::fs::remove_dir(folder.join("memory"));
+        let _ = std::fs::remove_dir(folder);
     }
 }
 
@@ -557,6 +574,28 @@ mod tests {
         }
         assert!(!home.delete("antigravity-acp", OWNERS).await);
         assert!(stay.iter().all(|path| path.exists()));
+    }
+
+    #[tokio::test]
+    async fn an_empty_folder_of_a_private_directory_goes_with_its_session() {
+        let home = Home::new();
+        let private = format!("-tmp-sigo-brain-0123456789abcdef-{OWNERS}");
+        let of_others = [
+            "-tmp-one".to_owned(),
+            "-tmp-sigo-brain-notes".to_owned(),
+            format!("-tmp-sigo-brain-0123-{OWNERS}"),
+        ];
+        for folder in of_others.iter().chain([&private]) {
+            home.write(&format!("projects/{folder}/{MINE}.jsonl"));
+            fs::create_dir(home.dir.join(format!("projects/{folder}/memory"))).unwrap();
+        }
+        let in_use = format!("projects/-tmp-sigo-brain-0123456789abcdef-{MINE}");
+        home.write(&format!("{in_use}/{MINE}.jsonl"));
+        let note = home.write(&format!("{in_use}/memory/note.md"));
+        assert!(home.delete(CLAUDE_CODE, MINE).await);
+        let exists = |folder: &String| home.dir.join("projects").join(folder).exists();
+        assert!(!exists(&private) && of_others.iter().all(exists));
+        assert!(note.exists());
     }
 
     #[tokio::test]
