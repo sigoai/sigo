@@ -3,7 +3,6 @@
 
 use super::side_tests::Bench;
 use super::waits::{PreparedPrompt, WaitingChange};
-use super::*;
 use crate::records::{MessageWait, WaitReason};
 use sigo_types::id::{ConversationItemId, TurnId};
 
@@ -187,14 +186,7 @@ async fn all_messages_of_begun_work_can_be_canceled_at_once() {
 
     let all = [&first, &read, &last];
     assert!(bench.changes(&all, WaitingChange::Cancel).await);
-    assert!(
-        bench
-            .store
-            .message_waits(&bench.main())
-            .await
-            .unwrap()
-            .is_empty()
-    );
+    assert_eq!(bench.store.message_waits(&bench.main()).await.unwrap(), []);
     bench
         .store
         .settle_waits(&bench.bot, None, 8_500)
@@ -219,13 +211,6 @@ async fn a_message_that_comes_next_does_not_go_into_the_turn_while_the_bot_is_he
     assert_eq!(bench.sent().await, Some(turn("turn_next")));
     // What was sent waits for nothing but its turn.
     settle(Some(LIMIT)).await.unwrap();
-    assert!(
-        bench
-            .store
-            .message_waits(&bench.main())
-            .await
-            .unwrap()
-            .is_empty()
-    );
+    assert_eq!(bench.store.message_waits(&bench.main()).await.unwrap(), []);
     bench.close().await;
 }

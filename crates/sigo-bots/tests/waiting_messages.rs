@@ -1102,7 +1102,7 @@ async fn an_error_in_one_codex_conversation_holds_no_other_one_back() {
             (talk.cards().await.len() == times + 1).then_some(())
         })
         .await;
-        assert!(talk.waits().await.is_empty());
+        assert_eq!(talk.waits().await, []);
         assert_eq!(talk.access.now.lock().unwrap().state, "ready");
         talk.say_beside(&format!("Beside {times}"), times == 0)
             .await;
@@ -1170,6 +1170,6 @@ async fn what_holds_for_the_codex_account_holds_each_conversation_back() {
             .filter(|prompt| prompt.contains(&format!("Beside {reason}")))
             .count();
         assert_eq!(asked, 1, "a message that waited went to the model once");
-        assert!(talk.cards().await.is_empty());
+        assert_eq!(talk.cards().await, [Value::Null; 0]);
     }
 }
