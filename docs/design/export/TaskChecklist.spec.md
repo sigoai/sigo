@@ -3,7 +3,7 @@
 # Component · TaskChecklist what a result says about each item (TaskChecklist)
 
 - Source: [TaskChecklist.dc.html](../TaskChecklist.dc.html)
-- Source hash: `sha256:1dcca8f95c18daff`
+- Source hash: `sha256:761bc16668100e56`
 - Page title: Component · Checklist of a Task that was answered
 - Group: Shared components
 - Preview size: 760 × 300
@@ -27,8 +27,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=answered / opened / risks / ticked / changed / earlier | desktop | not-started | 0 |
-| state=answered / opened / risks / ticked / changed / earlier | web | not-started | 0 |
+| state=answered / opened / risks / ticked / changed / earlier | desktop | implemented | 0 |
+| state=answered / opened / risks / ticked / changed / earlier | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render TaskChecklist` into `docs/design/export/TaskChecklist/`, 2×, not committed):
 

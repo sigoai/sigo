@@ -129,7 +129,9 @@ export function StepSurface({
       }}
       className={cn(
         SURFACE_CLASS,
-        hasField ? "items-end has-[textarea:focus]:shadow-composer-focus" : "items-center",
+        hasField
+          ? "items-end has-[textarea:focus]:ring-2 has-[textarea:focus]:ring-line-focus"
+          : "items-center",
       )}
     >
       <Guarded value={isGuarded}>

@@ -3,7 +3,7 @@
 # Desktop · Task detail (DeskTaskDetail)
 
 - Source: [DeskTaskDetail.dc.html](../DeskTaskDetail.dc.html)
-- Source hash: `sha256:399dbb192257c26a`
+- Source hash: `sha256:f25c072e4f6f5906`
 - Page title: Desktop · Task detail
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -1079,7 +1079,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Look at the new result before you decide.”
 - “Show r3”
 - “You accepted r2”
-- “It is sent when you are online.”
+- “It is sent when you are online. Next in review: PAY-36 Retry webhook deliveries with backoff”
+- “Review next”
+- “J”
 - “r2 waits for Leen’s review”
 - “Whoever has the Task decides. You can look and comment, or take it.”
 - “Nobody is asked to review r2”
@@ -1090,8 +1092,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “PAY-40 has its result now. Accepting it accepts this one too.”
 - “Next in review: PAY-36 Retry webhook deliveries with backoff”
 - “Undo”
-- “Review next”
-- “J”
 - “Nothing else waits for your review”
 - “Answered on iPhone: Only Safari”
 - “Not sent. The cloud computer did not reply. Choose again to send it.”

@@ -3,7 +3,7 @@
 # Component · TaskResult what came of a Task (TaskResult)
 
 - Source: [TaskResult.dc.html](../TaskResult.dc.html)
-- Source hash: `sha256:7d41267cabb6bfdf`
+- Source hash: `sha256:9bd6d9121c6652a9`
 - Page title: Component · Result of a Task
 - Group: Shared components
 - Preview size: 760 × 820
@@ -25,10 +25,10 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=waiting / files / earlier / changes / accepted / long / bare / list-changed / not-recorded | desktop | partial | 1 |
-| state=waiting / files / earlier / changes / accepted / long / bare / list-changed / not-recorded | web | partial | 1 |
-| state=checks / risks | desktop | not-started | 0 |
-| state=checks / risks | web | not-started | 0 |
+| state=waiting / files / earlier / changes / accepted / long / bare / list-changed / not-recorded | desktop | implemented | 0 |
+| state=waiting / files / earlier / changes / accepted / long / bare / list-changed / not-recorded | web | implemented | 0 |
+| state=checks / risks | desktop | implemented | 0 |
+| state=checks / risks | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render TaskResult` into `docs/design/export/TaskResult/`, 2×, not committed):
 
@@ -142,6 +142,7 @@ Only semantic elements, control flow (if / each) and component references are ke
   - if `{{earlier}}`
     - button aria-expanded=“{{earlierOpen}}” type=“button”
       - “r1”
+      - “by Claude Code”
       - “You asked for changes”
       - “1d”
       - svg
@@ -172,6 +173,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Changed files”
 - “The changes themselves stay on MacBook Pro.”
 - “r1”
+- “by Claude Code”
 - “1d”
 
 ### Script (default data and state-switched copy)

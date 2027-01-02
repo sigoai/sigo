@@ -21929,16 +21929,7 @@
         "component": "apps/web/src/features/tasks/task-result.tsx#TaskResult"
       },
       "fixture": "manual:verify-desktop",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "state": "waiting|files|earlier|changes|accepted|long|bare|list-changed|not-recorded"
-          },
-          "what": "The Result repeats the checklist with its verdicts, lists the checks that passed one by one above smaller pictures, and has the heading `What Sigo recorded` over the branch and the changed files on two lines.",
-          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
-        }
-      ]
+      "status": "implemented"
     },
     {
       "board": "DeskTaskDetail",
@@ -21956,30 +21947,13 @@
       "exceptions": [
         {
           "state": {
-            "state": "review|review-writing|review-changes|review-working|review-superseded|review-newer|review-offline|review-teammate|review-unassigned|review-accepted",
-            "platform": "desktop",
-            "width": "wide"
-          },
-          "what": "The next step is a taller card that keeps its own room below the text, with its buttons under the words.",
-          "reason": "Design Decision 0273 is built in parts. The page itself is done, and the review card follows."
-        },
-        {
-          "state": {
-            "state": "review|review-writing|review-changes|review-working|review-superseded|review-newer|review-offline|review-teammate|review-unassigned|review-accepted",
-            "platform": "desktop",
-            "width": "wide"
-          },
-          "what": "The verdicts of the agent stand in the Result, those that are not met or not verified first, and the description keeps its checkboxes.",
-          "reason": "Design Decision 0273 puts each verdict beside the words it answers. The code follows."
-        },
-        {
-          "state": {
             "state": "review-accepted",
             "platform": "desktop",
             "width": "wide"
           },
-          "what": "After Accept the card goes. There is no `Undo` and no `Review next`.",
-          "reason": "The Service refuses a decision on a closed Task. `Undo` needs a withdrawal of the decision that is recorded and synced (Design Decision 0273)."
+          "what": "There is no `Undo` after Accept.",
+          "reason": "The Service refuses a decision on a closed Task. `Undo` needs a withdrawal of the decision that is recorded and synced (Design Decision 0273).",
+          "ticket": "SIGO-1592"
         }
       ]
     },
@@ -21995,27 +21969,7 @@
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
       "fixture": "manual:verify-desktop",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "state": "review",
-            "platform": "desktop",
-            "width": "narrow"
-          },
-          "what": "The next step is a taller card that keeps its own room below the text, with its buttons under the words.",
-          "reason": "Design Decision 0273 is built in parts. The page itself is done, and the review card follows."
-        },
-        {
-          "state": {
-            "state": "review",
-            "platform": "desktop",
-            "width": "narrow"
-          },
-          "what": "The verdicts of the agent stand in the Result, those that are not met or not verified first, and the description keeps its checkboxes.",
-          "reason": "Design Decision 0273 puts each verdict beside the words it answers. The code follows."
-        }
-      ]
+      "status": "implemented"
     },
     {
       "board": "TaskResult",
@@ -22027,16 +21981,7 @@
         "component": "apps/web/src/features/tasks/task-result.tsx#TaskResult"
       },
       "fixture": "e2e:tooling/tests/workspace-task-review.spec.ts#the person who has the Task reviews what an agent delivered",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "state": "waiting|files|earlier|changes|accepted|long|bare|list-changed|not-recorded"
-          },
-          "what": "The Result repeats the checklist with its verdicts, lists the checks that passed one by one above smaller pictures, and has the heading `What Sigo recorded` over the branch and the changed files on two lines.",
-          "reason": "Design Decision 0273 draws the page again. The design came first; the code follows."
-        }
-      ]
+      "status": "implemented"
     },
     {
       "board": "DeskTaskDetail",
@@ -22054,30 +21999,13 @@
       "exceptions": [
         {
           "state": {
-            "state": "review|review-writing|review-changes|review-working|review-superseded|review-newer|review-offline|review-teammate|review-unassigned|review-accepted",
-            "platform": "web",
-            "width": "wide"
-          },
-          "what": "The next step is a taller card that keeps its own room below the text, with its buttons under the words.",
-          "reason": "Design Decision 0273 is built in parts. The page itself is done, and the review card follows."
-        },
-        {
-          "state": {
-            "state": "review|review-writing|review-changes|review-working|review-superseded|review-newer|review-offline|review-teammate|review-unassigned|review-accepted",
-            "platform": "web",
-            "width": "wide"
-          },
-          "what": "The verdicts of the agent stand in the Result, those that are not met or not verified first, and the description keeps its checkboxes.",
-          "reason": "Design Decision 0273 puts each verdict beside the words it answers. The code follows."
-        },
-        {
-          "state": {
             "state": "review-accepted",
             "platform": "web",
             "width": "wide"
           },
-          "what": "After Accept the card goes. There is no `Undo` and no `Review next`.",
-          "reason": "The Service refuses a decision on a closed Task. `Undo` needs a withdrawal of the decision that is recorded and synced (Design Decision 0273)."
+          "what": "There is no `Undo` after Accept.",
+          "reason": "The Service refuses a decision on a closed Task. `Undo` needs a withdrawal of the decision that is recorded and synced (Design Decision 0273).",
+          "ticket": "SIGO-1592"
         }
       ]
     },
@@ -22093,27 +22021,7 @@
         "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
       },
       "fixture": "e2e:tooling/tests/workspace-task-review.spec.ts#the person who has the Task reviews what an agent delivered",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "state": "review",
-            "platform": "web",
-            "width": "narrow"
-          },
-          "what": "The next step is a taller card that keeps its own room below the text, with its buttons under the words.",
-          "reason": "Design Decision 0273 is built in parts. The page itself is done, and the review card follows."
-        },
-        {
-          "state": {
-            "state": "review",
-            "platform": "web",
-            "width": "narrow"
-          },
-          "what": "The verdicts of the agent stand in the Result, those that are not met or not verified first, and the description keeps its checkboxes.",
-          "reason": "Design Decision 0273 puts each verdict beside the words it answers. The code follows."
-        }
-      ]
+      "status": "implemented"
     },
     {
       "board": "DeskWorkspaceWaiting",
@@ -22977,8 +22885,23 @@
         "width": "wide"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/desktop-native-task-review.spec.ts#reads and reviews a Task with native keys and an input method @desktop-native",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "review-accepted-last",
+            "platform": "desktop",
+            "width": "wide"
+          },
+          "what": "There is no `Undo` after Accept.",
+          "reason": "The Service refuses a decision on a closed Task. `Undo` needs a withdrawal of the decision that is recorded and synced (Design Decision 0273).",
+          "ticket": "SIGO-1592"
+        }
+      ]
     },
     {
       "board": "DeskBotChat",
@@ -23107,8 +23030,11 @@
         "state": "checks|risks"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/task-result.tsx#TaskResult"
+      },
+      "fixture": "e2e:tooling/tests/desktop-native-task-review.spec.ts#reads and reviews a Task with native keys and an input method @desktop-native",
+      "status": "implemented"
     },
     {
       "board": "DeskBotChat",
@@ -23240,8 +23166,11 @@
         "state": "answered|opened|risks|ticked|changed|earlier"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/task-checklist.tsx#TaskChecklist"
+      },
+      "fixture": "e2e:tooling/tests/desktop-native-task-review.spec.ts#reads and reviews a Task with native keys and an input method @desktop-native",
+      "status": "implemented"
     },
     {
       "board": "DeskBotChat",
@@ -23372,8 +23301,23 @@
         "width": "wide"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/task-detail-view.tsx#TaskDetailView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-review-walk.spec.ts#a person goes from one result to the next until nothing waits",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "review-accepted-last",
+            "platform": "web",
+            "width": "wide"
+          },
+          "what": "There is no `Undo` after Accept.",
+          "reason": "The Service refuses a decision on a closed Task. `Undo` needs a withdrawal of the decision that is recorded and synced (Design Decision 0273).",
+          "ticket": "SIGO-1592"
+        }
+      ]
     },
     {
       "board": "DeskBotChat",
@@ -23496,8 +23440,11 @@
         "state": "checks|risks"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/task-result.tsx#TaskResult"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-review.spec.ts#a result says what it leaves open, whatever the report has in it",
+      "status": "implemented"
     },
     {
       "board": "IOSBotChat",
@@ -23727,8 +23674,11 @@
         "state": "answered|opened|risks|ticked|changed|earlier"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/task-checklist.tsx#TaskChecklist"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-review-walk.spec.ts#verdicts stand beside the text, which people go on to write together",
+      "status": "implemented"
     },
     {
       "board": "DeskTaskDetail",
