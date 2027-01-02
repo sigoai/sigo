@@ -64,20 +64,19 @@ async function openPool() {
     user: { id: "u1", name: "Ada", email: "ada@example.com" },
     session: { expiresAt: new Date("2030-01-01T00:00:00Z") },
   });
-  const rootRoute = createRootRoute();
+  const rootRoute = createRootRoute({
+    component: () => (
+      <QueryClientProvider client={queryClient}>
+        <DesktopHostContext value={desktopHost}>
+          <DesktopHostSurface desktopHost={desktopHost} service={SERVICE} />
+        </DesktopHostContext>
+      </QueryClientProvider>
+    ),
+  });
   const router = createRouter({
     routeTree: rootRoute.addChildren([
-      createRoute({
-        getParentRoute: () => rootRoute,
-        path: "/",
-        component: () => (
-          <QueryClientProvider client={queryClient}>
-            <DesktopHostContext value={desktopHost}>
-              <DesktopHostSurface desktopHost={desktopHost} service={SERVICE} />
-            </DesktopHostContext>
-          </QueryClientProvider>
-        ),
-      }),
+      createRoute({ getParentRoute: () => rootRoute, path: "/" }),
+      createRoute({ getParentRoute: () => rootRoute, path: "$" }),
     ]),
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
