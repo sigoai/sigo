@@ -1,4 +1,10 @@
-import { messageAct, useWaitingMessages, type OwnerConversation } from "@sigo/bots/headless";
+import { messageKey } from "@sigo/bots/contract";
+import {
+  messageAct,
+  splitTaskMessages,
+  useWaitingMessages,
+  type OwnerConversation,
+} from "@sigo/bots/headless";
 import { useRef, useState } from "react";
 
 import { MessageComposer, toast } from "../../ui/index.ts";
@@ -35,6 +41,7 @@ export function TellAboutTask({
     onChangeModel: () => undefined,
   });
   const turn = content?.activeTurn;
+  const { held } = splitTaskMessages(content?.items, outgoing.waiting);
   return (
     <div className="mb-4 flex flex-col gap-1.5">
       <MessageComposer
@@ -53,6 +60,18 @@ export function TellAboutTask({
         onStop={turn && reach.online ? () => stop.mutate(turn.turnId) : undefined}
         stopping={stop.isPending}
       />
+      {held.map(({ item, delivery }) => (
+        <BotUserMessage
+          key={messageKey(item)}
+          item={item}
+          delivery={delivery}
+          shows={waiting.shows(messageKey(item))}
+          onAction={(action) => act.delivered(item, delivery, action)}
+          botId={bot.id}
+          botName={bot.name}
+          reach={reach}
+        />
+      ))}
       {outgoing.messages.map((message) => (
         <BotUserMessage
           key={message.operationId}

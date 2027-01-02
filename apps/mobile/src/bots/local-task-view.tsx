@@ -16,6 +16,7 @@ import {
 import {
   resultChanges,
   useTaskActions,
+  splitTaskMessages,
   useTaskConversation,
   type BotActionTarget,
   type LivePreviewTarget,
@@ -100,7 +101,7 @@ export function LocalTaskView({
       offline: offline ? computer : undefined,
       botName: bot.name,
     },
-    said.content?.items,
+    splitTaskMessages(said.content?.items, said.outgoing.waiting).past,
   );
   // Undefined once the Task is over: then there is nothing left to change.
   const details = taskDetailsView(task, { botName: bot.name, computer, now, offline });
@@ -177,6 +178,8 @@ export function LocalTaskView({
         <HomeSection label="What happened">
           {task.conversationId !== undefined && (
             <TellAboutTask
+              target={target}
+              botId={bot.id}
               botName={bot.name}
               computerName={computer}
               offline={offline}

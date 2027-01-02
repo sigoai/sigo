@@ -13,6 +13,7 @@ import {
 import {
   resultChanges,
   useTaskActions,
+  splitTaskMessages,
   useTaskConversation,
   type LocalTaskCard,
   type LocalTaskCards,
@@ -114,7 +115,7 @@ export function LocalTaskView({
       offline: offline ? computerName : undefined,
       botName: bot.name,
     },
-    said.content?.items,
+    splitTaskMessages(said.content?.items, said.outgoing.waiting).past,
   );
   // Undefined once the Task is over: then there is nothing left to change.
   const details = taskDetailsView(task, {
