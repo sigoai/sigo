@@ -136,16 +136,23 @@ export {
 
 export {
   queryTasks,
-  selectTaskRows,
   type QueryTasksOptions,
   type QueryTasksResult,
   type TaskCategoryGroup,
   type TaskStatusGroup,
-  type TaskCommandFilters,
   type TaskDueDateFilter,
   type TaskListFilters,
+  type TaskSearch,
 } from "./domain/query.ts";
-export type { TaskSearchMatch } from "./domain/task-search.ts";
+export {
+  matchTask,
+  parseTaskQuery,
+  type MatchableTask,
+  type MatchableTaskLabel,
+  type TaskMatch,
+  type TaskQuery,
+  type TextRange,
+} from "./domain/task-match.ts";
 export { taskStatusFilterFrom, taskStatusFilterIds } from "./domain/task-status-filter.ts";
 export { compareTasksByOrdering, type TaskOrdering } from "./domain/task-ordering.ts";
 

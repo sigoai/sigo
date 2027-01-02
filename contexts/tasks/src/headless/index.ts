@@ -34,6 +34,7 @@ import {
   type TaskLabelIndex,
   type TaskRelationRow,
   type TaskRow,
+  type TaskSearch,
   type TaskStatusRow,
   type TaskViewRow,
 } from "../contract.ts";
@@ -74,7 +75,8 @@ export {
   type TaskStatusGroup,
   type TaskDueDateFilter,
   type TaskListFilters,
-  type TaskSearchMatch,
+  type TaskMatch,
+  type TaskSearch,
   type TaskStatusReference,
 } from "../contract.ts";
 
@@ -161,7 +163,7 @@ export interface UseFilteredWorkspaceTasksOptions {
   readonly filters?: TaskListFilters | undefined;
   readonly labelIndex?: TaskLabelIndex | undefined;
   readonly countLabelOptions?: boolean | undefined;
-  readonly search?: string | undefined;
+  readonly search?: TaskSearch | undefined;
   readonly list?: TaskListPresentationOptions | undefined;
   readonly now?: number | undefined;
   readonly includeEmptyOpenGroups?: boolean | undefined;

@@ -187,6 +187,7 @@ fn task_list_filter_and_grouping_resolve_merged_status_names() {
     let staging = select_task_rows(
         tasks.clone(),
         &fixture.statuses,
+        &[],
         &TaskFilters {
             status: Some("Old staging alias".to_owned()),
             ..TaskFilters::default()
@@ -200,6 +201,7 @@ fn task_list_filter_and_grouping_resolve_merged_status_names() {
     let planned = select_task_rows(
         tasks,
         &fixture.statuses,
+        &[],
         &TaskFilters {
             status: Some("Deleted planned".to_owned()),
             ..TaskFilters::default()

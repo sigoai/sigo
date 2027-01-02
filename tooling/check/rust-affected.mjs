@@ -225,7 +225,7 @@ export const RUST_EXTERNAL_INPUT_MAPPINGS = [
     affectsCliBinary: false,
   },
   {
-    pattern: /^contexts\/tasks\/fixtures\/similar-task-label-names\.json$/,
+    pattern: /^contexts\/tasks\/fixtures\/(?:match-tasks|similar-task-label-names)\.json$/,
     crates: ["sigo-workspace-replica"],
     affectsCliBinary: false,
   },

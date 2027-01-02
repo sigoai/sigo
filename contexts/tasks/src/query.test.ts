@@ -279,9 +279,13 @@ describe("Task local query engine", () => {
       ["first", 0],
       ["planned", 0],
     ]);
-    const hidden = queryTasks({ tasks, list: { subTasks: "hidden" }, search: "default" });
+    const hidden = queryTasks({
+      tasks,
+      list: { subTasks: "hidden" },
+      search: { text: "default", labels: new Map() },
+    });
     expect(hidden.totalCount).toBe(1);
-    expect([...hidden.matchesByTaskId.keys()]).toEqual(["root"]);
+    expect(hidden.outsideViewCount).toBe(4);
     expect(hidden.groups.flatMap(({ tasks }) => tasks.map(({ id }) => id))).toEqual(["root"]);
   });
 
@@ -684,51 +688,6 @@ describe("Task local query engine", () => {
     });
   });
 
-  it("searches across identifier/number, title, and descriptionMarkdown with snippet metadata", () => {
-    const tasks: TaskRow[] = [
-      makeTask({
-        id: "t-41",
-        number: 41,
-        identifier: "PAY-41",
-        title: "Fix Safari checkout button",
-        descriptionMarkdown: "Users on iOS 17 cannot complete Apple Pay.",
-      }),
-      makeTask({
-        id: "t-42",
-        number: 42,
-        identifier: "PAY-42",
-        title: "Update webhook retries",
-        descriptionMarkdown: "Handle Stripe idempotency keys and exponential backoff cleanly.",
-      }),
-      makeTask({
-        id: "t-43",
-        number: 43,
-        identifier: "PAY-43",
-        title: "Clean up logs",
-        descriptionMarkdown: "Unrelated cleanup work.",
-      }),
-    ];
-
-    const byId = queryTasks({ tasks, statuses: DEFAULT_TASK_STATUSES, search: "pay-41", now });
-    expect(byId.totalCount).toBe(1);
-    expect(byId.matchesByTaskId.get("t-41")?.field).toBe("identifier");
-
-    const byNumber = queryTasks({ tasks, statuses: DEFAULT_TASK_STATUSES, search: "42", now });
-    expect(byNumber.totalCount).toBe(1);
-    expect(byNumber.matchesByTaskId.get("t-42")?.field).toBe("identifier");
-
-    const byDescription = queryTasks({
-      tasks,
-      statuses: DEFAULT_TASK_STATUSES,
-      search: "idempotency",
-      now,
-    });
-    expect(byDescription.totalCount).toBe(1);
-    const match = byDescription.matchesByTaskId.get("t-42");
-    expect(match?.field).toBe("description");
-    expect(match?.snippet.toLowerCase()).toContain("idempotency");
-  });
-
   it("completes filter + group + search over 10,000 Tasks in <= 50ms", () => {
     const statusIds = DEFAULT_TASK_STATUSES.map((s) => s.id);
     const owners = ["acc-1", "acc-2", "acc-3", "acc-4", null] as const;
@@ -790,7 +749,7 @@ describe("Task local query engine", () => {
         priorities: ["urgent", "high", "medium", "low"] as const,
         hasSubTasks: true as const,
       },
-      search: "webhook",
+      search: { text: "webhook", labels: new Map(), includeDescriptions: true },
       now,
     };
     queryTasks(filteredOptions);
