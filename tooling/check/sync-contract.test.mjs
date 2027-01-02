@@ -289,6 +289,19 @@ describe("diffSyncContracts", () => {
     ]);
   });
 
+  test("names a union branch by its required literals only", () => {
+    const flag = { type: "boolean", const: true };
+    const base = contract();
+    const next = contract();
+    next.collections.tasks.properties.pinned = flag;
+    expect(diffSyncContracts(base, next)).toEqual({
+      breaking: [],
+      additive: ["collections.tasks.pinned: optional field added"],
+    });
+    next.collections.tasks.required.push("pinned");
+    expect(diffSyncContracts(base, next).breaking).not.toEqual([]);
+  });
+
   test("rejects a field added to a row whose readers refuse unknown fields", () => {
     const closed = contract();
     closed.collections.tasks.additionalProperties = false;
