@@ -80,6 +80,7 @@ function makeTask(
       "The pay button does not respond in **Safari 17**.\n\n- [x] Reproduce in Safari 17\n- [ ] VoiceOver reads the button label",
     descriptionSource: "markdown",
     projectId: null,
+    outcomeId: null,
     parentTaskId: null,
     subTaskOrderKey: null,
     manualOrderKey: "aV",

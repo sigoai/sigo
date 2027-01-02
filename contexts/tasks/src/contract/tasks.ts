@@ -75,6 +75,7 @@ export const createTaskInputSchema: z.ZodObject<{
   descriptionSource: z.ZodOptional<typeof taskDescriptionSourceSchema>;
   descriptionMarkdown: z.ZodOptional<z.ZodString>;
   projectId: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+  outcomeId: z.ZodOptional<z.ZodNullable<z.ZodUUID>>;
   parentTaskId: z.ZodOptional<z.ZodNullable<z.ZodString>>;
   beforeTaskId: z.ZodOptional<z.ZodString>;
   parentRecovery: z.ZodOptional<typeof taskParentRecoveryHintSchema>;
@@ -90,6 +91,7 @@ export const createTaskInputSchema: z.ZodObject<{
   descriptionSource: taskDescriptionSourceSchema.optional(),
   descriptionMarkdown: z.string().max(524_288).optional(),
   projectId: taskProjectIdSchema.nullable().optional(),
+  outcomeId: z.uuid().nullable().optional(),
   parentTaskId: taskIdSchema.nullable().optional(),
   beforeTaskId: taskIdSchema.optional(),
   parentRecovery: taskParentRecoveryHintSchema.optional(),
@@ -193,6 +195,7 @@ export const updateTaskInputSchema: z.ZodObject<{
   assignee: z.ZodOptional<typeof taskAssigneeSchema>;
   dueDate: z.ZodOptional<z.ZodNullable<z.ZodString>>;
   projectId: z.ZodOptional<z.ZodNullable<z.ZodString>>;
+  outcomeId: z.ZodOptional<z.ZodNullable<z.ZodUUID>>;
   parentTaskId: z.ZodOptional<z.ZodNullable<z.ZodString>>;
   descriptionMarkdown: z.ZodOptional<z.ZodString>;
   expectedDescriptionMarkdown: z.ZodOptional<z.ZodString>;
@@ -207,6 +210,7 @@ export const updateTaskInputSchema: z.ZodObject<{
   assignee: taskAssigneeSchema.optional(),
   dueDate: taskDueDateSchema.nullable().optional(),
   projectId: taskProjectIdSchema.nullable().optional(),
+  outcomeId: z.uuid().nullable().optional(),
   parentTaskId: taskIdSchema.nullable().optional(),
   descriptionMarkdown: z.string().max(524_288).optional(),
   expectedDescriptionMarkdown: z.string().max(524_288).optional(),

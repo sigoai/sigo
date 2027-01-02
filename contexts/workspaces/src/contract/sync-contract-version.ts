@@ -8,7 +8,7 @@
  * when clients begin to keep a collection: a replica from before has a cursor past its first rows, and
  * only a new snapshot brings them.
  */
-export const WORKSPACE_SYNC_CONTRACT_VERSION = 8;
+export const WORKSPACE_SYNC_CONTRACT_VERSION = 9;
 
 /**
  * The oldest version the Service still serves. Every version from here to the current one has a step in

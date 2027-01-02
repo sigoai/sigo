@@ -48,7 +48,7 @@ describe("WorkspaceSyncClient generic patch overlay", () => {
       patch: { parentId: "doc-parent", sortKey: "a0" },
       when: [
         { field: "deletedAt", op: "eq", value: null },
-        { field: "status", op: "in", values: ["backlog", "planned"] },
+        { field: "status", op: "eq", value: "planned" },
         { field: "updatedAt", op: "lt", value: 500 },
       ],
     });

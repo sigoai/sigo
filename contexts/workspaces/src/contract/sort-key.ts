@@ -97,3 +97,23 @@ export function generateSortKeyBetween(
 export function generateTrailingSortKey(last: string | null | undefined): string {
   return generateSortKeyBetween(last ?? null, null);
 }
+
+/** Removing zero padding preserves the interval and makes every key densely insertable. */
+export function generateManualOrderKey(before?: string | null, after?: string | null): string {
+  return generateSortKeyBetween(before, after).replace(/0+$/, "");
+}
+
+/** Spread keys across the available range to keep their lengths bounded. */
+export function allocateManualOrderKeys(count: number): string[] {
+  const keys: string[] = [];
+  function fill(start: number, end: number, before?: string, after?: string) {
+    if (start >= end) return;
+    const middle = Math.floor((start + end) / 2);
+    const key = generateManualOrderKey(before, after);
+    keys[middle] = key;
+    fill(start, middle, before, key);
+    fill(middle + 1, end, key, after);
+  }
+  fill(0, count);
+  return keys;
+}

@@ -1,6 +1,7 @@
 //! Current recovery status and generation checks for Workspace clients.
 
 use serde::{Deserialize, Serialize};
+use sigo_types::BoxFuture;
 use sigo_types::id::WorkspaceId;
 
 use super::{WORKSPACES_PATH, parse_rest_response};
@@ -27,20 +28,22 @@ pub struct RecoveryTimeline {
 
 impl ServiceClient {
     /// Reauthorize this Workspace before opening a sync session or starting a new write.
-    pub async fn workspace_generation(
-        &self,
-        bearer: &str,
-        workspace_id: &WorkspaceId,
-    ) -> ServiceResult<i64> {
-        let status = self.workspace_recovery(bearer, workspace_id).await?;
-        if status.phase != "open" {
-            return Err(ServiceError::Status {
-                status: 503,
-                code: Some("workspace_recovering".into()),
-                message: Some("Workspace recovery is in progress. Retry later.".into()),
-            });
-        }
-        Ok(status.recovery_generation)
+    pub fn workspace_generation<'a>(
+        &'a self,
+        bearer: &'a str,
+        workspace_id: &'a WorkspaceId,
+    ) -> BoxFuture<'a, ServiceResult<i64>> {
+        Box::pin(async move {
+            let status = self.workspace_recovery(bearer, workspace_id).await?;
+            if status.phase != "open" {
+                return Err(ServiceError::Status {
+                    status: 503,
+                    code: Some("workspace_recovering".into()),
+                    message: Some("Workspace recovery is in progress. Retry later.".into()),
+                });
+            }
+            Ok(status.recovery_generation)
+        })
     }
 
     pub async fn workspace_recovery(

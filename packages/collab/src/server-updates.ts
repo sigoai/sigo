@@ -27,6 +27,17 @@ export function yDocToMarkdown(doc: Y.Doc, field: string = COLLAB_XML_FRAGMENT_N
   return proseMirrorJsonToMarkdown(json);
 }
 
+/** A pending edit is durable before the Workspace receives its Markdown projection. */
+export function pendingMarkdown(storage: CollabRoomStorage): string | null {
+  const doc = new Y.Doc();
+  try {
+    const state = storage.loadIntoDoc(doc);
+    return state.snapshotDirty ? yDocToMarkdown(doc) : null;
+  } finally {
+    doc.destroy();
+  }
+}
+
 export interface MergedSizeCheckResult {
   readonly allowed: boolean;
   readonly mergedBytes: number;

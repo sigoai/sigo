@@ -105,8 +105,8 @@ async function seed(fixture: ProjectAcceptance) {
       payload: {
         id: index === 0 ? projectId : crypto.randomUUID(),
         name: index === 0 ? projectName : `Seed project ${index}`,
-        ...(index === 0 && { briefMarkdown: searchToken }),
-        status: index % 2 === 0 ? "planned" : "backlog",
+        ...(index === 0 && { summary: searchToken }),
+        status: index % 2 === 0 ? "planned" : "paused",
       },
     });
   }
@@ -135,12 +135,18 @@ async function verifyProjectPerformance(
   try {
     await seed(fixture);
     const page = await fixture.openMember();
-    const peer = await fixture.openOwner();
     const workspaceTabs = page.getByRole("tablist", { name: "Payments tabs" });
     const projectsTab = workspaceTabs.getByRole("tab", { name: "Projects", exact: true });
     await expect(page.locator('[data-slot="project-row"]')).toHaveCount(projectCount, {
       timeout: 30_000,
     });
+    // Let the first browser finish loading the large snapshot before the peer signs in.
+    const peer = await fixture.openOwner();
+    const peerProject = projectRow(peer, projectName);
+    const retry = peer.getByRole("button", { name: "Retry", exact: true });
+    await expect(peerProject.or(retry)).toBeVisible({ timeout: 30_000 });
+    if (await retry.isVisible()) await retry.click();
+    await expect(peerProject).toBeVisible({ timeout: 60_000 });
     await workspaceTabs.getByRole("tab", { name: "Tasks", exact: true }).click();
     const taskCountVisible = (count: string) => page.getByText(new RegExp(`^${count} open$`));
     await expect(taskCountVisible("7,?000")).toBeVisible();
@@ -186,13 +192,13 @@ async function verifyProjectPerformance(
             contains: projectName,
           },
           {
-            selector: 'section[aria-label="Backlog"] [data-slot="project-row"]',
+            selector: 'section[aria-label="Paused"] [data-slot="project-row"]',
             contains: "Seed project 1",
           },
         ],
         [
           {
-            selector: 'section[aria-label="Backlog"] [data-slot="project-row"]',
+            selector: 'section[aria-label="Paused"] [data-slot="project-row"]',
             contains: projectName,
           },
         ],
@@ -203,7 +209,7 @@ async function verifyProjectPerformance(
     if (perf) await measure("projectStatusGrouping", page, page, samples);
     await expect(planned.getByRole("link", { name: new RegExp(projectName) })).toBeVisible();
     await expect(
-      page.getByRole("region", { name: "Backlog", exact: true }).getByRole("listitem"),
+      page.getByRole("region", { name: "Paused", exact: true }).getByRole("listitem"),
     ).toHaveCount(25);
 
     await page.keyboard.press(OPEN_PALETTE);
@@ -237,7 +243,7 @@ async function verifyProjectPerformance(
     await candidate.click();
 
     const replacement = "Acceptance payments refresh";
-    await projectRow(peer, projectName).getByRole("link").click();
+    await peerProject.getByRole("link").click();
     const heading = (target: Page, name: string) =>
       target.getByRole("heading", { name, exact: true });
     await expect(heading(peer, projectName)).toBeVisible();

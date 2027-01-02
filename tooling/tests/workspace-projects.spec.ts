@@ -8,6 +8,9 @@ import { addWorkspaceMember } from "../../apps/server/test/workspaces.ts";
 import { CREATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
 import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
 import {
+  ADD_OUTCOME_MUTATION,
+  MARK_MET_MUTATION,
+  DELETE_OUTCOME_MUTATION,
   CREATE_PROJECT_MUTATION,
   workspaceSchema,
   workspaceProjectSchema,
@@ -16,6 +19,7 @@ import { signInAs, startLocalService } from "./account-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { startLocalEnvironment } from "./local-environment.ts";
+import { createProject, projectRow } from "./project-acceptance-fixture.ts";
 
 const MOD = process.platform === "darwin" ? "Meta" : "Control";
 const OPEN_PALETTE = process.platform === "darwin" ? "Meta+k" : "Control+Shift+K";
@@ -37,10 +41,6 @@ async function editProjectName(page: Page, from: string, to: string) {
   await field.press("Enter");
 }
 
-async function shot(page: Page, board: string, state: Record<string, string>) {
-  await recordDesignShot(page, { board, state: { ...state, platform }, theme });
-}
-
 async function projectBarShot(page: Page, primary: boolean, guest: boolean) {
   await recordDesignShot(page.locator('[data-slot="workspace-top-bar"]'), {
     board: "DeskWorkspaceBar",
@@ -57,7 +57,7 @@ async function projectBarShot(page: Page, primary: boolean, guest: boolean) {
   });
 }
 
-test("Projects list, dialog, detail, search, clipboard, live replica, and Guest rollback", async ({
+test("Projects list, creation, detail, search, clipboard, live replica, and Guest rollback", async ({
   browser,
   page,
 }) => {
@@ -120,50 +120,40 @@ test("Projects list, dialog, detail, search, clipboard, live replica, and Guest 
     await page.getByRole("tab", { name: "Projects", exact: true }).click();
     await expect(page).toHaveURL(/tab=projects/);
     await expect(page.getByRole("heading", { name: "What are you working toward?" })).toBeVisible();
-    await shot(page, "DeskProjectList", { state: "empty" });
     await page.getByRole("button", { name: "New Project" }).click();
-    const dialog = page.getByRole("dialog", { name: "New Project", exact: true });
-    await expect(dialog.getByRole("textbox", { name: "Project name" })).toBeFocused();
-    await expect(dialog.getByRole("button", { name: "Status: Planned" })).toBeVisible();
-    await expect(dialog.getByRole("button", { name: "Lead: Leen" })).toBeVisible();
-    await shot(page, "DeskNewProject", { state: "default" });
-    await dialog.getByRole("button", { name: "Project icon and color" }).click();
-    await shot(page, "DeskNewProject", { state: "appearance-picker" });
-    await page.getByRole("button", { name: "Card", exact: true }).click();
-    await page.getByRole("radio", { name: "Color 3" }).click();
-    await page.keyboard.press("Escape");
-    await dialog.getByRole("button", { name: "Lead: Leen" }).click();
-    await expect(page.getByRole("menuitem", { name: "Mei", exact: true })).toBeVisible();
-    await expect(page.getByRole("menuitem", { name: "Sam Guest" })).toHaveCount(0);
-    await page.keyboard.press("Escape");
-    await dialog.getByRole("textbox", { name: "Project name" }).fill("Payments v2");
-    await dialog.getByRole("textbox", { name: "Summary" }).fill("Move checkout to the new ledger");
-    const remote = dialog.getByRole("textbox", { name: "Repository remote" });
-    await remote.fill("https://github.com/acme/pay.git");
-    await remote.press("Enter");
-    await remote.fill("git@github.com:acme/ledger.git");
-    await remote.press("Enter");
-    await dialog.getByRole("button", { name: "Move github.com/acme/ledger up" }).press("Enter");
-    await expect(dialog.getByText("Default")).toBeVisible();
-    await dialog.getByRole("button", { name: /^Write a brief/ }).click();
-    await dialog
-      .getByRole("textbox", { name: "Brief", exact: true })
-      .fill("Every card payment settles through the new ledger.");
-    await shot(page, "DeskNewProject", { state: "filled" });
-    await dialog.getByRole("button", { name: "Create Project" }).click();
+    const goal = page.getByRole("textbox", { name: "What should be true when it is done?" });
+    await expect(goal).toBeFocused();
+    await expect(page.getByRole("textbox")).toHaveCount(1);
+    await goal.fill("   ");
+    await goal.press("Enter");
+    await expect(page.getByRole("alert")).toContainText("Write what should be true");
+    await expect(page).toHaveURL(/tab=projects/);
+    await goal.fill("商户能用手机收款");
+    await goal.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+    await expect(goal).toBeFocused();
+    await expect(goal).toHaveValue("商户能用手机收款");
+    await goal.fill("Move checkout to the new ledger");
+    await goal.press("Enter");
+    const name = page.getByRole("textbox", { name: "Project name", exact: true });
+    await expect(name).toBeFocused();
+    await expect(name).toHaveValue("Move checkout to the new ledger");
+    await page.keyboard.insertText("Payments v2");
+    await name.press("Enter");
     await expect(projectName(page, "Payments v2")).toBeVisible();
     await expect(page.getByRole("button", { name: "New Project" })).toHaveCount(0);
-    await expect(page.getByRole("tab", { name: "Overview" })).toHaveAttribute(
-      "aria-selected",
-      "true",
+    await expect(page.getByRole("complementary", { name: "About this Project" })).toBeVisible();
+    await expect(page.getByText("No Documents in this Project yet.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Lead: Leen" })).toBeVisible();
+    await page.getByRole("button", { name: "Edit repositories" }).click();
+    const remote = page.getByRole("textbox", { name: "Repository remote" });
+    await remote.fill("git@github.com:acme/ledger.git");
+    await remote.press("Enter");
+    await remote.fill("https://github.com/acme/pay.git");
+    await remote.press("Enter");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: "Edit repositories" })).toContainText(
+      "acme/ledger",
     );
-    const documentsTab = page
-      .getByRole("tablist", { name: "Project tabs" })
-      .getByRole("tab", { name: /^Documents/ });
-    await documentsTab.click();
-    await expect(documentsTab).toHaveAttribute("aria-selected", "true");
-    await page.getByRole("tab", { name: /^Tasks \d/ }).click();
-    await page.getByRole("tab", { name: "Overview" }).click();
     expect(new URL(page.url()).pathname).toBe(ownerWorkbench.pathname);
     expect(await page.evaluate(() => Reflect.get(window, "projectTestWorkbenchMarker"))).toBe(true);
     const projectUrl = new URL(page.url());
@@ -194,7 +184,8 @@ test("Projects list, dialog, detail, search, clipboard, live replica, and Guest 
     const projectId = project.id;
     expect(project.repositories).toEqual(["github.com/acme/ledger", "github.com/acme/pay"]);
     expect(project.icon).toBe("card");
-    expect(project.color).toBe("tile-3");
+    expect(project.leadAccountId).toBe(owner.accountId);
+    expect(project.summary).toBe("Move checkout to the new ledger");
     expect(typeof projectId).toBe("string");
     for (const [name, statusId] of [
       ["Complete", "status_accepted"],
@@ -207,14 +198,34 @@ test("Projects list, dialog, detail, search, clipboard, live replica, and Guest 
         payload: { id: crypto.randomUUID(), title: name, statusId, projectId },
       });
     }
-    await expect(page.getByRole("group", { name: "Project properties" })).toContainText("1 of 2");
-    await shot(page, "DeskProjectDetail", { state: "overview", width: "wide" });
+    await expect(page.getByRole("group", { name: "Project properties" })).toContainText(
+      "No outcomes yet",
+    );
+    const outcome = { projectId, id: crypto.randomUUID() };
+    await client.mutate({
+      mutationId: crypto.randomUUID(),
+      type: ADD_OUTCOME_MUTATION,
+      payload: { ...outcome, sentence: "Every receipt downloads" },
+    });
+    await client.mutate({
+      mutationId: crypto.randomUUID(),
+      type: MARK_MET_MUTATION,
+      payload: outcome,
+    });
+    await expect(page.getByText("Is this what you wanted?", { exact: true })).toBeVisible();
+    await expect(page.getByText("All tasks are done.", { exact: true })).toHaveCount(0);
+    await client.mutate({
+      mutationId: crypto.randomUUID(),
+      type: DELETE_OUTCOME_MUTATION,
+      payload: outcome,
+    });
+    await expect(page.getByText("Is this what you wanted?", { exact: true })).toHaveCount(0);
     await page.setViewportSize({ width: 1100, height: 900 });
-    await shot(page, "DeskProjectDetail", { state: "overview", width: "narrow" });
     await page.setViewportSize({ width: 1440, height: 900 });
 
     await memberPage.goto(page.url());
     await expect(projectName(memberPage, "Payments v2")).toBeVisible();
+    await expect(memberPage.getByRole("textbox", { name: "Project name" })).toHaveCount(0);
     await editProjectName(page, "Payments v2", "Payments refresh");
     await expect(projectName(page, "Payments refresh")).toBeVisible();
     await expect(projectName(memberPage, "Payments refresh")).toBeVisible();
@@ -222,26 +233,33 @@ test("Projects list, dialog, detail, search, clipboard, live replica, and Guest 
     await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
     await page.getByRole("button", { name: "Undo" }).click();
     await expect(projectName(memberPage, "Payments v2")).toBeVisible();
-    await page.getByRole("button", { name: "Edit summary" }).click();
-    await page
-      .getByRole("textbox", { name: "Summary", exact: true })
-      .fill("Shared billing migration");
-    await page.getByRole("textbox", { name: "Summary", exact: true }).press("Enter");
+    await page.getByRole("button", { name: /^Edit Goal/ }).click();
+    await page.getByRole("textbox", { name: "Goal", exact: true }).fill("Shared billing migration");
+    await page.getByRole("textbox", { name: "Goal", exact: true }).press("Enter");
     await expect(memberPage.getByText("Shared billing migration", { exact: true })).toBeVisible();
     await page.keyboard.press(`${MOD}+z`);
     await expect(
       memberPage.getByText("Move checkout to the new ledger", { exact: true }),
     ).toBeVisible();
 
-    await page.getByRole("button", { name: "Status: Planned" }).click();
-    await page.getByRole("menuitemradio", { name: "In progress" }).click();
-    await expect(memberPage.getByRole("button", { name: "Status: In progress" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Status:/ })).toHaveCount(0);
+    await page.getByRole("button", { name: "Project actions" }).click();
+    await page.getByRole("menuitem", { name: "Pause Project" }).click();
+    await page.getByRole("button", { name: "Continue", exact: true }).click();
+    const properties = memberPage.getByRole("group", { name: "Project properties" });
+    await expect(properties).toContainText("In progress");
+    await expect(properties.getByRole("button", { name: /^Status:|^Lead:/ })).toHaveCount(0);
+    await expect(properties.getByRole("button", { name: "Target date" })).toBeVisible();
+    await expect(properties.getByRole("button", { name: "Edit repositories" })).toBeVisible();
     await page.getByRole("button", { name: "Lead: Leen" }).click();
     await page.getByRole("menuitem", { name: "Mei" }).click();
     await expect(page.getByRole("button", { name: "Lead: Mei" })).toBeVisible();
+    await expect(properties).toContainText("In progress");
+    await expect(properties.getByRole("button", { name: /^Status:/ })).toHaveCount(0);
     await page.getByRole("button", { name: "Target date", exact: true }).click();
     await page.getByRole("button", { name: "Today", exact: true }).click();
     await expect(page.getByRole("button", { name: /^Target date:/ })).toBeVisible();
+    await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Edit repositories" }).click();
     await page.getByRole("button", { name: "Move github.com/acme/pay up" }).click();
     await page.keyboard.press("Escape");
@@ -252,7 +270,7 @@ test("Projects list, dialog, detail, search, clipboard, live replica, and Guest 
       ["Fraud rules engine", "in_progress", "2040-01-16"],
       ["Multi-currency wallets", "planned", "2040-02-27"],
       ["Invoice PDFs", "planned", null],
-      ["Receipt attachments", "backlog", null],
+      ["Receipt attachments", "planned", null],
       ["Merchant onboarding", "paused", "2040-03-13"],
       ["Earlier canceled", "canceled", "2024-01-01"],
       ["Later completed", "completed", "2025-01-01"],
@@ -263,7 +281,7 @@ test("Projects list, dialog, detail, search, clipboard, live replica, and Guest 
         payload: { id: crypto.randomUUID(), name, status, targetDate: date },
       });
     }
-    await page.getByRole("link", { name: "Projects", exact: true }).click();
+    await page.getByRole("link", { name: "All Projects", exact: true }).click();
     await expect(
       page.getByRole("region", { name: "In progress", exact: true }).getByRole("listitem"),
     ).toHaveCount(3);
@@ -274,41 +292,39 @@ test("Projects list, dialog, detail, search, clipboard, live replica, and Guest 
       page
         .locator('[data-slot="project-row"]')
         .filter({ hasText: "Instant payouts" })
-        .locator(".text-danger"),
-    ).toHaveText("Dec 5");
+        .locator("time"),
+    ).toHaveText("Overdue Dec 5");
     await expect(
       page.getByRole("region", { name: "Planned", exact: true }).getByRole("listitem").last(),
-    ).toContainText("Invoice PDFs");
+    ).toContainText("Receipt attachments");
+    await expect(page.getByRole("region", { name: "Backlog", exact: true })).toHaveCount(0);
     await expect(page.getByText("Earlier canceled")).toHaveCount(0);
-    await shot(page, "DeskProjectList", { state: "list" });
     await projectBarShot(page, true, false);
-    await page.getByRole("button", { name: /^Closed/ }).click();
+    await page.getByRole("button", { name: "Show 2 finished", exact: true }).click();
     await expect(
-      page.getByRole("region", { name: "Closed", exact: true }).getByRole("listitem").first(),
+      page.getByRole("region", { name: "Canceled", exact: true }).getByRole("listitem").first(),
     ).toContainText("Earlier canceled");
-    await shot(page, "DeskProjectList", { state: "closed" });
-    await page.getByRole("button", { name: "New Project" }).click();
+    await expect(
+      page.getByRole("region", { name: "Completed", exact: true }).getByRole("listitem").first(),
+    ).toContainText("Later completed");
+    await projectRow(page, "Instant payouts").getByRole("link").click();
+    await page.getByRole("button", { name: "Edit repositories" }).click();
     await page.getByRole("textbox", { name: "Repository remote" }).fill("acme");
     await expect(
       page
         .getByRole("group", { name: "Repository suggestions" })
         .getByRole("button", { name: "github.com/acme/pay" }),
     ).toBeVisible();
-    await shot(page, "DeskNewProject", { state: "repository-suggestions" });
     await page.keyboard.press("Escape");
+    await page.getByRole("link", { name: "All Projects", exact: true }).click();
 
     await memberContext.setOffline(true);
     await expect(memberPage.locator('[data-slot="workspace-offline-status"]')).toContainText(
       "Offline",
     );
-    await memberPage.getByRole("link", { name: "Projects", exact: true }).click();
-    await memberPage.getByRole("button", { name: "New Project" }).click();
-    const offlineDialog = memberPage.getByRole("dialog", { name: "New Project", exact: true });
-    await offlineDialog
-      .getByRole("textbox", { name: "Project name", exact: true })
-      .fill("Offline launch");
-    await offlineDialog.getByRole("button", { name: "Create Project" }).click();
-    await expect(projectName(memberPage, "Offline launch")).toBeVisible();
+    await memberPage.getByRole("link", { name: "All Projects", exact: true }).click();
+    await createProject(memberPage, "Offline launch");
+    await expect(memberPage.getByRole("button", { name: "Lead: Mei" })).toBeVisible();
     await editProjectName(memberPage, "Offline launch", "Offline confirmed");
     await expect(memberPage.locator('[data-slot="workspace-offline-status"]')).toContainText(
       "2 changes pending",
@@ -323,7 +339,7 @@ test("Projects list, dialog, detail, search, clipboard, live replica, and Guest 
     await expect(memberPage.locator('[data-slot="workspace-offline-status"]')).toContainText(
       "Offline",
     );
-    await memberPage.getByRole("link", { name: "Projects", exact: true }).click();
+    await memberPage.getByRole("link", { name: "All Projects", exact: true }).click();
     await expect(memberPage.getByText("Payments v2", { exact: true })).toBeVisible();
     await memberPage.keyboard.press(OPEN_PALETTE);
     const search = memberPage
@@ -356,16 +372,13 @@ test("Projects list, dialog, detail, search, clipboard, live replica, and Guest 
     await expect(
       memberPage.getByRole("group", { name: "Project properties" }).getByRole("button"),
     ).toHaveCount(0);
-    await expect(memberPage.getByRole("button", { name: "Edit summary" })).toHaveCount(0);
+    await expect(memberPage.getByRole("button", { name: /^Edit Goal/ })).toHaveCount(0);
     await expect(memberPage.getByRole("button", { name: "Project icon and color" })).toHaveCount(0);
     await expect(memberPage.getByRole("button", { name: "Undo" })).toHaveCount(0);
-    await shot(memberPage, "DeskProjectDetail", { state: "guest", width: "wide" });
     await memberPage.setViewportSize({ width: 1100, height: 900 });
-    await shot(memberPage, "DeskProjectDetail", { state: "guest", width: "narrow" });
     await memberPage.setViewportSize({ width: 1440, height: 900 });
-    await memberPage.getByRole("link", { name: "Projects", exact: true }).click();
+    await memberPage.getByRole("link", { name: "All Projects", exact: true }).click();
     await expect(memberPage.getByRole("button", { name: "New Project" })).toHaveCount(0);
-    await shot(memberPage, "DeskProjectList", { state: "guest" });
     await projectBarShot(memberPage, true, true);
   } finally {
     await memberContext?.close();

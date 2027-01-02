@@ -150,6 +150,7 @@ message TaskEntry {
   TaskWorkEntry work = 31;
   // Absent when no agent delivered a result.
   TaskDeliverySummaryEntry delivery = 32;
+  optional string outcome_id = 33;
 }
 
 // The newest Delivery revision of a Task.
@@ -199,7 +200,7 @@ message TaskCommentThreadEntry {
 
 message TaskProjectContextEntry {
   string id = 1;
-  string brief_markdown = 2;
+  reserved 2;
   bool has_default_repository = 3;
   string default_repository = 4;
 }
@@ -465,7 +466,7 @@ message ProjectEntry {
   bool has_icon = 5;
   string icon = 6;
   string color = 7;
-  string brief_markdown = 8;
+  reserved 8;
   string status = 9;
   bool has_lead_account_id = 10;
   string lead_account_id = 11;
@@ -512,9 +513,24 @@ message GetProjectRequest {
   string reference = 3;
 }
 
+message ProjectOutcomeEntry {
+  string id = 1;
+  string project_id = 2;
+  string sentence = 3;
+  string order_key = 4;
+  optional string met_by = 5;
+  optional int64 met_at = 6;
+  optional int64 deleted_at = 7;
+  optional string note = 8;
+}
+
 message GetProjectResponse {
   WorkspaceEntry workspace = 1;
   ProjectEntry project = 2;
   ProjectProgressEntry progress = 3;
   ReplicaCacheInfo cache = 4;
+  repeated ProjectOutcomeEntry outcomes = 5;
+  // The same evidence rows as in the Workspace contract, plus derived accepted deliveries.
+  repeated string evidence_json = 6;
+  repeated string decisions_json = 7;
 }

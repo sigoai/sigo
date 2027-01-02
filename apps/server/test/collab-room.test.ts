@@ -12,18 +12,12 @@ import {
   type CollabSessionError,
 } from "@sigo/collab/client";
 import {
+  COLLAB_CONTRACT_VERSION,
   COLLAB_ROOM_PROTOCOL,
   collabRoomPath,
-  formatCollabRoomObjectName,
-  formatProjectBriefRoomId,
   formatTaskDescriptionRoomId,
 } from "@sigo/collab/schema";
-import { openWorkspaceSyncSession, projectsCollectionDescriptor } from "@sigo/workspaces/client";
-import {
-  CREATE_PROJECT_MUTATION,
-  DELETE_PROJECT_MUTATION,
-  RESTORE_PROJECT_MUTATION,
-} from "@sigo/workspaces/contract";
+import { openWorkspaceSyncSession } from "@sigo/workspaces/client";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 
@@ -53,167 +47,56 @@ afterEach(async () => {
 });
 
 describe("CollabRoom collaborative rich-text kernel (Seam 1)", () => {
-  it("syncs, restores, and retries purging the collaborative Project brief", async () => {
-    const service = await startService({ collabHost: true });
+  it("tells an older editor how to keep its draft when the room has been retired", async () => {
+    const service = await startService();
     activeService = service;
     const db = await service.d1();
-    const alice = await createTestAccount(db, { name: "Alice", email: "alice@example.com" });
-    const bob = await createTestAccount(db, { name: "Bob", email: "bob@example.com" });
-    const workspace = await createWorkspaceViaApi(service, alice.sessionToken, {
+    const owner = await createTestAccount(db, { name: "Alice", email: "alice@example.com" });
+    const outsider = await createTestAccount(db, { name: "Bob", email: "bob@example.com" });
+    const { id: workspaceId } = await createWorkspaceViaApi(service, owner.sessionToken, {
       name: "Payments",
       key: "PAY",
     });
-    await joinMemberViaInviteLink(service, alice.sessionToken, bob.sessionToken, workspace.id);
-
-    const projectId = crypto.randomUUID();
-    const roomId = formatProjectBriefRoomId(projectId);
-    const rooms = await service.miniflare.getDurableObjectNamespace("COLLAB_ROOM", "sigo-server");
-    const room = rooms.get(
-      rooms.idFromName(formatCollabRoomObjectName(workspace.id, roomId)),
-    ) as unknown as {
-      pauseNextSnapshot(): Promise<void>;
-      resumeSnapshot(): Promise<void>;
-    };
-    const sync = openWorkspaceSyncSession({
-      workspaceId: workspace.id,
-      serviceOrigin: service.origin.origin,
-      getToken: () => alice.sessionToken,
-      collections: [projectsCollectionDescriptor],
-      connectWebSocket: createMiniflareSyncConnector(service),
-      fetch: createMiniflareFetch(service),
-    });
-
-    const currentRooms = async () => {
-      const response = await service.fetch(`/__test/list-rooms?workspaceId=${workspace.id}`);
-      expect(response.status).toBe(200);
-      return z
-        .object({ rooms: z.array(z.object({ roomId: z.string() })) })
-        .parse(await response.json()).rooms;
-    };
-    const editor = (
-      account: typeof alice,
-      persistence: ReturnType<typeof createIndexedDbCollabPersistence>,
-    ) =>
-      openCollabDocument({
-        workspaceId: workspace.id,
-        roomId,
-        serviceOrigin: service.origin.origin,
-        getToken: () => account.sessionToken,
-        user: { name: account === alice ? "Alice" : "Bob", accountId: account.accountId },
-        persistence,
-        connectWebSocket: createMiniflareCollabConnector(service, {
-          origin: service.webOrigin,
-          useSubprotocolOnly: true,
-        }),
-      });
-    const alicePersistence = createIndexedDbCollabPersistence("sigo-project-brief-alice");
-    const bobPersistence = createIndexedDbCollabPersistence("sigo-project-brief-bob");
-    let a: ReturnType<typeof editor> | undefined;
-    let b: ReturnType<typeof editor> | undefined;
-    try {
-      await sync.ready;
-      await sync.mutate({
-        mutationId: "create-project",
-        type: CREATE_PROJECT_MUTATION,
-        payload: { id: projectId, name: "Payments v2", briefMarkdown: "## Goal" },
-      });
-      const project = () => sync.getCollection(projectsCollectionDescriptor).get(projectId);
-      await expect.poll(() => project()?.briefMarkdown).toBe("## Goal");
-      expect(await currentRooms()).toEqual([]);
-
-      const firstEditor = editor(alice, alicePersistence);
-      a = firstEditor;
-      await firstEditor.synced;
-      expect(firstEditor.getMarkdown()).toBe("## Goal");
-      expect(await currentRooms()).toEqual([{ roomId }]);
-
-      const secondEditor = editor(bob, bobPersistence);
-      b = secondEditor;
-      await secondEditor.synced;
-      firstEditor.setLocalSelection({ anchor: 1, head: 3 });
-      await expect
-        .poll(() =>
-          secondEditor
-            .getRemoteStates()
-            .some(
-              ({ user, cursor }) =>
-                user?.name === "Alice" && cursor?.anchor === 1 && cursor.head === 3,
-            ),
-        )
-        .toBe(true);
-
-      firstEditor.setOnline(false);
-      firstEditor.appendParagraph("Alice worked offline.");
-      await firstEditor.flushPersistence();
-      // Reconnect after Bob's snapshot reaches WorkspaceStore but before the room marks it clean.
-      await room.pauseNextSnapshot();
-      secondEditor.appendParagraph("Bob worked online.");
-      await expect.poll(() => project()?.briefMarkdown).toContain("Bob worked online.");
-      firstEditor.setOnline(true);
-
-      await expect.poll(() => firstEditor.getMarkdown()).toContain("Bob worked online.");
-      await expect.poll(() => secondEditor.getMarkdown()).toContain("Alice worked offline.");
-      expect(firstEditor.getMarkdown()).toBe(secondEditor.getMarkdown());
-      await room.resumeSnapshot();
-      await expect.poll(() => project()?.briefMarkdown).toBe(firstEditor.getMarkdown());
-      const lifecycle = (type: string, mutationId: string) =>
-        sync.mutate({ mutationId, type, payload: { id: projectId } });
-      await lifecycle(DELETE_PROJECT_MUTATION, "delete-project");
-      await expect.poll(() => secondEditor.getStatus()).toBe("disconnected");
-      const connectToDeleted = await service.dispatchApi(collabRoomPath(workspace.id, roomId), {
-        headers: { Upgrade: "websocket", Authorization: `Bearer ${alice.sessionToken}` },
-      });
-      expect(connectToDeleted.status).toBe(404);
-      expect(await roomHasStoredState(service, workspace.id, roomId)).toBe(true);
-
-      await lifecycle(RESTORE_PROJECT_MUTATION, "restore-project");
-      await firstEditor.destroy();
-      await secondEditor.destroy();
-      a = editor(alice, alicePersistence);
-      await a.synced;
-      expect(a.getMarkdown()).toContain("Bob worked online.");
-      await a.destroy();
-      a = undefined;
-      b = undefined;
-
-      await lifecycle(DELETE_PROJECT_MUTATION, "delete-project-for-purge");
-      const failNext = await service.fetch(
-        `/__test/fail-next-room-purge?workspaceId=${workspace.id}&roomId=${encodeURIComponent(roomId)}`,
-        { method: "POST" },
+    const roomId = "project-brief:" + crypto.randomUUID();
+    const connect = (room: string, token: string, generation = 1) =>
+      service.dispatchApi(
+        collabRoomPath(workspaceId, room) +
+          `?collabContract=${COLLAB_CONTRACT_VERSION}&recoveryGeneration=${generation}`,
+        {
+          headers: {
+            Upgrade: "websocket",
+            Origin: service.webOrigin,
+            "Sec-WebSocket-Protocol": `${COLLAB_ROOM_PROTOCOL}, ${token}`,
+          },
+        },
       );
-      expect(failNext.status).toBe(200);
-      const advanceAlarm = async (ms: number) => {
-        const response = await service.fetch(
-          `/__test/advance-alarm?workspaceId=${workspace.id}&ms=${ms}`,
-          { method: "POST" },
-        );
-        expect(response.status).toBe(200);
-      };
-      await advanceAlarm(30 * 24 * 60 * 60 * 1000);
-      await expect.poll(project).toBeUndefined();
-      expect(await currentRooms()).toEqual([{ roomId }]);
-      expect(await roomHasStoredState(service, workspace.id, roomId)).toBe(true);
-      await expect(
-        sync.mutate({
-          mutationId: "reuse-project-id-during-purge",
-          type: CREATE_PROJECT_MUTATION,
-          payload: { id: projectId, name: "Another Project" },
-        }),
-      ).rejects.toMatchObject({
-        code: "CONFLICT",
-        message: "That Project ID is still being purged.",
-      });
+    expect((await connect(roomId, outsider.sessionToken)).status).toBe(404);
+    expect((await connect(roomId, owner.sessionToken, 2)).status).toBe(409);
+    expect((await connect("project-brief:invalid", owner.sessionToken)).status).toBe(404);
 
-      await advanceAlarm(60_000);
-      expect(await currentRooms()).toEqual([]);
-      expect(await roomHasStoredState(service, workspace.id, roomId)).toBe(false);
+    const editor = openCollabDocument({
+      workspaceId,
+      roomId,
+      serviceOrigin: service.origin.origin,
+      getToken: () => owner.sessionToken,
+      connectWebSocket: createMiniflareCollabConnector(service, {
+        origin: service.webOrigin,
+        useSubprotocolOnly: true,
+      }),
+    });
+    try {
+      await editor.localReady;
+      editor.appendParagraph("Keep these notes");
+      await expect.poll(() => editor.getSyncError()).not.toBeNull();
+      expect(editor.getSyncError()).toEqual({
+        code: "server_error",
+        message:
+          "This text can no longer sync. Copy your draft first. Update Sigo, then save it as a Document.",
+      });
+      expect(editor.getMarkdown()).toBe("Keep these notes");
+      expect(editor.getPendingChangesCount()).toBe(1);
     } finally {
-      await room.resumeSnapshot();
-      sync.close();
-      await a?.destroy();
-      await b?.destroy();
-      await alicePersistence.clearAll();
-      await bobPersistence.clearAll();
+      await editor.destroy();
     }
   });
 

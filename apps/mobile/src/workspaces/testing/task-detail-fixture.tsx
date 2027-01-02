@@ -51,6 +51,7 @@ export const result = {
     descriptionMarkdown: "Check payments",
     descriptionSource: "markdown",
     projectId: null,
+    outcomeId: null,
     parentTaskId: null,
     subTaskOrderKey: null,
     manualOrderKey: "a",

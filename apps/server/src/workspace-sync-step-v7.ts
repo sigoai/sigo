@@ -2,7 +2,7 @@ import { COMMENT_UPDATES_COLLECTION, subjectUpdateSchema } from "@sigo/comments/
 import { CREATE_MANY_TASKS_MUTATION } from "@sigo/tasks/contract";
 import type { SyncContractStep } from "@sigo/workspaces/server";
 
-const task = {
+export const taskExample = {
   id: "task",
   number: 1,
   identifier: "PAY-1",
@@ -61,7 +61,7 @@ export const TASK_WORKFLOW_STEP: SyncContractStep = {
       examples: [
         {
           payload: { tasks: [{ id: "task", title: "Task" }] },
-          result: { operationId: "create", tasks: [{ task }] },
+          result: { operationId: "create", tasks: [{ task: taskExample }] },
         },
         {
           payload: { undoOperationId: "create" },

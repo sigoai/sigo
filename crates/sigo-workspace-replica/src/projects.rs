@@ -1,13 +1,22 @@
 use crate::short_id::ProjectShortId;
-use sigo_types::id::{AccountId, ProjectId};
-use std::collections::HashMap;
+use sigo_types::id::{AccountId, ProjectId, ProjectOutcomeId};
 
 use serde::{Deserialize, Serialize};
 
 use crate::project_validation::{is_strict_uuid, is_valid_short_id, project_short_id};
-use crate::types::{
-    TaskProjectContext, TaskRow, TaskStatusCategory, TaskStatusRow, resolve_task_status,
-};
+use crate::types::TaskProjectContext;
+
+pub const ADD_OUTCOME_MUTATION: &str = "projects.addOutcome";
+pub const UPDATE_OUTCOME_MUTATION: &str = "projects.updateOutcome";
+pub const MOVE_OUTCOME_MUTATION: &str = "projects.moveOutcome";
+pub const DELETE_OUTCOME_MUTATION: &str = "projects.deleteOutcome";
+pub const MARK_MET_MUTATION: &str = "projects.markMet";
+pub const REOPEN_OUTCOME_MUTATION: &str = "projects.reopenOutcome";
+
+pub const ADD_DECISION_MUTATION: &str = "projects.addDecision";
+pub const UPDATE_DECISION_MUTATION: &str = "projects.updateDecision";
+pub const TAKE_BACK_DECISION_MUTATION: &str = "projects.takeBackDecision";
+pub const RESTORE_DECISION_MUTATION: &str = "projects.restoreDecision";
 
 pub const CREATE_PROJECT_MUTATION: &str = "projects.create";
 pub const UPDATE_PROJECT_MUTATION: &str = "projects.update";
@@ -16,13 +25,11 @@ pub const RESTORE_PROJECT_MUTATION: &str = "projects.restore";
 
 /// 30 days in milliseconds (matches `PROJECT_RESTORE_WINDOW_MS`).
 pub const PROJECT_RESTORE_WINDOW_MS: i64 = 30 * 24 * 60 * 60 * 1000;
-pub const MAX_PROJECT_BRIEF_BYTES: usize = 512 * 1024;
 pub const MAX_PROJECT_REPOSITORIES: usize = 20;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProjectStatus {
-    Backlog,
     Planned,
     InProgress,
     Paused,
@@ -33,7 +40,6 @@ pub enum ProjectStatus {
 impl ProjectStatus {
     pub fn parse(raw: &str) -> Option<Self> {
         match raw {
-            "backlog" => Some(Self::Backlog),
             "planned" => Some(Self::Planned),
             "in_progress" => Some(Self::InProgress),
             "paused" => Some(Self::Paused),
@@ -45,7 +51,6 @@ impl ProjectStatus {
 
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::Backlog => "backlog",
             Self::Planned => "planned",
             Self::InProgress => "in_progress",
             Self::Paused => "paused",
@@ -56,7 +61,6 @@ impl ProjectStatus {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Backlog => "Backlog",
             Self::Planned => "Planned",
             Self::InProgress => "In progress",
             Self::Paused => "Paused",
@@ -69,10 +73,9 @@ impl ProjectStatus {
         match self {
             Self::InProgress => 0,
             Self::Planned => 1,
-            Self::Backlog => 2,
-            Self::Paused => 3,
-            Self::Completed => 4,
-            Self::Canceled => 5,
+            Self::Paused => 2,
+            Self::Completed => 3,
+            Self::Canceled => 4,
         }
     }
 
@@ -99,8 +102,6 @@ pub struct WorkspaceProject {
     pub icon: Option<String>,
     #[serde(default = "default_project_color")]
     pub color: String,
-    #[serde(default)]
-    pub brief_markdown: String,
     pub status: ProjectStatus,
     pub lead_account_id: Option<AccountId>,
     pub target_date: Option<String>,
@@ -136,7 +137,6 @@ impl WorkspaceProject {
         }
         Some(TaskProjectContext {
             id: self.id,
-            brief_markdown: self.brief_markdown,
             default_repository: self.repositories.into_iter().next(),
         })
     }
@@ -226,7 +226,6 @@ pub fn update_workspace_project(
             .color
             .clone()
             .unwrap_or_else(|| project.color.clone()),
-        brief_markdown: project.brief_markdown.clone(),
         status,
         lead_account_id: match &fields.lead_account_id {
             Some(v) => v.clone(),
@@ -302,10 +301,7 @@ pub fn apply_project_overlay(
             if project.deleted_at.is_some() {
                 return project.clone();
             }
-            if !matches!(
-                project.status,
-                ProjectStatus::Backlog | ProjectStatus::Planned
-            ) {
+            if project.status != ProjectStatus::Planned {
                 return project.clone();
             }
             let fields = ProjectUpdateFields {
@@ -459,59 +455,174 @@ pub fn sort_workspace_projects(projects: &mut [WorkspaceProject]) {
     });
 }
 
-pub fn calculate_project_progress<I>(categories: I) -> ProjectProgress
-where
-    I: IntoIterator<Item = TaskStatusCategory>,
-{
-    let mut completed: i64 = 0;
-    let mut total: i64 = 0;
-    for category in categories {
-        if category == TaskStatusCategory::Canceled {
-            continue;
-        }
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectOutcome {
+    pub id: ProjectOutcomeId,
+    pub project_id: ProjectId,
+    pub sentence: String,
+    pub note: Option<String>,
+    pub order_key: String,
+    pub met_by: Option<AccountId>,
+    pub met_at: Option<i64>,
+    pub deleted_at: Option<i64>,
+}
+
+impl ProjectOutcome {
+    pub fn valid(&self) -> bool {
+        is_strict_uuid(self.project_id.as_str())
+            && !self.sentence.trim().is_empty()
+            && crate::project_validation::is_valid_project_summary(&self.sentence)
+            && self.note.as_deref().is_none_or(|note| {
+                !note.trim().is_empty() && crate::project_validation::is_valid_project_summary(note)
+            })
+            && !self.order_key.is_empty()
+            && self
+                .order_key
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric())
+            && self.met_at.is_some() == self.met_by.is_some()
+            && self.met_at.is_none_or(|time| time >= 0)
+            && self.deleted_at.is_none_or(|time| time >= 0)
+    }
+}
+
+pub fn project_outcomes(
+    project_id: &ProjectId,
+    mut rows: Vec<ProjectOutcome>,
+) -> Vec<ProjectOutcome> {
+    rows.retain(|row| row.project_id == *project_id && row.deleted_at.is_none());
+    rows.sort_by(|a, b| a.order_key.cmp(&b.order_key));
+    rows
+}
+
+pub fn calculate_project_progress(outcomes: &[ProjectOutcome]) -> ProjectProgress {
+    let mut completed: i32 = 0;
+    let mut total: i32 = 0;
+    for outcome in outcomes.iter().filter(|row| row.deleted_at.is_none()) {
         total += 1;
-        if category == TaskStatusCategory::Completed {
+        if outcome.met_at.is_some() {
             completed += 1;
         }
     }
     ProjectProgress {
-        completed,
-        total,
-        ratio: if total == 0 {
-            None
-        } else {
-            Some(
-                f64::from(i32::try_from(completed).unwrap_or(i32::MAX))
-                    / f64::from(i32::try_from(total).unwrap_or(i32::MAX)),
-            )
-        },
+        completed: i64::from(completed),
+        total: i64::from(total),
+        ratio: (total != 0).then(|| f64::from(completed) / f64::from(total)),
     }
 }
 
-pub fn task_project_progress(
-    project_id: &ProjectId,
-    tasks: &[TaskRow],
-    statuses: &[TaskStatusRow],
-) -> ProjectProgress {
-    let categories: HashMap<&str, TaskStatusCategory> = statuses
-        .iter()
-        .map(|s| {
-            let category = resolve_task_status(&s.id, statuses)
-                .map_or(s.category, |resolved| resolved.category);
-            (s.id.as_str(), category)
-        })
-        .collect();
-    calculate_project_progress(
-        tasks
-            .iter()
-            .filter(|t| t.project_id.as_ref() == Some(project_id) && t.deleted_at.is_none())
-            .map(|t| {
-                categories
-                    .get(t.status_id.as_str())
-                    .copied()
-                    .unwrap_or(TaskStatusCategory::Unstarted)
-            }),
-    )
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectDecision {
+    pub id: String,
+    pub project_id: ProjectId,
+    pub text: String,
+    pub author_account_id: AccountId,
+    pub created_at: i64,
+    pub taken_back_at: Option<i64>,
 }
 
-// ---- Protobuf conversions ----
+fn valid_decision_text(text: &str) -> bool {
+    !text.trim().is_empty()
+        && text.trim().encode_utf16().count() <= 300
+        && crate::project_validation::is_valid_project_summary(text)
+}
+
+impl ProjectDecision {
+    pub fn valid(&self) -> bool {
+        is_strict_uuid(&self.id)
+            && is_strict_uuid(self.project_id.as_str())
+            && valid_decision_text(&self.text)
+            && crate::project_validation::is_valid_account_id(self.author_account_id.as_str())
+            && self.created_at >= 0
+            && self.taken_back_at.is_none_or(|time| time >= 0)
+    }
+}
+
+pub fn project_decisions(
+    project_id: &ProjectId,
+    mut rows: Vec<ProjectDecision>,
+) -> Vec<ProjectDecision> {
+    rows.retain(|row| row.project_id == *project_id && row.taken_back_at.is_none());
+    rows.sort_by(|a, b| {
+        b.created_at
+            .cmp(&a.created_at)
+            .then_with(|| b.id.cmp(&a.id))
+    });
+    rows
+}
+
+pub(crate) fn validate_outcome_mutation(
+    mutation_type: &str,
+    obj: &serde_json::Map<String, serde_json::Value>,
+) -> Result<(), crate::mutations::ReplicaValidationError> {
+    use crate::mutations::{ReplicaValidationError, validate_uuid_field};
+    validate_uuid_field(obj, "projectId", true)?;
+    validate_uuid_field(obj, "id", true)?;
+    let sentence = matches!(
+        mutation_type,
+        ADD_OUTCOME_MUTATION | UPDATE_OUTCOME_MUTATION
+    );
+    let position = matches!(mutation_type, ADD_OUTCOME_MUTATION | MOVE_OUTCOME_MUTATION);
+    if sentence
+        && !obj
+            .get("sentence")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|s| {
+                !s.trim().is_empty() && crate::project_validation::is_valid_project_summary(s)
+            })
+    {
+        return Err(ReplicaValidationError::Invalid("sentence"));
+    }
+    if position {
+        validate_uuid_field(obj, "beforeId", false)?;
+        validate_uuid_field(obj, "afterId", false)?;
+        if mutation_type == MOVE_OUTCOME_MUTATION
+            && !obj.contains_key("beforeId")
+            && !obj.contains_key("afterId")
+        {
+            return Err(ReplicaValidationError::Rule(
+                "choose an outcome to move before or after",
+            ));
+        }
+    }
+    for key in obj.keys() {
+        match key.as_str() {
+            "id" | "projectId" => (),
+            "sentence" if sentence => (),
+            "beforeId" | "afterId" if position => (),
+            _ => return Err(ReplicaValidationError::UnexpectedField(key.clone())),
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_decision_mutation(
+    mutation_type: &str,
+    obj: &serde_json::Map<String, serde_json::Value>,
+) -> Result<(), crate::mutations::ReplicaValidationError> {
+    use crate::mutations::{ReplicaValidationError, validate_uuid_field};
+    validate_uuid_field(obj, "projectId", true)?;
+    validate_uuid_field(obj, "id", true)?;
+    let with_text = matches!(
+        mutation_type,
+        ADD_DECISION_MUTATION | UPDATE_DECISION_MUTATION
+    );
+    if with_text
+        && !obj
+            .get("text")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(valid_decision_text)
+    {
+        return Err(ReplicaValidationError::Invalid("text"));
+    }
+    for key in obj.keys() {
+        match key.as_str() {
+            "id" | "projectId" => (),
+            "text" if with_text => (),
+            _ => return Err(ReplicaValidationError::UnexpectedField(key.clone())),
+        }
+    }
+    Ok(())
+}

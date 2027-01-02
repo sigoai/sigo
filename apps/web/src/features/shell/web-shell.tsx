@@ -6,6 +6,7 @@ import { useEffect, useEffectEvent, useMemo, useState, type ReactNode } from "re
 
 import { accountEnvironmentsQuery } from "../account/account-session.ts";
 import { BrowserAccountServiceContext } from "../account/account-transport.ts";
+import { NewBotContext } from "../bots/new-bot-context.ts";
 import { shownComputers } from "../computers/workbench-computers.ts";
 import {
   EnvironmentContext,
@@ -255,6 +256,7 @@ function ShellFrame({
                 }}
               >
                 <Sidebar
+                  accountId={accountId}
                   service={service}
                   computers={computers}
                   onRetryComputers={list.isError ? () => void list.refetch() : undefined}
@@ -288,7 +290,7 @@ function ShellFrame({
                 className="window-scene-slot outline-none"
                 inert={sidebar === "over"}
               >
-                {children}
+                <NewBotContext value={bots.onNewBot}>{children}</NewBotContext>
               </div>
               {rail.available && (
                 <BrowserRightRailChrome

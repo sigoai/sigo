@@ -43,6 +43,7 @@ const TASK: TaskRow = {
   descriptionMarkdown: "",
   descriptionSource: "client",
   projectId: null,
+  outcomeId: null,
   parentTaskId: null,
   subTaskOrderKey: null,
   manualOrderKey: "aV",

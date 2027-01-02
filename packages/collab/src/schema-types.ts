@@ -36,15 +36,13 @@ export type WorkspaceAttachmentUploadResponse = z.infer<
 export const collabEntityTypeSchema: z.ZodEnum<{
   task: "task";
   document: "document";
-  project: "project";
-}> = z.enum(["task", "document", "project"]);
+}> = z.enum(["task", "document"]);
 export type CollabEntityType = z.infer<typeof collabEntityTypeSchema>;
 
 export const collabBodyKindSchema: z.ZodEnum<{
   description: "description";
   body: "body";
-  brief: "brief";
-}> = z.enum(["description", "body", "brief"]);
+}> = z.enum(["description", "body"]);
 export type CollabBodyKind = z.infer<typeof collabBodyKindSchema>;
 
 export interface ParsedCollabRoomId {

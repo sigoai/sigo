@@ -5,6 +5,13 @@ use prost::Message;
 use crate::error::RpcError;
 use crate::wire::{OpenHeader, StatusCode, Trailer};
 
+/// Client and server decode the same message types. Keep the protobuf field loop
+/// in one place per type, outside the generated handler and client futures.
+#[inline(never)]
+pub(crate) fn decode_message<M: Message + Default>(bytes: &[u8]) -> Result<M, prost::DecodeError> {
+    M::decode(bytes)
+}
+
 /// Response frame prefix byte for a protobuf response message payload.
 pub const FRAME_MESSAGE: u8 = 0x00;
 

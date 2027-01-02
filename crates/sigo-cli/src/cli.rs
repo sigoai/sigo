@@ -587,12 +587,28 @@ enum ExplainerCommand {
 
 #[derive(Debug, Subcommand)]
 enum ProjectCommand {
+    /// List, add, edit or take back a decision.
+    Decision(crate::project::DecisionArgs),
+    /// Add, edit, move, mark, reopen or delete an outcome.
+    Outcome(crate::project::OutcomeArgs),
+    /// Confirm that the Project is finished.
+    Finish(crate::project::LifecycleArgs),
+    /// Pause the Project.
+    Pause(crate::project::LifecycleArgs),
+    /// Cancel the Project.
+    Cancel(crate::project::LifecycleArgs),
+    /// Reopen a finished or canceled Project.
+    Reopen(crate::project::LifecycleArgs),
+    /// Continue a paused Project.
+    Continue(crate::project::LifecycleArgs),
+    /// List, add or remove evidence on an outcome.
+    Evidence(crate::project::EvidenceArgs),
     /// List Projects from the local replica.
     List {
         #[arg(long)]
         workspace: Option<String>,
     },
-    /// Show a Project and its Markdown brief.
+    /// Show a Project, its outcomes, progress and decisions.
     View {
         project: Option<String>,
         #[arg(long)]
@@ -603,66 +619,34 @@ enum ProjectCommand {
     /// Create a Project in a Workspace.
     Create {
         name: String,
-        #[arg(long)]
-        workspace: Option<String>,
-        #[arg(long)]
-        no_wait: bool,
-        #[arg(long)]
-        summary: Option<String>,
-        #[arg(long)]
-        icon: Option<String>,
-        #[arg(long)]
-        color: Option<String>,
-        #[arg(long)]
-        status: Option<String>,
-        #[arg(long)]
-        lead: Option<String>,
-        #[arg(long)]
-        target_date: Option<String>,
-        #[arg(long)]
-        repository: Option<String>,
+        #[command(flatten)]
+        write: crate::project::ProjectWriteOptions,
+        #[command(flatten)]
+        fields: crate::project::ProjectFieldOptions,
     },
     /// Edit a Project's metadata.
     Edit {
         project: String,
-        #[arg(long)]
-        workspace: Option<String>,
-        #[arg(long)]
-        no_wait: bool,
+        #[command(flatten)]
+        write: crate::project::ProjectWriteOptions,
         #[arg(long)]
         name: Option<String>,
-        #[arg(long)]
-        summary: Option<String>,
-        #[arg(long)]
-        icon: Option<String>,
-        #[arg(long)]
-        color: Option<String>,
-        #[arg(long)]
-        status: Option<String>,
-        #[arg(long)]
-        lead: Option<String>,
-        #[arg(long)]
-        target_date: Option<String>,
-        #[arg(long)]
-        repository: Option<String>,
+        #[command(flatten)]
+        fields: crate::project::ProjectFieldOptions,
     },
     /// Delete a Project. It can be restored for 30 days.
     Delete {
         project: String,
-        #[arg(long)]
-        workspace: Option<String>,
-        #[arg(long)]
-        no_wait: bool,
+        #[command(flatten)]
+        write: crate::project::ProjectWriteOptions,
         #[arg(long)]
         yes: bool,
     },
     /// Restore a deleted Project.
     Restore {
         project: String,
-        #[arg(long)]
-        workspace: Option<String>,
-        #[arg(long)]
-        no_wait: bool,
+        #[command(flatten)]
+        write: crate::project::ProjectWriteOptions,
     },
 }
 

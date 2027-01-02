@@ -1,10 +1,4 @@
 import { openNodeSqliteStore } from "@sigo/sqlite-store";
-import {
-  CREATE_PROJECT_MUTATION,
-  DELETE_PROJECT_MUTATION,
-  RESTORE_PROJECT_MUTATION,
-  UPDATE_PROJECT_MUTATION,
-} from "@sigo/workspaces/contract";
 import { createProjectsWorkspaceModule, WorkspaceStoreKernel } from "@sigo/workspaces/server";
 import { describe, expect, it } from "vitest";
 
@@ -67,23 +61,18 @@ function createHarness(initialNow = 1_765_700_000_000) {
 }
 
 describe("document_backlinks (migration v6, BodySettled writeback, soft-delete filtering, purge)", () => {
-  it("records, replaces, and filters Backlinks from Documents and Projects on BodySettled", async () => {
+  it("records, replaces, and filters Backlinks from Documents on BodySettled", async () => {
     const h = createHarness();
     await h.initRoster();
 
     const targetId = createDocumentId();
     const sourceDocId = createDocumentId();
-    const projectId = crypto.randomUUID();
+    const otherDocId = createDocumentId();
 
     await h.mutate(CREATE_DOCUMENT_MUTATION, { id: targetId, title: "Checkout runbook" });
     await h.mutate(CREATE_DOCUMENT_MUTATION, { id: sourceDocId, title: "Incident log" });
     await h.mutate(SET_DOCUMENT_ICON_MUTATION, { id: sourceDocId, icon: "book-open" });
-    await h.mutate(CREATE_PROJECT_MUTATION, {
-      id: projectId,
-      name: "Safari checkout",
-      summary: "Payments rollout",
-      status: "in_progress",
-    });
+    await h.mutate(CREATE_DOCUMENT_MUTATION, { id: otherDocId, title: "Safari checkout" });
 
     // Settle source Document with a mention of target + self-mention (self-mention must be ignored).
     await h.kernel.applyEntityBodySnapshot({
@@ -112,12 +101,12 @@ describe("document_backlinks (migration v6, BodySettled writeback, soft-delete f
 
     h.advance(1_000);
 
-    // Settle Project brief mentioning target Document (via canonical markdown fallback too).
+    // Settle a second Document mentioning target Document (via canonical markdown fallback too).
     await h.kernel.applyEntityBodySnapshot({
-      entityType: "project",
-      entityId: projectId,
-      bodyKind: "brief",
-      markdown: `Brief: follow [Checkout runbook](sigo://document/${targetId}) for every release.`,
+      entityType: "document",
+      entityId: otherDocId,
+      bodyKind: "body",
+      markdown: `Notes: follow [Checkout runbook](sigo://document/${targetId}) for every release.`,
     });
 
     const initial = listDocumentBacklinksResultSchema.parse(
@@ -125,11 +114,10 @@ describe("document_backlinks (migration v6, BodySettled writeback, soft-delete f
     );
     expect(initial).toHaveLength(2);
     expect(initial[0]).toMatchObject({
-      sourceType: "project",
-      sourceId: projectId,
+      sourceType: "document",
+      sourceId: otherDocId,
       title: "Safari checkout",
-      projectStatus: "in_progress",
-      excerpt: "Brief: follow Checkout runbook for every release.",
+      excerpt: "Notes: follow Checkout runbook for every release.",
     });
     expect(initial[1]).toMatchObject({
       sourceType: "document",
@@ -145,19 +133,14 @@ describe("document_backlinks (migration v6, BodySettled writeback, soft-delete f
     );
     expect(guestRead).toHaveLength(2);
 
-    // Live title & status update reflects immediately without re-settling.
-    await h.mutate(UPDATE_PROJECT_MUTATION, {
-      id: projectId,
-      name: "Safari checkout v2",
-      status: "completed",
-    });
+    await h.mutate(SET_DOCUMENT_ICON_MUTATION, { id: otherDocId, icon: "book-open" });
     const afterRename = listDocumentBacklinksResultSchema.parse(
       await h.query(LIST_DOCUMENT_BACKLINKS_QUERY, targetId),
     );
     expect(afterRename[0]).toMatchObject({
-      sourceType: "project",
-      title: "Safari checkout v2",
-      projectStatus: "completed",
+      sourceType: "document",
+      title: "Safari checkout",
+      icon: "book-open",
     });
 
     // Wholesale replace on BodySettled removes dropped mentions.
@@ -171,7 +154,7 @@ describe("document_backlinks (migration v6, BodySettled writeback, soft-delete f
     const afterDrop = listDocumentBacklinksResultSchema.parse(
       await h.query(LIST_DOCUMENT_BACKLINKS_QUERY, targetId),
     );
-    expect(afterDrop.map((row) => row.sourceId)).toEqual([projectId]);
+    expect(afterDrop.map((row) => row.sourceId)).toEqual([otherDocId]);
   });
 
   it("hides soft-deleted sources immediately, restores them immediately, and removes rows on purge", async () => {
@@ -180,16 +163,11 @@ describe("document_backlinks (migration v6, BodySettled writeback, soft-delete f
 
     const targetId = createDocumentId();
     const sourceDocId = createDocumentId();
-    const projectId = crypto.randomUUID();
+    const otherDocId = createDocumentId();
 
     await h.mutate(CREATE_DOCUMENT_MUTATION, { id: targetId, title: "Checkout runbook" });
     await h.mutate(CREATE_DOCUMENT_MUTATION, { id: sourceDocId, title: "Incident log" });
-    await h.mutate(CREATE_PROJECT_MUTATION, {
-      id: projectId,
-      name: "Safari checkout",
-      summary: "Payments rollout",
-      status: "in_progress",
-    });
+    await h.mutate(CREATE_DOCUMENT_MUTATION, { id: otherDocId, title: "Safari checkout" });
 
     await h.kernel.applyEntityBodySnapshot({
       entityType: "document",
@@ -198,10 +176,10 @@ describe("document_backlinks (migration v6, BodySettled writeback, soft-delete f
       markdown: `See [Checkout runbook](sigo://document/${targetId}).`,
     });
     await h.kernel.applyEntityBodySnapshot({
-      entityType: "project",
-      entityId: projectId,
-      bodyKind: "brief",
-      markdown: `Brief links [Checkout runbook](sigo://document/${targetId}).`,
+      entityType: "document",
+      entityId: otherDocId,
+      bodyKind: "body",
+      markdown: `Notes link [Checkout runbook](sigo://document/${targetId}).`,
     });
 
     // Soft-delete mentioning Document -> hidden immediately.
@@ -209,10 +187,10 @@ describe("document_backlinks (migration v6, BodySettled writeback, soft-delete f
     let rows = listDocumentBacklinksResultSchema.parse(
       await h.query(LIST_DOCUMENT_BACKLINKS_QUERY, targetId),
     );
-    expect(rows.map((r) => r.sourceId)).toEqual([projectId]);
+    expect(rows.map((r) => r.sourceId)).toEqual([otherDocId]);
 
-    // Soft-delete mentioning Project -> hidden immediately.
-    await h.mutate(DELETE_PROJECT_MUTATION, { id: projectId });
+    // Soft-delete mentioning Document -> hidden immediately.
+    await h.mutate(DELETE_DOCUMENT_MUTATION, { id: otherDocId });
     rows = listDocumentBacklinksResultSchema.parse(
       await h.query(LIST_DOCUMENT_BACKLINKS_QUERY, targetId),
     );
@@ -220,15 +198,15 @@ describe("document_backlinks (migration v6, BodySettled writeback, soft-delete f
 
     // Restore both -> reappear immediately!
     await h.mutate(RESTORE_DOCUMENT_MUTATION, { id: sourceDocId });
-    await h.mutate(RESTORE_PROJECT_MUTATION, { id: projectId });
+    await h.mutate(RESTORE_DOCUMENT_MUTATION, { id: otherDocId });
     rows = listDocumentBacklinksResultSchema.parse(
       await h.query(LIST_DOCUMENT_BACKLINKS_QUERY, targetId),
     );
-    expect(rows.map((r) => r.sourceId).sort()).toEqual([projectId, sourceDocId].sort());
+    expect(rows.map((r) => r.sourceId).sort()).toEqual([otherDocId, sourceDocId].sort());
 
     // Delete & advance past 30-day restore window -> alarm purges rows completely from document_backlinks!
     await h.mutate(DELETE_DOCUMENT_MUTATION, { id: sourceDocId });
-    await h.mutate(DELETE_PROJECT_MUTATION, { id: projectId });
+    await h.mutate(DELETE_DOCUMENT_MUTATION, { id: otherDocId });
     h.advance(DOCUMENT_RESTORE_WINDOW_MS + DAY_MS);
     await h.kernel.onAlarm();
 

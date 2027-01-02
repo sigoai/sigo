@@ -25,7 +25,7 @@ import { recordDesignShot } from "./design-shot.ts";
 // - `@` mention picker (`mention` 2x light & dark design shots) grouped into People, Tasks, Documents, Projects
 // - Live sync across 2 contexts for all 4 chip kinds, live title/status updates, and click navigation
 // - Deleted target rendering (`Deleted` muted state) and live recovery on Restore
-// - Mention chips inside Task descriptions and Project briefs writing to `document_backlinks` on `BodySettled`
+// - Mention chips inside Task descriptions and Documents writing to `document_backlinks` on `BodySettled`
 // - Backlinks section (`backlinks` 2x light & dark design shots), click navigation, immediate soft-delete hiding & restore
 // - Canonical Sigo GFM link serialization in derived Markdown
 
@@ -103,7 +103,6 @@ test("Documents mention picker, live mention chips, deleted states, Backlinks, a
         name: "Safari checkout",
         summary: "Safari checkout rollout",
         status: "in_progress",
-        briefMarkdown: "Brief:",
       },
     });
     const project = workspaceProjectSchema.parse(
@@ -346,7 +345,7 @@ test("Documents mention picker, live mention chips, deleted states, Backlinks, a
     await expect(deletedDocChip).not.toHaveAttribute("data-deleted", "true");
     await expect(deletedDocChip.locator("button")).toBeVisible();
 
-    // 7. Insert mentions of Checkout runbook inside Task description, Project brief, and Incident log!
+    // 7. Insert mentions of Checkout runbook inside Task description and Incident log.
     // 7a. Task description `/` full M1 block menu + mention
     await leenPage.goto(makeUrl({ task: "PAY-1" }));
     const taskDescEditor = leenPage.getByRole("textbox", { name: "Description" });
@@ -377,26 +376,7 @@ test("Documents mention picker, live mention chips, deleted states, Backlinks, a
     // Wait briefly so Task description settles cleanly before navigating away.
     await leenPage.waitForTimeout(2_600);
 
-    // 7b. Project brief mention
-    await leenPage.goto(makeUrl({ project: projectLinkReference(project) }));
-    const briefRegion = leenPage.getByRole("region", { name: "Project brief" });
-    await briefRegion.getByRole("button", { name: "Edit brief" }).click();
-    const briefEditor = briefRegion.getByRole("textbox", { name: "Project brief editor" });
-    await expect(briefEditor).toBeVisible();
-    await briefEditor.click();
-    await leenPage.keyboard.press("End");
-    await leenPage.keyboard.type(" follow @Checkout runbook");
-    await expect(mentionMenu).toBeVisible();
-    await leenPage.keyboard.press("Enter");
-    await leenPage.keyboard.type("for every release.");
-    await expect(
-      briefEditor.locator(
-        `[data-slot="collab-mention-chip"][data-mention-kind="document"][data-mention-id="${runbookDocId}"]`,
-      ),
-    ).toBeVisible();
-    await leenPage.waitForTimeout(2_600);
-
-    // 7c. Document (Incident log) mention
+    // 7b. Document (Incident log) mention
     await leenPage.goto(makeUrl({ document: documentLinkReference(incidentCreated.document) }));
     const incidentBody = leenPage.getByRole("textbox", { name: "Document body" });
     await expect(incidentBody).toBeVisible();
@@ -407,19 +387,16 @@ test("Documents mention picker, live mention chips, deleted states, Backlinks, a
     await leenPage.keyboard.type("in 6 minutes.");
     await leenPage.waitForTimeout(2_600);
 
-    // 8. Open Checkout runbook and verify Backlinks lists Task, Project, and Document!
+    // 8. Open Checkout runbook and verify Backlinks lists Task and Document.
     await leenPage.goto(runbookUrl);
     const backlinksSection = leenPage.locator('[data-slot="document-backlinks"]');
     await expect(backlinksSection).toBeVisible({ timeout: 12_000 });
     await expect(backlinksSection.locator('[data-slot="document-backlinks-count"]')).toHaveText(
-      "3",
+      "2",
     );
     await expect(
       backlinksSection.locator('[data-slot="document-backlink-item"][data-source-type="task"]'),
     ).toContainText("PAY-1 Safari pay button v2");
-    await expect(
-      backlinksSection.locator('[data-slot="document-backlink-item"][data-source-type="project"]'),
-    ).toContainText("Safari checkout");
     await expect(
       backlinksSection.locator('[data-slot="document-backlink-item"][data-source-type="document"]'),
     ).toContainText("Incident log");
@@ -434,7 +411,7 @@ test("Documents mention picker, live mention chips, deleted states, Backlinks, a
     await leenPage.getByRole("menuitem", { name: "Delete" }).click();
 
     await expect(backlinksSection.locator('[data-slot="document-backlinks-count"]')).toHaveText(
-      "2",
+      "1",
     );
     await expect(
       backlinksSection.locator('[data-slot="document-backlink-item"][data-source-type="document"]'),
@@ -443,7 +420,7 @@ test("Documents mention picker, live mention chips, deleted states, Backlinks, a
     // Click Undo in the toast to restore Incident log -> immediately reappears in Backlinks!
     await leenPage.getByRole("button", { name: "Undo" }).click();
     await expect(backlinksSection.locator('[data-slot="document-backlinks-count"]')).toHaveText(
-      "3",
+      "2",
     );
     await expect(
       backlinksSection.locator('[data-slot="document-backlink-item"][data-source-type="document"]'),

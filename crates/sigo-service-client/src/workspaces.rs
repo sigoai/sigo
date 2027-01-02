@@ -1,6 +1,7 @@
 //! Workspace REST catalog, HTTP oRPC sync (`/v1/workspaces/:id/sync/rpc/*`),
 //! and hibernating WebSocket sync ([`WORKSPACE_SYNC_PROTOCOL`]).
 
+use sigo_types::BoxFuture;
 use sigo_types::id::{
     AccountId, StreamId, TaskId, WorkspaceEntityId, WorkspaceId, WorkspaceMutationId,
 };
@@ -459,10 +460,15 @@ impl ServiceClient {
         Ok(!inbox.waiting_mentions.is_empty())
     }
 
-    pub async fn list_workspaces(&self, bearer: &str) -> ServiceResult<Vec<Workspace>> {
-        let url = self.endpoint(WORKSPACES_PATH)?;
-        let response = self.http().get(url).bearer_auth(bearer).send().await?;
-        parse_rest_response(response).await
+    pub fn list_workspaces<'a>(
+        &'a self,
+        bearer: &'a str,
+    ) -> BoxFuture<'a, ServiceResult<Vec<Workspace>>> {
+        Box::pin(async move {
+            let url = self.endpoint(WORKSPACES_PATH)?;
+            let response = self.http().get(url).bearer_auth(bearer).send().await?;
+            parse_rest_response(response).await
+        })
     }
 
     pub async fn get_workspace(
@@ -495,27 +501,29 @@ impl ServiceClient {
             .map_err(ServiceError::invalid_http_response)
     }
 
-    pub async fn list_workspace_members(
-        &self,
-        bearer: &str,
-        workspace_id: &WorkspaceId,
-    ) -> ServiceResult<Vec<WorkspaceMember>> {
-        let url = self.endpoint(&format!("{WORKSPACES_PATH}/{workspace_id}/members"))?;
-        let response = self.http().get(url).bearer_auth(bearer).send().await?;
-        match response.status().as_u16() {
-            200..=299 => response
-                .json()
-                .await
-                .map_err(ServiceError::invalid_http_response),
-            401 => Err(ServiceError::Unauthorized),
-            404 => Err(ServiceError::NotFound),
-            429 => Err(ServiceError::RateLimited),
-            status => Err(ServiceError::Status {
-                status,
-                code: None,
-                message: None,
-            }),
-        }
+    pub fn list_workspace_members<'a>(
+        &'a self,
+        bearer: &'a str,
+        workspace_id: &'a WorkspaceId,
+    ) -> BoxFuture<'a, ServiceResult<Vec<WorkspaceMember>>> {
+        Box::pin(async move {
+            let url = self.endpoint(&format!("{WORKSPACES_PATH}/{workspace_id}/members"))?;
+            let response = self.http().get(url).bearer_auth(bearer).send().await?;
+            match response.status().as_u16() {
+                200..=299 => response
+                    .json()
+                    .await
+                    .map_err(ServiceError::invalid_http_response),
+                401 => Err(ServiceError::Unauthorized),
+                404 => Err(ServiceError::NotFound),
+                429 => Err(ServiceError::RateLimited),
+                status => Err(ServiceError::Status {
+                    status,
+                    code: None,
+                    message: None,
+                }),
+            }
+        })
     }
 
     pub async fn create_workspace(
@@ -750,19 +758,21 @@ impl ServiceClient {
     }
 
     /// A persisted mutation always carries the generation observed at enqueue.
-    pub async fn mutate_workspace_at(
-        &self,
-        bearer: &str,
-        workspace_id: &WorkspaceId,
+    pub fn mutate_workspace_at<'a>(
+        &'a self,
+        bearer: &'a str,
+        workspace_id: &'a WorkspaceId,
         generation: i64,
-        input: &WorkspaceMutateInput,
-    ) -> ServiceResult<WorkspaceMutateOutput> {
-        let response = self
-            .send_sync_rpc(bearer, workspace_id, "mutate", generation, input)
-            .await?;
-        parse_orpc_mutate_response::<StampedResponse<_>>(response)
-            .await?
-            .validated(generation)
+        input: &'a WorkspaceMutateInput,
+    ) -> BoxFuture<'a, ServiceResult<WorkspaceMutateOutput>> {
+        Box::pin(async move {
+            let response = self
+                .send_sync_rpc(bearer, workspace_id, "mutate", generation, input)
+                .await?;
+            parse_orpc_mutate_response::<StampedResponse<_>>(response)
+                .await?
+                .validated(generation)
+        })
     }
 
     /// Resolves a Task identifier (`PAY-41` or former Workspace key) via `GET /v1/workspaces/tasks/resolve`.
@@ -806,19 +816,21 @@ impl ServiceClient {
     }
 
     /// Calls `POST /v1/workspaces/:id/sync/rpc/query` using the oRPC JSON envelope.
-    pub async fn query_workspace(
-        &self,
-        bearer: &str,
-        workspace_id: &WorkspaceId,
-        input: &WorkspaceQueryInput,
-    ) -> ServiceResult<WorkspaceQueryOutput> {
-        let generation = self.workspace_generation(bearer, workspace_id).await?;
-        let response = self
-            .send_sync_rpc(bearer, workspace_id, "query", generation, input)
-            .await?;
-        parse_orpc_response::<StampedResponse<_>>(response)
-            .await?
-            .validated(generation)
+    pub fn query_workspace<'a>(
+        &'a self,
+        bearer: &'a str,
+        workspace_id: &'a WorkspaceId,
+        input: &'a WorkspaceQueryInput,
+    ) -> BoxFuture<'a, ServiceResult<WorkspaceQueryOutput>> {
+        Box::pin(async move {
+            let generation = self.workspace_generation(bearer, workspace_id).await?;
+            let response = self
+                .send_sync_rpc(bearer, workspace_id, "query", generation, input)
+                .await?;
+            parse_orpc_response::<StampedResponse<_>>(response)
+                .await?
+                .validated(generation)
+        })
     }
 
     /// Opens a hibernating WebSocket sync stream (`GET /v1/workspaces/:id/sync`, [`WORKSPACE_SYNC_PROTOCOL`])

@@ -28,12 +28,11 @@ use crate::child_env::{EditorError, MAX_DOCUMENT_MARKDOWN_BYTES, launch_editor};
 use crate::codes::ErrorCode;
 use crate::failure::{FailureContext, service_failure};
 use crate::local_state::cli_state_dir;
-use crate::output::{CliError, OutputWriter, RequestId};
+use crate::output::{CliError, OutputWriter};
 use crate::workspace::{
-    DocumentListData, MutationData, PickerOption, Workspace, WorkspaceOperation, WorkspaceReply,
-    cache_text, can_choose_reference, choose_reference, new_id, open_workspace_web,
-    preferred_workspace_selector, read_catalog, sanitize_display, select_workspace,
-    workspace_request, workspace_role_text,
+    DocumentListData, PickerOption, Workspace, WorkspaceOperation, WorkspaceReply, cache_text,
+    can_choose_reference, choose_reference, current_workspace, new_id, open_workspace_web,
+    sanitize_display, submit_mutation, unconfirmed_write, workspace_request, workspace_role_text,
 };
 
 const DOCUMENT_EDIT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -90,17 +89,6 @@ struct DocumentEditRecord<'a> {
     record_type: &'static str,
     id: &'a DocumentId,
     markdown: &'a str,
-}
-
-async fn selected_workspace(
-    state_dir: &Path,
-    workspace_flag: Option<&str>,
-    is_json: bool,
-) -> Result<Workspace, CliError> {
-    let catalog = read_catalog(state_dir).await?;
-    let env_ws = std::env::var("SIGO_WORKSPACE").ok();
-    let selector = preferred_workspace_selector(&catalog, workspace_flag, env_ws.as_deref());
-    select_workspace(state_dir, &catalog.workspaces, selector, is_json).await
 }
 
 async fn list_documents(
@@ -296,7 +284,7 @@ pub async fn run_list(
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
     let state_dir = cli_state_dir();
-    let workspace = selected_workspace(&state_dir, workspace_flag, output.is_json()).await?;
+    let workspace = current_workspace(&state_dir, workspace_flag, output.is_json()).await?;
     let mut reply = list_documents(&state_dir, &workspace.id).await?;
     reply.documents.sort_by(|a, b| {
         a.title
@@ -349,7 +337,7 @@ pub async fn run_view(
         ));
     }
     let state_dir = cli_state_dir();
-    let workspace = selected_workspace(&state_dir, workspace_flag, output.is_json()).await?;
+    let workspace = current_workspace(&state_dir, workspace_flag, output.is_json()).await?;
     let list = list_documents(&state_dir, &workspace.id).await?;
     let chosen = match selector {
         None => {
@@ -423,7 +411,7 @@ pub async fn run_create(
 ) -> Result<(), CliError> {
     let state_dir = cli_state_dir();
     let workspace =
-        selected_workspace(&state_dir, opts.workspace.as_deref(), output.is_json()).await?;
+        current_workspace(&state_dir, opts.workspace.as_deref(), output.is_json()).await?;
     if workspace.role == WorkspaceRole::Guest {
         return Err(CliError::new(
             ErrorCode::Usage,
@@ -511,7 +499,6 @@ async fn create_with_parent_id(
         )
     })?;
     let sort_key = generate_trailing_sort_key(max_sort_key);
-    let mutation_id: WorkspaceMutationId = new_id()?;
     let mut payload = Map::new();
     payload.insert("id".to_owned(), Value::String(id.to_string()));
     payload.insert("title".to_owned(), Value::String(trimmed_title.to_owned()));
@@ -521,7 +508,7 @@ async fn create_with_parent_id(
     }
 
     let mutation = ReplicaMutation {
-        mutation_id: mutation_id.clone(),
+        mutation_id: new_id()?,
         mutation_type: CREATE_DOCUMENT_MUTATION.to_owned(),
         payload: Value::Object(payload),
     };
@@ -533,68 +520,18 @@ async fn create_with_parent_id(
         ));
     }
 
-    let reply = workspace_request(
-        state_dir,
-        WorkspaceOperation::Mutate {
-            workspace_id: workspace.id,
-            mutation,
-            wait: !opts.no_wait,
-        },
-    )
+    let written = submit_mutation(state_dir, workspace.id, mutation, !opts.no_wait, |id| {
+        unconfirmed_write(id, "sigo document list")
+    })
     .await?;
-
-    let WorkspaceReply::Mutation(outcome) = reply else {
-        return Err(CliError {
-            code: ErrorCode::Failed,
-            message: "Could not confirm the Workspace write.".to_owned(),
-            next: "sigo document list".to_owned(),
-            request_id: Some(RequestId::Mutation(mutation_id.clone())),
-            required_version: None,
-        });
-    };
-
-    match outcome {
-        MutationData::Queued {
-            mutation_id: confirmed_id,
-        } => {
-            if confirmed_id != mutation_id {
-                return Err(CliError {
-                    code: ErrorCode::Failed,
-                    message: "Could not confirm the Workspace write.".to_owned(),
-                    next: "sigo document list".to_owned(),
-                    request_id: Some(RequestId::Mutation(mutation_id.clone())),
-                    required_version: None,
-                });
-            }
-            output.result(
-                &DocumentCreateRecord {
-                    record_type: "document_create",
-                    id: &id,
-                    mutation_id: &confirmed_id,
-                    queued: true,
-                    document: None,
-                },
-                &format!("Document creation queued: {id}"),
-            );
-            Ok(())
-        }
-        MutationData::Confirmed {
-            mutation_id: confirmed_id,
-            result,
-        } => {
-            if confirmed_id != mutation_id {
-                return Err(CliError {
-                    code: ErrorCode::Failed,
-                    message: "Could not confirm the Workspace write.".to_owned(),
-                    next: "sigo document list".to_owned(),
-                    request_id: Some(RequestId::Mutation(mutation_id.clone())),
-                    required_version: None,
-                });
-            }
-            let document: WorkspaceDocumentListItem = result
-                .get("document")
-                .cloned()
-                .and_then(|v| serde_json::from_value::<WorkspaceDocumentListItem>(v).ok())
+    let document = written
+        .result
+        .map(|mut result| {
+            result
+                .get_mut("document")
+                .and_then(|value| {
+                    serde_json::from_value::<WorkspaceDocumentListItem>(value.take()).ok()
+                })
                 .map(WorkspaceDocumentListItem::with_defaults)
                 .ok_or_else(|| {
                     CliError::new(
@@ -602,20 +539,25 @@ async fn create_with_parent_id(
                         "Could not confirm the Workspace write.",
                         "sigo document list",
                     )
-                })?;
-            output.result(
-                &DocumentCreateRecord {
-                    record_type: "document_create",
-                    id: &id,
-                    mutation_id: &confirmed_id,
-                    queued: false,
-                    document: Some(&document),
-                },
-                &format!("Document created: {id}"),
-            );
-            Ok(())
-        }
-    }
+                })
+        })
+        .transpose()?;
+    let line = if document.is_none() {
+        format!("Document creation queued: {id}")
+    } else {
+        format!("Document created: {id}")
+    };
+    output.result(
+        &DocumentCreateRecord {
+            record_type: "document_create",
+            id: &id,
+            mutation_id: &written.mutation_id,
+            queued: document.is_none(),
+            document: document.as_ref(),
+        },
+        &line,
+    );
+    Ok(())
 }
 
 pub async fn run_edit(
@@ -625,7 +567,7 @@ pub async fn run_edit(
 ) -> Result<(), CliError> {
     let state_dir = cli_state_dir();
     let workspace =
-        selected_workspace(&state_dir, opts.workspace.as_deref(), output.is_json()).await?;
+        current_workspace(&state_dir, opts.workspace.as_deref(), output.is_json()).await?;
     if workspace.role == WorkspaceRole::Guest {
         return Err(CliError::new(
             ErrorCode::Usage,

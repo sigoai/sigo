@@ -210,6 +210,7 @@ async fn seed_replica(dir: &Path, clock: Arc<FakeClock>) {
                 "descriptionMarkdown": "Details",
                 "descriptionSource": "client",
                 "projectId": null,
+                "outcomeId": null,
                 "parentTaskId": null,
                 "subTaskOrderKey": null,
                 "manualOrderKey": "aV",

@@ -139,6 +139,7 @@ export async function importTables(
   tables: RebuildPoint["tables"],
   read: ReadPage,
   roomId?: string,
+  beforeUpgrade?: () => Promise<void>,
 ) {
   const { sql } = storage;
   const store = openDurableObjectSqliteStore(adaptSyncStorage(storage));
@@ -212,5 +213,6 @@ export async function importTables(
     }
     for (const trigger of triggers) sql.exec(trigger);
   });
+  await beforeUpgrade?.();
   runNamespaceMigrations(store, sets, { allowUnregisteredObjects: true });
 }

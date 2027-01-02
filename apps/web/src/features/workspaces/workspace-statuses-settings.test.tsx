@@ -144,6 +144,7 @@ function taskIn(id: string, statusId: string, number: number): TaskRow {
     descriptionMarkdown: "",
     descriptionSource: "client",
     projectId: null,
+    outcomeId: null,
     parentTaskId: null,
     subTaskOrderKey: "a",
     manualOrderKey: "aV",

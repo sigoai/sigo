@@ -28,7 +28,7 @@ import { applyTaskUpdate } from "./task-store-mutations.ts";
 import {
   buildDeletedTaskConflictError,
   emitTask,
-  projectForTask,
+  placementForTask,
   recordTaskEvent,
 } from "./task-store-records.ts";
 import { readStoredTask, readTaskStatusRoleStatusId, toTaskRow } from "./task-store-schema.ts";
@@ -141,7 +141,7 @@ export function changeTaskRelations(
   const tasks = [...duplicateIds].flatMap((id) => {
     const task = readStoredTask(ctx.tx, id);
     return task?.deleted_at === null
-      ? toTaskRow(task, ctx.workspaceKey, projectForTask(ctx.tx, task))
+      ? toTaskRow(task, ctx.workspaceKey, placementForTask(ctx.tx, task))
       : [];
   });
   return { operationId: ctx.mutationId, added, removed, tasks };
@@ -261,6 +261,6 @@ function recordRelationChanges(
     ctx.tx.run("UPDATE tasks SET updated_at = ? WHERE id = ?", ctx.now, taskId);
     const task = readStoredTask(ctx.tx, taskId);
     if (task?.deleted_at !== null) continue;
-    emitTask(ctx, toTaskRow(task, ctx.workspaceKey, projectForTask(ctx.tx, task)));
+    emitTask(ctx, toTaskRow(task, ctx.workspaceKey, placementForTask(ctx.tx, task)));
   }
 }

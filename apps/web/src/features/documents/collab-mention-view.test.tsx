@@ -209,6 +209,7 @@ describe("MentionChipNodeView member navigation (SIGO-787 US #45)", () => {
       descriptionMarkdown: "",
       descriptionSource: "client",
       projectId: null,
+      outcomeId: null,
       parentTaskId: null,
       subTaskOrderKey: null,
       manualOrderKey: "aV",

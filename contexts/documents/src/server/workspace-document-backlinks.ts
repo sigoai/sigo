@@ -14,7 +14,7 @@ import {
   type DocumentBacklinkSourceType,
 } from "../document-backlinks.ts";
 
-// `document_backlinks` writeback on `BodySettled` (Documents, Tasks, Projects),
+// `document_backlinks` writeback on `BodySettled` (Documents and Tasks),
 // live query with soft-delete filtering (`deleted_at IS NULL`), and purge cleanup (ADR-0069, SIGO-799).
 
 const CANONICAL_MENTION_LINK_RE =
@@ -50,16 +50,6 @@ const taskBacklinkStatusSchema = z.object({
   deletedAt: z.number().int().nullable(),
 });
 type TaskBacklinkStatus = z.infer<typeof taskBacklinkStatusSchema>;
-
-const projectBacklinkRowSchema = z.object({
-  sourceId: z.string(),
-  shortId: z.string(),
-  title: z.string(),
-  icon: z.string().nullable(),
-  projectStatus: z.string().nullable(),
-  excerpt: z.string(),
-  updatedAt: z.number().int(),
-});
 
 function unescapeMentionLabel(raw: string): string {
   return raw.replace(/\\([\\[\]])/g, "$1").trim();
@@ -116,7 +106,7 @@ export function isBacklinkSourceType(value: string): value is DocumentBacklinkSo
 }
 
 /**
- * Wholesale-replaces `document_backlinks` rows for one mentioning source (`document`, `task`, or `project`)
+ * Wholesale-replaces `document_backlinks` rows for one mentioning source (`document` or `task`)
  * inside the `BodySettled` transaction (ADR-0069).
  */
 export function replaceDocumentBacklinksForSource(
@@ -169,7 +159,7 @@ export function replaceDocumentBacklinksForSource(
   }
 }
 
-/** Removes all `document_backlinks` rows referencing a permanently purged Document, Task, or Project. */
+/** Removes all `document_backlinks` rows referencing a permanently purged Document or Task. */
 export function purgeDocumentBacklinksForEntity(
   tx: SqliteExecutor,
   entityType: string,
@@ -183,7 +173,7 @@ export function purgeDocumentBacklinksForEntity(
     );
     return;
   }
-  if (entityType === "task" || entityType === "project") {
+  if (entityType === "task") {
     tx.run(
       "DELETE FROM document_backlinks WHERE source_type = ? AND source_id = ?",
       entityType,
@@ -197,14 +187,14 @@ function existingOptionalTables(store: SqliteStore): Set<string> {
     store
       .all(
         `SELECT name FROM sqlite_master
-         WHERE type = 'table' AND name IN ('tasks', 'task_statuses', 'projects')`,
+         WHERE type = 'table' AND name IN ('tasks', 'task_statuses')`,
       )
       .map((raw) => tableNameRowSchema.parse(raw).name),
   );
 }
 
 /**
- * Lists all live (non-deleted) Documents, Tasks, and Projects mentioning `targetDocumentId`.
+ * Lists all live (non-deleted) Documents and Tasks mentioning `targetDocumentId`.
  * Filters `deleted_at IS NULL` live so soft-deleting hides immediately and restoring reappears immediately.
  */
 export function handleListDocumentBacklinksQuery(
@@ -288,38 +278,6 @@ export function handleListDocumentBacklinksQuery(
         statusName: status?.name ?? null,
         statusCategory: status?.category ?? null,
         statusColor: status?.color ?? null,
-        excerpt: row.excerpt,
-        updatedAt: row.updatedAt,
-      });
-    }
-  }
-
-  if (optionalTables.has("projects")) {
-    const projectRows = ctx.store.all(
-      `SELECT
-         p.id AS sourceId,
-         p.short_id AS shortId,
-         p.name AS title,
-         p.icon AS icon,
-         p.status AS projectStatus,
-         b.excerpt AS excerpt,
-         b.updated_at AS updatedAt
-       FROM document_backlinks b
-       INNER JOIN projects p ON p.id = b.source_id
-       WHERE b.target_document_id = ?
-         AND b.source_type = 'project'
-         AND p.deleted_at IS NULL`,
-      targetDocumentId,
-    );
-    for (const raw of projectRows) {
-      const row = projectBacklinkRowSchema.parse(raw);
-      items.push({
-        sourceType: "project",
-        sourceId: row.sourceId,
-        title: row.title,
-        shortId: row.shortId,
-        icon: row.icon,
-        projectStatus: row.projectStatus,
         excerpt: row.excerpt,
         updatedAt: row.updatedAt,
       });

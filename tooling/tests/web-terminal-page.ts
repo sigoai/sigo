@@ -40,6 +40,8 @@ export async function rows(page: Place): Promise<string[]> {
 export const screen = async (page: Place) => (await rows(page)).join("\n");
 
 export const observing = (page: Place) => page.getByRole("status").filter({ hasText: "Observing" });
+export const waitingForConnection = (page: Place) =>
+  page.getByRole("status").filter({ hasText: /Reconnecting|is offline/ });
 export const input = (page: Place) => page.getByRole("textbox", { name: "Terminal input" });
 
 export async function takeControl(page: Page) {

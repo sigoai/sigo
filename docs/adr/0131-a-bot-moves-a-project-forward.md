@@ -4,7 +4,7 @@ status: accepted
 
 # A Bot Moves a Project Forward, and the Project Is the Record
 
-Date: 2026-12-31, taken through again on 2027-01-02 against [ADR-0133](./0133-a-bot-is-a-personal-agent-with-hands.md), which wins where the two disagree. The owner confirmed the whole on 2027-01-02, after reading the summary of what the agent decided and not each section. Nothing here is implemented.
+Date: 2026-12-31, taken through again on 2027-01-02 against [ADR-0133](./0133-a-bot-is-a-personal-agent-with-hands.md), which wins where the two disagree. The owner confirmed the whole on 2027-01-02, after reading the summary of what the agent decided and not each section. Step A is implemented. People can write a Project by hand. The Bot workflow is still planned.
 
 **Who decided what.** Each section says so in its title.
 
@@ -13,7 +13,7 @@ Date: 2026-12-31, taken through again on 2027-01-02 against [ADR-0133](./0133-a-
 
 Builds on [ADR-0114](./0114-attempts-are-their-own-context.md), [ADR-0115](./0115-a-workspace-task-is-worked-on-a-computer.md), [ADR-0116](./0116-work-on-a-task-is-answered-on-the-task.md) and ADR-0133. Amends [ADR-0058](./0058-projects-group-tasks-and-name-repositories-by-remote.md) (what a Project holds, the brief, progress), [ADR-0064](./0064-project-lifecycle-and-workspace-content-naming.md) (`Backlog`, who may close and delete), ADR-0116 (a further scope of a Bot conversation) and [ADR-0118](./0118-a-bot-from-the-first-use-and-trust-in-steps.md) (planning and taking work in a Project). Drawn on the boards `DeskProjectHome` and `DeskBotChat` (state `projectAsked`), see [Design Decision 0258](../design/decisions/0258-a-project-is-a-page-that-moves-forward.md).
 
-A Project groups Tasks and holds a brief. Nothing moves it: a person writes the brief, makes the Tasks, assigns them and looks when the next one can start. A Bot knows nothing of the goal that a Task serves.
+Before step A, a Project grouped Tasks and held a brief. A person wrote the brief, made the Tasks, assigned them and looked when the next one could start. A Bot knew nothing of the goal that a Task served.
 
 ## What a Project is
 

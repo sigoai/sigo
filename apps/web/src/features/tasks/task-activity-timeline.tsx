@@ -24,6 +24,7 @@ import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 export interface TaskActivityTimelineProps {
   readonly task: TaskRow;
+  readonly readOnly?: boolean | undefined;
   /** Ids of the direct sub-tasks that the Service has: adding one is an event of this Task. */
   readonly subTaskIds: string;
   readonly statuses: readonly TaskStatusRow[];
@@ -37,6 +38,7 @@ export interface TaskActivityTimelineProps {
 /** Give it the Task as `key`: what is being written belongs to one Task. */
 export function TaskActivityTimeline({
   task,
+  readOnly,
   subTaskIds,
   statuses,
   now,
@@ -63,7 +65,7 @@ export function TaskActivityTimeline({
   const followers = useTaskFollowers(session, task.id);
   const news = useNewComments({ root, threads, known, onScreen, accountId: currentAccountId });
   const history = useTaskActivityEvents(task, subTaskIds, eventsOverride);
-  const reader = useCommentReader(task, now);
+  const reader = useCommentReader(task, now, readOnly);
   const { roster, canPost } = reader;
   const references = useTaskCommentReferences(task, threads, statuses);
 

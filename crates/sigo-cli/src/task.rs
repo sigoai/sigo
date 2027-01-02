@@ -44,7 +44,7 @@ use crate::local_state::cli_state_dir;
 use crate::output::{CliError, OutputWriter};
 use crate::workspace::{
     PickerOption, TaskViewData, Workspace, WorkspaceOperation, WorkspaceReply, cache_text,
-    can_choose_reference, choose_reference, new_id, open_workspace_web,
+    can_choose_reference, choose_reference, current_workspace, new_id, open_workspace_web,
     preferred_workspace_selector, read_catalog, resolve_live_task, sanitize_display,
     select_workspace, workspace_request, workspace_role_text,
 };
@@ -103,6 +103,9 @@ pub struct TaskWriteOptions {
     /// Project name, ID, short reference, or none to clear.
     #[arg(long)]
     pub project: Option<String>,
+    /// Outcome ID in the Task's Project, or none to clear.
+    #[arg(long)]
+    pub outcome: Option<String>,
     /// Parent Task number or ID, or none to make this a top-level Task.
     #[arg(long)]
     pub parent: Option<String>,
@@ -119,7 +122,7 @@ pub struct TaskCreateOptions {
     /// Create a parent and its Sub-tasks at once from a JSON file, or use - for stdin.
     #[arg(long, value_name = "FILE", conflicts_with_all = [
         "title", "status", "priority", "assignee", "due_date", "description", "description_file",
-        "add_label", "blocked_by", "related_to", "duplicate_of",
+        "add_label", "outcome", "blocked_by", "related_to", "duplicate_of",
     ])]
     pub from: Option<std::path::PathBuf>,
     #[command(flatten)]
@@ -398,7 +401,7 @@ pub async fn run_list(
             (viewed.workspace, Some(viewed.task.id))
         }
         None => (
-            chosen_workspace(&state_dir, opts.workspace.as_deref(), output.is_json()).await?,
+            current_workspace(&state_dir, opts.workspace.as_deref(), output.is_json()).await?,
             None,
         ),
     };
@@ -603,6 +606,12 @@ pub async fn run_view(
             _ => sanitize_display(id.as_str()),
         };
         sections.push(format!("Project: {name}"));
+        if let Some(outcome_id) = &result.task.outcome_id {
+            sections.push(format!(
+                "Outcome: {}",
+                sanitize_display(outcome_id.as_str())
+            ));
+        }
     }
     if let Some(id) = &result.task.parent_task_id {
         let reply = workspace_request(
@@ -679,17 +688,6 @@ pub async fn run_view(
     Ok(())
 }
 
-async fn chosen_workspace(
-    state_dir: &Path,
-    flag: Option<&str>,
-    is_json: bool,
-) -> Result<Workspace, CliError> {
-    let catalog = read_catalog(state_dir).await?;
-    let env_ws = std::env::var("SIGO_WORKSPACE").ok();
-    let selector = preferred_workspace_selector(&catalog, flag, env_ws.as_deref());
-    select_workspace(state_dir, &catalog.workspaces, selector, is_json).await
-}
-
 pub async fn run_create(
     options: TaskCreateOptions,
     output: &mut OutputWriter<'_>,
@@ -701,7 +699,7 @@ pub async fn run_create(
     } = options;
     let state_dir = cli_state_dir();
     let workspace =
-        chosen_workspace(&state_dir, opts.workspace.as_deref(), output.is_json()).await?;
+        current_workspace(&state_dir, opts.workspace.as_deref(), output.is_json()).await?;
     let writer = TaskWriter::new(
         &state_dir,
         &workspace,

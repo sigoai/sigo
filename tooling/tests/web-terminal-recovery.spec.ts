@@ -17,6 +17,7 @@ import {
   screen,
   takeControl,
   viewport,
+  waitingForConnection,
 } from "./web-terminal-page.ts";
 import { startProgram } from "./web-terminal-program.ts";
 
@@ -90,7 +91,8 @@ async function controlling(browser: Browser, delayMs = 0) {
 
 const status = (page: Page, text: string | RegExp) =>
   page.getByRole("status").filter({ hasText: text });
-const waiting = (page: Page) => status(page, /Reconnecting|Computer offline/);
+const retryConnection = (page: Page) =>
+  page.getByRole("button", { name: /^(Retry now|Try again)$/ });
 
 /** Every text the title row of the terminal shows from now on. */
 async function recordTitle(page: Page): Promise<() => Promise<string>> {
@@ -128,7 +130,7 @@ for (const { seconds, retained } of [
     await expect(async () => {
       const now = await titles();
       expect(now).toContain("Restoring control");
-      await expect(waiting(page)).toHaveCount(0, { timeout: 100 });
+      await expect(waitingForConnection(page)).toHaveCount(0, { timeout: 100 });
       await expect(status(page, "Restoring control")).toHaveCount(0, { timeout: 100 });
     }).toPass({ timeout: 15_000 });
     await expect(observing(page)).toHaveCount(0);
@@ -151,14 +153,14 @@ test("after 15 s without a connection control returns, with the size the pane ha
   const { program, relay, page } = await controlling(browser);
   const size = program.size();
   relay.drop();
-  await expect(waiting(page)).toBeVisible({ timeout: 10_000 });
+  await expect(waitingForConnection(page)).toBeVisible({ timeout: 10_000 });
   await page.setViewportSize({ width: 900, height: 500 });
   await delay(15_000);
   // The grace is over: the computer gave the size back to what it was before the page took control.
   expect(program.size()).not.toBe(size);
   relay.restore();
-  await page.getByRole("button", { name: "Retry now" }).click();
-  await expect(waiting(page)).toHaveCount(0, { timeout: 15_000 });
+  await retryConnection(page).click();
+  await expect(waitingForConnection(page)).toHaveCount(0, { timeout: 15_000 });
   await expect(observing(page)).toHaveCount(0);
   await expect.poll(async () => (await paneGrid(page)) === program.size()).toBe(true);
   await page.keyboard.type("z");
@@ -205,15 +207,15 @@ test("the wait between tries grows, the page says so, and Retry now does not wai
 }) => {
   const { program, relay, page } = await controlling(browser);
   relay.drop();
-  await expect(waiting(page)).toBeVisible({ timeout: 10_000 });
-  const retry = page.getByRole("button", { name: "Retry now" });
+  await expect(waitingForConnection(page)).toBeVisible({ timeout: 10_000 });
+  const retry = retryConnection(page);
   await expect(retry).toBeVisible();
   // After 25 s the page waits 8 s or longer between tries.
   await delay(25_000);
   relay.restore();
   const restored = Date.now();
   await retry.click();
-  await expect(waiting(page)).toHaveCount(0, { timeout: 5_000 });
+  await expect(waitingForConnection(page)).toHaveCount(0, { timeout: 5_000 });
   expect(Date.now() - restored).toBeLessThan(5_000);
   await expect(retry).toHaveCount(0);
   await page.keyboard.type("z");
