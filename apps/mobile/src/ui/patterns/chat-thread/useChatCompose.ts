@@ -2,6 +2,7 @@ import { withTextBack, type ChatSnapshot, type ChatTerminal } from "@sigo/conver
 import { ChatRefusalCode, type ChatPanel, type ChatQuestion } from "@sigo/daemon-protocol";
 import { useState, type Dispatch, type SetStateAction } from "react";
 
+import { softTap } from "../../foundation/softTap.ts";
 import type { ChatAnswering } from "../request-card/useChatAnswer.ts";
 import type { AttachWay } from "./ChatField.tsx";
 import type { ChatPicture } from "./ChatPictures.tsx";
@@ -104,6 +105,7 @@ export function useChatCompose({
     if (!chat || !sends) return;
     setProblem("");
     setEdits(false);
+    softTap();
     onSent();
     const paths = withPictures.flatMap(({ savedAs }) => savedAs ?? []);
     const giveBack = withPictures.length > 0 ? pictures?.take() : undefined;

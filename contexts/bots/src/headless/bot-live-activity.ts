@@ -8,6 +8,8 @@ export function useBotLiveActivity(
   turnId: string,
 ): {
   readonly visible: boolean;
+  /** The words of the reply come now. */
+  readonly writing: boolean;
   readonly label: string;
   readonly entries: readonly BotActivityEntry[];
 } {
@@ -33,6 +35,7 @@ export function useBotLiveActivity(
         : "Thinking\u2026";
   return {
     visible: status !== undefined,
+    writing: status?.status === "writing",
     label,
     entries: parts.flatMap((part) => (part.kind === "activity" ? part.entries : [])),
   };

@@ -6,10 +6,11 @@ import { createTestQueryClient } from "@sigo/state/testing";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
+import { KeyboardController, useKeyboardState } from "react-native-keyboard-controller";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { botDrafts } from "../terminal-drafts.ts";
-import { botConversation, localTask, botRoutes } from "../test/bot-chat.tsx";
+import { botConversation, botRoutes, localTask, native } from "../test/bot-chat.tsx";
 import { byTestID, drawText, press, render, shows, textOf } from "../test/chat-harness.ts";
 import { noLocalTasks } from "../test/no-local-tasks.ts";
 import { SheetPresenceProvider } from "../ui/infra/sheet-presence/SheetPresenceProvider.tsx";
@@ -302,34 +303,48 @@ it("starts failed work again, or takes what to try next in words", async () => {
   ]);
 });
 
-it("asks for changes with the next words, unless the person goes back", async () => {
+it("takes the words of the field as what should change while a result waits", async () => {
   const chat = await open([delivered]);
+  expect(shows(chat.root, "review-card")).toBe(true);
+  expect(chat.field().placeholder).toBe("Or say what to change");
   await chat.press("Request changes\u2026");
+  expect(native.focus).toHaveBeenCalledOnce();
+
+  vi.mocked(useKeyboardState).mockReturnValue(true);
+  chat.write(" Add a test. ");
   expect(textOf(byTestID(chat.root, "bot-chat-changes-to"))).toBe("Changes to Task login");
   await chat.press("Do not request changes");
-  expect(shows(chat.root, "bot-chat-changes-to")).toBe(false);
+  expect(vi.mocked(KeyboardController.dismiss)).toHaveBeenCalledOnce();
+  vi.mocked(useKeyboardState).mockReturnValue(false);
 
-  await chat.press("Request changes\u2026");
-  chat.write(" Add a test. ");
   await chat.press("Send");
   expect(computer.sent).toMatchObject([
     { method: "RequestDeliveryChanges", feedback: "Add a test." },
   ]);
-  expect(shows(chat.root, "bot-chat-changes-to")).toBe(false);
   expect(conversation.sendMessage).not.toHaveBeenCalled();
 });
 
 it("gives words back that did not arrive, for the same result", async () => {
   computer.away = true;
   const chat = await open([delivered]);
-  await chat.press("Request changes\u2026");
   chat.write("Add a test.");
   await chat.press("Send");
   await wait(60_000);
   expect(chat.field().value).toBe("Add a test.");
-  expect(shows(chat.root, "bot-chat-changes-to")).toBe(true);
+  expect(shows(chat.root, "review-card")).toBe(true);
   // Only the person sends it again.
   expect(computer.sent).toHaveLength(1);
+});
+
+it("shows a question before a result, unless the person went to the result", async () => {
+  const chat = await open([delivered, failed]);
+  expect(shows(chat.root, "failed-question-card")).toBe(true);
+  expect(shows(chat.root, "review-card")).toBe(false);
+
+  const gone = await open([delivered, failed], { task: { id: "login" } });
+  expect(shows(gone.root, "failed-question-card")).toBe(false);
+  await gone.press("Accept");
+  expect(computer.sent).toMatchObject([{ method: "AcceptDelivery", taskId: "login" }]);
 });
 
 it("shows the ask of the Task that the person comes from first", async () => {

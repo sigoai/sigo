@@ -42,7 +42,11 @@ export function LeftoverChangesCard({
   const delivery = state.state === "open" ? state.delivery : undefined;
   const ready = delivery !== undefined && delivery.state !== "sending";
   return (
-    <CardSurface label="Changed after you accepted" testID="leftover-changes-card">
+    <CardSurface
+      label="Changed after you accepted"
+      place={place.kind}
+      testID="leftover-changes-card"
+    >
       {place.kind === "home" && (
         <CardHeader place={place} what={computerLabel(place.computer)} waiting="" />
       )}

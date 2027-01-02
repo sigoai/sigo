@@ -19,7 +19,7 @@ import { mobileDeviceLabel } from "../environment/device-label.ts";
 import { InvertedListFrame } from "../page-header/inverted-list-frame.tsx";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { BotDecisionCard, Button, Icon, useColumnWidth } from "../ui/index.ts";
-import { useChatLook } from "../ui/patterns/chat-thread/useChatLook.ts";
+import { OwnerBubble } from "../ui/patterns/chat-thread/BubbleFlight.tsx";
 import {
   BotAttachments,
   BotAttachmentsProvider,
@@ -33,7 +33,6 @@ import { RememberedLine } from "./bot-remembered-line.tsx";
 import { BotReplyBubble } from "./bot-reply-bubble.tsx";
 import type { RoutineSelection } from "./bot-routine-conversation.tsx";
 import { routineTime } from "./bot-routine-list.tsx";
-import { BotSeen } from "./bot-seen.tsx";
 import { BotSight } from "./bot-sight.tsx";
 import type { BotConversationActions } from "./use-bot-conversation.ts";
 import type { useBotTimelineScroll } from "./use-bot-timeline-scroll.ts";
@@ -57,7 +56,7 @@ export function BotTimelineGap() {
 }
 
 export function BotChatTimeline({
-  scroll: { list, timeline, barInset = 0 },
+  scroll: { list, timeline, barInset = 0, onLayout },
   conversation,
   computerName,
   items,
@@ -79,6 +78,7 @@ export function BotChatTimeline({
     readonly timeline: ReturnType<typeof useBotTimelineScroll<BotTimelineItem>>;
     /** Height of the translucent iOS bar content scrolls behind; 0 when laid out below the bar. */
     readonly barInset?: number;
+    readonly onLayout?: () => void;
   };
   readonly conversation: BotConversationActions;
   readonly computerName: string;
@@ -106,8 +106,6 @@ export function BotChatTimeline({
   const withPicture = lastPictureMessage(state.items);
   const live = conversation.readOnlySource !== "snapshot";
   const { waits } = conversation;
-  // The turns of later messages, and what the Bot said, are items after it.
-  const newest = state.items.at(-1);
   const waitsUnder = waitingMessageId(state.items, state.activeTurn, waits);
 
   function renderTimelineItem(item: BotTimelineItem): ReactElement | null {
@@ -131,8 +129,8 @@ export function BotChatTimeline({
       const liveTurn = { turnId: item.turnId, conversation: conversation.liveConversation };
       return (
         <View className="gap-3">
-          <BotLiveActivity {...liveTurn} />
           <BotLiveReply {...liveTurn} active={active} />
+          <BotLiveActivity {...liveTurn} avatar={state.bot?.avatar} />
         </View>
       );
     }
@@ -155,9 +153,6 @@ export function BotChatTimeline({
               )
             }
           />
-          {item === newest && (
-            <BotSeen conversation={conversation.liveConversation} turnId={item.turnId} />
-          )}
           {waits && item.id === waitsUnder && (
             // Nothing can be done about it and it ends by itself, so it is plain text (decision 0238).
             <Text
@@ -296,7 +291,7 @@ export function BotChatTimeline({
           onScrollEndDrag={timeline.onUserScrollEnd}
           onMomentumScrollBegin={timeline.onUserMomentumBegin}
           onMomentumScrollEnd={timeline.onUserScrollEnd}
-          onLayout={timeline.onLayout}
+          onLayout={onLayout}
           keyboardShouldPersistTaps="handled"
           ItemSeparatorComponent={BotTimelineGap}
           contentContainerStyle={{
@@ -339,7 +334,7 @@ export function BotChatTimeline({
 
 /** What the owner wrote, and the chat app if that is where: a message somebody else sent from it is noticed (0219). */
 export function BotOwnerMessage({
-  item: { seq, source, text, botId, conversationId, attachments, skippedAttachments },
+  item: { id, seq, source, text, botId, conversationId, attachments, skippedAttachments },
   botName,
   sight,
 }: {
@@ -348,7 +343,6 @@ export function BotOwnerMessage({
   /** That the model cannot see its images, below everything else. */
   readonly sight?: ReactNode;
 }) {
-  const { reading } = useChatLook();
   const chatApp = source.kind === "chat_account" ? source.label : undefined;
   return (
     <View className="items-end gap-1.5">
@@ -358,16 +352,7 @@ export function BotOwnerMessage({
         conversationId={conversationId}
         side="end"
       />
-      {text !== "" && (
-        <View
-          testID={`bot-msg-user-${seq}`}
-          className="max-w-[80%] rounded-[22px] bg-fill-primary px-[16px] py-[10px]"
-        >
-          <Text selectable className={`text-fg-on-primary ${reading}`}>
-            {text}
-          </Text>
-        </View>
-      )}
+      {text !== "" && <OwnerBubble id={id} text={text} testID={`bot-msg-user-${seq}`} />}
       {chatApp !== undefined && (
         <Text className="mx-4 max-w-[82%] text-label text-fg-muted">
           {`via \u2068${chatApp}\u2069`}

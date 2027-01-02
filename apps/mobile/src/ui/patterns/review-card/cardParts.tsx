@@ -2,13 +2,14 @@
 // BotDecisionCard boards, platform=ios and android).
 import type { AskingBotView, SettledLine, TaskComputerView } from "@sigo/bots/contract";
 import { Children, createContext, use, type ReactNode } from "react";
-import { Pressable, Text, TextInput, View } from "react-native";
+import { Pressable, ScrollView, Text, TextInput, useWindowDimensions, View } from "react-native";
 
 import { useMobilePlatform } from "../../../platform/theme/themeState.ts";
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
 import { AgentMark } from "../../primitives/agent-mark/AgentMark.tsx";
 import { BotAvatar } from "../../primitives/bot-avatar/BotAvatar.tsx";
 import { Icon } from "../../primitives/icon/Icon.tsx";
+import { Press } from "../../primitives/press/Press.tsx";
 import { ChatCapsule } from "../chat-thread/ChatNote.tsx";
 import { useChatLook } from "../chat-thread/useChatLook.ts";
 import { VerdictMark } from "./cardMarks.tsx";
@@ -68,6 +69,30 @@ export function CardSurface({
         {children}
       </View>
     </Bare>
+  );
+}
+
+/** The title, the items and the pictures of one result fit in this; a longer one scrolls. */
+const READING_HEIGHT = 470;
+/** The header of the page and the conversation keep the rest. */
+const READING_SHARE = 0.56;
+
+/** At the bottom of a conversation what is read scrolls, so the buttons below stay in reach (decision 0279). */
+export function CardScroll({ children }: { readonly children: ReactNode }) {
+  const { height } = useWindowDimensions();
+  if (!use(Bare)) return children;
+  return (
+    <ScrollView
+      testID="card-scroll"
+      nestedScrollEnabled
+      alwaysBounceVertical={false}
+      keyboardShouldPersistTaps="always"
+      className="-mx-[18px] -mt-[18px] grow-0"
+      contentContainerClassName="px-[18px] pt-[18px]"
+      style={{ maxHeight: Math.min(READING_HEIGHT, height * READING_SHARE) }}
+    >
+      {children}
+    </ScrollView>
   );
 }
 
@@ -228,15 +253,24 @@ export function CardNote({
   );
 }
 
-/** The way on comes first. `row`: short answers stand beside each other. */
+/**
+ * The way on comes first. `row`: short answers stand beside each other. `words`: each is as wide as its words need, and
+ * large text puts them under each other.
+ */
 export function CardActions({
   row = false,
   children,
 }: {
-  readonly row?: boolean | undefined;
+  readonly row?: boolean | "words" | undefined;
   readonly children: ReactNode;
 }) {
   if (!row) return <View className="mt-4 gap-2">{children}</View>;
+  if (row === "words")
+    return (
+      <View className="mt-3 flex-row flex-wrap gap-2">
+        {Children.map(children, (child) => child && <View className="grow">{child}</View>)}
+      </View>
+    );
   return (
     <View className="mt-4 flex-row gap-2">
       {Children.map(children, (child) => (
@@ -297,19 +331,19 @@ export function CardSmallButton({
 }) {
   const { strong } = useChatLook();
   return (
-    <Pressable
+    <Press
       accessibilityRole="button"
       accessibilityLabel={label ?? children}
       accessibilityState={{ disabled }}
       disabled={disabled}
       testID={testID}
       onPress={onPress}
-      className={`min-h-[44px] justify-center rounded-full bg-fill-strong px-[18px] active:opacity-70 ${className}`}
+      className={`min-h-[44px] justify-center rounded-full bg-fill-strong px-[18px] ${className}`}
     >
       <Text className={`text-body ${strong} ${disabled ? "text-fg-disabled" : "text-fg"}`}>
         {children}
       </Text>
-    </Pressable>
+    </Press>
   );
 }
 
@@ -338,20 +372,20 @@ export function CardQuietButton({
 }) {
   const android = useMobilePlatform() === "android";
   return (
-    <Pressable
+    <Press
       accessibilityRole="button"
       accessibilityState={{ disabled }}
       disabled={disabled}
       testID={testID}
       onPress={onPress}
-      className={`${android ? "min-h-[48px]" : "min-h-[44px]"} items-center justify-center px-2 active:opacity-70`}
+      className={`${android ? "min-h-[48px]" : "min-h-[44px]"} items-center justify-center px-2`}
     >
       <Text
         className={`text-callout font-medium ${disabled ? "text-fg-disabled" : "text-fg-muted"}`}
       >
         {children}
       </Text>
-    </Pressable>
+    </Press>
   );
 }
 

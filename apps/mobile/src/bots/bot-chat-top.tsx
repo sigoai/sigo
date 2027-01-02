@@ -12,17 +12,28 @@ import {
   type BotSummary,
   type CoreTerminalRef,
 } from "@sigo/bots/contract";
-import type { BotActionTarget, BotAsk, BotReply, LocalTaskAnswer } from "@sigo/bots/headless";
+import type {
+  BotActionTarget,
+  BotAsk,
+  BotReply,
+  LivePreviewTarget,
+  LocalTaskAnswer,
+  ReviewChangesRef,
+} from "@sigo/bots/headless";
 import type { CliSubscriptionKind } from "@sigo/model-access/contract";
 import { modelAccessOverviewQueryOptions } from "@sigo/model-access/headless";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
+import { Pressable, Text, View } from "react-native";
+import { KeyboardController } from "react-native-keyboard-controller";
 
 import { mobileDeviceLabel } from "../environment/device-label.ts";
+import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import {
   AgentRequestCard,
   BotDecisionCard,
   FailedQuestionCard,
+  Icon,
   LendProposalCard,
   type LendProposalCardProps,
 } from "../ui/index.ts";
@@ -30,9 +41,12 @@ import { FoldedQuestion } from "../ui/patterns/chat-thread/ChatBottomCard.tsx";
 import { ChatNote, type ChatNoteButton } from "../ui/patterns/chat-thread/ChatNote.tsx";
 import { useAfter } from "../ui/patterns/chat-thread/useAfter.ts";
 import { NEW_CARD_MS } from "../ui/patterns/request-card/useChatAnswer.ts";
+import { previewOf } from "./bot-local-task-cards.tsx";
 import { BotModelFixCard } from "./bot-model-fix-card.tsx";
 import { BotProposalCard } from "./bot-proposal-card.tsx";
 import type { ConnectorCards } from "./connectors/use-connector-cards.tsx";
+import { LocalTaskCard } from "./local-task-card.tsx";
+import type { WaitingResult } from "./use-waiting-result.ts";
 
 /** What keeps the Bot from working, whatever is written to it. */
 export type BotBlock = "quota" | "offline" | "paused";
@@ -53,6 +67,8 @@ export interface BotChatTopProps {
   readonly target: BotActionTarget | undefined;
   /** What waits for the owner; the card shows the first. */
   readonly ask: BotAsk | undefined;
+  /** A result to look at, when nothing is asked before it (decision 0279). */
+  readonly result: WaitingResult | undefined;
   /** Terminals that the Bot offers to look after. */
   readonly proposal: LendProposalCardProps | undefined;
   /** Why the last answer to the ask did not leave. */
@@ -75,6 +91,12 @@ export interface BotChatTopProps {
   readonly onOpenSettings: () => void;
   readonly onOpenModel: () => void;
   readonly onOpenOutside: (id: string) => void;
+  readonly onOpenChanges: (changes: ReviewChangesRef) => void;
+  readonly onOpenPreview: (preview: LivePreviewTarget) => void;
+  /** Goes to the message field, which takes what should change. */
+  readonly onRequestChanges: () => void;
+  /** Leads to the result that took the place of the shown one. */
+  readonly onShowNewer: (() => void) | undefined;
   readonly onSignIn: (codingPlan: CliSubscriptionKind) => void;
   readonly onResume: () => void;
   readonly onViewPlans: (() => void) | undefined;
@@ -84,7 +106,7 @@ export interface BotChatTopProps {
 
 /** `typing`: the keyboard is up, so an ask is one line until it is down again. */
 export function botChatTop(props: BotChatTopProps, reply: BotReply, typing: boolean): ReactNode {
-  const { ask, block, bot, modelReadiness, proposal } = props;
+  const { ask, block, bot, modelReadiness, proposal, result } = props;
   if (block === "quota") {
     const { resetTimeLabel, onMoveBackToLocal, onViewPlans } = props;
     return (
@@ -103,6 +125,12 @@ export function botChatTop(props: BotChatTopProps, reply: BotReply, typing: bool
     if (typing) return <FoldedQuestion text={askWords(ask, bot.name, reply.steps.step)} />;
     return <Ask key={ask.key} {...props} ask={ask} reply={reply} />;
   }
+  if (result)
+    return typing ? (
+      <WrittenResult result={result} />
+    ) : (
+      <Result {...props} result={result} reply={reply} />
+    );
   if (proposal)
     return typing ? (
       <FoldedQuestion text={proposal.view.title} />
@@ -212,6 +240,50 @@ function Ask({
       place={place}
       onAnswer={onAnswer}
     />
+  );
+}
+
+function Result({
+  result,
+  reply: { answerTask },
+  bot,
+  ...props
+}: BotChatTopProps & { readonly result: WaitingResult; readonly reply: BotReply }) {
+  return (
+    <LocalTaskCard
+      key={result.key}
+      card={result}
+      botName={bot.name}
+      place={{ kind: "bottom" }}
+      onAnswer={(answer) => answerTask(result, answer)}
+      onOpenOutside={props.onOpenOutside}
+      onOpenChanges={props.onOpenChanges}
+      onOpenPreview={previewOf(result, props.onOpenPreview)}
+      onRequestChanges={props.onRequestChanges}
+      onShowNewer={props.onShowNewer}
+    />
+  );
+}
+
+/** While the person writes, a result is one line. For a Review it says that the words ask for changes. */
+function WrittenResult({ result: { kind, task } }: { readonly result: WaitingResult }) {
+  const colors = useThemeColors();
+  if (kind === "leftover") return <FoldedQuestion text={task.title} />;
+  return (
+    <View testID="bot-chat-changes-to" className="min-h-[50px] flex-row items-center pl-[18px]">
+      <Text numberOfLines={1} className="min-w-0 flex-1 text-body text-fg-muted">
+        {`Changes to ${task.title}`}
+      </Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Do not request changes"
+        testID="bot-chat-changes-clear"
+        onPress={() => void KeyboardController.dismiss()}
+        className="size-[50px] items-center justify-center active:opacity-70"
+      >
+        <Icon accessible={false} name="close" size={16} color={colors.fgMuted} />
+      </Pressable>
+    </View>
   );
 }
 

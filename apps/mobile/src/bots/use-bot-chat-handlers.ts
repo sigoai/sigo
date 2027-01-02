@@ -19,6 +19,7 @@ import { useRef, useState } from "react";
 import { DECISION_NOT_SENT, REPLY_NOT_SENT } from "./bot-delivery-copy.ts";
 import type { BotConversationActions } from "./use-bot-conversation.ts";
 import type { BotPictures } from "./use-bot-pictures.ts";
+import type { GoingMessages } from "./use-going-message.ts";
 
 export interface BotChatProblem {
   /** The card that still waits; absent when the problem belongs to none. */
@@ -30,6 +31,9 @@ export function useBotChatHandlers(
   conversation: BotConversationActions,
   setDraft: (next: string | ((current: string) => string)) => void,
   pictures: Pick<BotPictures, "send">,
+  messages: Pick<GoingMessages, "go" | "arrive" | "drop">,
+  /** The words of a message leave the field now, for the row with this ID. */
+  onLeave: (id: string, text: string) => void,
 ) {
   const [problem, setProblem] = useState<BotChatProblem | null>(null);
   const forgetting = useRef(false);
@@ -55,22 +59,36 @@ export function useBotChatHandlers(
     }
   }
 
+  function leave(text: string): string {
+    const id = messages.go(text);
+    onLeave(id, text);
+    return id;
+  }
+
   async function replyCard(cardId: string, text: string): Promise<void> {
     setProblem(null);
+    const id = leave(text);
     try {
       await conversation.replyCard(cardId, text);
+      messages.arrive(id);
     } catch {
+      messages.drop(id);
       giveBack(text);
       setProblem({ cardId, text: REPLY_NOT_SENT });
     }
   }
 
-  const say = (message: BotMessageInput): Promise<MessageOutcome> =>
-    messageOutcome(conversation.sendMessage(message), (error) => {
+  async function say(message: BotMessageInput): Promise<MessageOutcome> {
+    // Pictures alone come with the message from the computer.
+    const id = message.text === "" ? undefined : leave(message.text);
+    const outcome = await messageOutcome(conversation.sendMessage(message), (error) => {
       giveBack(message.text);
       // A message refused for a model that is not ready adds nothing; the card above the field says why.
       if (!isModelNotReady(error)) setProblem({ text: messageNotSent(error) });
     });
+    if (id !== undefined) messages[outcome === "sent" ? "arrive" : "drop"](id);
+    return outcome;
+  }
 
   /** The words stay in the field until its pictures are there. */
   async function send(text: string): Promise<void> {

@@ -26,9 +26,10 @@ import {
   BotSkippedAttachments,
 } from "./bot-attachments.tsx";
 import { BotFreshStartSheet } from "./bot-fresh-start-sheet.tsx";
-import { TIMELINE_MVCP } from "./use-bot-timeline-scroll.ts";
 
 const BONES = ["w-[92%]", "w-[78%]", "w-[64%]"] as const;
+/** At the end of the inverted list a new message keeps the end in view; scrolled up, nothing moves. */
+const TIMELINE_MVCP = { minIndexForVisible: 0, autoscrollToTopThreshold: 10 };
 
 function OutsideMessageGap() {
   return <View className="h-[22px]" />;

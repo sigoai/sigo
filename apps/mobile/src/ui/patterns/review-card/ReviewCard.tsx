@@ -19,6 +19,7 @@ import { useCopy } from "../../infra/use-copy/useCopy.ts";
 import { Icon } from "../../primitives/icon/Icon.tsx";
 import { Skeleton } from "../../primitives/skeleton/Skeleton.tsx";
 import { DecisionOrigin, type DecisionOriginProps } from "../bot-decision-card/DecisionOrigin.tsx";
+import { CardDone } from "./CardDone.tsx";
 import {
   CardActions,
   CardBlock,
@@ -28,6 +29,7 @@ import {
   CardMissing,
   CardNote,
   CardProblem,
+  CardScroll,
   CardSmallButton,
   CardSurface,
   CardText,
@@ -55,7 +57,10 @@ export interface ReviewCardProps {
   readonly onShowNewer?: (() => void) | undefined;
 }
 
-/** One Delivery revision of a Local Task, put before its owner (design decision 0208, rules A20 to A23). */
+/**
+ * One Delivery revision of a Local Task, put before its owner (design decision 0208, rules A20 to A23). While it waits in a
+ * conversation it stands in the card at the bottom, and there it also shows for a moment that it was accepted (0279).
+ */
 export function ReviewCard({
   review,
   botName,
@@ -73,13 +78,16 @@ export function ReviewCard({
   const [feedback, setFeedback] = useState<string>();
   const [expanded, setExpanded] = useState(false);
   const { review: state, taskTitle, checklist, changes } = review;
-  const line = reviewLine(review);
+  const bottom = place.kind === "bottom";
+  const accepted = bottom && state.state === "accepted";
+  const line = accepted ? undefined : reviewLine(review);
   const delivery = state.state === "open" ? state.delivery : undefined;
   const sending = delivery?.state === "sending";
   const ready = delivery !== undefined && !sending;
   const offline = state.state === "offline";
   const superseded = state.state === "superseded" && line === undefined;
-  const count = superseded ? undefined : checkedCount(checklist);
+  // At the bottom the checklist says it itself, in the line of what is met.
+  const count = superseded || bottom ? undefined : checkedCount(checklist);
   const away = place.kind === "home";
 
   function requestChanges() {
@@ -87,39 +95,69 @@ export function ReviewCard({
     if (ready && text) onAnswer({ kind: "request_changes", feedback: text });
   }
 
-  const card = (
-    <CardSurface label={`Review: ${taskTitle}`} testID="review-card">
-      <CardHeader
-        place={place}
-        what={away ? `Review \u00b7 ${computerLabel(place.computer)}` : undefined}
-        waiting={review.waiting}
-      />
-      {!superseded && review.pictures.length > 0 && (
-        <Pictures pictures={review.pictures} onOpen={onOpenPicture} />
-      )}
-      <CardTitle>{taskTitle}</CardTitle>
-      {count && <Text className="mt-0.5 text-body tabular-nums text-fg-muted">{count}</Text>}
-      <DecisionOrigin origin={origin} onOpenOutside={onOpenOutside} />
-      {/* In the conversation the Bot has just said it, unless the card would say nothing at all. */}
-      {away && review.conclusion !== undefined && <CardText>{review.conclusion}</CardText>}
-      {!review.conclusion && (away || checklist.length === 0) && review.agentSummary !== "" && (
-        <CardText>{`The agent says: ${review.agentSummary}`}</CardText>
-      )}
+  const answers = bottom ? (
+    <BottomAnswers
+      sending={delivery?.state === "sending" ? delivery.answer : undefined}
+      accepted={accepted}
+      disabled={!ready}
+      onAccept={() => onAnswer({ kind: "accept" })}
+      onRequestChanges={onRequestChanges}
+    />
+  ) : (
+    <CardActions>
+      <CardButton tone="primary" disabled={!ready} onPress={() => onAnswer({ kind: "accept" })}>
+        {sending ? "Accepting\u2026" : "Accept"}
+      </CardButton>
+      <CardButton
+        tone="secondary"
+        disabled={!ready}
+        onPress={onRequestChanges ?? (() => setFeedback(""))}
+      >
+        {"Request changes\u2026"}
+      </CardButton>
+    </CardActions>
+  );
 
-      {superseded && (
-        <CardBlock title="There is a newer result" text="This one can no longer be accepted.">
-          {onShowNewer && <CardSmallButton onPress={onShowNewer}>Show it</CardSmallButton>}
-        </CardBlock>
-      )}
-      {offline && <CardBlock {...offlineNotice(state, "accept it")} />}
-      {!superseded && <ReviewChecklist items={checklist} onOpenPreview={onOpenPreview} />}
-      {changes.kind !== "files" && !superseded && (
-        <Text className="mt-4 text-callout text-fg-muted">{noDiffText(changes)}</Text>
-      )}
-      {changes.kind === "files" && changes.note !== undefined && (
-        <Text className="mt-1 text-body text-fg-muted">{changes.note}</Text>
-      )}
-      {changes.kind === "files" && changes.missing && <CardMissing lines={changes.missing} />}
+  const card = (
+    <CardSurface label={`Review: ${taskTitle}`} place={place.kind} testID="review-card">
+      <CardScroll>
+        <CardHeader
+          place={place}
+          what={away ? `Review \u00b7 ${computerLabel(place.computer)}` : undefined}
+          waiting={review.waiting}
+        />
+        {!superseded && review.pictures.length > 0 && (
+          <Pictures pictures={review.pictures} onOpen={onOpenPicture} />
+        )}
+        <CardTitle>{taskTitle}</CardTitle>
+        {count && <Text className="mt-0.5 text-body tabular-nums text-fg-muted">{count}</Text>}
+        <DecisionOrigin origin={origin} onOpenOutside={onOpenOutside} />
+        {/* In the conversation the Bot has just said it, unless the card would say nothing at all. */}
+        {away && review.conclusion !== undefined && <CardText>{review.conclusion}</CardText>}
+        {!review.conclusion && (away || checklist.length === 0) && review.agentSummary !== "" && (
+          <CardText>{`The agent says: ${review.agentSummary}`}</CardText>
+        )}
+
+        {superseded && (
+          <CardBlock title="There is a newer result" text="This one can no longer be accepted.">
+            {onShowNewer && <CardSmallButton onPress={onShowNewer}>Show it</CardSmallButton>}
+          </CardBlock>
+        )}
+        {offline && <CardBlock {...offlineNotice(state, "accept it")} />}
+        {!superseded && (
+          <ReviewChecklist items={checklist} foldsMet={bottom} onOpenPreview={onOpenPreview} />
+        )}
+        {changes.kind !== "files" && !superseded && (
+          <Text className="mt-4 text-callout text-fg-muted">{noDiffText(changes)}</Text>
+        )}
+        {changes.kind === "files" && changes.note !== undefined && (
+          <Text className="mt-1 text-body text-fg-muted">{changes.note}</Text>
+        )}
+        {changes.kind === "files" && changes.missing && <CardMissing lines={changes.missing} />}
+        {changes.kind === "files" && bottom && !superseded && (
+          <Changes bottom count={changes.fileCount} disabled={offline} onOpen={onOpenChanges} />
+        )}
+      </CardScroll>
 
       {feedback !== undefined && !line && (
         <CardNote
@@ -136,20 +174,7 @@ export function ReviewCard({
         <CardEffect>{`${botName} goes on with it and shows you the new result here.`}</CardEffect>
       )}
 
-      {!line && !superseded && feedback === undefined && (
-        <CardActions>
-          <CardButton tone="primary" disabled={!ready} onPress={() => onAnswer({ kind: "accept" })}>
-            {sending ? "Accepting\u2026" : "Accept"}
-          </CardButton>
-          <CardButton
-            tone="secondary"
-            disabled={!ready}
-            onPress={onRequestChanges ?? (() => setFeedback(""))}
-          >
-            {"Request changes\u2026"}
-          </CardButton>
-        </CardActions>
-      )}
+      {!line && !superseded && feedback === undefined && answers}
       {!line && !superseded && feedback !== undefined && (
         <CardActions>
           <CardButton tone="primary" disabled={!ready || !feedback.trim()} onPress={requestChanges}>
@@ -160,7 +185,7 @@ export function ReviewCard({
           </CardButton>
         </CardActions>
       )}
-      {changes.kind === "files" && feedback === undefined && (
+      {changes.kind === "files" && !bottom && feedback === undefined && (
         <Changes count={changes.fileCount} disabled={offline} onOpen={onOpenChanges} />
       )}
       {!line && !superseded && feedback === undefined && <CardWaysOut place={place} />}
@@ -179,6 +204,42 @@ export function ReviewCard({
       {review.resultPlace && <ResultLine place={review.resultPlace} />}
       {expanded && card}
     </View>
+  );
+}
+
+/** Beside each other. From the press on only the one that was pressed is there. */
+function BottomAnswers({
+  sending,
+  accepted,
+  disabled,
+  onAccept,
+  onRequestChanges,
+}: {
+  readonly sending: ReviewAnswer["kind"] | undefined;
+  readonly accepted: boolean;
+  readonly disabled: boolean;
+  readonly onAccept: () => void;
+  readonly onRequestChanges: (() => void) | undefined;
+}) {
+  if (accepted) return <CardDone>Accepted</CardDone>;
+  return (
+    <CardActions row="words">
+      {sending !== "request_changes" && (
+        <CardButton tone="primary" disabled={disabled} testID="review-accept" onPress={onAccept}>
+          {sending ? "Accepting\u2026" : "Accept"}
+        </CardButton>
+      )}
+      {sending !== "accept" && onRequestChanges && (
+        <CardButton
+          tone="secondary"
+          disabled={disabled}
+          testID="review-request-changes"
+          onPress={onRequestChanges}
+        >
+          {sending ? "Sending\u2026" : "Request changes\u2026"}
+        </CardButton>
+      )}
+    </CardActions>
   );
 }
 
@@ -260,12 +321,14 @@ function Pictures({
   );
 }
 
-/** The way to the whole diff, under the answers. */
+/** The way to the whole diff: under the answers, or a line under the checklist (`bottom`). */
 function Changes({
+  bottom = false,
   count,
   disabled,
   onOpen,
 }: {
+  readonly bottom?: boolean;
   readonly count: number;
   readonly disabled: boolean;
   readonly onOpen: () => void;
@@ -279,10 +342,13 @@ function Changes({
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onOpen}
-      className="-mb-2 mt-1 min-h-[48px] flex-row items-center gap-1.5 self-center px-2.5 active:opacity-70"
+      className={`flex-row items-center active:opacity-70 ${bottom ? "min-h-[48px] gap-3 self-start" : "-mb-2 mt-1 min-h-[48px] gap-1.5 self-center px-2.5"}`}
     >
+      {bottom && (
+        <Icon accessible={false} name="document-outline" size={18} color={colors.fgMuted} />
+      )}
       <Text
-        className={`text-callout font-medium tabular-nums ${disabled ? "text-fg-disabled" : "text-fg-muted"}`}
+        className={`text-callout ${bottom ? "" : "font-medium"} tabular-nums ${disabled ? "text-fg-disabled" : "text-fg-muted"}`}
       >
         {words}
       </Text>

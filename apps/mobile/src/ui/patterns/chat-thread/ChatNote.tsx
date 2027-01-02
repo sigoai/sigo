@@ -1,8 +1,9 @@
 // What happened to this terminal, its computer or a Bot: one sentence, one line for the person, then the buttons
 // (IOSChat `unsent`, `loadingLong`, `error`, `offline`; IOSBotChat). It is the upper part of the bottom card.
 import type { ReactNode } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
 
+import { Press } from "../../primitives/press/Press.tsx";
 import { useChatLook } from "./useChatLook.ts";
 
 export interface ChatNoteButton {
@@ -94,14 +95,14 @@ export function OpenTerminal({
   readonly testID?: string | undefined;
 }) {
   return (
-    <Pressable
+    <Press
       testID={testID}
       accessibilityRole="button"
       onPress={onPress}
-      className="-mb-[8px] mt-[4px] min-h-[48px] items-center justify-center active:opacity-70"
+      className="-mb-[8px] mt-[4px] min-h-[48px] items-center justify-center"
     >
       <Text className="text-title font-medium text-fg">Open terminal</Text>
-    </Pressable>
+    </Press>
   );
 }
 
@@ -132,19 +133,19 @@ export function ChatCapsule({
 }) {
   const { strong, tap } = useChatLook();
   return (
-    <Pressable
+    <Press
       accessibilityRole="button"
       accessibilityState={{ disabled }}
       testID={testID}
       disabled={disabled}
       onPress={onPress}
-      className={`items-center justify-center rounded-full py-[8px] active:opacity-70 ${half ? "min-h-[48px] grow px-[10px]" : `px-[20px] ${tap}`} ${disabled && tone !== "plain" ? TONES.regular.fill : TONES[tone].fill}`}
+      className={`items-center justify-center rounded-full py-[8px] ${half ? "min-h-[48px] grow px-[10px]" : `px-[20px] ${tap}`} ${disabled && tone !== "plain" ? TONES.regular.fill : TONES[tone].fill}`}
     >
       <Text
         className={`text-center ${half ? "text-callout" : "text-title"} ${strong} ${disabled ? "text-fg-disabled" : TONES[tone].text}`}
       >
         {label}
       </Text>
-    </Pressable>
+    </Press>
   );
 }

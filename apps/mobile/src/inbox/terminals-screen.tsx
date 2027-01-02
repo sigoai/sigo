@@ -298,6 +298,7 @@ export function TerminalsScreen({
         {hasRows ? (
           <TerminalsGroups
             view={view}
+            place={chosen ? JSON.stringify(chosen) : "all"}
             context={context}
             approvals={chosen ? NONE : terminals.approvals}
             onApprovalDecision={decide}

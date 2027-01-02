@@ -6,7 +6,6 @@ import {
   useBotReply,
   type BotActionTarget,
   type BotAsk,
-  type LocalTaskCard,
   type LocalTaskCards,
 } from "@sigo/bots/headless";
 import type { ReactNode, Ref } from "react";
@@ -42,9 +41,6 @@ export interface BotChatComposerProps {
   readonly onDraftChange: (text: string) => void;
   readonly pictures: BotPictures;
   readonly target: BotActionTarget;
-  /** The result whose `Request changes…` was pressed: the next words are for it. */
-  readonly changesTo: LocalTaskCard | undefined;
-  readonly onChangesTo: (card: LocalTaskCard | undefined) => void;
   /** Sends the words with the pictures, and empties the field when they go. */
   readonly onSend: (words: string) => void;
   readonly onReplyCard: (cardId: string, words: string) => void;
@@ -65,7 +61,7 @@ export interface BotChatComposerProps {
   readonly after: ReactNode;
 }
 
-const NO_ANSWER = () => undefined;
+const NOTHING = () => undefined;
 
 export function BotChatComposer({
   botName,
@@ -77,8 +73,6 @@ export function BotChatComposer({
   onDraftChange,
   pictures,
   target,
-  changesTo,
-  onChangesTo,
   onSend,
   onReplyCard,
   sending,
@@ -94,17 +88,20 @@ export function BotChatComposer({
 }: BotChatComposerProps) {
   const typing = useKeyboardState((keyboard) => keyboard.isVisible);
   const words = draft.trim();
-  const ask = !top || top.block === "quota" || changesTo ? undefined : asks[0];
+  const ask = !top || top.block === "quota" ? undefined : asks[0];
+  const result = ask || top?.block === "quota" ? undefined : top?.result;
+  // What is written while a result waits says what should change about it (decision 0279).
+  const changesTo = result?.kind === "review" && result.open ? result : undefined;
   const reply = useBotReply({
     ask,
     tasks,
     changesTo,
-    onChangesTo,
+    onChangesTo: NOTHING,
     draft,
     onDraftChange,
     onSend,
     onReplyCard,
-    onAnswerCard: top?.onAnswer ?? NO_ANSWER,
+    onAnswerCard: top?.onAnswer ?? NOTHING,
   });
   const { answers, ticked } = reply;
   const proposing = ask?.from === "bot" && ask.card.kind === "new_bot" && !top?.proposal;
@@ -128,6 +125,8 @@ export function BotChatComposer({
     freshNotice !== null ||
     voice.notice !== null ||
     voice.phase === "transcribed";
+
+  const upper = top && botChatTop({ ...top, ask, result }, reply, typing);
 
   function send() {
     voice.clearTranscribedHint();
@@ -153,14 +152,9 @@ export function BotChatComposer({
           )}
         </>
       }
-      light={ask !== undefined && !noted}
-      upper={
-        changesTo ? (
-          <ChangesTo title={changesTo.task.title} onClear={() => onChangesTo(undefined)} />
-        ) : (
-          top && botChatTop({ ...top, ask }, reply, typing)
-        )
-      }
+      light={(ask !== undefined || (result !== undefined && !(changesTo && typing))) && !noted}
+      upper={upper}
+      upperId={ask?.key ?? result?.key ?? (upper ? "state" : undefined)}
       problem={problem}
     >
       {/* There is no button that brings it back first (decision 0238). */}
@@ -177,7 +171,7 @@ export function BotChatComposer({
           if (text === "") voice.clearTranscribedHint();
         }}
         placeholder={
-          proposing
+          proposing || (changesTo && !typing)
             ? "Or say what to change"
             : (reply.placeholder ?? (botName ? `Message ${botName}` : "Message"))
         }
@@ -221,27 +215,6 @@ export function BotChatComposer({
       />
       {pictures.sheet}
     </ChatBottomCard>
-  );
-}
-
-/** The next words say what should change about this result. */
-function ChangesTo({ title, onClear }: { readonly title: string; readonly onClear: () => void }) {
-  const colors = useThemeColors();
-  return (
-    <View testID="bot-chat-changes-to" className="min-h-[50px] flex-row items-center pl-[18px]">
-      <Text numberOfLines={1} className="min-w-0 flex-1 text-body text-fg-muted">
-        {`Changes to ${title}`}
-      </Text>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Do not request changes"
-        testID="bot-chat-changes-clear"
-        onPress={onClear}
-        className="size-[50px] items-center justify-center active:opacity-70"
-      >
-        <Icon accessible={false} name="close" size={16} color={colors.fgMuted} />
-      </Pressable>
-    </View>
   );
 }
 

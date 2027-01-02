@@ -1,12 +1,16 @@
 // Bot chat activity blocks: collapsed work summaries (Decisions 0050, 0051).
 import type { BotConversationStore } from "@sigo/bots/client";
-import type { BotActivityEntry } from "@sigo/bots/contract";
+import type { BotActivityEntry, BotSummary } from "@sigo/bots/contract";
 import { useBotLiveActivity } from "@sigo/bots/headless";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
+import Animated, { FadeIn } from "react-native-reanimated";
 
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
-import { Icon, WorkingText } from "../ui/index.ts";
+import { motionDurations } from "../ui/foundation/motionTokens.ts";
+import { BotAvatar, Icon, WorkingText } from "../ui/index.ts";
+
+const WORDS_IN = FadeIn.duration(motionDurations.words);
 
 /** Answers from before Local Tasks are history here; newer ones have a card of their own. */
 function formatActivityEntryLabel(entry: BotActivityEntry): string {
@@ -28,26 +32,34 @@ function formatActivityEntryDetail(entry: BotActivityEntry): string | undefined 
   return undefined;
 }
 
+/** What the Bot does now, the last line of its chat. It leaves while the reply is being written (decision 0279). */
 export function BotLiveActivity({
+  avatar,
   conversation,
   turnId,
 }: {
+  readonly avatar: BotSummary["avatar"] | undefined;
   readonly conversation: BotConversationStore;
   readonly turnId: string;
 }) {
-  const { visible, label, entries } = useBotLiveActivity(conversation, turnId);
-  return visible ? <ActivitySummaryBlock id={turnId} label={label} entries={entries} live /> : null;
+  const { visible, writing, label, entries } = useBotLiveActivity(conversation, turnId);
+  return visible && !writing ? (
+    <ActivitySummaryBlock id={turnId} label={label} entries={entries} avatar={avatar} live />
+  ) : null;
 }
 
 export function ActivitySummaryBlock({
   id,
   label,
   entries,
+  avatar,
   live = false,
 }: {
   readonly id: string;
   readonly label: string;
   readonly entries: readonly BotActivityEntry[];
+  /** The mark of the Bot that works, which moves. */
+  readonly avatar?: BotSummary["avatar"] | undefined;
   readonly live?: boolean;
 }) {
   const colors = useThemeColors();
@@ -56,7 +68,7 @@ export function ActivitySummaryBlock({
   const expandable = live || entries.length > 0;
 
   return (
-    <View testID={`bot-activity-${id}`} className="gap-2 px-[16px]">
+    <View testID={`bot-activity-${id}`} className={`gap-2 ${avatar ? "px-[4px]" : "px-[16px]"}`}>
       <Pressable
         testID={`bot-activity-toggle-${id}`}
         accessibilityRole={expandable ? "button" : undefined}
@@ -67,7 +79,16 @@ export function ActivitySummaryBlock({
         className="min-h-[32px] flex-row items-center gap-1.5 self-start"
       >
         {live ? (
-          <WorkingText>{label}</WorkingText>
+          <>
+            {avatar && (
+              <View className="mr-[4px]">
+                <BotAvatar seed={avatar.seed} tone={avatar.tone} size="sm" working />
+              </View>
+            )}
+            <Animated.View key={label} entering={WORDS_IN} className="shrink">
+              <WorkingText>{label}</WorkingText>
+            </Animated.View>
+          </>
         ) : (
           <>
             <Icon accessible={false} name="time-outline" size={14} color={colors.fgSubtle} />

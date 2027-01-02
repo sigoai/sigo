@@ -12,7 +12,9 @@ import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
 import { motionDurations } from "../../foundation/motionTokens.ts";
 import { READING_COLUMN } from "../../foundation/readingColumn.ts";
 import { Icon } from "../../primitives/icon/Icon.tsx";
+import { Press } from "../../primitives/press/Press.tsx";
 import { TabLight } from "../../primitives/tab-light/TabLight.tsx";
+import { Unfold } from "./Unfold.tsx";
 import { useChatLook } from "./useChatLook.ts";
 
 const JUMP_IN = FadeIn.duration(motionDurations.jumpToLatest);
@@ -39,6 +41,7 @@ export function ChatBottomCard({
   over,
   light = false,
   upper,
+  upperId = upper ? "upper" : undefined,
   divider = true,
   problem = "",
   padding: given,
@@ -52,6 +55,8 @@ export function ChatBottomCard({
   /** The light over the card, while it waits for the person (rule T19). Not together with `over`. */
   readonly light?: boolean | undefined;
   readonly upper: ReactNode;
+  /** What `upper` is about: another one opens from the field, and none folds back into it. */
+  readonly upperId?: string | undefined;
   /** The hairline over the message field; false where the blocks over it already part from it. */
   readonly divider?: boolean | undefined;
   readonly problem?: string | undefined;
@@ -79,7 +84,7 @@ export function ChatBottomCard({
           style={shadow}
         >
           {light && <TabLight />}
-          {upper}
+          <Unfold id={upperId}>{upper}</Unfold>
           {upper && children && divider && <View className="mx-[18px] h-[0.5px] bg-line-hair" />}
           {problem !== "" && (
             <Text
@@ -136,17 +141,17 @@ export function JumpToLatest({
       pointerEvents="box-none"
       className="absolute inset-x-0 -top-[52px] items-center"
     >
-      <Pressable
+      <Press
         testID="chat-jump"
         accessibilityRole="button"
         accessibilityLabel={words || label}
         onPress={onPress}
-        className={`h-[44px] flex-row items-center justify-center gap-[8px] rounded-full bg-surface-modal active:opacity-70 ${words === "" ? "w-[44px]" : "px-[18px]"}`}
+        className={`h-[44px] flex-row items-center justify-center gap-[8px] rounded-full bg-surface-modal ${words === "" ? "w-[44px]" : "px-[18px]"}`}
         style={{ boxShadow: overlay }}
       >
         {words !== "" && <Text className={`text-body text-fg ${strong}`}>{words}</Text>}
         <Icon accessible={false} name="arrow-down" size={14} color={colors.fg} />
-      </Pressable>
+      </Press>
     </Animated.View>
   );
 }

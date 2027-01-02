@@ -1,5 +1,4 @@
 // Gallery: the bar title and the bottom card of a Bot's chat (IOSBotChat). Nothing here reaches a computer.
-import { createBotConversationStore } from "@sigo/bots/client";
 import type { BotSummary } from "@sigo/bots/contract";
 import { useRef, useState } from "react";
 import { View, type TextInputInstance } from "react-native";
@@ -8,7 +7,6 @@ import { ActivitySummaryBlock } from "../../../bots/bot-chat-activity.tsx";
 import { BotChatComposer, type BotChatComposerProps } from "../../../bots/bot-chat-composer.tsx";
 import { BotOwnerMessage, BotTimelineGap } from "../../../bots/bot-chat-timeline.tsx";
 import { BotReplyBubble } from "../../../bots/bot-reply-bubble.tsx";
-import { BotSeen } from "../../../bots/bot-seen.tsx";
 import {
   useVoiceDictation,
   type VoiceDictationBackend,
@@ -33,6 +31,7 @@ const MICROPHONE: VoiceDictationBackend = {
 const TOP = {
   bot: IRIS,
   target: undefined,
+  result: undefined,
   proposal: undefined,
   askProblem: undefined,
   busy: false,
@@ -52,6 +51,10 @@ const TOP = {
   onOpenSettings: noop,
   onOpenModel: noop,
   onOpenOutside: noop,
+  onOpenChanges: noop,
+  onOpenPreview: noop,
+  onRequestChanges: noop,
+  onShowNewer: undefined,
   onSignIn: noop,
   onResume: noop,
   onViewPlans: undefined,
@@ -118,8 +121,6 @@ function Bottom({
       inputRef={input}
       draft={draft}
       onDraftChange={setDraft}
-      changesTo={undefined}
-      onChangesTo={noop}
       onSend={noop}
       onReplyCard={noop}
       sending={false}
@@ -154,17 +155,6 @@ export const botChatGalleryEntry: GalleryEntry = {
   })),
 };
 
-const SEEN = createBotConversationStore("iris");
-SEEN.apply({
-  kind: "part_started",
-  revision: 1,
-  botId: "iris",
-  conversationId: "iris",
-  turnId: "now",
-  startedAt: FIXED_NOW,
-  part: { kind: "status", id: "status", status: "thinking" },
-});
-
 function Mine({ id, text }: { readonly id: string; readonly text: string }) {
   return (
     <BotOwnerMessage
@@ -188,25 +178,6 @@ function Mine({ id, text }: { readonly id: string; readonly text: string }) {
 export const botConversationGalleryEntry: GalleryEntry = {
   component: "BotReplyBubble",
   states: [
-    {
-      label: "state=seen",
-      render: () => (
-        <GalleryAttachments>
-          <View className="px-[20px]">
-            <Mine id="first" text={"People can\u2019t pay in Safari. Can you look?"} />
-            <BotTimelineGap />
-            <BotReplyBubble
-              text={"- Safari holds the click back\n- The payment window opens too late"}
-            />
-            <BotTimelineGap />
-            <View className="gap-[6px]">
-              <Mine id="now" text="Now make the checkout page open faster." />
-              <BotSeen conversation={SEEN} turnId="now" />
-            </View>
-          </View>
-        </GalleryAttachments>
-      ),
-    },
     {
       label: "state=working",
       render: () => (
@@ -240,7 +211,13 @@ export const botConversationGalleryEntry: GalleryEntry = {
               ]}
             />
             <BotTimelineGap />
-            <ActivitySummaryBlock id="now" label="Planning the next step" entries={[]} live />
+            <ActivitySummaryBlock
+              id="now"
+              label="Planning the next step"
+              entries={[]}
+              avatar={IRIS.avatar}
+              live
+            />
           </View>
         </GalleryAttachments>
       ),

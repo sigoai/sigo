@@ -4,7 +4,7 @@ import type { ButtonVariant } from "@sigo/design-tokens";
 // text-only variants (ghost / link) have no border or horizontal padding and rely on hitSlop for touch target size.
 // `accent` (brand accent fill + accent-foreground) is the default primary CTA variant (matching `--tint` fill on IOS* boards).
 import { Children, Fragment, isValidElement, type ReactNode } from "react";
-import { Pressable, Text, View, type StyleProp, type ViewStyle } from "react-native";
+import { Text, View, type StyleProp, type ViewStyle } from "react-native";
 
 import type { ThemePalette } from "../../../platform/theme/palette.ts";
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
@@ -13,6 +13,7 @@ import { hitSlopFor } from "../../foundation/hitTarget.ts";
 import type { IconName } from "../../foundation/iconName.ts";
 import { capsule } from "../../foundation/radius.ts";
 import { Icon } from "../icon/Icon.tsx";
+import { Press } from "../press/Press.tsx";
 import { OnFillSpinner } from "../spinner/Spinner.tsx";
 
 type Variant = ButtonVariant;
@@ -151,7 +152,7 @@ export function Button({
     : { top: vertical, bottom: vertical, left: 0, right: 0 };
 
   return (
-    <Pressable
+    <Press
       testID={testID}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
@@ -173,6 +174,6 @@ export function Button({
       {rightIcon === undefined ? null : (
         <Icon accessible={false} name={rightIcon} size={iconSize} color={colors[foreground]} />
       )}
-    </Pressable>
+    </Press>
   );
 }

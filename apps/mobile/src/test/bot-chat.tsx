@@ -31,6 +31,8 @@ export const native = {
   >(),
 };
 
+const place = () => ({ x: 20, y: 700, width: 200, height: 44 });
+
 export function reactNativeMock() {
   return {
     AccessibilityInfo: { announceForAccessibility: vi.fn() },
@@ -97,10 +99,13 @@ export function reactNativeMock() {
     StyleSheet: { absoluteFill: {}, hairlineWidth: 0.5, create: <T,>(styles: T) => styles },
     Text: "Text",
     TextInput: ({ ref, ...props }: { readonly ref?: Ref<{ readonly focus: () => void }> }) => {
-      useImperativeHandle(ref, () => ({ focus: native.focus }));
+      useImperativeHandle(ref, () => ({ focus: native.focus, getBoundingClientRect: place }));
       return createElement("TextInput", props);
     },
-    View: "View",
+    View: ({ ref, ...props }: { readonly ref?: Ref<unknown> }) => {
+      useImperativeHandle(ref, () => ({ getBoundingClientRect: place }));
+      return createElement("View", props);
+    },
     useWindowDimensions: () => ({ width: 390, height: 844 }),
   };
 }

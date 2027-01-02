@@ -26,7 +26,7 @@ One Delivery revision of a Local Task, put before the owner: in the Bot conversa
 
 - `platform`: desk / ios / android
 - `place`: chat / needsYou / home
-- `state`: open / note / sending / notSent / offline / offlineNotSent / superseded / resolved / resolvedOnBranch / resolvedInFolder / changesRequested / resolvedElsewhere / supersededLine / changes / leftover / discard / loading / changesLoading / changesFailed
+- `state`: open / note / sending / accepted / notSent / offline / offlineNotSent / superseded / resolved / resolvedOnBranch / resolvedInFolder / changesRequested / resolvedElsewhere / supersededLine / changes / leftover / discard / loading / changesLoading / changesFailed
 - `checks`: met / unverified / notMet / many / secondRound / none
 - `repository`: true / false
 - `lent`: true / false
@@ -55,6 +55,7 @@ A Review whose Task was canceled is the line `You canceled the Task`, which the 
 | `pictures`   | `review.pictures`                             | `Open preview` stands at an unproven item with `inPreview`                                                                                                                                              |
 | `asked`      | Pending                                       | Who asked and where, and a press opens that conversation                                                                                                                                                |
 | `focused`    | DOM focus                                     | The card with the keyboard focus shows its key (rule A7); the host focuses what opens because it needs you (rule A16)                                                                                   |
+| `bare`       | -                                             | The phone only                                                                                                                                                                                          |
 | `when`       | `when` of the settled state                   | -                                                                                                                                                                                                       |
 | `revision`   | `review.revision`                             | -                                                                                                                                                                                                       |
 

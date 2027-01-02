@@ -1,6 +1,6 @@
 // In-card action button: fill-2 background, 700 weight, muted text color; `tone="destructive"` renders in danger color.
 // Two `size` options: md = full-width bottom action row (split evenly inside a flex-row container); sm = small card-header button.
-import { Pressable, Text } from "react-native";
+import { Text } from "react-native";
 
 import type { ThemePalette } from "../../../platform/theme/palette.ts";
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
@@ -9,6 +9,7 @@ import { verticalHitSlop } from "../../foundation/hitTarget.ts";
 import type { IconName } from "../../foundation/iconName.ts";
 import { capsuleShape } from "../../foundation/radius.ts";
 import { Icon } from "../icon/Icon.tsx";
+import { Press } from "../press/Press.tsx";
 import { OnFillSpinner } from "../spinner/Spinner.tsx";
 
 export type CardButtonSize = "md" | "sm";
@@ -72,7 +73,7 @@ export function CardButton({
       : colors.fgMuted;
 
   return (
-    <Pressable
+    <Press
       testID={testID}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
@@ -93,6 +94,6 @@ export function CardButton({
       >
         {label}
       </Text>
-    </Pressable>
+    </Press>
   );
 }

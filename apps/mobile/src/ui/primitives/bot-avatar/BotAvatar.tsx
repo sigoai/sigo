@@ -34,7 +34,7 @@ export interface BotAvatarProps {
   readonly size?: BotAvatarSize | undefined;
   /** Desaturated state for offline or paused Bots (`IOSBotsList` `localOffline` / `quotaExhausted`). */
   readonly muted?: boolean | undefined;
-  /** Its dots close and open. Only where the mark stands for the Bot itself: its row in a list and the bar of its page. */
+  /** Its dots close and open. Only where the mark says what the Bot does now: its row in a list, and the last line of its chat. */
   readonly working?: boolean | undefined;
   /** Its place in a list, so that the beat goes down the rows. */
   readonly row?: number | undefined;

@@ -17,10 +17,14 @@ import { BotDecisionCard, type BotDecisionCardProps } from "./BotDecisionCard.ts
 vi.mock("react-native", () => ({
   Pressable: "Pressable",
   ScrollView: "ScrollView",
+  StyleSheet: { absoluteFill: {}, create: (styles: object) => styles },
   Text: "Text",
   TextInput: "TextInput",
   View: "View",
 }));
+vi.mock("react-native-reanimated", async () =>
+  (await import("../../../test/reanimated.ts")).createReanimatedMock(),
+);
 vi.mock("react-native-svg", () => ({ default: "Svg", Circle: "Circle", Path: "Path" }));
 vi.mock("../../primitives/bot-avatar/BotAvatar.tsx", () => ({ BotAvatar: "BotAvatar" }));
 vi.mock("../../primitives/icon/Icon.tsx", () => ({ Icon: "Icon" }));
@@ -229,6 +233,32 @@ describe("a guardrail", () => {
 });
 
 describe("a settled card", () => {
+  it("is what was said for a question: the question and the answer", async () => {
+    const question = {
+      kind: "question",
+      status: "answered",
+      payload: {
+        title: "Also fix Chrome?",
+        prompt: "It has the same bug.",
+        answerableOn: "trusted_device",
+        options: [{ key: "1", label: "Fix together" }],
+      },
+      answer: {
+        kind: "option",
+        optionKey: "1",
+        label: "Fix together",
+        source: { kind: "trusted_device" },
+      },
+    };
+    const here = await show(guardrail({ ...question, answeredBy: "iPhone" }));
+    expect(here.text()).toBe("Also fix Chrome?Fix together");
+    await press(here.root, "Also fix Chrome?");
+    expect(here.text()).toContain("It has the same bug.");
+
+    const elsewhere = await show(guardrail({ ...question, answeredBy: "MacBook Pro" }));
+    expect(elsewhere.text()).toContain("Answered on MacBook Pro");
+  });
+
   it.each([
     [
       { status: "answered", answeredBy: "MacBook Pro", answer: { decision: "approve" } },

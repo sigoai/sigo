@@ -149,6 +149,17 @@ const history: BotConversationItem = {
   createdAt: 1100,
 };
 
+const mine: BotConversationItem = {
+  kind: "user_message",
+  id: "ask",
+  seq: 9,
+  botId: "iris",
+  conversationId: "iris",
+  turnId: "t1",
+  text: "Look at the payout",
+  createdAt: 2000,
+  source: { kind: "trusted_device" },
+};
 const answering = { conversationId: "iris", turnId: "t1", startedAt: 2000, parts: [] };
 
 /** The live store says that the Bot writes an answer. */
@@ -223,8 +234,8 @@ describe("BotChatScreen (IOSBotChat), the conversation", () => {
       earlier.id,
     ]);
     expect(timeline().props.maintainVisibleContentPosition).toEqual({
-      minIndexForVisible: 0,
-      autoscrollToTopThreshold: 10,
+      minIndexForVisible: 1,
+      autoscrollToTopThreshold: 100_000,
     });
     expect(timeline().props.removeClippedSubviews).toBe(false);
     expect(timeline().props.windowSize).toBe(9);
@@ -286,37 +297,48 @@ describe("BotChatScreen (IOSBotChat), the conversation", () => {
     act(() => root.unmount());
   });
 
-  it("says Seen from when the Bot begins until its first word", () => {
-    const asked: BotConversationItem = {
-      kind: "user_message",
-      id: "ask",
-      seq: 9,
-      botId: "iris",
-      conversationId: "iris",
-      turnId: "t1",
-      text: "Look at the payout",
-      createdAt: 2000,
-      source: { kind: "trusted_device" },
-    };
-    const { root } = open({ state: { items: [history, asked], activeTurn: null } });
-    expect(shows(root, "bot-message-seen")).toBe(false);
-
-    const turn = { botId: "iris", conversationId: "iris", turnId: "t1", startedAt: 2000 } as const;
-    const part = (id: string, status: "thinking") => ({ kind: "status", id, status }) as const;
-    act(() =>
-      live.apply({ kind: "part_started", revision: 1, ...turn, part: part("s", "thinking") }),
+  it("says under the newest message what the Bot does, until its reply is being written", () => {
+    startLiveTurn();
+    const { root } = open({ state: { items: [history, mine], activeTurn: answering } });
+    expect(byTestID(root, "bot-activity-toggle-t1").props.accessibilityLabel).toBe(
+      "Thinking\u2026",
     );
-    expect(textOf(byTestID(root, "bot-message-seen"))).toBe("Seen");
-
     act(() =>
       live.apply({
         kind: "part_started",
         revision: 2,
-        ...turn,
-        part: { kind: "text", id: "reply", text: "On it" },
+        botId: "iris",
+        conversationId: "iris",
+        turnId: "t1",
+        startedAt: 2000,
+        part: { kind: "status", id: "status", status: "writing" },
       }),
     );
-    expect(shows(root, "bot-message-seen")).toBe(false);
+    expect(shows(root, "bot-activity-toggle-t1")).toBe(false);
+    expect(shows(root, "bot-chat-streaming")).toBe(true);
+    act(() => root.unmount());
+  });
+
+  it("shows a message from the moment it leaves, once, and takes it back when it was not sent", async () => {
+    const sent = Promise.withResolvers<undefined>();
+    const sendMessage = vi.fn(() => sent.promise);
+    const { root, show } = open({ state: { items: [history] }, sendMessage });
+    const said = () =>
+      root.container
+        .queryAll((node) => String(node.props.testID).startsWith("bot-msg-user-"))
+        .map(textOf);
+    type(root, "Look at the payout");
+    await press(root, "Send");
+    expect(said()).toEqual(["Look at the payout"]);
+    expect(field(root).value).toBe("");
+
+    // The computer has it before it said so.
+    show({ state: { items: [history, mine] }, sendMessage });
+    expect(said()).toEqual(["Look at the payout"]);
+    show({ state: { items: [history] }, sendMessage });
+    await act(async () => sent.reject(new Error("offline")));
+    expect(said()).toEqual([]);
+    expect(field(root).value).toBe("Look at the payout");
     act(() => root.unmount());
   });
 

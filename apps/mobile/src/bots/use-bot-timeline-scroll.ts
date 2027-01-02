@@ -1,31 +1,26 @@
 import { useRef, useState, type RefObject } from "react";
-import type {
-  FlatList,
-  LayoutChangeEvent,
-  NativeScrollEvent,
-  NativeSyntheticEvent,
-} from "react-native";
+import type { FlatList, NativeScrollEvent, NativeSyntheticEvent } from "react-native";
+import { useReducedMotion } from "react-native-reanimated";
 
-/** Native MVCP config for inverted chat lists: stays at y = 0 when a new message arrives at index 0. */
-export const TIMELINE_MVCP = {
-  minIndexForVisible: 0,
-  autoscrollToTopThreshold: 10,
-};
+/**
+ * At the newest row. The row before it is held where it is when something is added or the newest grows by a line, and then
+ * the system scrolls to the end, so what is above slides up (decision 0279). The next one may come while it still slides,
+ * so the distance from the end does not matter.
+ */
+const SLIDING_MVCP = { minIndexForVisible: 1, autoscrollToTopThreshold: 100_000 };
 /**
  * While the reader is scrolled up. The row at index 0 grows at its visual bottom as a reply streams, which does not move
  * its origin, so the row before it is the one to hold in place.
  */
 const READING_MVCP = { minIndexForVisible: 1 };
 const BOTTOM_TOLERANCE = 2;
-/** Visual bottom padding of the inverted list (`paddingTop` in flipped coordinates). */
-const END_PADDING = 24;
 
 export function useBotTimelineScroll<Item>(list: RefObject<FlatList<Item> | null>) {
+  const still = useReducedMotion();
   const following = useRef(true);
   const [atLatest, setAtLatest] = useState(true);
   const [topScrolled, setTopScrolled] = useState(false);
   const dragOffset = useRef<number | null>(null);
-  const viewportHeight = useRef(0);
 
   function follow(next: boolean) {
     if (next === following.current) return;
@@ -63,33 +58,21 @@ export function useBotTimelineScroll<Item>(list: RefObject<FlatList<Item> | null
     else if (contentOffset.y < previous && contentOffset.y <= BOTTOM_TOLERANCE) follow(true);
   }
 
-  function onLayout(event: LayoutChangeEvent) {
-    viewportHeight.current = event.nativeEvent.layout.height;
-  }
-
   function jumpToLatest() {
     dragOffset.current = null;
     follow(true);
     list.current?.scrollToOffset({ offset: 0, animated: false });
   }
 
-  /** To something in the visual bottom footer (`ListHeaderComponent`), whose top is `fromEnd` above the footer's end. */
-  function scrollToFooter(fromEnd: number, barInset: number) {
-    follow(false);
-    const offset = END_PADDING + fromEnd + barInset + 16 - viewportHeight.current;
-    list.current?.scrollToOffset({ offset: Math.max(0, offset), animated: true });
-  }
-
   return {
     atLatest,
     topScrolled,
-    maintainVisibleContentPosition: atLatest ? TIMELINE_MVCP : READING_MVCP,
+    // With reduced motion the end stays the end, and what is above is at its new place at once.
+    maintainVisibleContentPosition: !atLatest ? READING_MVCP : still ? undefined : SLIDING_MVCP,
     onScroll,
     onUserScrollBegin,
     onUserMomentumBegin,
     onUserScrollEnd,
-    onLayout,
     jumpToLatest,
-    scrollToFooter,
   };
 }
