@@ -126,7 +126,16 @@ test.describe("native Desktop Find in view @desktop-native", () => {
     const path = test.info().outputPath("search-everywhere.png");
     await client.windowScreenshot({ path });
     await test.info().attach("search-everywhere", { path, contentType: "image/png" });
+    // The first Escape of the palette clears it, the second one closes it.
     await press(KEY.escape, "textInput");
+    await press(KEY.escape, "textInput");
+    await expect
+      .poll(async () =>
+        z
+          .object({ palette: z.object({ open: z.boolean() }) })
+          .parse(await client.call("shortcuts.snapshot")),
+      )
+      .toEqual({ palette: { open: false } });
     await expect.poll(field).toMatchObject({ text: "zq" });
 
     // The menu opens it too.
