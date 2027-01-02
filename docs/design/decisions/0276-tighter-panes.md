@@ -27,7 +27,7 @@ Two panes one above the other get 44px back, between two and three rows of text.
 
 ## Alternatives
 
-- **A 1px line between panes.** Focus is the background alone ([0138](./0138-sharper-light-pane-focus.md)), and two surfaces that touch are harder to tell apart.
+- **A 1px line between panes.** Focus is the background alone ([0138](./0138-pane-focus-by-background-only.md)), and two surfaces that touch are harder to tell apart.
 - **Only a smaller gap.** It gives back 4px; most of the room was inside the cards.
 
 ## Corresponding check rules
