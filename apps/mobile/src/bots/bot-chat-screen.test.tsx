@@ -221,10 +221,7 @@ describe("BotChatScreen (IOSBotChat), the conversation", () => {
       history.id,
       earlier.id,
     ]);
-    expect(timeline().props.maintainVisibleContentPosition).toEqual({
-      minIndexForVisible: 0,
-      autoscrollToTopThreshold: 10,
-    });
+    expect(timeline().props.maintainVisibleContentPosition).toBeUndefined();
     expect(timeline().props.removeClippedSubviews).toBe(false);
     expect(timeline().props.windowSize).toBe(9);
     expect(timeline().props.initialNumToRender).toBe(12);
