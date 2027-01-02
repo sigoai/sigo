@@ -519,6 +519,10 @@ async fn an_older_memory_is_taken_in_once_and_loses_nothing() {
          ALTER TABLE bot_cli_cursors DROP COLUMN memory_told_through;
          ALTER TABLE bot_turns DROP COLUMN shown_text;
          DROP TABLE bot_turn_waits;
+         DROP TABLE bot_deleted_sides;
+         DROP INDEX bot_turn_messages_of_turn_idx;
+         DROP INDEX bot_turn_messages_item_idx;
+         DROP INDEX bot_turn_messages_editing_idx;
          ALTER TABLE bot_turn_messages DROP COLUMN item_id;
          ALTER TABLE bot_turn_messages DROP COLUMN wanted_at;
          ALTER TABLE bot_turn_messages DROP COLUMN editing_until;

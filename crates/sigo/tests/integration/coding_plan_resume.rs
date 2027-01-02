@@ -352,13 +352,14 @@ async fn sigkill_resumes_coding_plan_sessions_across_claude_codex_and_antigravit
         r#"#!/bin/sh
 if [ "$1" = "--version" ]; then echo "claude 1.2.3"; exit 0; fi
 if [ "$1" = "auth" ]; then exit 0; fi
+# A process that is started ahead of a turn is no turn until a message comes.
+IFS= read -r line || exit 0
 trace_dir="{trace}"
 n_file="$trace_dir/claude.count"
 n=$(cat "$n_file" 2>/dev/null || echo 0)
 n=$((n + 1))
 echo "$n" > "$n_file"
 printf '%s\n%s' "$PWD" "$(ls -A)" > "$trace_dir/claude_$n.cwd"
-IFS= read -r line
 printf '%s\n' "$line" > "$trace_dir/claude_$n.stdin"
 input=$({read_prompt} < "$trace_dir/claude_$n.stdin")
 printf 'ARGS:%s\nPROMPT:\n%s\n' "$*" "$input" > "$trace_dir/claude_$n.log"
@@ -731,12 +732,13 @@ case "$*" in *--no-session-persistence*)
   echo '{{"type":"result","result":"{{\"summary\":\"They talked about latency.\",\"constraints\":[]}}"}}'
   exit 0 ;;
 esac
+# A process that is started ahead of a turn is no turn until a message comes.
+input=$({read_prompt}) || exit 0
 trace_dir="{trace}"
 n_file="$trace_dir/inv.count"
 n=$(cat "$n_file" 2>/dev/null || echo 0)
 n=$((n + 1))
 echo "$n" > "$n_file"
-input=$({read_prompt})
 printf 'ARGS:%s\nPROMPT:\n%s\n' "$*" "$input" > "$trace_dir/inv_$n.log"
 
 # Simulate provider session-not-found error once when resuming sess_4!
