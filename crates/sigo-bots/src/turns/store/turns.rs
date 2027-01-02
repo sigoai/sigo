@@ -574,6 +574,11 @@ impl TurnStore {
                     tx.execute("INSERT INTO bot_conversations(id,bot_id,kind,scope,routine_context,webhook_verified) VALUES (?1,?2,'owner','routine',?3,?4)",
                        params![conversation.as_str(), input.bot_id.as_str(),context.text,context.webhook_verified])?;
                 }
+                if opens_side && super::side::was_deleted(
+                    &tx, &input.bot_id, &conversation, &input.operation_id,
+                )? {
+                    return Ok(super::UserTurnAdmission::DeletedConversation);
+                }
                 if opens_side && super::side::open_tx(
                     &tx, &input.bot_id, &conversation, &input.operation_id,
                     (!input.tainted).then_some(input.display_text.as_str()), input.now_ms,

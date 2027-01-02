@@ -340,6 +340,8 @@ pub enum UserTurnAdmission {
     Unavailable,
     /// The ID that a first message named belongs to another Bot or to another kind of conversation.
     WrongConversation,
+    /// The owner deleted the conversation that this message opened or names.
+    DeletedConversation,
     /// It names an Attachment that is not a staged one of its conversation.
     UnknownAttachment,
 }

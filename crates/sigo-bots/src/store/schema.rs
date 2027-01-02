@@ -601,6 +601,11 @@ pub(crate) const BOTS_MIGRATIONS: &[Migration] = &[
               ALTER TABLE bot_cli_cursors ADD COLUMN memory_known TEXT NOT NULL DEFAULT '';
               ALTER TABLE bot_cli_cursors ADD COLUMN memory_told_through TEXT;",
     },
+    Migration {
+        version: 51,
+        name: "deleted_sides",
+        sql: include_str!("deleted_sides.sql"),
+    },
 ];
 
 /// The migration that writes into the `tasks` namespace.

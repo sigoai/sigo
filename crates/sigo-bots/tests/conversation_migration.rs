@@ -8,6 +8,51 @@ use sigo_bots::{BotStore, ConversationKind, TurnStore, rehearse_bots, schema_pla
 use sigo_store::{SchemaPlan, StoreConfig, open_writer, rehearse_and_apply};
 use uuid::Uuid;
 
+/// Migration 51 adds a table and indexes beside the rows that are there.
+#[test]
+fn messages_keep_their_rows_when_they_get_their_indexes() {
+    let sample = Sample::new();
+    let plan = schema_plan();
+    let before = plan.migrations.iter().position(|m| m.version == 51);
+    let mut db = open_writer(&sample.path, &StoreConfig::default()).unwrap();
+    let old = SchemaPlan {
+        namespace: "bots",
+        migrations: &plan.migrations[..before.unwrap()],
+    };
+    rehearse_and_apply(&sample.path, &mut db, &old).unwrap();
+    db.execute_batch(
+        "INSERT INTO bot_conversations (id,bot_id,kind,scope,title,title_source,opened_by_operation)
+         VALUES ('side','aa','owner','side','Plan','first_words','op-side');
+         INSERT INTO bot_turn_messages (id, bot_id, turn_id, seq, role, content, tainted, created_at,
+             conversation_id, item_id, wanted_at, editing_until)
+         VALUES ('held','aa','t2',4,'user','Wait',0,5,'aa','i2',5,9),
+                ('said','aa','t2',5,'user','Go on',0,6,'aa',NULL,NULL,NULL);",
+    )
+    .unwrap();
+    let tables = [
+        "SELECT * FROM bot_turn_messages ORDER BY id",
+        "SELECT * FROM bot_conversations ORDER BY id",
+        "SELECT * FROM bot_turns ORDER BY id",
+    ];
+    let was = tables.map(|sql| rows(&db, sql));
+    rehearse_and_apply(&sample.path, &mut db, &plan).unwrap();
+    assert_eq!(tables.map(|sql| rows(&db, sql)), was);
+    for check in [
+        "PRAGMA foreign_key_check",
+        "SELECT * FROM bot_deleted_sides",
+    ] {
+        assert_eq!(rows(&db, check), Vec::<Vec<Value>>::new(), "{check}");
+    }
+    db.execute(
+        "INSERT INTO bot_deleted_sides VALUES ('aa', 'side', 'op-side')",
+        [],
+    )
+    .unwrap();
+    db.execute("DELETE FROM bot_bots WHERE id = 'aa'", [])
+        .unwrap();
+    assert!(rows(&db, "SELECT * FROM bot_deleted_sides").is_empty());
+}
+
 struct Sample {
     path: PathBuf,
     db: Connection,

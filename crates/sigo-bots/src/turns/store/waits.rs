@@ -267,7 +267,7 @@ fn find_waiting(
                  WHERE later.turn_id = m.turn_id AND later.seq > m.seq AND later.role <> 'user'),
                  m.is_read
              FROM bot_turn_messages m JOIN bot_turns t ON t.id = m.turn_id
-             WHERE m.item_id = ?1 AND t.conversation_id = ?2 AND t.bot_id = ?3
+             WHERE m.conversation_id = ?2 AND m.item_id = ?1 AND t.bot_id = ?3
                AND t.status = 'queued' AND t.kind = 'user' AND t.joined IS NOT 'sent'",
             [item.as_str(), conversation.as_str(), bot.as_str()],
             |row| {
@@ -1143,7 +1143,7 @@ impl TurnStore {
         self.sqlite
             .read_async(|conn| {
                 Ok(conn.query_row(
-                    "SELECT (SELECT MIN(editing_until) FROM bot_turn_messages),
+                    "SELECT (SELECT MIN(editing_until) FROM bot_turn_messages WHERE editing_until IS NOT NULL),
                          EXISTS (SELECT 1 FROM bot_turn_waits WHERE state = 'blocked'
                              AND json_extract(reason, '$.kind') IN ('sign_in', 'not_installed'))",
                     [],

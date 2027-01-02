@@ -209,6 +209,7 @@ impl store::UserTurnAdmission {
             Self::Paused(name) => Err(TurnCommandError::BotPaused(name)),
             Self::Unavailable => Err(TurnCommandError::BotNotFound),
             Self::WrongConversation => Err(TurnCommandError::WrongConversation),
+            Self::DeletedConversation => Err(TurnCommandError::ConversationNotFound),
             Self::UnknownAttachment => Err(AttachmentError::NotFound.into()),
         }
     }

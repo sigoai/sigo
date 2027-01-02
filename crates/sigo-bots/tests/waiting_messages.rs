@@ -1337,6 +1337,42 @@ impl Talk {
     }
 }
 
+/// The answer to the first message was lost and another device deleted the conversation meanwhile. The
+/// message that is sent again makes no second one.
+#[tokio::test]
+async fn a_deleted_conversation_is_not_opened_again() {
+    let talk = Talk::new().await;
+    let opens = |operation: &str| SendBotMessageRequest {
+        conversation_id: SIDE.to_owned(),
+        bot_id: talk.bot.clone(),
+        text: "Hello".to_owned(),
+        operation_id: operation.to_owned(),
+        opens_conversation: true,
+        ..Default::default()
+    };
+    talk.state.turns.send_message(opens("op")).await.unwrap();
+    talk.prompted(1).await;
+    eventually("the answer", async || {
+        (!talk.beside().await.0.is_empty()).then_some(())
+    })
+    .await;
+    let request = sigo_protocol::bots::v1::DeleteBotConversationRequest {
+        bot_id: talk.bot.clone(),
+        conversation_id: SIDE.to_owned(),
+    };
+    let deleted = talk.state.turns.delete_conversation(&request).await;
+    assert!(deleted.unwrap().deleted);
+    for operation in ["op", "another op"] {
+        let refused = talk.state.turns.send_message(opens(operation)).await;
+        assert_eq!(
+            refused.unwrap_err().domain_code,
+            "bot_conversation_not_found"
+        );
+    }
+    a_moment().await;
+    assert_eq!(talk.prompts().len(), 1);
+}
+
 /// One process of Codex has every conversation. What only one of them meets holds no other one back,
 /// whatever its words are.
 #[tokio::test]
