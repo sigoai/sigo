@@ -89,17 +89,10 @@ const RESULTS_ROWS: readonly PaletteResultRowVm[] = [
 
 function buildSpacesRows(switching: boolean): readonly PaletteResultRowVm[] {
   return [
-    row(
-      "space:sp-edgex",
-      "space",
-      SPACE,
-      plain("edgex-web"),
-      "Mac mini · feat/security-hardening",
-      {
-        statusDot: "attention",
-        targetId: "sp-edgex",
-      },
-    ),
+    row("space:sp-shop", "space", SPACE, plain("shop-web"), "Mac mini · feat/security-hardening", {
+      statusDot: "attention",
+      targetId: "sp-shop",
+    }),
     row("space:sp-berth", "space", SPACE, plain("berth"), "MacBook Pro · main", {
       kbd: switching ? "⌘P" : null,
       targetId: "sp-berth",
@@ -147,10 +140,10 @@ export function buildDeskPaletteFixtureScene(view: DeskPaletteViewId): DeskPalet
                   statusDot: "active",
                 }),
                 row(
-                  "space:sp-edgex",
+                  "space:sp-shop",
                   "space",
                   SPACE,
-                  plain("edgex-web"),
+                  plain("shop-web"),
                   "Mac mini · feat/security-hardening",
                   { kindLabel: "Space" },
                 ),
@@ -234,7 +227,7 @@ export function buildDeskPaletteFixtureScene(view: DeskPaletteViewId): DeskPalet
       return {
         view,
         query: "",
-        activeId: "space:sp-edgex",
+        activeId: "space:sp-shop",
         actionsOpen: false,
         quickSwitchPhase: "held",
         actions: SPACE_ACTIONS,
@@ -242,7 +235,7 @@ export function buildDeskPaletteFixtureScene(view: DeskPaletteViewId): DeskPalet
           placeholder: "Search Spaces",
           listLabel: "Spaces",
           chips: [{ key: "spaces", label: "Spaces", aria: "Remove Spaces scope" }],
-          defaultSelectedId: "space:sp-edgex",
+          defaultSelectedId: "space:sp-shop",
           hints: [...open("Open Space")],
           groups: [{ id: "spaces", label: "Spaces", rows: [...buildSpacesRows(false)] }],
         },

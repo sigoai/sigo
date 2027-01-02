@@ -103,7 +103,7 @@ class Component extends DCLogic {
     const query = { results: 's', offline: 'me', noMatch: 'fix login redirect' }[state] ?? '';
     const rows = {
       // What was opened on a computer counts too
-      recent: [['Audit terminal shortcuts', 'sigo', 'claude'], ['edgex-web', 'MacBook Pro', 'space'], ['Iris', 'Bot', 'iris', 'needs'], ['Review MR 769', 'edgex-web', 'codex', 'runs']],
+      recent: [['Audit terminal shortcuts', 'sigo', 'claude'], ['shop-web', 'MacBook Pro', 'space'], ['Iris', 'Bot', 'iris', 'needs'], ['Review MR 769', 'shop-web', 'codex', 'runs']],
       // A name that starts with the letter comes before one that has it later, and what needs you comes before the rest
       results: [['SIGO-13 wrap-up', 'sigo', 'claude', 'needs'], ['sigo', 'MacBook Pro', 'space'], ['Sentry on-call', 'Bot', 'sentry', 'runs'], ['service-api', 'vps-tokyo', 'space'], ['Computer slowdown check', 'sigo', 'agy', 'needs'], ['Audit terminal shortcuts', 'sigo', 'claude'], ['Text size', 'Settings', 'setting']],
       offline: [['media', 'Mac mini', 'space'], ['Metrics API', 'service-api', 'agy', 'off']]

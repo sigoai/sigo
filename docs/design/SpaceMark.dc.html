@@ -25,11 +25,11 @@ body{margin:0}
 <!-- The mark of a Space: 3 by 3 dots of one color that grow towards one corner, as in the sidebar of the desktop (DeskShell, decision 0042). Color and corner are the Space's own on every device. A square is a Space, and two dots wide is an agent (StateMark) -->
 <svg class="{{themeClass}}" width="{{size}}" height="{{size}}" viewBox="0 0 24 24" aria-hidden="true" style="display: block; flex: none"><path d="{{dots}}" style="fill: {{color}}"></path></svg>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"ios"},"space":{"editor":"enum","options":["sigo","edgex-web","acme-app","explainers","media","service-api","relay"],"default":"sigo"},"quiet":{"editor":"boolean","default":false},"size":{"editor":null},"$preview":{"width":48,"height":48}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"ios"},"space":{"editor":"enum","options":["sigo","shop-web","acme-app","explainers","media","service-api","relay"],"default":"sigo"},"quiet":{"editor":"boolean","default":false},"size":{"editor":null},"$preview":{"width":48,"height":48}}'>
 class Component extends DCLogic {
   renderVals() {
     // The same color and corner as on DeskShell, which gives them out in the order of the sidebar. quiet = its computer is offline
-    const space = this.props.space ?? 'sigo', known = ['sigo', 'edgex-web', 'acme-app', 'explainers', 'media', 'service-api', 'relay'].indexOf(space), at = known < 0 ? space.length : known;
+    const space = this.props.space ?? 'sigo', known = ['sigo', 'shop-web', 'acme-app', 'explainers', 'media', 'service-api', 'relay'].indexOf(space), at = known < 0 ? space.length : known;
     const quiet = this.props.quiet === true || this.props.quiet === 'true';
     const circle = (x, y, r) => 'M' + (x - r).toFixed(2) + ' ' + y.toFixed(2) + 'a' + r.toFixed(2) + ' ' + r.toFixed(2) + ' 0 1 0 ' + (2 * r).toFixed(2) + ' 0a' + r.toFixed(2) + ' ' + r.toFixed(2) + ' 0 1 0 ' + (-2 * r).toFixed(2) + ' 0Z';
     const dots = [0, 1, 2].flatMap((i) => [0, 1, 2].map((j) => {

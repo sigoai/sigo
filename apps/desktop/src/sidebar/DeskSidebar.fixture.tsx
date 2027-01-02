@@ -103,11 +103,11 @@ function makeSpaces(): SidebarSpacesSliceVm {
             branch: "feat/sigo-13",
             worktree: { ...first.worktree, isDefaultBranch: false },
           }),
-          space("edgex-web", ["review"], { behind: 4 }),
+          space("shop-web", ["review"], { behind: 4 }),
           space("fix/safari-pay", ["pay"], {
             branch: "fix/safari-pay",
             worktree: { ...first.worktree, isDefaultBranch: false, nested: true },
-            parentSpaceId: "edgex-web",
+            parentSpaceId: "shop-web",
           }),
           space("acme-app", ["runner"], {
             branch: "develop",

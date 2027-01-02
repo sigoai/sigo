@@ -138,7 +138,7 @@ class Component extends DCLogic {
     const head = (name, icon, note) => ({ head: name, icon: icons[icon], note: note ?? '', cls: 'item head' });
     const space = (name, o = {}) => ({ name, role: 'menuitemradio', checked: String(!!o.on), isChecked: !!o.on, off: String(!!o.off), cls: 'item' + (o.on ? ' on' : '') + (o.off ? ' off' : ''), style: 'padding-left: 30px' });
     const menu = state !== 'where' ? null : [
-      head('MacBook Pro', 'laptop'), space('sigo', { on: true }), space('edgex-web'), space('acme-app'),
+      head('MacBook Pro', 'laptop'), space('sigo', { on: true }), space('shop-web'), space('acme-app'),
       head('Mac mini', 'mini'), space('explainers'), space('media'),
       head('vps-tokyo', 'server', 'Offline'), space('service-api', { off: true }), space('relay', { off: true }),
       { sep: true }, { name: 'New worktree of sigo\u2026', icon: icons.plus, role: 'menuitem', checked: null, off: 'false', cls: 'item', style: '' }

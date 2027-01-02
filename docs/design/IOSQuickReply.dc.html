@@ -58,7 +58,7 @@ class Component extends DCLogic {
         end: [f('44 of 46 shortcuts match. Split left and reopen closed tab do not: the app does one thing, the keymap says another.'), gap, f('? Two shortcuts differ from the keymap. Which one is right?')] },
       terminalOnly: { who: 'agy', name: 'Computer slowdown check', place: 'sigo', time: '4m',
         end: [f('The next command measures power per process. macOS asks for your password before it runs.'), gap, d('● sudo powermetrics -n 1'), f('  Password: ▮')] },
-      running: { who: 'codex', name: 'Review MR 769', place: 'edgex-web', runs: true,
+      running: { who: 'codex', name: 'Review MR 769', place: 'shop-web', runs: true,
         end: [d('> Review MR 769 and write what must change.'), gap, f('The new order list asks the server once per row. I look for the place that should ask once for all.'), gap, d('● Read src/routes/orders.ts'), d('● Read src/api/orders.ts')] }
     };
     const view = { options: null, time: '', runs: false, ...views[state] };

@@ -18,7 +18,7 @@ The mark of a Space: 3 by 3 dots of one color that grow towards one corner. Boar
 ## States
 
 - `platform`: desk / ios / android
-- `space`: sigo / edgex-web / acme-app / explainers / media / service-api / relay
+- `space`: sigo / shop-web / acme-app / explainers / media / service-api / relay
 - `quiet`: true / false
 
 `quiet` is gray, for a Space whose computer cannot be reached.
