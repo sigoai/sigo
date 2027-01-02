@@ -1,10 +1,12 @@
 import { normalizeQuery } from "@sigo/commands";
 import { z } from "zod";
 
+import { TASK_LABEL_COLORS } from "./contract/task-labels.ts";
+
 // Account-wide Task search for the Command palette (ADR-0065, SIGO-742): the Workspace service searches the Tasks of
 // every Workspace the Account is an active member of, including Workspaces this device has not opened. It matches the
-// Task identifier and title only (the same fields as local Palette items) and returns navigation metadata only:
-// never descriptions, comments, Palette memory, or Favorites.
+// Task identifier, title and label names (the same words as local Palette items) and returns navigation metadata
+// and the labels that a Task was found by: never descriptions, comments, Palette memory, or Favorites.
 
 /** In-Workspace query run by each Workspace's `WorkspaceStore`. */
 export const SEARCH_TASKS_QUERY = "tasks.search";
@@ -90,6 +92,13 @@ const matchTierSchema: z.ZodEnum<{
   fuzzy: "fuzzy";
 }> = z.enum(["exact", "prefix", "word-initial", "fuzzy"]);
 
+const taskSearchLabelsSchema: z.ZodArray<
+  z.ZodObject<{
+    name: z.ZodString;
+    color: z.ZodEnum<{ [Color in (typeof TASK_LABEL_COLORS)[number]]: Color }>;
+  }>
+> = z.array(z.object({ name: z.string().min(1), color: z.enum(TASK_LABEL_COLORS) }));
+
 const taskSearchParentSchema: z.ZodObject<{ title: z.ZodString; identifier: z.ZodString }> =
   z.object({
     title: z.string(),
@@ -103,6 +112,7 @@ export const workspaceTaskHitSchema: z.ZodObject<{
   identifier: z.ZodString;
   title: z.ZodString;
   parent: z.ZodOptional<typeof taskSearchParentSchema>;
+  labels: z.ZodOptional<typeof taskSearchLabelsSchema>;
   tier: typeof matchTierSchema;
   score: z.ZodNumber;
 }> = z.object({
@@ -111,6 +121,7 @@ export const workspaceTaskHitSchema: z.ZodObject<{
   identifier: z.string().min(1),
   title: z.string(),
   parent: taskSearchParentSchema.optional(),
+  labels: taskSearchLabelsSchema.optional(),
   tier: matchTierSchema,
   score: z.number(),
 });
@@ -129,6 +140,7 @@ export const taskSearchHitSchema: z.ZodObject<{
   identifier: z.ZodString;
   title: z.ZodString;
   parent: z.ZodOptional<typeof taskSearchParentSchema>;
+  labels: z.ZodOptional<typeof taskSearchLabelsSchema>;
 }> = z.object({
   workspaceId: z.string().min(1),
   taskId: taskIdSchema,
@@ -136,6 +148,8 @@ export const taskSearchHitSchema: z.ZodObject<{
   identifier: z.string().min(1),
   title: z.string(),
   parent: taskSearchParentSchema.optional(),
+  /** The labels that the Task was found by, when its identifier and title are not enough. */
+  labels: taskSearchLabelsSchema.optional(),
 });
 export type TaskSearchHit = z.infer<typeof taskSearchHitSchema>;
 

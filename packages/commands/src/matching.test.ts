@@ -86,17 +86,37 @@ describe("matchText", () => {
     expect(matchText("修本", "修复部署脚本")).toBeNull();
   });
 
+  it("splits a CJK query into words that may stand in any order", () => {
+    expect(matchText("部署 sigo", "Sigo 前端部署")).toMatchObject({
+      tier: "fuzzy",
+      positions: [0, 1, 2, 3, 7, 8],
+    });
+    expect(matchText("部署\u3000ＳＩＧＯ", "sigo 部署")).toMatchObject({ tier: "word-initial" });
+    expect(matchText("部署 relay", "Sigo 前端部署")).toBeNull();
+    // Letters beside CJK text are a word of their own, not scattered letters.
+    expect(matchText("部署 sg", "Sigo 前端部署")).toBeNull();
+  });
+
+  it("marks a word once, where a word starts when it can", () => {
+    expect(matchText("端 web", "cobweb web 端")?.positions).toEqual([7, 8, 9, 11]);
+  });
+
+  it("marks CJK words in the text as it is shown", () => {
+    // The ellipsis becomes three dots and the accent joins its letter in the folded form.
+    expect(matchText("图片", "e\u0301\u2026 图片")?.positions).toEqual([4, 5]);
+  });
+
   it("treats an empty query as a prefix of every text", () => {
     expect(matchText("", "sigo-web")).toEqual({ tier: "prefix", score: 0, positions: [] });
   });
 });
 
 describe("compareMatchTiers", () => {
-  it("orders exact, prefix, word-initial, fuzzy", () => {
-    const tiers = (["fuzzy", "exact", "word-initial", "prefix"] as const).toSorted(
+  it("orders exact, prefix, word-initial, fuzzy, label", () => {
+    const tiers = (["label", "fuzzy", "exact", "word-initial", "prefix"] as const).toSorted(
       compareMatchTiers,
     );
-    expect(tiers).toEqual(["exact", "prefix", "word-initial", "fuzzy"]);
+    expect(tiers).toEqual(["exact", "prefix", "word-initial", "fuzzy", "label"]);
   });
 });
 
@@ -115,5 +135,46 @@ describe("matchItem", () => {
   it("prefers the title when a term matches in the same tier", () => {
     const item = { title: "web", searchTerms: ["web"] };
     expect(matchItem("web", item)?.field).toBe("title");
+  });
+});
+
+describe("matchItem by words", () => {
+  const item = {
+    title: "PAY-39 Telegram 机器人发送图片失败",
+    wordMatch: { labels: [{ name: "Checkout" }, { name: "Bug" }, { name: "Checkout v2" }] },
+  };
+
+  it("finds every word in any order, and never scattered letters", () => {
+    expect(matchItem("图片 telegram", item)).toMatchObject({ tier: "fuzzy", field: "title" });
+    expect(matchItem("telegram 视频", item)).toBeNull();
+    expect(matchItem("tgrm", item)).toBeNull();
+    expect(matchItem("pay-39", item)).toMatchObject({ tier: "prefix" });
+  });
+
+  it("names the labels only when the title is not enough, below every match of a title", () => {
+    expect(matchItem("telegram", item)?.labels).toBeUndefined();
+    expect(matchItem("39 check", item)).toMatchObject({
+      tier: "label",
+      field: "title",
+      positions: [4, 5],
+      labels: [{ index: 0, positions: [0, 1, 2, 3, 4] }],
+    });
+    expect(matchItem("bug v2", item)?.labels).toEqual([
+      { index: 1, positions: [0, 1, 2] },
+      { index: 2, positions: [9, 10] },
+    ]);
+    expect(matchItem("checkout relay", item)).toBeNull();
+  });
+
+  it("needs the same labels when only those it needed are left", () => {
+    const named = (...names: string[]) => ({
+      title: "Refund flow",
+      wordMatch: { labels: names.map((name) => ({ name })) },
+    });
+    const all = ["Bug", "Checklist", "Checkout"];
+    const first = matchItem("checkout check", named(...all))?.labels ?? [];
+    const names = first.map(({ index }) => all[index] ?? "");
+    expect(names).toEqual(["Checklist", "Checkout"]);
+    expect(matchItem("checkout check", named(...names))?.labels).toHaveLength(2);
   });
 });

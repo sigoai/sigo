@@ -293,16 +293,20 @@ mod bots_projection_tests {
         assert!(proj.sidebar_bots().explainer_entry_visible);
         assert!(proj.sidebar_bots().has_explainer_unread);
 
-        proj.set_web_palette_results(vec![PaletteWebResultItem {
-            kind: "explainer".into(),
-            id: "exp-1".parse().unwrap(),
-            title: "How auth works".into(),
-            subtitle: "Explainer".into(),
-            route: "/?explainers=exp-1".into(),
-            workspace_id: None,
-            workspace_name: String::new(),
-            unread: true,
-        }]);
+        proj.set_web_palette_results(
+            String::from("auth"),
+            vec![PaletteWebResultItem {
+                kind: "explainer".into(),
+                id: "exp-1".parse().unwrap(),
+                title: "How auth works".into(),
+                subtitle: "Explainer".into(),
+                route: "/?explainers=exp-1".into(),
+                workspace_id: None,
+                workspace_name: String::new(),
+                unread: true,
+                labels: Vec::new(),
+            }],
+        );
         assert_eq!(proj.palette_index().web_results.len(), 1);
 
         // Zero-notification deduplication on identical update.

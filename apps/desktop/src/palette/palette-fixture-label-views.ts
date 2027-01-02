@@ -1,5 +1,10 @@
 import type { DeskPaletteFixtureScene } from "./palette-fixture-data.ts";
-import type { PaletteActionRowVm, PaletteHintVm, PaletteResultRowVm } from "./palette-types.ts";
+import type {
+  PaletteActionRowVm,
+  PaletteHintVm,
+  PaletteResultRowVm,
+  PaletteTextVm,
+} from "./palette-types.ts";
 
 export function row(
   id: string,
@@ -15,7 +20,8 @@ export function row(
     kindLabel: opts?.kindLabel ?? "",
     lead,
     title,
-    fullTitle: `${title.pre}${title.hit}${title.post}`,
+    fullTitle: title.map(({ text }) => text).join(""),
+    labels: opts?.labels ?? [],
     metaMatch: opts?.metaMatch ?? null,
     meta,
     openCountLabel: opts?.openCountLabel ?? null,
@@ -51,7 +57,13 @@ export const openOrAct = (label: string): PaletteHintVm[] => [
   ...open(label),
   { label: "Actions", keys: ["⌘", "K"], action: "actions" },
 ];
-export const plain = (pre: string) => ({ pre, hit: "", post: "" });
+export const plain = (text: string): PaletteTextVm => [{ text, hit: false }];
+export const marked = (before: string, hit: string, after: string): PaletteTextVm => [
+  { text: before, hit: false },
+  { text: hit, hit: true },
+  { text: after, hit: false },
+];
+const checkout = [{ name: "Checkout", color: "label-blue", text: marked("", "Checkout", "") }];
 
 export function buildExtendedDeskPaletteFixtureScene(
   view:
@@ -92,7 +104,7 @@ export function buildExtendedDeskPaletteFixtureScene(
                   {
                     kindLabel: "Terminal",
                     statusDot: "active",
-                    metaMatch: { pre: "", hit: "Auth", post: " refactor" },
+                    metaMatch: marked("", "Auth", " refactor"),
                   },
                 ),
                 row(
@@ -104,14 +116,14 @@ export function buildExtendedDeskPaletteFixtureScene(
                   {
                     kindLabel: "Terminal",
                     statusDot: "attention",
-                    metaMatch: { pre: "Token ", hit: "auth", post: " spike" },
+                    metaMatch: marked("Token ", "auth", " spike"),
                   },
                 ),
                 row(
                   "task:SIGO-701",
                   "task",
                   icon("check-circle-2"),
-                  { pre: "SIGO-701 Device ", hit: "auth", post: " expiry" },
+                  marked("SIGO-701 Device ", "auth", " expiry"),
                   "Sigo · Todo",
                   { kindLabel: "Task" },
                 ),
@@ -144,7 +156,7 @@ export function buildExtendedDeskPaletteFixtureScene(
                   "command:rename-pane",
                   "command",
                   icon("command"),
-                  { pre: "Rename ", hit: "pane", post: "" },
+                  marked("Rename ", "pane", ""),
                   "SIGO-13 wrap-up",
                 ),
                 row(
@@ -161,7 +173,7 @@ export function buildExtendedDeskPaletteFixtureScene(
                   "command:zoom-pane",
                   "command",
                   icon("command"),
-                  { pre: "Zoom ", hit: "pane", post: "" },
+                  marked("Zoom ", "pane", ""),
                   "",
                   { kbd: "⇧⌘↵" },
                 ),
@@ -169,7 +181,7 @@ export function buildExtendedDeskPaletteFixtureScene(
                   "command:close-pane",
                   "command",
                   icon("command"),
-                  { pre: "Close ", hit: "pane", post: "" },
+                  marked("Close ", "pane", ""),
                   "",
                   { kbd: "⌘W" },
                 ),
@@ -177,7 +189,7 @@ export function buildExtendedDeskPaletteFixtureScene(
                   "command:focus-pane-left",
                   "command",
                   icon("command"),
-                  { pre: "Focus ", hit: "pane", post: " left" },
+                  marked("Focus ", "pane", " left"),
                   "Requires a pane to the left",
                   { disabled: true },
                 ),
@@ -210,25 +222,49 @@ export function buildExtendedDeskPaletteFixtureScene(
                   "label:checkout",
                   "label",
                   labelDot("label-blue"),
-                  { pre: "", hit: "Checkout", post: "" },
-                  "Payments · Area",
+                  marked("", "Checkout", ""),
+                  "Payments",
                   { kindLabel: "Label", openCountLabel: "3 open Tasks" },
                 ),
                 row(
                   "task:PAY-40",
                   "task",
                   icon("check-circle-2"),
-                  { pre: "PAY-40 Safari ", hit: "checkout", post: " fixes" },
-                  "Payments · In progress",
+                  marked("PAY-40 Safari ", "checkout", " fixes"),
+                  "Payments",
                   { kindLabel: "Task" },
                 ),
                 row(
                   "task:PAY-46",
                   "task",
                   icon("check-circle-2"),
-                  { pre: "PAY-46 Apple Pay on web ", hit: "checkout", post: "" },
-                  "Payments · Todo",
+                  marked("PAY-46 Apple Pay on web ", "checkout", ""),
+                  "Payments",
                   { kindLabel: "Task" },
+                ),
+                row(
+                  "task:PAY-37",
+                  "task",
+                  icon("check-circle-2"),
+                  marked("PAY-37 ", "Checkout", " button redesign"),
+                  "Payments",
+                  { kindLabel: "Task" },
+                ),
+                row(
+                  "task:PAY-39",
+                  "task",
+                  icon("check-circle-2"),
+                  plain("PAY-39 Refund flow for partial captures"),
+                  "Payments",
+                  { kindLabel: "Task", labels: checkout },
+                ),
+                row(
+                  "task:PAY-34",
+                  "task",
+                  icon("check-circle-2"),
+                  plain("PAY-34 Check the pay window with pop-ups blocked"),
+                  "Payments",
+                  { kindLabel: "Task", labels: checkout },
                 ),
               ],
             },
@@ -259,7 +295,7 @@ export function buildExtendedDeskPaletteFixtureScene(
                   "label:bug",
                   "label",
                   labelDot("label-red"),
-                  { pre: "", hit: "Bug", post: "" },
+                  marked("", "Bug", ""),
                   "Payments · Type",
                   { kindLabel: "Label", openCountLabel: "4 open Tasks" },
                 ),
@@ -267,7 +303,7 @@ export function buildExtendedDeskPaletteFixtureScene(
                   "label:bugs",
                   "label",
                   labelDot("label-yellow"),
-                  { pre: "", hit: "Bug", post: "s" },
+                  marked("", "Bug", "s"),
                   "Payments",
                   { kindLabel: "Label", openCountLabel: "0 open Tasks" },
                 ),
@@ -300,7 +336,7 @@ export function buildExtendedDeskPaletteFixtureScene(
                   "label:needs-repro",
                   "label",
                   labelDot("label-red"),
-                  { pre: "", hit: "Needs reproduction", post: " on a physical iPhone or iPad" },
+                  marked("", "Needs reproduction", " on a physical iPhone or iPad"),
                   "Payments",
                   { kindLabel: "Label", openCountLabel: "1 open Task" },
                 ),

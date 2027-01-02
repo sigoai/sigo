@@ -19,13 +19,10 @@ export const DESK_PALETTE_VIEWS = [
 
 export type DeskPaletteViewId = (typeof DESK_PALETTE_VIEWS)[number];
 
-export const paletteTextSpanSchema = z.object({
-  pre: z.string(),
-  hit: z.string(),
-  post: z.string(),
-});
+/** A text in pieces, each with whether the query was found there. */
+export const paletteTextSchema = z.array(z.object({ text: z.string(), hit: z.boolean() }));
 
-export type PaletteTextSpanVm = z.infer<typeof paletteTextSpanSchema>;
+export type PaletteTextVm = z.infer<typeof paletteTextSchema>;
 
 export const paletteRowLeadSchema = z.object({
   kind: z.enum(["space", "program", "bot", "icon", "page", "label-dot"]),
@@ -40,9 +37,11 @@ export const paletteResultRowSchema = z.object({
   itemKind: z.string(),
   kindLabel: z.string(),
   lead: paletteRowLeadSchema,
-  title: paletteTextSpanSchema,
+  title: paletteTextSchema,
   fullTitle: z.string(),
-  metaMatch: paletteTextSpanSchema.nullable(),
+  /** The labels that a Task was found by, when its title does not hold the whole query. */
+  labels: z.array(z.object({ name: z.string(), color: z.string(), text: paletteTextSchema })),
+  metaMatch: paletteTextSchema.nullable(),
   meta: z.string(),
   openCountLabel: z.string().nullable(),
   statusDot: z.string().nullable(),

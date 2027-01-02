@@ -202,6 +202,20 @@
       }
     },
     {
+      "name": "palette_search_response_task_label",
+      "wireHex": "0a1070616c657474652d7365617263682d329201620a08636865636b6f75741256080112077461736b2d33391a125041592d333920526566756e6420666c6f772a1d2f3f776f726b7370616365733d77732d31267461736b3d5041592d33394a160a08436865636b6f7574120a6c6162656c2d626c7565",
+      "wireBase64": "ChBwYWxldHRlLXNlYXJjaC0ykgFiCghjaGVja291dBJWCAESB3Rhc2stMzkaElBBWS0zOSBSZWZ1bmQgZmxvdyodLz93b3Jrc3BhY2VzPXdzLTEmdGFzaz1QQVktMzlKFgoIQ2hlY2tvdXQSCmxhYmVsLWJsdWU=",
+      "expected": {
+        "requestId": "palette-search-2",
+        "payloadCase": "paletteSearchResponse",
+        "query": "checkout",
+        "itemKind": "PALETTE_SEARCH_ITEM_KIND_TASK",
+        "itemId": "task-39",
+        "itemRoute": "/?workspaces=ws-1&task=PAY-39",
+        "itemLabels": "Checkout label-blue"
+      }
+    },
+    {
       "name": "carrier_open_stream",
       "wireHex": "62180801120b656e762d6c6f63616c2d312a070a1d2f7369676f",
       "wireBase64": "YhgIARILZW52LWxvY2FsLTEqBwodL3NpZ28=",

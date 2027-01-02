@@ -102,15 +102,41 @@ describe("searchDesktopPaletteItems", () => {
     });
 
     expect(items.map(({ kind, id, route }) => ({ kind, id, route }))).toEqual([
-      { kind: "project", id: "p-1", route: "/?workspaces=ws-1&project=payments-0123456789ab" },
+      { kind: "project", id: "p-2", route: "/?workspaces=ws-1&project=p-2" },
       {
         kind: "document",
         id: "d-1",
         route: "/?workspaces=ws-1&document=checkout-brief-ba9876543210",
       },
-      { kind: "project", id: "p-2", route: "/?workspaces=ws-1&project=p-2" },
+      { kind: "project", id: "p-1", route: "/?workspaces=ws-1&project=payments-0123456789ab" },
     ]);
-    expect(items[0]).toMatchObject({ title: "Payments", subtitle: "Acme · In progress" });
+    expect(items[2]).toMatchObject({ title: "Payments", subtitle: "Acme · In progress" });
+  });
+
+  test("finds Tasks by every word, and by a label after all others even within the limit", () => {
+    const labeled = (id: string, title: string): PaletteItem => ({
+      ...taskItem(id, title),
+      wordMatch: { labels: [{ name: "Telegram", color: "label-blue" }] },
+    });
+    const sources = {
+      taskItems: [
+        labeled("t-1", "SIGO-1 Refund flow"),
+        labeled("t-2", "SIGO-2 Telegram \u673a\u5668\u4eba\u53d1\u9001\u56fe\u7247\u5931\u8d25"),
+      ],
+      workspaceItems: [documentItem("d-1", "\u56fe\u7247 in Telegram")],
+      explainers: [],
+      workspaceName: "Acme",
+    };
+    const both = searchDesktopPaletteItems("telegram \u56fe\u7247", 8, sources);
+    expect(both.map(({ id }) => id)).toEqual(["t-2", "d-1"]);
+
+    const found = searchDesktopPaletteItems("telegram", 8, sources);
+    expect(found.map(({ id, labels }) => [id, labels])).toEqual([
+      ["t-2", undefined],
+      ["d-1", undefined],
+      ["t-1", [{ name: "Telegram", color: "label-blue" }]],
+    ]);
+    expect(searchDesktopPaletteItems("telegram", 1, sources).map(({ id }) => id)).toEqual(["t-2"]);
   });
 
   test("omits Tasks and Documents gracefully when no Workspace is loaded", () => {

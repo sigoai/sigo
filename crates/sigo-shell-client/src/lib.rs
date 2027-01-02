@@ -61,8 +61,8 @@ pub use layout::{
 pub use palette::{
     PaletteCommandInput, PaletteGroupId, PaletteHint, PaletteHintAction, PaletteInsidePaneInput,
     PaletteInsideTabInput, PaletteQueryRequest, PaletteQueryResult, PaletteResultGroup,
-    PaletteResultRow, PaletteRowLead, PaletteScope, PaletteScopeChip, PaletteTargetId,
-    PaletteTextSpan, query_palette, split_highlight,
+    PaletteResultRow, PaletteRowLabel, PaletteRowLead, PaletteScope, PaletteScopeChip,
+    PaletteTargetId, PaletteTextPart, query_palette,
 };
 pub use pane_words::{PaneWords, read_pane_words};
 pub use ports::{ShellEnvironmentStreamPort, ShellInboxStreamPort, SliceReceiver, SliceSlot};
@@ -77,9 +77,9 @@ pub use slices::{
     InboxHandoffSlice, InboxLoanSlice, InboxPermissionOptionSlice, InboxPermissionPromptSlice,
     InboxTarget, LocalTaskTarget, OperationApprovalSlice, PaletteBotItem, PaletteComputerItem,
     PaletteInboxItem, PaletteIndexSlice, PaletteSpaceItem, PaletteTerminalItem,
-    PaletteWebResultItem, PaletteWorkspaceItem, PaneCardSlice, PaneChromeSlice, PaneOverviewSlice,
-    PaneRest, RemoteMachineGroupSlice, ResolvedTheme, SidebarBotItemSlice, SidebarBotsSlice,
-    SidebarInboxSlice, SidebarSpaceSlice, SidebarSpacesSlice, SidebarTerminalSlice,
-    SidebarWorkspaceItemSlice, TabBarSlice, TabItemSlice, TerminalTarget, ThemePreference,
-    WindowChromeSlice,
+    PaletteWebResultItem, PaletteWebResultLabel, PaletteWorkspaceItem, PaneCardSlice,
+    PaneChromeSlice, PaneOverviewSlice, PaneRest, RemoteMachineGroupSlice, ResolvedTheme,
+    SidebarBotItemSlice, SidebarBotsSlice, SidebarInboxSlice, SidebarSpaceSlice,
+    SidebarSpacesSlice, SidebarTerminalSlice, SidebarWorkspaceItemSlice, TabBarSlice, TabItemSlice,
+    TerminalTarget, ThemePreference, WindowChromeSlice,
 };

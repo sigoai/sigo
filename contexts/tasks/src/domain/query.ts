@@ -1,3 +1,5 @@
+import { foldText } from "@sigo/commands";
+
 import type { TaskRow } from "../contract.ts";
 import { resolveAssigneeFilter, sameAssignee, type TaskAssigneeFilter } from "./assignee.ts";
 import { computeDueDateWindow } from "./due-date.ts";
@@ -31,7 +33,6 @@ import {
   type TaskListPresentationRow,
 } from "./task-list-rows.ts";
 import {
-  foldTaskText,
   matchTask,
   parseTaskQuery,
   taskDescriptionHasWords,
@@ -188,7 +189,7 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
   if (query && search)
     for (const id of search.labels.keys()) {
       const label = resolveTaskLabel(id, search.labels);
-      if (label) foldedLabelNames.set(id, foldTaskText(label.name));
+      if (label) foldedLabelNames.set(id, foldText(label.name));
     }
   const foldedNamesOf = ({ labelIds }: TaskRow): readonly string[] =>
     labelIds?.length

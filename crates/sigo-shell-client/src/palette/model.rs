@@ -200,13 +200,22 @@ pub struct PaletteHint {
     pub action: Option<PaletteHintAction>,
 }
 
-/// Highlighted text split (`pre`, matched `hit`, `post`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// A piece of a text, and whether the query was found there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct PaletteTextSpan {
-    pub pre: String,
-    pub hit: String,
-    pub post: String,
+pub struct PaletteTextPart {
+    pub text: String,
+    pub hit: bool,
+}
+
+/// A label that a Task was found by.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaletteRowLabel {
+    pub name: String,
+    /// Color token such as `label-blue`.
+    pub color: String,
+    pub text: Vec<PaletteTextPart>,
 }
 
 /// One projected 40px row inside a palette section.
@@ -221,9 +230,11 @@ pub struct PaletteResultRow {
     /// Right-aligned kind label (empty in single-kind scopes such as `spaces` or `commands`).
     pub kind_label: String,
     pub lead: PaletteRowLead,
-    pub title: PaletteTextSpan,
+    pub title: Vec<PaletteTextPart>,
     pub full_title: String,
-    pub meta_match: Option<PaletteTextSpan>,
+    /// The labels that a Task was found by, when its title does not hold the whole query.
+    pub labels: Vec<PaletteRowLabel>,
+    pub meta_match: Option<Vec<PaletteTextPart>>,
     pub meta: String,
     pub open_count_label: Option<String>,
     /// `"attention"` | `"active"` | `"done"` | `"error"` | `None`.

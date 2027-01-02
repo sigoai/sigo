@@ -14,8 +14,7 @@ use candidates::{
     terminal_copy_text, terminal_row_id, web_result_candidate, workspace_candidate,
 };
 use hints::{build_chips, compute_hints};
-pub use ranking::split_highlight;
-use ranking::{plain_span, score_candidate};
+use ranking::{PaletteWords, plain_text, score_candidate};
 use scopes::{
     project_commands_scope, project_inside_space, project_root_scope, project_spaces_scope,
 };
@@ -23,6 +22,8 @@ use std::collections::{HashMap, HashSet};
 
 use sigo_types::id::{CoreId, EnvironmentId, PaletteItemId, SpaceId, TerminalId};
 
+#[cfg(test)]
+use crate::slices::PaletteWebResultLabel;
 use crate::slices::{
     InboxTarget, PaletteBotItem, PaletteComputerItem, PaletteInboxItem, PaletteIndexSlice,
     PaletteSpaceItem, PaletteTerminalItem, PaletteWebResultItem, PaletteWorkspaceItem,
@@ -35,8 +36,8 @@ mod model;
 pub use model::{
     PaletteCommandInput, PaletteGroupId, PaletteHint, PaletteHintAction, PaletteInsidePaneInput,
     PaletteInsideTabInput, PaletteQueryRequest, PaletteQueryResult, PaletteResultGroup,
-    PaletteResultRow, PaletteRowLead, PaletteScope, PaletteScopeChip, PaletteTargetId,
-    PaletteTextSpan,
+    PaletteResultRow, PaletteRowLabel, PaletteRowLead, PaletteScope, PaletteScopeChip,
+    PaletteTargetId, PaletteTextPart,
 };
 #[derive(Debug, Clone)]
 struct Candidate {
@@ -47,6 +48,9 @@ struct Candidate {
     is_needs_you: bool,
     is_web_section: bool,
     web_section_label: Option<&'static str>,
+    /// What the page says of a Task, for a query that needs the names of labels.
+    labels: Vec<PaletteRowLabel>,
+    found_by_page: bool,
 }
 
 /// Projects the Command palette groups, rows, highlight spans, scope chips, and footer hints
@@ -58,8 +62,7 @@ pub fn query_palette(
 ) -> PaletteQueryResult {
     let chips = build_chips(&request.scope_stack, index);
     let top_scope = request.scope_stack.last();
-    let trimmed = request.query.trim();
-    let query_lower = trimmed.to_lowercase();
+    let query = PaletteWords::parse(&request.query);
 
     let recent_map: HashMap<&PaletteItemId, usize> = request
         .recent_ids
@@ -103,7 +106,7 @@ pub fn query_palette(
                 .map(|s| s.display_name.clone())
                 .filter(|n| !n.is_empty())
                 .unwrap_or_else(|| String::from("Space"));
-            let groups = project_inside_space(index, request, space_id, &space_name, trimmed);
+            let groups = project_inside_space(index, request, space_id, &space_name, &query);
             (
                 format!("Search in {space_name}"),
                 format!("Tabs and terminals in {space_name}"),
@@ -114,8 +117,7 @@ pub fn query_palette(
             let groups = project_spaces_scope(
                 index,
                 request,
-                trimmed,
-                &query_lower,
+                &query,
                 &recent_map,
                 &space_dots,
                 &offline_envs,
@@ -127,7 +129,7 @@ pub fn query_palette(
             )
         }
         Some(PaletteScope::Commands) => {
-            let groups = project_commands_scope(request, trimmed, &query_lower, &recent_map);
+            let groups = project_commands_scope(request, &query, &recent_map);
             (
                 String::from("Search Commands"),
                 String::from("Commands"),
@@ -138,14 +140,13 @@ pub fn query_palette(
             let groups = project_root_scope(
                 index,
                 request,
-                trimmed,
-                &query_lower,
+                &query,
                 &recent_map,
                 &favorite_set,
                 &space_dots,
                 &offline_envs,
             );
-            let label = if trimmed.is_empty() {
+            let label = if query.is_empty() {
                 String::from("Recent, Needs you, and Favorites")
             } else {
                 String::from("Results")
@@ -161,7 +162,7 @@ pub fn query_palette(
             .find(|r| !r.current && !r.disabled)
             .or_else(|| flat_rows.first())
             .map(|r| r.id.clone())
-    } else if top_scope.is_none() && trimmed.is_empty() {
+    } else if top_scope.is_none() && query.is_empty() {
         // Return goes to the previous place, and does nothing without one (ADR-0065).
         flat_rows
             .iter()
@@ -347,6 +348,7 @@ mod tests {
                 route: String::from("/workspaces/ws-sigo"),
             }],
             web_results: Vec::new(),
+            web_results_query: String::new(),
         }
     }
 
@@ -632,8 +634,7 @@ mod tests {
         assert_eq!(res_no_web.groups[0].label, "Results");
         // Prefix match "sigo" ranks ahead of substring match "claude — SIGO-13 wrap-up".
         assert_eq!(res_no_web.groups[0].rows[0].full_title, "sigo");
-        assert_eq!(res_no_web.groups[0].rows[0].title.hit, "sig");
-        assert_eq!(res_no_web.groups[0].rows[0].title.post, "o");
+        assert_eq!(marked(&res_no_web.groups[0].rows[0].title), "[sig]o");
 
         // With web_results (SPA ready), Tasks / Documents / Explainers append as separate sections.
         index.web_results = vec![
@@ -646,6 +647,7 @@ mod tests {
                 workspace_id: Some("ws-sigo".parse().unwrap()),
                 workspace_name: String::from("Sigo"),
                 unread: false,
+                labels: Vec::new(),
             },
             PaletteWebResultItem {
                 kind: String::from("explainer"),
@@ -656,6 +658,7 @@ mod tests {
                 workspace_id: Some("ws-sigo".parse().unwrap()),
                 workspace_name: String::from("Sigo"),
                 unread: false,
+                labels: Vec::new(),
             },
         ];
         let res_with_web = query_palette(
@@ -672,6 +675,145 @@ mod tests {
             .map(|g| g.label.as_str())
             .collect();
         assert_eq!(labels, vec!["Results", "Tasks", "Explainers"]);
+    }
+
+    fn marked(parts: &[PaletteTextPart]) -> String {
+        parts
+            .iter()
+            .map(|PaletteTextPart { text, hit }| {
+                if *hit {
+                    format!("[{text}]")
+                } else {
+                    text.clone()
+                }
+            })
+            .collect()
+    }
+
+    fn page_item(kind: &str, id: &str, title: &str, labels: &[&str]) -> PaletteWebResultItem {
+        PaletteWebResultItem {
+            kind: kind.to_owned(),
+            id: id.parse().unwrap(),
+            title: title.to_owned(),
+            subtitle: String::from("Payments"),
+            route: format!("/?workspaces=ws-1&{kind}={id}"),
+            workspace_id: Some("ws-1".parse().unwrap()),
+            workspace_name: String::from("Payments"),
+            unread: false,
+            labels: labels
+                .iter()
+                .map(|name| PaletteWebResultLabel {
+                    name: (*name).to_owned(),
+                    color: String::from("label-blue"),
+                })
+                .collect(),
+        }
+    }
+
+    fn titles(found: &PaletteQueryResult) -> Vec<String> {
+        found
+            .groups
+            .iter()
+            .flat_map(|group| &group.rows)
+            .map(|row| marked(&row.title))
+            .collect()
+    }
+
+    #[test]
+    fn a_task_is_found_by_its_words_in_any_order_and_a_label_match_comes_last() {
+        let mut index = sample_index();
+        index.web_results = vec![
+            page_item("task", "t-1", "PAY-39 Refund flow", &["Telegram"]),
+            page_item("task", "t-2", "PAY-50 Telegram 机器人发送图片失败", &[]),
+        ];
+        let found = search(&index, "图片 telegram");
+        assert_eq!(titles(&found), ["PAY-50 [Telegram] 机器人发送[图片]失败"]);
+
+        let found = search(&index, "telegram");
+        assert_eq!(
+            titles(&found),
+            ["PAY-50 [Telegram] 机器人发送图片失败", "PAY-39 Refund flow"]
+        );
+        let rows = &found.groups[0].rows;
+        assert!(rows[0].labels.is_empty());
+        assert_eq!(rows[1].labels[0].color, "label-blue");
+        assert_eq!(marked(&rows[1].labels[0].text), "[Telegram]");
+
+        // The title and the label hold the query together.
+        let found = search(&index, "39 TELE");
+        assert_eq!(titles(&found), ["PAY-[39] Refund flow"]);
+        assert_eq!(
+            marked(&found.groups[0].rows[0].labels[0].text),
+            "[Tele]gram"
+        );
+        // The place is no reason to list a Task.
+        assert!(search(&index, "payments").groups.is_empty());
+    }
+
+    /// The cases that the list, the page, the Service and the CLI pass too.
+    #[test]
+    fn a_task_is_found_as_the_shared_cases_say() {
+        let file: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../contexts/tasks/fixtures/match-tasks.json"
+        ))
+        .unwrap();
+        let cases = file["cases"].as_array().unwrap();
+        assert!(!cases.is_empty());
+        for case in cases {
+            let task = &case["task"];
+            let labels: Vec<&str> = task["labels"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|label| label.as_str().unwrap())
+                .collect();
+            let title = format!(
+                "{} {}",
+                task["identifier"].as_str().unwrap_or("SIGO-90000"),
+                task["title"].as_str().unwrap()
+            );
+            let index = PaletteIndexSlice {
+                web_results: vec![page_item("task", "t-1", &title, &labels)],
+                // The answer to another query, so that the words alone decide.
+                web_results_query: String::from("another query"),
+                ..Default::default()
+            };
+            let found = search(&index, case["query"].as_str().unwrap());
+            assert_eq!(
+                found.groups.iter().any(|group| group.label == "Tasks"),
+                case["circle"] == "primary",
+                "{}",
+                case["name"]
+            );
+        }
+    }
+
+    #[test]
+    fn a_space_and_a_document_are_found_by_every_word_of_a_cjk_query() {
+        let mut index = sample_index();
+        index.spaces[0].display_name = String::from("telegram-图片");
+        index.web_results = vec![page_item(
+            "document",
+            "d-1",
+            "Telegram：ｅ\u{301}\u{2026} 图片",
+            &[],
+        )];
+        assert_eq!(
+            titles(&search(&index, "图片 telegram")),
+            ["[telegram]-[图片]", "[Telegram]：ｅ\u{301}\u{2026} [图片]"]
+        );
+        assert!(search(&index, "图片 视频").groups.is_empty());
+    }
+
+    #[test]
+    fn what_the_page_found_for_this_query_stays_and_an_earlier_answer_is_checked() {
+        let mut index = sample_index();
+        index.web_results = vec![page_item("document", "d-1", "deploy-script", &[])];
+        index.web_results_query = String::from("dsc");
+        assert_eq!(titles(&search(&index, "dsc")), ["deploy-script"]);
+        // Typed on: the answer to `dsc` says nothing of `dscx`.
+        assert!(search(&index, "dscx").groups.is_empty());
+        assert_eq!(titles(&search(&index, "script")), ["deploy-[script]"]);
     }
 
     fn search(index: &PaletteIndexSlice, query: &str) -> PaletteQueryResult {
@@ -693,7 +835,7 @@ mod tests {
         assert_eq!(row.item_kind, "bot-conversation");
         assert_eq!(row.kind_label, "Conversation");
         assert_eq!(row.full_title, "Two tests still fail in checkout");
-        assert_eq!(row.title.hit, "checkout");
+        assert_eq!(marked(&row.title), "Two tests still fail in [checkout]");
         assert_eq!(row.meta, "Reviewer");
         assert_eq!(row.target_id.as_str(), "bot-rev");
         assert_eq!(
@@ -728,6 +870,7 @@ mod tests {
             workspace_id: Some("ws-1".parse().unwrap()),
             workspace_name: String::from("Payments"),
             unread: false,
+            labels: Vec::new(),
         }];
         let found = search(&index, "signal");
         assert_eq!(found.groups.len(), 1);
@@ -918,7 +1061,7 @@ mod tests {
         assert_eq!(res.groups.len(), 1);
         assert_eq!(res.groups[0].rows.len(), 1);
         assert_eq!(res.groups[0].rows[0].full_title, "Close pane");
-        assert_eq!(res.groups[0].rows[0].title.hit, "pane");
+        assert_eq!(marked(&res.groups[0].rows[0].title), "Close [pane]");
         assert_eq!(res.groups[0].rows[0].kind_label, "");
         assert_eq!(res.groups[0].rows[0].kbd.as_deref(), Some("⌘W"));
     }

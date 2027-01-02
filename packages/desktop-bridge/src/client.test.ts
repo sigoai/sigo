@@ -507,6 +507,7 @@ describe("createDesktopBridgeClient", () => {
             route: "/?workspaces=ws-1&task=task-9",
             workspaceId: "ws-1",
             workspaceName: "Payments",
+            labels: [{ name: "Auth", color: "label-blue" }],
           },
         ],
       });
@@ -557,7 +558,11 @@ describe("createDesktopBridgeClient", () => {
           query: "auth",
           items: [
             expect.objectContaining({ id: "exp-1", route: "/?explainers=exp-1" }),
-            expect.objectContaining({ id: "task-9", workspaceId: "ws-1" }),
+            expect.objectContaining({
+              id: "task-9",
+              workspaceId: "ws-1",
+              labels: [expect.objectContaining({ name: "Auth", color: "label-blue" })],
+            }),
           ],
         },
       },

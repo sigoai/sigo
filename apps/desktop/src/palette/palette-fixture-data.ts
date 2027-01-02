@@ -3,6 +3,7 @@ import {
   bot,
   buildExtendedDeskPaletteFixtureScene,
   icon,
+  marked,
   open,
   openOrAct,
   plain,
@@ -30,7 +31,7 @@ export interface DeskPaletteFixtureScene {
 }
 
 const RESULTS_ROWS: readonly PaletteResultRowVm[] = [
-  row("space:sp-sigo", "space", SPACE, { pre: "", hit: "sig", post: "o" }, "MacBook Pro · main", {
+  row("space:sp-sigo", "space", SPACE, marked("", "sig", "o"), "MacBook Pro · main", {
     kindLabel: "Space",
     targetId: "sp-sigo",
   }),
@@ -38,7 +39,7 @@ const RESULTS_ROWS: readonly PaletteResultRowVm[] = [
     "terminal:t7",
     "terminal",
     agent("claude"),
-    { pre: "claude — ", hit: "SIG", post: "O-13 wrap-up" },
+    marked("claude — ", "SIG", "O-13 wrap-up"),
     "Waiting for reply · sigo",
     { kindLabel: "Terminal", statusDot: "attention", targetId: "t7" },
   ),
@@ -46,7 +47,7 @@ const RESULTS_ROWS: readonly PaletteResultRowVm[] = [
     "bot-conversation:iris",
     "bot-conversation",
     bot(3, 1),
-    { pre: "The ", hit: "sig", post: "nal handler is fixed" },
+    marked("The ", "sig", "nal handler is fixed"),
     "Iris",
     { kindLabel: "Conversation", targetId: "iris", targetRoute: "/?bot=iris&env=local" },
   ),
@@ -54,26 +55,19 @@ const RESULTS_ROWS: readonly PaletteResultRowVm[] = [
     "task:SIGO-723",
     "task",
     icon("check-circle-2"),
-    { pre: "", hit: "SIG", post: "O-723 Project lifecycle" },
+    marked("", "SIG", "O-723 Project lifecycle"),
     "Sigo · In progress",
     { kindLabel: "Task", targetRoute: "/tasks/SIGO-723" },
   ),
-  row(
-    "space:sp-mobile",
-    "space",
-    SPACE,
-    { pre: "", hit: "sig", post: "o-mobile" },
-    "Mac mini · Offline",
-    {
-      kindLabel: "Space",
-      targetId: "sp-mobile",
-    },
-  ),
+  row("space:sp-mobile", "space", SPACE, marked("", "sig", "o-mobile"), "Mac mini · Offline", {
+    kindLabel: "Space",
+    targetId: "sp-mobile",
+  }),
   row(
     "project:pr-signal",
     "project",
     icon("target"),
-    { pre: "", hit: "Sig", post: "nal routing" },
+    marked("", "Sig", "nal routing"),
     "Design Crit",
     {
       kindLabel: "Project",
@@ -81,7 +75,7 @@ const RESULTS_ROWS: readonly PaletteResultRowVm[] = [
       targetRoute: "/?workspaces=ws-1&project=signal-routing-0123456789ab",
     },
   ),
-  row("command:sign-out", "command", icon("command"), { pre: "", hit: "Sig", post: "n out" }, "", {
+  row("command:sign-out", "command", icon("command"), marked("", "Sig", "n out"), "", {
     kindLabel: "Command",
     targetId: "sign-out",
   }),
@@ -340,8 +334,9 @@ export const QUESTION_PROJECTION: PaletteQueryResultVm = {
           itemKind: "inbox",
           kindLabel: "Bot",
           lead: { kind: "bot", value: "3", tone: 1 },
-          title: { pre: "Guardrail approval", hit: "", post: "" },
+          title: plain("Guardrail approval"),
           fullTitle: "Guardrail approval",
+          labels: [],
           metaMatch: null,
           meta: "Waiting for reply · Iris",
           openCountLabel: null,

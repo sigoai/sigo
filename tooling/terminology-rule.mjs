@@ -97,7 +97,7 @@ const WORKSPACE_CONSUMERS = [
   /^apps\/web\/src\/features\/shell\/(?:last|restore)-location\.ts$/,
   /^apps\/web\/src\/features\/shell\/sidebar\/(?:account-row|inbox-section)\.tsx$/,
   /^apps\/web\/src\/features\/desktop-host\/desktop-(?:web-tab-pool(?:-state)?|host-bridge-sync|palette-search)\.tsx?$/,
-  /^packages\/desktop-bridge\/src\/(?:types|senders)\.ts$/,
+  /^packages\/desktop-bridge\/src\/(?:types|senders|golden-vectors-palette-fixtures)\.ts$/,
   /^apps\/desktop\/src\/sidebar\/(?:bots-fixture-data\.ts|(?:SidebarFooter|DeskSidebar)\.tsx)$/,
   /^apps\/desktop\/src\/DesktopShell\.tsx$/,
   /^apps\/web\/src\/features\/account\/account-(?:api\.ts|deletion\.tsx|session\.ts)$/,

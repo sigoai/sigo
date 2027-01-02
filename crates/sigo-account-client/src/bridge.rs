@@ -23,8 +23,9 @@ use sigo_types::secret::SecretString;
 
 use crate::bridge_types::{
     BridgeDensityPreference, BridgeIncoming, BridgeOutgoing, BridgeOwnerAccessAction,
-    BridgePaletteSearchItemKind, BridgePaletteSearchResultItem, BridgePreferences,
-    BridgeRightPanel, BridgeSensitiveErrorCode, BridgeThemePreference, BridgeUpdatePhase,
+    BridgePaletteSearchItemKind, BridgePaletteSearchLabel, BridgePaletteSearchResultItem,
+    BridgePreferences, BridgeRightPanel, BridgeSensitiveErrorCode, BridgeThemePreference,
+    BridgeUpdatePhase,
 };
 use crate::client::AccountClient;
 use crate::error::{AccountError, BridgeDecodeError};
@@ -736,6 +737,11 @@ pub fn decode_bridge_incoming(frame: &[u8]) -> Result<BridgeIncoming, BridgeDeco
                         "PaletteSearchResultItem requires non-empty id and title.".into(),
                     ));
                 }
+                if item.labels.iter().any(|label| label.name.trim().is_empty()) {
+                    return Err(BridgeDecodeError::InvalidFrame(
+                        "PaletteSearchLabel requires a non-empty name.".into(),
+                    ));
+                }
                 if !item.route.starts_with('/') || item.route.starts_with("//") {
                     return Err(BridgeDecodeError::InvalidFrame(
                         "PaletteSearchResultItem route must be an in-app relative path.".into(),
@@ -750,6 +756,14 @@ pub fn decode_bridge_incoming(frame: &[u8]) -> Result<BridgeIncoming, BridgeDeco
                     workspace_id: optional_id(&item.workspace_id)?,
                     workspace_name: item.workspace_name,
                     unread: item.unread,
+                    labels: item
+                        .labels
+                        .into_iter()
+                        .map(|label| BridgePaletteSearchLabel {
+                            name: label.name,
+                            color: label.color,
+                        })
+                        .collect(),
                 });
             }
             BridgeIncoming::PaletteSearchResponse {
@@ -1437,6 +1451,10 @@ mod tests {
                             workspace_id: "ws-1".into(),
                             workspace_name: "Payments".into(),
                             unread: false,
+                            labels: vec![sigo_protocol::desktop_bridge::v1::PaletteSearchLabel {
+                                name: "Auth".into(),
+                                color: "label-blue".into(),
+                            }],
                         },
                         sigo_protocol::desktop_bridge::v1::PaletteSearchResultItem {
                             kind: PaletteSearchItemKind::Project as i32,
@@ -1447,6 +1465,7 @@ mod tests {
                             workspace_id: "ws-1".into(),
                             workspace_name: "Payments".into(),
                             unread: false,
+                            labels: Vec::new(),
                         },
                         sigo_protocol::desktop_bridge::v1::PaletteSearchResultItem {
                             kind: PaletteSearchItemKind::Explainer as i32,
@@ -1457,6 +1476,7 @@ mod tests {
                             workspace_id: String::new(),
                             workspace_name: String::new(),
                             unread: true,
+                            labels: Vec::new(),
                         },
                     ],
                 },
@@ -1478,6 +1498,10 @@ mod tests {
                         workspace_id: Some("ws-1".parse().unwrap()),
                         workspace_name: "Payments".into(),
                         unread: false,
+                        labels: vec![BridgePaletteSearchLabel {
+                            name: "Auth".into(),
+                            color: "label-blue".into()
+                        }],
                     },
                     BridgePaletteSearchResultItem {
                         kind: BridgePaletteSearchItemKind::Project,
@@ -1488,6 +1512,7 @@ mod tests {
                         workspace_id: Some("ws-1".parse().unwrap()),
                         workspace_name: "Payments".into(),
                         unread: false,
+                        labels: Vec::new(),
                     },
                     BridgePaletteSearchResultItem {
                         kind: BridgePaletteSearchItemKind::Explainer,
@@ -1498,6 +1523,7 @@ mod tests {
                         workspace_id: None,
                         workspace_name: String::new(),
                         unread: true,
+                        labels: Vec::new(),
                     },
                 ],
             }
@@ -1518,6 +1544,7 @@ mod tests {
                         workspace_id: String::new(),
                         workspace_name: String::new(),
                         unread: false,
+                        labels: Vec::new(),
                     }],
                 },
             )),

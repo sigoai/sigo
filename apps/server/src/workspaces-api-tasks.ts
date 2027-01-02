@@ -132,9 +132,10 @@ async function withTaskSearchAccess(
 }
 
 /**
- * `GET /v1/workspaces/tasks/search?q=<query>&prefer=<id,id>` (SIGO-742): searches Task identifiers and titles in the
- * Workspaces the Account is an active member of, through each Workspace's `WorkspaceStore`, with a bounded fan-out.
- * Returns navigation metadata only. A query that is too short is refused before any Workspace is touched.
+ * `GET /v1/workspaces/tasks/search?q=<query>&prefer=<id,id>` (SIGO-742): searches Task identifiers, titles and
+ * label names in the Workspaces the Account is an active member of, through each Workspace's `WorkspaceStore`, with a
+ * bounded fan-out. Returns navigation metadata and the labels that a Task was found by, never a description. A query
+ * that is too short is refused before any Workspace is touched.
  */
 export function handleSearchTasksApi(
   request: Request,

@@ -3,6 +3,7 @@ import { describe, expect, test } from "vitest";
 import { z } from "zod";
 
 import { CARRIER_VECTOR_FIXTURES } from "./golden-vectors-carrier-fixtures.ts";
+import { PALETTE_VECTOR_FIXTURES } from "./golden-vectors-palette-fixtures.ts";
 import {
   AccountTokenStatus,
   base64ToBytes,
@@ -12,7 +13,6 @@ import {
   DensityPreference,
   encodeNativeToWeb,
   encodeWebToNative,
-  PaletteSearchItemKind,
   RightPanelState,
   SensitiveActionErrorCode,
   ThemePreference,
@@ -393,37 +393,7 @@ const FIXTURES: VectorFixture = {
         mountedTabs: 2,
       },
     },
-    {
-      name: "palette_search_response_project",
-      init: {
-        requestId: "palette-search-1",
-        payload: {
-          case: "paletteSearchResponse",
-          value: {
-            query: "signal",
-            items: [
-              {
-                kind: PaletteSearchItemKind.PROJECT,
-                id: "project-1",
-                title: "Signal routing",
-                subtitle: "Payments",
-                route: "/?workspaces=ws-1&project=signal-routing-0123456789ab",
-                workspaceId: "ws-1",
-                workspaceName: "Payments",
-              },
-            ],
-          },
-        },
-      },
-      expected: {
-        requestId: "palette-search-1",
-        payloadCase: "paletteSearchResponse",
-        query: "signal",
-        itemKind: "PALETTE_SEARCH_ITEM_KIND_PROJECT",
-        itemId: "project-1",
-        itemRoute: "/?workspaces=ws-1&project=signal-routing-0123456789ab",
-      },
-    },
+    ...PALETTE_VECTOR_FIXTURES,
     ...CARRIER_VECTOR_FIXTURES.webToNative,
   ],
   nativeToWeb: [

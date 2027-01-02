@@ -159,15 +159,18 @@ impl WorkbenchProjection {
             state.explainer_has_unread = false;
             state.mention_waiting = false;
             state.web_palette_results.clear();
+            state.web_palette_query.clear();
         }
         self.recompute_all();
     }
 
-    /// Replaces Web-owned Command palette search results returned over `sigo.desktop_bridge.v1`.
-    pub fn set_web_palette_results(&self, items: Vec<PaletteWebResultItem>) {
+    /// Replaces Web-owned Command palette search results returned over `sigo.desktop_bridge.v1`
+    /// with the answer to `query`.
+    pub fn set_web_palette_results(&self, query: String, items: Vec<PaletteWebResultItem>) {
         {
             let mut state = self.lock_state();
             state.web_palette_results = items;
+            state.web_palette_query = query;
         }
         self.recompute_all();
     }

@@ -395,6 +395,11 @@ async function verifyLabelSearch(browser: Browser, platform: ProjectPlatform) {
         statusId: "status_planned",
       });
     }
+    await mutate(CREATE_TASK_MUTATION, {
+      id: "telegram",
+      title: "Telegram \u673a\u5668\u4eba\u53d1\u9001\u56fe\u7247\u5931\u8d25",
+      statusId: "status_accepted",
+    });
 
     const page = await fixture.openMember();
     const openPalette = () => {
@@ -411,6 +416,8 @@ async function verifyLabelSearch(browser: Browser, platform: ProjectPlatform) {
         if (key.startsWith("sigo:last-location:")) localStorage.removeItem(key);
     });
     await page.goto(base.href);
+    // The bare address leads to the only Workspace, and a palette opened before that is lost.
+    await expect(page).toHaveURL(/[?&]workspaces=/);
     await openPalette();
     const palette = page.locator("[data-command-palette]");
     const search = palette.getByRole("combobox");
@@ -458,13 +465,24 @@ async function verifyLabelSearch(browser: Browser, platform: ProjectPlatform) {
     await expect(labelRows).toHaveCount(0);
     await search.fill("checkout");
     const taskRows = palette.locator('[data-kind="task"]');
-    await expect(taskRows).toHaveCount(2);
+    await expect(taskRows).toHaveCount(3);
     await expect(taskRows.nth(0)).toContainText(
       /PAY-40 Safari checkout fixes.*Payments · In progress/,
     );
     await expect(taskRows.nth(1)).toContainText(
       /PAY-46 Apple Pay on web checkout.*Payments · Todo/,
     );
+    // Found by the label alone: last, and the row says which label.
+    await expect(taskRows.nth(2)).toContainText(/PAY-47 Billing incident.*Checkout.*Payments/);
+    await expect(taskRows.locator('[data-slot="palette-label"]')).toHaveText(["Checkout"]);
+    await expect(
+      taskRows.locator('[data-slot="palette-label"] [data-slot="task-label-dot"]'),
+    ).toBeVisible();
+    await search.fill("\u56fe\u7247 telegram");
+    await expect(taskRows).toHaveCount(1);
+    await expect(taskRows.first()).toContainText("Telegram");
+    await search.fill("checkout");
+    await expect(taskRows).toHaveCount(3);
     for (let step = 0; step < 4; step += 1) {
       if ((await labelRows.first().getAttribute("aria-selected")) === "true") break;
       await search.press("ArrowDown");

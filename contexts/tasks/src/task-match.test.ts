@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 
+import { foldText, isPlainText } from "@sigo/commands";
 import { expect, it } from "vitest";
 import { z } from "zod";
 
 import { matchTask, parseTaskQuery, type TextRange } from "./contract.ts";
-import { foldTaskText, isPlainText } from "./domain/task-match.ts";
 
 /** The texts as they are shown, with what matched in brackets. */
 const markedSchema = z.object({
@@ -109,7 +109,7 @@ it("marks the same character wherever one that changes stands before it", () => 
   for (let code = 0xa0; code < 0x30000; code += 1) {
     if (code >= 0xd800 && code <= 0xdfff) continue;
     const before = `a\u30ab\u1100\u1161${String.fromCodePoint(code)}`;
-    if (foldTaskText(before) === before) continue;
+    if (foldText(before) === before) continue;
     const match =
       query && matchTask(query, { identifier: null, number: null, title: `${before} needle` }, []);
     const [range] = match?.title ?? [];
@@ -133,8 +133,7 @@ it("searches as it is only text that folding hardly changes", () => {
     if (code >= 0xd800 && code <= 0xdfff) continue;
     // After a letter and a syllable, which it must not join.
     const text = `e\uac00${String.fromCodePoint(code)}`;
-    if (isPlainText(text) && hardlyChanged(text) !== foldTaskText(text))
-      wrong.push(code.toString(16));
+    if (isPlainText(text) && hardlyChanged(text) !== foldText(text)) wrong.push(code.toString(16));
   }
   expect(wrong).toEqual([]);
 });
@@ -156,7 +155,7 @@ it("finds in a description exactly what its folded form holds", () => {
       return {
         word,
         found: query !== null && matchTask(query, task, []) !== null,
-        expected: foldTaskText(descriptionMarkdown).includes(foldTaskText(word)),
+        expected: foldText(descriptionMarkdown).includes(foldText(word)),
       };
     }),
   );
