@@ -205,6 +205,7 @@ export function TaskListLoaded({
     canvas: canvasHandle,
     isBoard: layout === "kanban",
     view,
+    keepOpen: (taskId) => folds.openGroupOf(filtered.groups, taskId),
     onOpenTask: openTask,
   });
   useTaskListKeyboard({

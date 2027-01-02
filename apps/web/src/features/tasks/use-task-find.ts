@@ -19,7 +19,7 @@ export type TaskFind = ReturnType<typeof useTaskFind>;
  */
 export function useTaskFind(view: OpenTaskView) {
   const { link } = view;
-  const viewId = view.open.id;
+  const viewId = view.addressId;
   const address = link?.findText;
   const initial = (): FindState => ({
     viewId,

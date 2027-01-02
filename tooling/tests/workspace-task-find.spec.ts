@@ -156,12 +156,15 @@ test("Find in view works with the keyboard alone in the List and the Kanban", as
         "No Tasks match",
       );
 
-      await page.keyboard.press("Tab");
-      await page.keyboard.press("Tab");
+      // Past the button that closes the field and the rest of the toolbar.
+      for (let tab = 0; tab < 6; tab += 1) await page.keyboard.press("Tab");
       await expect(page.getByRole("button", { name: "Search all Workspaces" })).toBeFocused();
       await page.keyboard.press("Enter");
       const palette = page.getByRole("dialog", { name: "Command palette" });
       await expect(palette.getByRole("combobox")).toHaveValue("stripe");
+      // The first Escape of the palette clears it, the second one closes it.
+      await page.keyboard.press("Escape");
+      await expect(palette.getByRole("combobox")).toHaveValue("");
       await page.keyboard.press("Escape");
       await expect(palette).toHaveCount(0);
       await expect(field(page)).toBeFocused();

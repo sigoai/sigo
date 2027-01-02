@@ -53,10 +53,15 @@ export function rowsInOrder(
 ) {
   // Keyboard navigation and range selection need the full order. Rendering a fresh view only needs its first row.
   const getRowOrder = () => taskListRowOrder(items);
-  /** The selected row while it is in the list, otherwise the first one. */
+  /**
+   * The selected row, or the first one before any was selected. None when the selected one has left the list: the keys
+   * would act on a Task that nobody chose.
+   */
   const resolveActive = (selected: string | null): ActiveTaskRow | null => {
-    const taskId = selected && getRowOrder().idsByOccurrence.get(selected);
-    if (selected && taskId) return { occurrence: selected, taskId };
+    if (selected !== null) {
+      const taskId = getRowOrder().idsByOccurrence.get(selected);
+      return taskId === undefined ? null : { occurrence: selected, taskId };
+    }
     return firstTask?.kind === "task"
       ? { occurrence: taskOccurrence(firstTask), taskId: firstTask.task.id }
       : null;

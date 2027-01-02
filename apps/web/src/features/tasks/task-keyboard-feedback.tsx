@@ -38,12 +38,15 @@ export function TaskKeyboardFeedback({
   );
 }
 
-export function useTaskMoveFocus(
+/** Waits until a Task that moved is drawn again and focuses it, unless something else takes the focus first. */
+export function useTaskMoveFocus<
+  Target extends { readonly occurrence: string; readonly taskId: string },
+>(
   root: RefObject<HTMLElement | null>,
   reveal?: (id: string) => void,
   resolveOccurrence?: (taskId: string) => string | undefined,
 ) {
-  const [pending, setPending] = useState<{ occurrence: string; taskId: string } | null>(null);
+  const [pending, setPending] = useState<Target | null>(null);
   useLayoutEffect(() => {
     if (!pending) return;
     let frame = 0;
@@ -60,8 +63,7 @@ export function useTaskMoveFocus(
               (element) =>
                 element.closest<HTMLElement>("[data-task-id]")?.dataset.taskId === pending?.taskId,
             )
-          : undefined) ??
-        (attempts > 30 ? candidates[0] : undefined);
+          : undefined);
       if (!target) {
         if (attempts > 30) {
           root.current?.focus();
@@ -79,8 +81,13 @@ export function useTaskMoveFocus(
       target.focus();
       setPending(null);
     }
+    const giveUp = () => setPending(null);
+    document.addEventListener("focusin", giveUp);
     frame = requestAnimationFrame(focus);
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      document.removeEventListener("focusin", giveUp);
+      cancelAnimationFrame(frame);
+    };
   }, [pending, root, reveal, resolveOccurrence]);
-  return setPending;
+  return { pending, moveFocus: setPending };
 }

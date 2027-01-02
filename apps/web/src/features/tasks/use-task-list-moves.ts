@@ -61,7 +61,7 @@ export function useTaskListMoves({
   const [dragged, setDragged] = useState<readonly BoardTaskOccurrence[]>([]);
   const [dragId, setDragId] = useState<string | null>(null);
   const [placement, setPlacement] = useState<BoardPlacement | null>(null);
-  const restoreFocus = useTaskMoveFocus(
+  const { moveFocus: restoreFocus } = useTaskMoveFocus(
     root,
     config?.scrollToTask,
     (taskId) => eligible.find(({ task }) => task.id === taskId)?.id,

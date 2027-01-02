@@ -39,8 +39,11 @@ export function useTaskBoardFind(
   const rowState = find?.rowState ?? ownRows;
   const selected = useStore(rowState.store, (state) => state.selected);
   const active = text
-    ? (cards.find(({ id }) => id === selected) ??
-      (find?.exact ? cards.find(({ task }) => task.id === find.exact?.id) : cards[0]))
+    ? cards.find(
+        selected === null
+          ? ({ task }) => !find?.exact || task.id === find.exact.id
+          : ({ id }) => id === selected,
+      )
     : undefined;
   useImperativeHandle(find?.results, () => ({
     step(delta) {
@@ -49,7 +52,7 @@ export function useTaskBoardFind(
       if (next) rowState.selectFromKeyboard(next.id);
     },
     open() {
-      const task = active?.task ?? find?.exact;
+      const task = active?.task ?? (selected === null ? find?.exact : undefined);
       if (task) onOpenTask(task);
     },
     focus() {

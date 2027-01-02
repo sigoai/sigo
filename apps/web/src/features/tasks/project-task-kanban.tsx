@@ -368,7 +368,6 @@ export function ProjectTaskKanban({
       <section
         ref={board}
         tabIndex={-1}
-        onFocusCapture={cardFocus.onFocusCapture}
         onScrollCapture={pointer.onScroll}
         data-task-board-dragging={dragged ? "true" : undefined}
         aria-label="Task Kanban"
