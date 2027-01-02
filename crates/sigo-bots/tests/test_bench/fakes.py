@@ -556,6 +556,15 @@ def opens_thread(thread):
         log.write(("resumed " if thread.resumed else "new ") + thread.id + "\n")
 
 
+def holds_turn():
+    """Codex answers nothing while the test holds it."""
+    hold = os.path.join(BENCH, "codex-holds")
+    if os.path.exists(hold):
+        open(hold + ".asked", "w").close()
+    while os.path.exists(hold):
+        time.sleep(0.02)
+
+
 def play_codex(turn):
     try:
         brain(CodexBrain(turn))
@@ -818,7 +827,7 @@ elif NAME == "claude" and sys.stdin.isatty():
         refuse("no script is left")
     Agent(found[0]).run(found[1])
 elif NAME == "codex" and sys.argv[1:2] == ["app-server"]:
-    codex_app_server.Server(play_codex, opens_thread).serve()
+    codex_app_server.Server(play_codex, opens_thread, holds_turn).serve()
 elif NAME == "claude" and sys.argv[1:2] == ["--print"]:
     claude = ClaudeBrain()
     while True:

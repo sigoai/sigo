@@ -30,7 +30,8 @@ fn first_waiting(conn: &Connection, turn: &TurnId) -> Result<Option<TurnId>, Sto
 }
 
 /// Moves the messages that waited in `from` into `turn`, behind everything that it read. `is_read`: the
-/// model of `turn` has them or gets them now, so they can change no more.
+/// model of `turn` has them or gets them now, so they can change no more. `steering_count` grows by those
+/// that are there now, because one that joined `from` can be taken back again.
 fn take_tx(
     conn: &Connection,
     turn: &TurnId,
@@ -46,6 +47,7 @@ fn take_tx(
     if waiting.status != "queued" {
         return Ok(());
     }
+    let taken = messages_conn(conn, from)?.len();
     let (turn, from) = (turn.as_str(), from.as_str());
     conn.execute(
         "UPDATE bot_turn_messages SET turn_id = ?1, seq = seq +
@@ -66,7 +68,7 @@ fn take_tx(
          WHERE id = ?1",
         params![
             turn,
-            waiting.steering_count + 1,
+            u32::try_from(taken).unwrap_or(u32::MAX),
             waiting.tainted,
             waiting.taint_source,
             running.reply.joined_by(waiting.reply),

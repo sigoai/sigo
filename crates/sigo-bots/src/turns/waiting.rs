@@ -39,6 +39,28 @@ pub(super) struct ChangedMessages {
     pub waits: Vec<MessageWait>,
 }
 
+impl WaitReason {
+    /// What a turn waits for until the new model of its Bot takes it up.
+    fn met(failure: &ProviderFailure) -> Self {
+        let (coding_plan, provider_name) = match failure.target.as_deref() {
+            Some(ResolvedBrainTarget::SubscriptionCli { cli_kind, .. }) => {
+                (Some(cli_kind.clone()), String::new())
+            }
+            Some(ResolvedBrainTarget::HttpApi { provider, .. }) => (None, provider.clone()),
+            None => (None, String::new()),
+        };
+        match (failure.failure_code.as_str(), coding_plan) {
+            ("limit_reached", coding_plan) => Self::Limit {
+                coding_plan,
+                resets_at: failure.resets_at,
+            },
+            ("auth_failed", Some(coding_plan)) => Self::SignIn { coding_plan },
+            ("out_of_credit", _) => Self::NoCredit { provider_name },
+            _ => Self::KeyRejected,
+        }
+    }
+}
+
 impl TurnEngine {
     /// Starts the waiting turns that can go on now, in the order of the store.
     pub(crate) fn start_waiting<'a>(&'a self, bot_id: &'a BotId) -> sigo_types::BoxFuture<'a, ()> {
@@ -130,9 +152,12 @@ impl TurnEngine {
         if !goes_away || turn.kind != "user" {
             return false;
         }
-        // Only what Model access knows of has an end that somebody tells about.
-        let Some(reason) = self.blocker(&turn.bot_id).await else {
-            return false;
+        // Only what Model access knows of has an end that somebody tells about. A turn that failed with the
+        // model that the Bot had before goes on with the new one as soon as it is over.
+        let reason = match self.blocker(&turn.bot_id).await {
+            Some(reason) => reason,
+            None if self.has_another_model(turn, failure).await => WaitReason::met(failure),
+            None => return false,
         };
         let held = self
             .core
@@ -168,6 +193,16 @@ impl TurnEngine {
         self.emit_conversation_updated(&turn.bot_id, &turn.conversation_id)
             .await;
         true
+    }
+
+    /// Whether the owner chose another model for the Bot since `failure` was asked.
+    async fn has_another_model(&self, turn: &TurnRecord, failure: &ProviderFailure) -> bool {
+        let Some(failed) = &failure.target else {
+            return false;
+        };
+        self.resolve_brain_target(&turn.bot_id)
+            .await
+            .is_ok_and(|now| !now.is_same_model(failed))
     }
 
     /// A coding plan that turned out to be signed out is so for every Bot.

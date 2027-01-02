@@ -13,6 +13,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 import uuid
 
 ARGUMENTS = [
@@ -104,10 +105,12 @@ class Thread:
 
 
 class Server:
-    """`run` plays a turn in a thread of its own, and `opens` may refuse a thread with an error."""
+    """`run` plays a turn in a thread of its own, `opens` may refuse a thread with an error, and nothing is answered
+    while `holds` runs, which each turn begins with."""
 
-    def __init__(self, run, opens=lambda thread: None):
+    def __init__(self, run, opens=lambda thread: None, holds=lambda: None):
         self.run, self.opens, self.threads, self.lock = run, opens, {}, threading.Lock()
+        self.holds = holds
 
     def write(self, **message):
         with self.lock:
@@ -159,6 +162,7 @@ class Server:
         assert params["environments"] == [] and thread.turn is None
         thread.turn = turn = Turn(self, thread, params["input"])
         thread.turns += 1
+        self.holds()
         return {"turn": {"id": turn.id}}, lambda: threading.Thread(target=self.run, args=[turn], daemon=True).start()
 
     def turn_steer(self, params):
@@ -177,9 +181,17 @@ class Server:
         return {}
 
     def thread_unsubscribe(self, params):
+        """The thread is closed once no turn runs in it."""
         closed = {"method": "thread/closed", "params": {"threadId": params["threadId"]}}
-        self.threads.pop(params["threadId"], None)
-        return {"status": "unsubscribed"}, lambda: self.write(**closed)
+        thread = self.threads.get(params["threadId"])
+
+        def close():
+            while thread and thread.turn:
+                time.sleep(0.01)
+            self.threads.pop(params["threadId"], None)
+            self.write(**closed)
+
+        return {"status": "unsubscribed"}, threading.Thread(target=close, daemon=True).start
 
 
 def run_program(turn):
