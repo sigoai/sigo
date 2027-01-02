@@ -345,6 +345,42 @@ it("publishes and checks several rooms at once and keeps the pages in order", as
     expect(await point.read("collab_update_log", 0, roomId)).toEqual([{ seq: 1, from: roomId }]);
 });
 
+it("lists stored pages once and verifies a shared page once per point", async () => {
+  const env = await fixture();
+  const [room] = capture().rooms;
+  if (!room) throw new Error("Missing room");
+  const point = {
+    ...capture(),
+    rooms: [room, { ...room, roomId: "document-body:other" }],
+  };
+  const rows = [{ seq: 1, body: crypto.randomUUID() }];
+  await publishWorkspacePoint(env, point, async () => rows);
+  let reads = 0;
+  let heads = 0;
+  let writes = 0;
+  const points = new Proxy(env.POINTS, {
+    get(target, method) {
+      if (method === "put" || method === "get" || method === "head") {
+        return (key: string, ...args: unknown[]) => {
+          if (key.includes("/pages/")) {
+            if (method === "put") writes++;
+            if (method === "get") reads++;
+            if (method === "head") heads++;
+          }
+          return Reflect.apply(target[method], target, [key, ...args]);
+        };
+      }
+      const value: unknown = Reflect.get(target, method, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  const next = { ...point, pointId: crypto.randomUUID() };
+  const verified = await publishWorkspacePoint({ ...env, POINTS: points }, next, async () => rows);
+  expect({ reads, heads, writes }).toEqual({ reads: 1, heads: 0, writes: 0 });
+  for (const { roomId } of point.rooms)
+    expect(await verified.read("collab_update_log", 0, roomId)).toEqual(rows);
+});
+
 it("finishes the reads of a failed attempt before it reports the failure", async () => {
   const env = await fixture();
   const [room] = capture().rooms;
