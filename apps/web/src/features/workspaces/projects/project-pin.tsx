@@ -4,7 +4,7 @@ import {
   WorkspaceSyncMutationRejectedError,
 } from "@sigo/workspaces/client";
 import { useWorkspaceSyncCollection } from "@sigo/workspaces/headless";
-import { useMutation } from "@tanstack/react-query";
+import { useRef, useState } from "react";
 import { Pin } from "lucide-react";
 
 import { Button, cn, ContextMenuItem, DropdownMenuItem } from "../../../ui/index.ts";
@@ -18,20 +18,33 @@ export function usePinnedProjectIds() {
 
 export function useProjectPin(projectId: string, pinned: boolean) {
   const { session, canMutate, showInfoToast } = useWorkspaceTasksSession();
-  const { mutate, isPending } = useMutation({
-    mutationFn: () => setProjectPinned(session, projectId, !pinned),
-    onError: (error) => {
+  const [pending, setPending] = useState(false);
+  const submitting = useRef(false);
+  function toggle() {
+    if (submitting.current) return;
+    submitting.current = true;
+    setPending(true);
+    let queued = false;
+    void setProjectPinned(session, projectId, !pinned, () => {
+      queued = true;
+      submitting.current = false;
+      setPending(false);
+    }).catch((error: unknown) => {
+      if (!queued) {
+        submitting.current = false;
+        setPending(false);
+      }
       if (!(error instanceof WorkspaceSyncMutationRejectedError)) {
         showInfoToast("Could not change this pin. Try again.");
       }
-    },
-  });
+    });
+  }
   if (!canMutate) return;
   return {
     pinned,
     label: pinned ? "Unpin" : "Pin to sidebar",
-    toggle: () => mutate(),
-    pending: isPending,
+    toggle,
+    pending,
   };
 }
 

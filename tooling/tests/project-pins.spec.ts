@@ -5,6 +5,7 @@ import {
   workspaceSchema,
   projectLinkReference,
   projectMutationResultSchema,
+  projectPinSchema,
 } from "../../contexts/workspaces/src/contract.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { projectRow, startProjectAcceptance } from "./project-acceptance-fixture.ts";
@@ -170,10 +171,11 @@ test("The sidebar finds pins from each Workspace without opening the other Works
       type: "projects.setPinned",
       payload: { projectId: id, pinned: true },
     });
+    const payments = crypto.randomUUID();
     await client.mutate({
       mutationId: crypto.randomUUID(),
       type: "projects.create",
-      payload: { id: crypto.randomUUID(), name: "Payments v2" },
+      payload: { id: payments, name: "Payments v2" },
     });
     const page = await fixture.openMember();
     const row = projectRow(page, "Payments v2");
@@ -186,6 +188,44 @@ test("The sidebar finds pins from each Workspace without opening the other Works
     await expect(page.getByRole("heading", { name: "Invoices", exact: true })).toBeVisible();
     await expect(page.getByRole("tab", { name: "Projects", exact: true })).toBeVisible();
     await expect(section(page).getByRole("link", { name: /Payments v2/ })).toBeVisible();
+    const memberClient = createWorkspaceHttpClient({
+      workspaceId: fixture.workspace.id,
+      serviceOrigin: service.origin.origin,
+      getToken: () => member.sessionToken,
+    });
+    const pins = async () => {
+      const snapshot = await memberClient.pull({ sinceSeq: 0 });
+      if (snapshot.mode !== "snapshot") throw new Error("Expected a Workspace snapshot.");
+      return (
+        snapshot.collections.find(({ collection }) => collection === "project_pins")?.items ?? []
+      ).map((item) => projectPinSchema.parse(item).projectId);
+    };
+    await expect.poll(pins).toEqual([payments]);
+    const first = section(page).getByRole("link", { name: /Payments v2/ });
+    await first.click();
+    await expect(toggle(page, "Unpin")).toBeVisible();
+    await page.context().setOffline(true);
+    const offline = page.locator('[data-slot="workspace-offline-status"]');
+    await expect(offline).toContainText("Offline");
+    await toggle(page, "Unpin").click();
+    await expect(offline).toContainText("1 change pending");
+    await invoices.click();
+    await expect(page.getByRole("heading", { name: "Invoices", exact: true })).toBeVisible();
+    await expect(first).toHaveCount(0);
+    await page.goBack();
+    await expect(toggle(page, "Pin to sidebar")).toBeEnabled();
+    await toggle(page, "Pin to sidebar").click();
+    await expect(offline).toContainText("2 changes pending");
+    await expect(toggle(page, "Unpin")).toBeEnabled();
+    await invoices.click();
+    await expect(page.getByRole("heading", { name: "Invoices", exact: true })).toBeVisible();
+    await expect(first).toBeVisible();
+    await first.click();
+    await expect(toggle(page, "Unpin")).toBeEnabled();
+    await page.context().setOffline(false);
+    await expect(offline).toHaveCount(0);
+    await expect.poll(pins).toEqual([payments]);
+    await expect(first).toBeVisible();
     const otherAccount = await fixture.openOwner();
     await expect(projectRow(otherAccount, "Payments v2")).toBeVisible();
     await expect(section(otherAccount)).toHaveCount(0);

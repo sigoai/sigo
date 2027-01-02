@@ -15,6 +15,7 @@ export async function setProjectPinned(
   session: WorkspaceSyncSession,
   projectId: string,
   pinned: boolean,
+  onQueued?: () => void,
 ): Promise<boolean> {
   const payload = setProjectPinInputSchema.parse({ projectId, pinned });
   const collection = PROJECT_PINS_COLLECTION;
@@ -28,6 +29,7 @@ export async function setProjectPinned(
   const { result } = await session.mutate({
     mutationId: crypto.randomUUID(),
     type: SET_PROJECT_PIN_MUTATION,
+    onQueued,
     payload,
     optimistic,
   });

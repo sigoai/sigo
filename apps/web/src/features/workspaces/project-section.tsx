@@ -7,12 +7,13 @@ import {
 } from "@sigo/workspaces/client";
 import {
   projectLinkReference,
+  type PinnedProject,
   type ProjectPin,
   type WorkspaceProject,
 } from "@sigo/workspaces/contract";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useSearch } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 
 import type { SplitSidebarSection } from "../../ui/index.ts";
 import { useAccountTransport } from "../account/account-transport.ts";
@@ -22,6 +23,30 @@ import { projectLink } from "./workspaces-links.ts";
 
 const emptyPins: readonly ProjectPin[] = [];
 const emptyProjects: readonly WorkspaceProject[] = [];
+
+type Group = { workspaceId: string; workspaceName: string; projects: PinnedProject[] };
+
+function activeGroup(
+  workspace: { id: string; name: string } | undefined,
+  projects: readonly WorkspaceProject[],
+  pins: readonly ProjectPin[],
+): Group | undefined {
+  if (!workspace) return;
+  const ids = new Set(pins.map(({ projectId }) => projectId));
+  return {
+    workspaceId: workspace.id,
+    workspaceName: workspace.name,
+    projects: projects
+      .filter(({ id, deletedAt }) => deletedAt === null && ids.has(id))
+      .map(({ id, shortId, name, icon, color }) => ({ id, shortId, name, icon, color })),
+  };
+}
+
+function withActiveGroup(groups: Group[], active: Group | undefined) {
+  if (!active) return groups;
+  const others = groups.filter(({ workspaceId }) => workspaceId !== active.workspaceId);
+  return active.projects.length ? [...others, active] : others;
+}
 
 export function useProjectSection(
   accountId: string,
@@ -42,8 +67,16 @@ export function useProjectSection(
   );
   const activeId = session?.workspaceId;
   const origin = transport?.origin;
+  const client = useQueryClient();
+  const queryKey = queryKeys.service(origin ?? "", "workspaces", "pinned-projects", accountId);
+  const ready =
+    session &&
+    isWorkspaceSyncCollectionReady(session.getCollection(projectPinsCollectionDescriptor)) &&
+    isWorkspaceSyncCollectionReady(session.getCollection(projectsCollectionDescriptor));
+  const workspace = ready ? bridge?.workspace : undefined;
+  const active = activeGroup(workspace, projects, pins);
   const { data, refetch } = useQuery({
-    queryKey: queryKeys.service(origin ?? "", "workspaces", "pinned-projects", accountId),
+    queryKey,
     queryFn: ({ signal }) => (transport ? fetchPinnedProjects(transport, signal) : []),
     enabled: Boolean(transport),
     refetchInterval: 30_000,
@@ -53,23 +86,16 @@ export function useProjectSection(
   useEffect(() => {
     if (origin) void refetch();
   }, [activeId, origin, refetch]);
+  // Preserve the last local projection across a route change even if the account query fails offline.
+  useLayoutEffect(() => {
+    if (!origin || !workspace) return;
+    const key = queryKeys.service(origin, "workspaces", "pinned-projects", accountId);
+    const group = activeGroup(workspace, projects, pins);
+    client.setQueryData<Group[]>(key, (groups) => withActiveGroup(groups ?? [], group));
+  }, [client, accountId, origin, workspace, pins, projects]);
   const search = useSearch({ strict: false });
   if (!transport) return;
-  const groups = data ?? [];
-  const ready =
-    session &&
-    isWorkspaceSyncCollectionReady(session.getCollection(projectPinsCollectionDescriptor));
-  const visible = groups.filter(({ workspaceId }) => !ready || workspaceId !== activeId);
-  if (ready && bridge) {
-    const ids = new Set(pins.map(({ projectId }) => projectId));
-    const pinned = projects.filter(({ id, deletedAt }) => ids.has(id) && deletedAt === null);
-    if (pinned.length)
-      visible.push({
-        workspaceId: bridge.workspace.id,
-        workspaceName: bridge.workspace.name,
-        projects: pinned,
-      });
-  }
+  const visible = withActiveGroup(client.getQueryData<Group[]>(queryKey) ?? data ?? [], active);
   if (!visible.length) return;
   return {
     slot: "sidebar-projects",
