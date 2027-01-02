@@ -22,6 +22,7 @@ import {
 import {
   DESKTOP_DEFAULTS,
   desktopDefaultChords,
+  FIND_SHORTCUTS,
   isTerminalEditShortcut,
   type ShortcutId,
 } from "./desktop-defaults.ts";
@@ -152,6 +153,11 @@ function userBindings(override: ShortcutOverride): Binding[] {
   }));
 }
 
+/** What has the focus tells these apart, so one key for them is no conflict. */
+function mayShareKey(actions: readonly ShortcutId[]): boolean {
+  return actions.length > 1 && actions.every((action) => FIND_SHORTCUTS.includes(action));
+}
+
 function scopesOverlap(first: Binding["scope"], second: Binding["scope"]): boolean {
   return first === second || first === "application" || second === "application";
 }
@@ -221,6 +227,7 @@ export function resolveShortcutBindings(
 
   function overlap(first: Binding, second: Binding) {
     if (!scopesOverlap(first.scope, second.scope)) return;
+    if (mayShareKey([first.action, second.action])) return;
     if (
       shortcutTriggersOverlap(first.trigger, second.trigger, environment.layout) ||
       observedDefaultOverlap(first, second, environment, observation) ||
@@ -312,5 +319,6 @@ export function matchEffectiveShortcut(
     ? matches.filter((binding) => !inferredDefault(binding, environment, press))
     : matches;
   const ids = Array.from(new Set(eligible.map(({ action }) => action)));
+  if (mayShareKey(ids)) return FIND_SHORTCUTS.find((id) => ids.includes(id) && canExecute(id));
   if (ids.length === 1 && ids[0] !== undefined && canExecute(ids[0])) return ids[0];
 }

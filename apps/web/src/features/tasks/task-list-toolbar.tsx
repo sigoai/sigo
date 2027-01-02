@@ -15,6 +15,7 @@ import { TaskDisplayMenu } from "./task-display-menu.tsx";
 import { useShowLastChange, type TaskGroupingPreferences } from "./task-display-preferences.ts";
 import { FilterChip, FilterMenuItem } from "./task-filter-choice.tsx";
 import { taskFilterChoices } from "./task-filter-choices.tsx";
+import { TaskFindCount, TaskFindField, type TaskFindFieldProps } from "./task-find-field.tsx";
 import type { TaskLabelFilterOptions } from "./task-label-filter.tsx";
 import { FILTER_CHIP_CLASS } from "./task-list-filters.ts";
 import type { TaskStatusFilterOptions } from "./task-status-filter.tsx";
@@ -40,6 +41,9 @@ export interface TaskListToolbarProps {
   readonly groupingPreferences: TaskGroupingPreferences;
   readonly isProjectList: boolean;
   readonly labelFilter: TaskLabelFilterOptions;
+  readonly find: TaskFindFieldProps;
+  /** Set while `Find in view` has a text. */
+  readonly found: { readonly count: number; readonly viewCount: number } | undefined;
 }
 
 export function TaskListToolbar({
@@ -57,6 +61,8 @@ export function TaskListToolbar({
   groupingPreferences,
   isProjectList,
   labelFilter,
+  find,
+  found,
 }: TaskListToolbarProps) {
   const { filters, layout, ordering, subTasks } = view.definition;
   const {
@@ -125,6 +131,7 @@ export function TaskListToolbar({
             onFormChange={setViewForm}
           />
         )}
+        <TaskFindField {...find} />
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
             <button
@@ -157,9 +164,13 @@ export function TaskListToolbar({
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
-        <span className="hidden flex-none px-1.5 text-label text-fg-subtle tabular-nums @min-[38rem]:inline">
-          {String(openCount)} open
-        </span>
+        {found ? (
+          <TaskFindCount found={found.count} viewCount={found.viewCount} />
+        ) : (
+          <span className="hidden flex-none px-1.5 text-label text-fg-subtle tabular-nums @min-[38rem]:inline">
+            {String(openCount)} open
+          </span>
+        )}
         <div role="radiogroup" aria-label="Layout" className={SEGMENT_GROUP_CLASS}>
           {(
             [

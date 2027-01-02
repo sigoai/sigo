@@ -10,6 +10,7 @@ import {
   type TaskViewRow,
 } from "@sigo/tasks/contract";
 import { useWorkspaceTaskViews } from "@sigo/tasks/headless";
+import { useEffect, useEffectEvent } from "react";
 
 import {
   forgetUnsavedTaskView,
@@ -28,8 +29,11 @@ export interface TaskViewLink {
   /** One label or status picked in Workspace settings or Search, shown on `All tasks`. */
   readonly labelId?: string | undefined;
   readonly statusId?: string | undefined;
-  /** Shows a View, or without an id the one opened last, and drops the label or status. */
-  readonly open: (viewId: string | undefined) => Promise<void>;
+  /** The text of `Find in view`. */
+  readonly findText: string;
+  readonly keepFindText: (text: string) => void;
+  /** Shows a View, or without an id the one opened last, and drops the label, the status and the text. */
+  readonly open: (viewId: string | undefined, findText?: string) => Promise<void>;
 }
 
 export interface TaskViewTab {
@@ -81,6 +85,8 @@ export function useTaskView(projectId?: string) {
   const found = projectId === undefined ? tabs.find(({ id }) => id === requested) : undefined;
   const open: TaskViewTab = found ?? ALL_TASKS_VIEW;
   const unsaved = useUnsavedTaskView(place, open.id);
+  const workspacePlace = { ...place, projectId: undefined };
+  const unsavedAllTasks = useUnsavedTaskView(workspacePlace, ALL_TASKS_VIEW.id);
   const definition: TaskViewDefinition = linked
     ? { ...ALL_TASKS_VIEW.definition, filters: linked }
     : (unsaved ?? open.definition);
@@ -99,6 +105,21 @@ export function useTaskView(projectId?: string) {
     /** A View that was asked for is not there, and the replica is up to date. */
     missing: projectId === undefined && !found && saved.isReady && syncStatus === "synced",
     select,
+    link,
+    /** Opens `All tasks` of the Workspace with every Task in it, and finds `text` there. */
+    findInAllTasks: async (text: string): Promise<void> => {
+      const { definition: all, id } = ALL_TASKS_VIEW;
+      // Filters left there would hide some of what was counted.
+      if (unsavedAllTasks)
+        keepUnsavedTaskView(
+          workspacePlace,
+          id,
+          { ...unsavedAllTasks, filters: all.filters, subTasks: all.subTasks },
+          all,
+        );
+      rememberTaskView(workspacePlace, id);
+      await viewLink?.open(id, text);
+    },
     change: (patch: Partial<TaskViewDefinition>): void => {
       const next = { ...definition, ...patch };
       // One property cannot be both the columns and the swimlanes.
@@ -111,4 +132,18 @@ export function useTaskView(projectId?: string) {
       if (linked) void select(open.id);
     },
   };
+}
+
+/** Another member can delete or hide the open View at any time, also while it is on the screen. */
+export function useLeaveMissingTaskView(
+  view: OpenTaskView,
+  showInfoToast: (message: string, detail?: string) => void,
+): void {
+  const leave = useEffectEvent(() => {
+    showInfoToast("That View is not available", "It was deleted, or only its creator can see it.");
+    void view.select(ALL_TASKS_VIEW.id);
+  });
+  useEffect(() => {
+    if (view.missing) leave();
+  }, [view.missing]);
 }

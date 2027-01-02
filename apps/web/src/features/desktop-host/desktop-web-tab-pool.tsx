@@ -168,6 +168,7 @@ function DesktopWebTabContent({
                   taskLabel={target.taskLabel}
                   taskStatus={target.taskStatus}
                   taskView={target.taskView}
+                  find={target.find}
                 />
               </NewBotContext>
               {newBot && (

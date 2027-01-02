@@ -12,7 +12,8 @@ import type { ProjectTaskKanbanProps } from "./project-task-kanban-props.ts";
 import { BoardCardMoveMenu } from "./task-board-card-move-menu.tsx";
 import { TaskBoardColumnCards } from "./task-board-column-cards.tsx";
 import {
-  BOARD_COLUMN_WIDTH_CLASS,
+  boardColumnClass,
+  columnLabelId,
   BoardColumnHeader,
   BoardColumnMoveFeedback,
   BoardGap,
@@ -35,12 +36,14 @@ import {
   planBoardOccurrenceMove,
   selectedBoardOccurrences,
   type BoardDragSelection,
+  visibleBoardOccurrences,
   type BoardPlacement,
 } from "./task-board-selection.ts";
 import { TaskBoardGrid, toggleCollapsedLane } from "./task-board-swimlanes.tsx";
 import { assigneeName } from "./task-detail-helpers.ts";
 import { TaskKanbanCard } from "./task-kanban-card.tsx";
 import { TaskKeyboardFeedback, useTaskMoveFocus } from "./task-keyboard-feedback.tsx";
+import { useTaskBoardFind } from "./use-task-board-find.ts";
 import { useTaskBoardKeyboard } from "./use-task-board-keyboard.ts";
 import { useTaskBoardPan } from "./use-task-board-pan.ts";
 import { useTaskBoardPointer } from "./use-task-board-pointer.ts";
@@ -71,6 +74,7 @@ export function ProjectTaskKanban({
   projects,
   selection,
   updates,
+  find,
 }: ProjectTaskKanbanProps) {
   const [overrides, setOverrides] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const [collapsedLanes, setCollapsedLanes] = useState<ReadonlySet<string>>(() => new Set());
@@ -87,7 +91,9 @@ export function ProjectTaskKanban({
   const projected = boardTaskOccurrences(cells);
   const occurrences = new Map(projected.map((occurrence) => [occurrence.id, occurrence]));
   const columnsById = new Map(cells.map((column) => [column.id, column]));
-  const closed = ordered.filter((c) => isClosed(c) && (!hasFilters || c.tasks.length > 0));
+  const closed = ordered.filter(
+    (c) => isClosed(c) && (!hasFilters || (c.viewCount ?? c.tasks.length) > 0),
+  );
   const setExpanded = (id: string, expanded: boolean) =>
     setOverrides((current) => new Map(current).set(id, expanded));
   const isExpanded = (id: string) => overrides.get(id) ?? onlyClosed;
@@ -95,18 +101,19 @@ export function ProjectTaskKanban({
   const expandedClosed = closed.filter((status) => isExpanded(status.id));
   const collapsedClosed = closed.filter((status) => !isExpanded(status.id));
   const displayColumns = [...openColumns, ...expandedClosed, ...collapsedClosed];
-  const visible = boardTaskOccurrences(
-    (lanes
-      ? lanes.filter(({ header }) => !collapsedLanes.has(header.id)).flatMap(({ cells }) => cells)
-      : ordered
-    ).filter(
-      (column) =>
-        !isClosed(column) ||
-        ((overrides.get(column.baseColumnId ?? column.id) ?? onlyClosed) &&
-          (!hasFilters || column.tasks.length > 0)),
-    ),
+  const visible = visibleBoardOccurrences(
+    ordered,
+    lanes,
+    collapsedLanes,
+    (column) =>
+      !isClosed(column) ||
+      (isExpanded(column.baseColumnId ?? column.id) && (!hasFilters || column.tasks.length > 0)),
   );
+  const activeResult = useTaskBoardFind(find, visible, board, onOpenTask);
   const [focusTarget, setFocusTarget] = useState<{ columnId: string; taskId: string }>();
+  const reveal = activeResult
+    ? { columnId: activeResult.columnId, taskId: activeResult.task.id }
+    : focusTarget;
   const restoreFocus = useTaskMoveFocus(board);
   const keyboard = useTaskBoardKeyboard({
     cells: logicalTaskCells(displayColumns, lanes),
@@ -133,11 +140,9 @@ export function ProjectTaskKanban({
           setExpanded(column.baseColumnId ?? columnId, true);
           const lane = lanes?.find(({ cells }) => cells.some(({ id }) => id === columnId));
           if (lane)
-            setCollapsedLanes((current) => {
-              const next = new Set(current);
-              next.delete(lane.header.id);
-              return next;
-            });
+            setCollapsedLanes(
+              (current) => new Set([...current].filter((id) => id !== lane.header.id)),
+            );
           setFocusTarget({ columnId, taskId });
           restoreFocus({ occurrence: taskBoardOccurrenceId(taskId, column), taskId });
         }
@@ -185,11 +190,11 @@ export function ProjectTaskKanban({
       canMutate,
       update: updates?.get(task.id),
       labels,
+      match: find?.matchOf?.(task),
+      active: activeResult?.id === taskBoardOccurrenceId(task.id, column),
       occurrenceId: taskBoardOccurrenceId(task.id, column),
       hideAssignee: column.group.dimension === "assignee" || column.lane?.dimension === "assignee",
-      excludedLabelId:
-        column.label?.id ??
-        (column.lane?.dimension.startsWith("label") ? (column.lane.value ?? undefined) : undefined),
+      excludedLabelId: columnLabelId(column),
       now,
       assigneeName: assigneeName(task.assignee, memberNameById),
       onOpen: () => onOpenTask(task),
@@ -225,12 +230,7 @@ export function ProjectTaskKanban({
         id={id}
         name={column.laneName ? `${column.laneName}, ${name}` : name}
         className={cn(
-          "flex min-h-0 flex-col rounded-card bg-fill-faint",
-          BOARD_COLUMN_WIDTH_CLASS,
-          inLane && "max-h-96 min-h-14 pt-1.5",
-          column.group.dimension.startsWith("label") &&
-            column.group.value === null &&
-            cn("border-s border-line-hair", !inLane && "max-w-[45%]"),
+          boardColumnClass(column, inLane),
           active && result?.allowed && "ring-1 ring-accent ring-inset",
           result && !result.allowed && (!sortedSource || active) && "opacity-50",
         )}
@@ -260,8 +260,8 @@ export function ProjectTaskKanban({
           revealTaskId={
             keyboard.lifted && active
               ? (placement.beforeTaskId ?? tasks.at(-1)?.id)
-              : focusTarget?.columnId === id
-                ? focusTarget.taskId
+              : reveal?.columnId === id
+                ? reveal.taskId
                 : undefined
           }
           renderCard={(task) => {
@@ -346,16 +346,15 @@ export function ProjectTaskKanban({
         setPlacement(null);
       }}
       overlay={(id) => {
-        const occurrence = occurrences.get(id);
-        const task = occurrence?.task;
+        const { task, columnId = "" } = occurrences.get(id) ?? {};
         const status = task && resolveTaskStatus(task.statusId, statusById);
-        const column = occurrence && columnsById.get(occurrence.columnId);
+        const column = columnsById.get(columnId);
         return (
           task &&
           status &&
           column && (
             <TaskBoardDragOverlay count={dragged?.taskIds.size ?? 1}>
-              <TaskKanbanCard {...cardProps(task, status, column)} />
+              <TaskKanbanCard {...cardProps(task, status, column)} active={false} />
             </TaskBoardDragOverlay>
           )
         );
@@ -363,6 +362,7 @@ export function ProjectTaskKanban({
     >
       <section
         ref={board}
+        tabIndex={-1}
         onFocusCapture={(event) => {
           if (
             focusTarget &&
@@ -374,7 +374,7 @@ export function ProjectTaskKanban({
         onScrollCapture={pointer.onScroll}
         data-task-board-dragging={dragged ? "true" : undefined}
         aria-label="Task Kanban"
-        className="relative flex min-h-0 flex-1 gap-2 overflow-hidden px-3 pb-3"
+        className="relative flex min-h-0 flex-1 gap-2 overflow-hidden px-3 pb-3 outline-none"
       >
         <TaskBoardGrid
           lanes={lanes}

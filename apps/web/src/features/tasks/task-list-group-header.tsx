@@ -28,12 +28,13 @@ export function TaskListGroupHeader({
     case "updates-header":
       return <GroupHeading name={item.name} count={item.count} />;
     case "property-header": {
-      const { group, name, tasks } = item.column;
+      const { group, name, tasks, viewCount } = item.column;
       const priority = taskPrioritySchema.safeParse(group.value ?? "none");
       return (
         <GroupHeading
           name={name}
           count={tasks.length}
+          viewCount={viewCount}
           selection={selection}
           mark={
             group.dimension === "priority" && priority.success ? (
@@ -46,11 +47,12 @@ export function TaskListGroupHeader({
       );
     }
     case "label-header": {
-      const { label, name, note, tasks } = item.section;
+      const { label, name, note, tasks, viewCount } = item.section;
       return (
         <GroupHeading
           name={name}
           count={tasks.length}
+          viewCount={viewCount}
           note={note}
           selection={selection}
           mark={
@@ -75,6 +77,7 @@ export function TaskListGroupHeader({
           name={item.project?.name ?? "No Project"}
           title={<TaskProjectLabel project={item.project} />}
           count={item.count}
+          viewCount={item.viewCount}
           selection={selection}
         />
       );
@@ -86,6 +89,7 @@ export function TaskListGroupHeader({
           data-category={item.group.category}
           name={item.group.name}
           count={item.group.count}
+          viewCount={item.viewCount}
           selection={selection}
           mark={<TaskStatusGlyph status={item.group.status} statuses={statuses} />}
         />
@@ -125,6 +129,7 @@ function GroupHeading({
   name,
   title,
   count,
+  viewCount,
   note,
   mark,
   selection,
@@ -134,6 +139,7 @@ function GroupHeading({
   /** Shown in place of the name. */
   readonly title?: ReactNode;
   readonly count: number;
+  readonly viewCount?: number | undefined;
   readonly note?: string | undefined;
   readonly mark?: ReactNode;
   readonly selection?: HeaderSelection | undefined;
@@ -150,10 +156,25 @@ function GroupHeading({
         <GroupCheckbox name={name} selection={selection} />
         {mark}
         {title ?? <span className="truncate">{name}</span>}
-        <span className="font-normal text-fg-subtle tabular-nums">{String(count)}</span>
+        <GroupCount count={count} viewCount={viewCount} />
         {note && <span className="ml-auto shrink-0 font-normal text-fg-subtle">{note}</span>}
       </h2>
     </div>
+  );
+}
+
+/** How many Tasks a group or column has, or how many of them `Find in view` shows. */
+export function GroupCount({
+  count,
+  viewCount,
+}: {
+  readonly count: number;
+  readonly viewCount?: number | undefined;
+}) {
+  return (
+    <span className="flex-none font-normal text-fg-subtle tabular-nums">
+      {viewCount === undefined ? String(count) : `${String(count)} / ${String(viewCount)}`}
+    </span>
   );
 }
 

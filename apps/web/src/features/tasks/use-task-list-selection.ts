@@ -1,5 +1,5 @@
 import type { TaskCategoryGroup, TaskRow } from "@sigo/tasks/contract";
-import { useState } from "react";
+import { useState, type MouseEvent } from "react";
 
 import type { TaskListRowOrder } from "./use-task-list-rows.ts";
 
@@ -110,4 +110,18 @@ export function useTaskListSelection(
     groupToggle,
     clear: () => setSelection(emptySelection),
   };
+}
+
+/** Takes a click with Shift on a row for the selection, unless it is on one of its buttons. */
+export function selectsRange(event: MouseEvent<HTMLElement>): boolean {
+  if (
+    !event.shiftKey ||
+    !(event.target instanceof Element) ||
+    !event.currentTarget.contains(event.target) ||
+    event.target.closest("button, [role=button], [role=checkbox]")
+  )
+    return false;
+  event.preventDefault();
+  event.stopPropagation();
+  return true;
 }

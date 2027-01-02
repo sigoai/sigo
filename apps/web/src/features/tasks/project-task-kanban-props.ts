@@ -16,6 +16,7 @@ import type { TaskBoardSelection } from "./task-board-selection.ts";
 import type { WorkspaceTaskLabels } from "./task-label-controls.tsx";
 import type { MoveTaskToEdge } from "./task-manual-order.ts";
 import type { WaitingTasks } from "./task-waiting.tsx";
+import type { TaskBoardFind } from "./use-task-board-find.ts";
 
 export interface ProjectTaskKanbanProps {
   readonly groups: readonly TaskCategoryGroup[];
@@ -44,4 +45,5 @@ export interface ProjectTaskKanbanProps {
   readonly members?: readonly TaskBoardMember[] | undefined;
   readonly projects?: ReadonlyMap<string, WorkspaceProject> | undefined;
   readonly selection?: TaskBoardSelection | undefined;
+  readonly find?: TaskBoardFind | undefined;
 }

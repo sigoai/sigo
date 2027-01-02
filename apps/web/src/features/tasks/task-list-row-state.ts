@@ -39,6 +39,11 @@ export function useTaskListRowState() {
         pointerRests = false;
         select(occurrence);
       },
+      /** Makes the first result active again. A pointer that rests on a row does not take it. */
+      reset(this: void) {
+        pointerRests = true;
+        store.setState({ selected: null });
+      },
       /** The pointer is over another row, because it moved there or the list scrolled. */
       pointerEntered(this: void, occurrence: string) {
         if (!pointerRests) select(occurrence);

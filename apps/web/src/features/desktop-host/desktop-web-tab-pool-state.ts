@@ -1,4 +1,5 @@
 import type { DesktopBridgeNavigateEvent } from "@sigo/desktop-bridge";
+import { defaultParseSearch } from "@tanstack/react-router";
 
 import type { BotConnectorsRequest } from "../bots/bot-home-view.ts";
 import { botSearchSchema } from "../bots/bot-links.ts";
@@ -184,6 +185,7 @@ export type ParsedDesktopWebRoute =
       readonly taskLabel: string | undefined;
       readonly taskStatus: string | undefined;
       readonly taskView: string | undefined;
+      readonly find: string | undefined;
     }
   | { readonly kind: "home" };
 
@@ -252,7 +254,11 @@ export function parseDesktopWebRoute(rawRoute: string): ParsedDesktopWebRoute {
     };
   }
 
-  const search = workspaceBrowserSearchSchema.parse(Object.fromEntries(params));
+  const search = workspaceBrowserSearchSchema.parse({
+    ...Object.fromEntries(params),
+    // The router puts quotes around a text that reads as a number, such as the number of a Task.
+    find: new Map(Object.entries(defaultParseSearch(`?${params.toString()}`))).get("find"),
+  });
   if (search.workspaces) {
     return {
       kind: "workspaces",
@@ -264,6 +270,7 @@ export function parseDesktopWebRoute(rawRoute: string): ParsedDesktopWebRoute {
       taskLabel: search.taskLabel,
       taskStatus: search.taskStatus,
       taskView: search.taskView,
+      find: search.find,
     };
   }
 

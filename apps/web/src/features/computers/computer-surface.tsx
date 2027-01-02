@@ -96,6 +96,7 @@ export function ComputerRouteBody() {
         taskLabel={search.taskLabel}
         taskStatus={search.taskStatus}
         taskView={search.taskView}
+        find={search.find}
       />
     );
   }

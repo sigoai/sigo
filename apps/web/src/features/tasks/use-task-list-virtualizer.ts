@@ -43,7 +43,9 @@ export function useTaskListVirtualizer(
     const flatIndex = flatItems.findIndex(
       (item) => item.kind === "task" && taskOccurrence(item) === taskId,
     );
-    if (flatIndex >= 0) {
+    // The header of the first group comes into view with its first row.
+    if (flatIndex === 1) virtualizer.scrollToOffset(0);
+    else if (flatIndex >= 0) {
       virtualizer.scrollToIndex(flatIndex, { align: "auto" });
     }
   }

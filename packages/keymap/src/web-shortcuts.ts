@@ -73,6 +73,7 @@ const webChords: Readonly<Partial<Record<ShortcutId, readonly [mac: string, othe
   "next-attention": ["", ""],
   "open-ready-explainer": ["Meta+Shift+KeyX", "Ctrl+Shift+KeyX"],
   "terminal-search": ["Meta+KeyF", "Ctrl+Shift+KeyF"],
+  "find-in-view": ["Meta+KeyF", "Ctrl+KeyF"],
   "copy-terminal-id": ["Meta+.", "Ctrl+Shift+."],
   // Browsers keep Command+Shift+T for their own closed tabs, so macOS gets no Web default.
   "reopen-closed": ["", "Ctrl+Shift+KeyZ"],

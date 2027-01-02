@@ -43,6 +43,7 @@ import type { DesktopHost } from "../desktop-host/desktop-host.ts";
 import { DesktopHostContext } from "../desktop-host/use-desktop-host.ts";
 import { TASK_COMMENT_TEXT_MUTATIONS } from "./refused-task-comments.ts";
 import { TaskListView } from "./task-list-view.tsx";
+import type { TaskViewLink } from "./use-task-view.ts";
 import { WorkspaceOfflineStatus } from "./workspace-sync-status.tsx";
 import { WorkspaceNewTaskButton } from "./workspace-task-bar-controls.tsx";
 import { WorkspaceTasksSyncProvider } from "./workspace-tasks-sync-context.tsx";
@@ -386,6 +387,8 @@ export function renderList(options: {
   readonly initialPendingCount?: number;
   /** Desktop around the page; a browser without it. */
   readonly desktopHost?: DesktopHost;
+  /** What the address asks for. */
+  readonly viewLink?: TaskViewLink;
 }) {
   const workspace: Workspace = {
     ...WORKSPACE,
@@ -399,6 +402,7 @@ export function renderList(options: {
         members={MEMBERS}
         currentAccountId="acc-zio"
         sessionOverride={options.session}
+        viewLink={options.viewLink}
         {...(options.initialFirstLoad !== undefined && {
           initialFirstLoad: options.initialFirstLoad,
         })}

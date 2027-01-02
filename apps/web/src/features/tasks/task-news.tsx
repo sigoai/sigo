@@ -1,6 +1,8 @@
 import type { SubjectUpdate, UpdateNews } from "@sigo/comments/contract";
+import type { TextRange } from "@sigo/tasks/contract";
 
 import { cn } from "../../ui/index.ts";
+import { FoundText } from "./task-find-mark.tsx";
 import { formatTaskUpdatedTime } from "./task-glyphs.tsx";
 
 // What a row of `Updates` says (DeskTaskList board, `updates`).
@@ -59,18 +61,23 @@ export const REVIEW_WAITS = "Waits for your review";
 /** The title of a Task in a list. Bold is all that says that something is new (decision 0009). */
 export function TaskRowTitle({
   title,
+  ranges,
   hasNews,
   needsReview = false,
   news,
 }: {
   readonly title: string;
+  /** What `Find in view` matched in it. */
+  readonly ranges?: readonly TextRange[] | undefined;
   readonly hasNews: boolean;
   readonly needsReview?: boolean;
   readonly news: TaskRowNews | undefined;
 }) {
   return (
     <>
-      <span className={cn("min-w-0 truncate", hasNews && "font-semibold")}>{title}</span>
+      <span className={cn("min-w-0 truncate", hasNews && "font-semibold")}>
+        <FoundText text={title} ranges={ranges} />
+      </span>
       {needsReview && !news && <NeedsYouDot label={REVIEW_WAITS} />}
       {news && (
         <span className="ml-0.5 min-w-0 flex-1 truncate text-body text-fg-muted">{news.text}</span>

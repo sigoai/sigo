@@ -123,7 +123,9 @@ export function matchWebAction(
     (id) =>
       viewportOnly
         ? isTerminalViewportCommand(id) && shortcutAvailableNow(id)
-        : isTerminalEditShortcut(id) || (runsOn(surface, id) && shortcutAvailableNow(id)),
+        : isTerminalEditShortcut(id) ||
+          // A terminal keeps its keys from the list behind it.
+          (id !== "find-in-view" && runsOn(surface, id) && shortcutAvailableNow(id)),
   );
 }
 
@@ -148,6 +150,8 @@ export function matchWebWorkbenchAction(
     if (surface === "modal") return isPaletteEntry(id) && Boolean(element?.closest(PALETTE));
     if (editor) {
       if (surface !== "workbench") return false;
+      // In its own field the key of Find in view selects the text.
+      if (id === "find-in-view") return true;
       return isPaletteEntry(id) || (Boolean(composer) && isTabOrPaneCommand(id));
     }
     if (surface === "scratch" && (id === "toggle-pane-zoom" || id === "open-scratch-as-pane"))

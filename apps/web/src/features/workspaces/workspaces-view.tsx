@@ -78,6 +78,8 @@ interface WorkspacesViewProps {
   readonly taskLabel?: string | undefined;
   readonly taskStatus?: string | undefined;
   readonly taskView?: string | undefined;
+  /** The text of `Find in view`. */
+  readonly find?: string | undefined;
 }
 
 export function WorkspacesView(props: WorkspacesViewProps) {

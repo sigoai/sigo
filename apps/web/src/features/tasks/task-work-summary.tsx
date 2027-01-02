@@ -8,10 +8,12 @@ export function TaskWorkSummary({
   work,
   now,
   detail = false,
+  className,
 }: {
   readonly work: TaskWork;
   readonly now: number;
   readonly detail?: boolean;
+  readonly className?: string | undefined;
 }) {
   const name = `${work.agentName} on ${work.environmentName}`;
   const started = verboseTimeAgo(work.startedAt, now);
@@ -24,6 +26,7 @@ export function TaskWorkSummary({
         detail
           ? "items-start px-2 py-1.5 text-body leading-4.5 wrap-anywhere"
           : "items-center text-label text-fg-muted",
+        className,
       )}
     >
       <AgentMark agent={work.agentName.replaceAll(" ", "-")} size="sm" aria-hidden />

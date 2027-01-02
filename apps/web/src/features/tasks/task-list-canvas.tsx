@@ -14,6 +14,7 @@ import { useTaskListVirtualizer } from "./use-task-list-virtualizer.ts";
 
 export interface TaskListCanvasHandle {
   readonly scrollToTask: (occurrence: string) => void;
+  readonly focus: () => void;
 }
 
 export interface TaskListCanvasSource {
@@ -52,7 +53,10 @@ export function TaskListCanvas({
     spareRows,
     scrollRef,
   );
-  useImperativeHandle(handle, () => ({ scrollToTask }));
+  useImperativeHandle(handle, () => ({
+    scrollToTask,
+    focus: () => scrollRef.current?.focus({ preventScroll: true }),
+  }));
 
   const { move, moves } = view;
   const Canvas = move ? ListDropCanvas : ListCanvas;
@@ -77,10 +81,11 @@ export function TaskListCanvas({
   return (
     <section
       ref={scrollRef}
+      tabIndex={-1}
       aria-label="Task groups"
       data-task-board-dragging={moves.dragId ? "true" : undefined}
       onScroll={onScroll}
-      className="min-h-0 flex-1 overflow-y-auto px-3 pt-0.5 pb-[calc(--spacing(6)+var(--waiting-card,0rem))]"
+      className="min-h-0 flex-1 overflow-y-auto px-3 pt-0.5 pb-[calc(--spacing(6)+var(--waiting-card,0rem))] outline-none"
     >
       <Canvas height={totalHeight + (gap?.size ?? 0)}>
         <ListDragFeedback

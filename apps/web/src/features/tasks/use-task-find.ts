@@ -1,0 +1,60 @@
+import { useState } from "react";
+
+import type { OpenTaskView } from "./use-task-view.ts";
+
+interface FindState {
+  readonly viewId: string;
+  readonly text: string;
+  readonly opened: boolean;
+  readonly descriptions: boolean;
+  /** The text on its way to the address. Until it arrives, an older one there is no news. */
+  readonly written: string | null;
+}
+
+export type TaskFind = ReturnType<typeof useTaskFind>;
+
+/**
+ * The text of `Find in view` (Design Decision 0279). The field and the list follow it at once, and the address keeps it
+ * for a reload, a link and the way back from a Task. It is never part of the View.
+ */
+export function useTaskFind(view: OpenTaskView) {
+  const { link } = view;
+  const viewId = view.open.id;
+  const address = link?.findText;
+  const initial = (): FindState => ({
+    viewId,
+    text: address ?? "",
+    opened: false,
+    descriptions: false,
+    written: null,
+  });
+  const [state, setState] = useState(initial);
+  if (state.viewId !== viewId) setState(initial());
+  else if (address !== undefined && state.written === address)
+    setState({ ...state, written: null });
+  else if (address !== undefined && state.written === null && state.text !== address)
+    setState(initial());
+
+  function change(text: string, opened: boolean) {
+    setState((current) => ({
+      ...current,
+      text,
+      opened,
+      descriptions: text.trim() !== "" && current.descriptions,
+      written: link && text !== address ? text : null,
+    }));
+    link?.keepFindText(text);
+  }
+
+  return {
+    text: state.text,
+    open: state.opened || state.text !== "",
+    /** Whether there is a word to look for. */
+    active: state.text.trim() !== "",
+    descriptions: state.descriptions,
+    show: () => setState((current) => ({ ...current, opened: true })),
+    setText: (text: string) => change(text, true),
+    close: () => change("", false),
+    showDescriptions: () => setState((current) => ({ ...current, descriptions: true })),
+  };
+}

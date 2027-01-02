@@ -32,6 +32,7 @@ function withoutWorkspaceContent(previous: Record<string, unknown>): Record<stri
     taskLabel: _taskLabel,
     taskStatus: _taskStatus,
     taskView: _taskView,
+    find: _find,
     document: _document,
     documentComment: _documentComment,
     design: _design,
@@ -61,6 +62,8 @@ export const workspaceBrowserSearchSchema = z.object({
   taskLabel: z.string().min(1).max(64).optional().catch(undefined),
   taskStatus: z.string().min(1).max(64).optional().catch(undefined),
   taskView: z.string().min(1).max(64).optional().catch(undefined),
+  /** The text of `Find in view` in the Task list. */
+  find: workspaceSearchId,
   document: workspaceSearchId,
   documentComment: workspaceSearchId,
   project: workspaceSearchId,
@@ -113,14 +116,31 @@ export function workspaceLabelTasksLink(workspaceId: string, labelId: string) {
   } as const;
 }
 
-/** Opens one View of the Task list, or without an id the one opened last. */
-export function taskViewLink(workspaceId: string, viewId: string | undefined) {
+/** Opens one View of the Task list, or without an id the one opened last, and finds `findText` in it. */
+export function taskViewLink(
+  workspaceId: string,
+  viewId: string | undefined,
+  findText: string = "",
+) {
   return {
     to: ".",
     search: (previous: Record<string, unknown>) => ({
       ...withoutWorkspaceContent(previous),
       workspaces: workspaceId,
       ...(viewId && { taskView: viewId }),
+      ...(findText && { find: findText }),
+    }),
+  } as const;
+}
+
+/** Keeps the text of `Find in view` in the address. Each letter replaces the last one in the history. */
+export function findInViewLink(findText: string) {
+  return {
+    to: ".",
+    replace: true,
+    search: ({ find: _find, ...rest }: Record<string, unknown>) => ({
+      ...rest,
+      ...(findText && { find: findText }),
     }),
   } as const;
 }
@@ -191,6 +211,8 @@ export function taskLink(workspaceId: string, taskKey: string, commentId?: strin
         typeof previous.taskView === "string" && {
           taskView: previous.taskView,
         }),
+      ...(previous.workspaces === workspaceId &&
+        previous.find !== undefined && { find: previous.find }),
     }),
   } as const;
 }

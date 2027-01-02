@@ -29,6 +29,8 @@ export interface TaskBoardColumn {
   readonly baseColumnId?: string;
   readonly name: string;
   readonly tasks: readonly TaskRow[];
+  /** Set while `Find in view` shows a part of them: how many Tasks the View has here. */
+  readonly viewCount?: number;
   readonly status?: TaskStatusRow;
   readonly label?: TaskLabelRow;
   readonly project?: WorkspaceProject;

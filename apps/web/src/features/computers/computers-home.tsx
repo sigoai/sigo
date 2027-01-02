@@ -62,6 +62,7 @@ function SignedInHome({ service }: { service: URL }) {
         taskLabel={search.taskLabel}
         taskStatus={search.taskStatus}
         taskView={search.taskView}
+        find={search.find}
       />
     );
   }

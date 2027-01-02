@@ -19,6 +19,8 @@ type TaskListItem =
   | {
       readonly kind: "open-header";
       readonly group: TaskCategoryGroup;
+      /** Set while `Find in view` shows a part of the group: how many Tasks the View has there. */
+      readonly viewCount?: number | undefined;
     }
   | {
       readonly kind: "closed-header";
@@ -29,6 +31,7 @@ type TaskListItem =
       readonly kind: "project-header";
       readonly project: WorkspaceProject | undefined;
       readonly count: number;
+      readonly viewCount?: number | undefined;
       readonly taskIds: readonly string[];
     }
   | {
@@ -52,6 +55,8 @@ type TaskListItem =
       readonly update?: SubjectUpdate;
       readonly section?: TaskLabelSection;
       readonly occurrence?: string;
+      /** Found only by its description, a part of which has a line below the title. */
+      readonly inDescription?: boolean;
     } & TaskListPresentationRow);
 
 export function flattenLabelSections(sections: readonly TaskLabelSection[]): VirtualListItem[] {
@@ -174,8 +179,9 @@ export const LIST_ROW_ROOM = {
     "@max-[30rem]/task-list:invisible @max-[30rem]/task-list:w-0 @max-[30rem]/task-list:overflow-hidden @max-[30rem]/task-list:px-0",
 } as const;
 
-/** Row heights in rem: 36px, and 42px and 38px for the headers. */
+/** Row heights in rem: 36px, 54px with a line of the description, and 42px and 38px for the headers. */
 const TASK_ROW_REM = 2.25;
+const DESCRIPTION_ROW_REM = 3.375;
 const HEADER_REM = 2.625;
 const CLOSED_HEADER_REM = 2.375;
 
@@ -194,6 +200,7 @@ export function itemRowHeight(item: VirtualListItem | undefined, rem: number): n
   )
     return HEADER_REM * rem;
   if (item.kind === "closed-header") return CLOSED_HEADER_REM * rem;
+  if (item.kind === "task" && item.inDescription) return DESCRIPTION_ROW_REM * rem;
   return taskRowHeight(rem);
 }
 

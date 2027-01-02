@@ -1,21 +1,14 @@
-import {
-  ALL_TASKS_VIEW,
-  assigneeAccountId,
-  hasActiveTaskFilters,
-  type TaskBoardPosition,
-  type TaskListFilters,
-  type TaskRow,
-} from "@sigo/tasks/contract";
+import { ALL_TASKS_VIEW, hasActiveTaskFilters, type TaskListFilters } from "@sigo/tasks/contract";
 import { useTaskUpdates } from "@sigo/tasks/headless";
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
-import { moveWorkspaceBoardTasks } from "./task-board-move-actions.ts";
 import { projectBulkTaskLabels, TaskBulkBar } from "./task-bulk-bar.tsx";
 import {
   taskGroupingPreferences,
   useCollapsedTasks,
   useShowLastChange,
 } from "./task-display-preferences.ts";
+import { TaskFindLine } from "./task-find-line.tsx";
 import { useWorkspaceTaskLabels } from "./task-label-controls.tsx";
 import type { TaskListCanvasHandle } from "./task-list-canvas.tsx";
 import { TaskListEmptyState, WorkspaceTaskListEmptyView } from "./task-list-first-load.tsx";
@@ -29,15 +22,18 @@ import { taskManualOrderActions } from "./task-manual-order.ts";
 import { widestTaskNumber } from "./task-row-number.tsx";
 import { TaskUndoToast } from "./task-undo-toast.tsx";
 import { taskViewActions } from "./task-view-actions.ts";
-import { useTaskWorkConfirmation } from "./task-work-confirmation.tsx";
+import { useTaskBoardMove } from "./use-task-board-move.ts";
 import { useTaskBulkActions } from "./use-task-bulk-actions.ts";
+import { useTaskFindQuery } from "./use-task-find-query.ts";
+import { useTaskFindResults } from "./use-task-find-results.ts";
+import { useTaskFind } from "./use-task-find.ts";
 import { useTaskListClock } from "./use-task-list-clock.ts";
 import { handleTaskSelectionShortcut, useTaskListKeyboard } from "./use-task-list-keyboard.ts";
 import { closedTaskFilterMessage, useTaskListLabelFilter } from "./use-task-list-label-filter.ts";
 import { useTaskListProjection } from "./use-task-list-projection.ts";
 import { useTaskListProjects, useTaskListQuery } from "./use-task-list-query.ts";
 import { useTaskListSelection } from "./use-task-list-selection.ts";
-import type { OpenTaskView } from "./use-task-view.ts";
+import { useLeaveMissingTaskView, type OpenTaskView } from "./use-task-view.ts";
 import { useWorkspaceSyncProblem, WorkspaceSyncProblem } from "./workspace-sync-problem.tsx";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
@@ -102,17 +98,7 @@ export function TaskListLoaded({
     setClosedOverrides(new Map());
     view.change({ filters: next });
   }
-  const leaveMissingView = useEffectEvent(() => {
-    ctx.showInfoToast(
-      "That View is not available",
-      "It was deleted, or only its creator can see it.",
-    );
-    void view.select(ALL_TASKS_VIEW.id);
-  });
-  // Another member can delete or hide the open View at any time, also while it is on the screen.
-  useEffect(() => {
-    if (view.missing) leaveMissingView();
-  }, [view.missing]);
+  useLeaveMissingTaskView(view, ctx.showInfoToast);
   const rowState = useTaskListRowState();
 
   const now = useTaskListClock(fixedNow);
@@ -129,21 +115,20 @@ export function TaskListLoaded({
     now,
   });
   const { tasksById, progressByParent, waitingByTask, statusById } = filtered;
-  const confirmation = useTaskWorkConfirmation(members, (id) => tasksById.get(id));
-  function onBoardMove(positions: readonly TaskBoardPosition[], message?: string) {
-    const changes = positions.filter((position) => position.assignee !== undefined);
-    const assignee = changes[0]?.assignee;
-    const tasks: TaskRow[] = [];
-    for (const { id } of changes) {
-      const task = tasksById.get(id);
-      if (task) tasks.push(task);
-    }
-    function move() {
-      moveWorkspaceBoardTasks(session, positions, recordWorkspaceUndo, message);
-    }
-    if (assignee !== undefined) confirmation.request(tasks, assigneeAccountId(assignee), move);
-    else move();
-  }
+  const find = useTaskFind(view);
+  const found = useTaskFindQuery(find, {
+    tasks: filtered.tasks,
+    statuses: filtered.statuses,
+    ordering,
+    currentAccountId,
+    filters,
+    labelIndex: labelState.index,
+    now,
+    labels: labels.byId,
+    subTasks,
+    flat: layout === "kanban",
+  });
+  const { dialog, onBoardMove } = useTaskBoardMove(ctx, tasksById);
   // A built-in View is named after what it shows; only what someone added to it counts as a filter.
   const hasFilters =
     (view.changed || view.open.saved !== undefined) && hasActiveTaskFilters(definition.filters);
@@ -164,6 +149,7 @@ export function TaskListLoaded({
     onlyClosed,
     isProjectList,
     hasFilters,
+    found,
   });
   const { flatItems, memberNameById } = rows;
 
@@ -177,7 +163,7 @@ export function TaskListLoaded({
 
   const selection = useTaskListSelection(
     canMutate,
-    filtered.groups,
+    found?.groups ?? filtered.groups,
     rows.getRowOrder,
     layout === "kanban"
       ? new Set(columns.flatMap(({ tasks }) => tasks.map(({ id }) => id)))
@@ -204,6 +190,15 @@ export function TaskListLoaded({
   // The canvas owns the virtualizer, so scrolling renders the canvas and nothing above it.
   const canvasHandle = useRef<TaskListCanvasHandle>(null);
   const scrollToTask = (occurrence: string) => canvasHandle.current?.scrollToTask(occurrence);
+  const findResults = useTaskFindResults({
+    find,
+    found,
+    rows,
+    rowState,
+    canvas: canvasHandle,
+    isBoard: layout === "kanban",
+    onOpenTask,
+  });
   useTaskListKeyboard({
     canMutate,
     newTaskOpen,
@@ -217,6 +212,7 @@ export function TaskListLoaded({
     openNewTask,
     deleteTask,
     scrollToTask,
+    closeFind: find.open && selection.selected.length === 0 ? findResults.field.close : undefined,
     onSelectionShortcut(event, active) {
       return handleTaskSelectionShortcut(
         event,
@@ -262,6 +258,8 @@ export function TaskListLoaded({
         statusCounts={filtered.statusCounts}
         members={members}
         openCount={filtered.openCount}
+        find={findResults.field}
+        found={found && { count: found.ids.size, viewCount: found.viewCount }}
         labelFilter={{
           value: labelState.filter,
           open: labelState.open,
@@ -275,7 +273,12 @@ export function TaskListLoaded({
         }}
       />
 
-      {onlyClosed && !groupByLabel && (
+      <TaskFindLine
+        found={found}
+        onShowDescriptions={find.showDescriptions}
+        onShowAllTasks={() => void view.findInAllTasks(find.text)}
+      />
+      {onlyClosed && !found && !groupByLabel && (
         <p className="m-0 px-6 py-1.5 text-body text-fg-muted">
           {closedTaskFilterMessage(labelState.filter, labels.byId, labels.groups)}
         </p>
@@ -309,8 +312,9 @@ export function TaskListLoaded({
           ordering={ordering}
           onSwitchToManual={() => view.change({ ordering: "manual" })}
           onBoardMove={onBoardMove}
+          find={findResults.board}
         />
-      ) : flatItems.length === 0 && !(groupByLabel && closedCount > 0) ? (
+      ) : !found && flatItems.length === 0 && !(groupByLabel && closedCount > 0) ? (
         <TaskListEmptyState
           reason={
             labelState.missing
@@ -345,7 +349,7 @@ export function TaskListLoaded({
           }}
           selection={selection}
           completedFooter={
-            groupByLabel && closedCount > 0
+            groupByLabel && closedCount > 0 && !found
               ? {
                   count: closedCount,
                   shown: showCompleted,
@@ -362,6 +366,7 @@ export function TaskListLoaded({
             isProjectList,
             updates,
             resolveActive: rows.resolveActive,
+            matchOf: found?.matchOf,
           }}
           shared={{
             workspaceKey,
@@ -389,7 +394,7 @@ export function TaskListLoaded({
         />
       )}
 
-      {confirmation.dialog}
+      {dialog}
       {selection.selected.length > 0 && (
         <TaskBulkBar
           tasks={selection.selected}
