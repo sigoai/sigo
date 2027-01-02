@@ -91,12 +91,20 @@ impl TurnEngine {
         };
         let pictures = self.core.attachments.pictures_seen();
         let (system_prompt, epoch, ..) = self.build_system_prompt(bot, conversation, kind).await?;
+        let cursor = store.get_cli_cursor(conversation, &adapter, epoch).await?;
+        let (resume, going_on) = cursor
+            .and_then(|cursor| {
+                let going_on = system_prompt.going_on(&cursor.memory, conversation)?;
+                Some((cursor.cli_session_id, going_on))
+            })
+            .unzip();
         let launch = Launch {
             adapter,
             executable_path,
             model_id,
             effort,
-            system_prompt,
+            system_prompt: going_on
+                .map_or_else(|| system_prompt.to_string(), |going_on| going_on.prompt),
             tools: self.owner_session_tools(kind),
             persists: true,
             state_dir: self.core.state_dir.clone(),
@@ -104,10 +112,6 @@ impl TurnEngine {
         if !launch.is_codex() {
             return Ok(());
         }
-        let cursor = store
-            .get_cli_cursor(conversation, &launch.adapter, epoch)
-            .await?;
-        let resume = cursor.map(|cursor| cursor.cli_session_id);
         let sessions = self.core.sessions_of_turn(conversation, &pictures, true);
         prepare_codex(launch, resume.as_ref(), &sessions, &self.core.codex).await;
         Ok(())

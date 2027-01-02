@@ -11,7 +11,7 @@ use serde_json::Value;
 use sigo_bots::{BotsServiceState, KeepCliProcesses};
 use sigo_protocol::bots::v1::{
     BotAvatar, BotsServiceClient, CreateBotRequest, GetBotConversationRequest,
-    SendBotMessageRequest,
+    SaveBotDocumentRequest, SendBotMessageRequest,
 };
 use sigo_rpc::RpcCallOptions;
 
@@ -132,6 +132,34 @@ impl Chat {
         let turn = tokio::time::timeout(Duration::from_secs(20), finished.recv()).await;
         assert_eq!(turn.unwrap().unwrap().reply, answer);
         prompted(&script).await
+    }
+
+    /// The owner saves `MEMORY.md`.
+    pub(crate) async fn remembers(&self, bot: &str, memory: &str) {
+        let request = SaveBotDocumentRequest {
+            bot_id: bot.to_owned(),
+            kind: "memory".to_owned(),
+            content: memory.to_owned(),
+        };
+        let saved = self
+            .bots
+            .save_bot_document(&request, RpcCallOptions::default());
+        saved.await.unwrap();
+    }
+
+    /// Another conversation in which the Bot changes its memory.
+    pub(crate) async fn side(&self, bot: &str, text: &str, change: Value) {
+        let reply = Reply::when(text).call("bot_update_memory", change);
+        self.bench.brain_replies(&reply.say("Noted."));
+        let mut finished = self.state.turns.owner_messages().subscribe();
+        let request = SendBotMessageRequest {
+            conversation_id: format!("side_{text}"),
+            opens_conversation: true,
+            ..message(bot, text, Vec::new())
+        };
+        self.send(request).await;
+        let turn = tokio::time::timeout(Duration::from_secs(20), finished.recv()).await;
+        assert_eq!(turn.unwrap().unwrap().reply, "Noted.");
     }
 
     /// The items of the Main conversation as the owner reads them.

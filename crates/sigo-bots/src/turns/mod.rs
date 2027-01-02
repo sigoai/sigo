@@ -48,6 +48,7 @@ mod side_changes;
 mod state_machine;
 pub(crate) mod store;
 mod supervisor;
+mod system_prompt;
 pub(crate) mod taint;
 pub(crate) mod tools;
 mod waiting;
@@ -138,6 +139,8 @@ pub(crate) enum TurnContextError {
     Stopped,
     #[error("{0}")]
     Document(#[from] io::Error),
+    #[error("{0}")]
+    Memory(#[from] crate::memory::MemoryError),
     #[error("{0}")]
     Store(#[from] StoreError),
     #[error("{0}")]
@@ -288,6 +291,8 @@ struct FinishedCliSession<'a> {
     compaction_epoch: u32,
     pictures: crate::attachments::PicturesSeen,
     tools: &'a [BrainToolSpec],
+    /// What the session knows of the memory. Of a change that came during the turn it does not.
+    memory: crate::memory::HeldMemory,
 }
 
 impl FinishedCliSession<'_> {

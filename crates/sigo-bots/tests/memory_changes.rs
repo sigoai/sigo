@@ -287,27 +287,18 @@ async fn what_was_forgotten_comes_back_only_when_the_owner_asks_for_it() {
             .contains("taken out of MEMORY.md on purpose")
     );
 
-    assert_eq!(bot.hears("What is new?", &add).await, NOTHING);
+    // The session goes on, and hears that what its prompt says is over.
+    let listens = format!(r#"echo "$input" > "$(dirname "$0")/heard"; {add}"#);
+    assert_eq!(bot.hears("What is new?", &listens).await, NOTHING);
+    let heard = fs::read_to_string(bot.fixture.root.join("heard")).unwrap();
+    let (_, gone) = heard.split_once("no longer hold").unwrap();
+    assert!(gone.contains("- Ken is away until January 12\n"), "{heard}");
     let reworded = update(&json!({
         "note": "Release on Fridays",
         "entry": "Release on Fridays, and Ken is away until January 12"
     }));
     assert_eq!(bot.hears("What is new?", &reworded).await, NOTHING);
     assert_eq!(bot.text(), "# Memory\n\n- Release on Fridays\n");
-
-    // Nothing of it is where the model reads.
-    bot.hears(
-        "Hello",
-        r#"echo "$SIGO_INSTRUCTIONS" > "$(dirname "$0")/prompt""#,
-    )
-    .await;
-    let prompt = fs::read_to_string(bot.fixture.root.join("prompt")).unwrap();
-    let memory = prompt.split("<memory>").nth(1).unwrap();
-    let memory = memory.split("</memory>").next().unwrap();
-    assert!(
-        memory.contains("Fridays") && !memory.contains("Ken"),
-        "{memory}"
-    );
 
     let receipts = bot
         .hears("Remember again that Ken is away until January 12", &add)
@@ -523,6 +514,9 @@ async fn an_older_memory_is_taken_in_once_and_loses_nothing() {
     db.execute_batch(
         "DROP TABLE bot_memory_changes;
          ALTER TABLE bot_conversations DROP COLUMN summary_failed_at;
+         ALTER TABLE bot_cli_cursors DROP COLUMN memory_begun_with;
+         ALTER TABLE bot_cli_cursors DROP COLUMN memory_known;
+         ALTER TABLE bot_cli_cursors DROP COLUMN memory_told_through;
          ALTER TABLE bot_turns DROP COLUMN shown_text;
          DROP TABLE bot_turn_waits;
          ALTER TABLE bot_turn_messages DROP COLUMN item_id;

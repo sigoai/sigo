@@ -25,7 +25,7 @@ use sigo_protocol::bots::v1::change_waiting_messages_request::{
 use sigo_protocol::bots::v1::{
     BotAvatar, BotConversationItem, BotMessageWait, ChangeWaitingMessagesRequest,
     ChangeWaitingMessagesResponse, CreateBotRequest, GetBotConversationRequest, GetBotRequest,
-    SendBotMessageRequest, UpdateBotRequest,
+    SaveBotDocumentRequest, SendBotMessageRequest, UpdateBotRequest,
 };
 use sigo_types::BoxFuture;
 use sigo_types::id::{BotId, CredentialId, ModelId};
@@ -631,6 +631,54 @@ async fn nothing_is_said_about_now_while_a_turn_waits() {
     let replies = talk.state.unread_replies(0).await.unwrap();
     assert_eq!(replies.len(), 1);
     assert_eq!(replies[0].turn_id.as_str(), asked.turn_id);
+}
+
+#[tokio::test]
+async fn a_memory_that_changes_while_a_message_waits_is_learned_once() {
+    let talk = Talk::new().await;
+    let remembers = async |note: &str| {
+        let saved = talk.state.save_document(SaveBotDocumentRequest {
+            bot_id: talk.bot.clone(),
+            kind: "memory".to_owned(),
+            content: format!("# Memory\n\n- {note}\n"),
+        });
+        saved.await.unwrap();
+    };
+    remembers("Ken is away").await;
+    talk.say("First").await;
+    assert!(talk.prompted(1).await.contains("- Ken is away"));
+    talk.reads_at_last(&["> First", "Done."]).await;
+
+    // The message waits before any model saw it, and the session goes on.
+    talk.access.set(limit(None));
+    talk.say("Second").await;
+    talk.wait_is("a wait", |_| true).await;
+    remembers("Ada reviews").await;
+    talk.is_ready().await;
+    let second = talk.prompted(2).await;
+    assert!(!second.contains("<system>"), "{second}");
+    let (gone, new) = second.split_once("new or corrected").unwrap();
+    assert!(gone.contains("- Ken is away\n") && new.contains("- Ada reviews\n"));
+    talk.reads_at_last(&["> First", "Done.", "> Second", "Done."])
+        .await;
+
+    // The model meets the limit with the message, so the session is not used again.
+    talk.next_run(&json!([{"fail": "You've hit your usage limit"}]));
+    talk.say("Third").await;
+    assert!(!talk.prompted(3).await.contains("memory_update"));
+    talk.wait_is("a wait", |_| true).await;
+    remembers("Bo reviews").await;
+    talk.is_ready().await;
+    let again = talk.prompted(4).await;
+    assert!(again.contains("<memory>\n# Memory\n\n- Bo reviews\n</memory>"));
+    assert!(!again.contains("memory_update") && !again.contains("Ada"));
+    eventually("the answer", async || {
+        talk.waits().await.is_empty().then_some(())
+    })
+    .await;
+    talk.say("Fourth").await;
+    let fourth = talk.prompted(5).await;
+    assert!(!fourth.contains("<system>") && !fourth.contains("memory_update"));
 }
 
 #[tokio::test]

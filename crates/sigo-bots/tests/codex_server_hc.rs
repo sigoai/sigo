@@ -12,12 +12,12 @@ use common::{FakeActivity, TWO_STEPS, open_state_keeping, said_steps};
 use serde_json::{Value, json};
 use sigo_bots::{BotsServiceState, KeepCliProcesses};
 use sigo_platform::memory::MemoryPressure;
-use sigo_platform::process::{Signal, is_process_alive, signal_process};
+use sigo_platform::process::is_process_alive;
 use sigo_protocol::bots::v1::{
-    BotAvatar, CreateBotRequest, GetBotConversationRequest, SendBotMessageRequest,
-    StopBotTurnRequest,
+    BotAvatar, CreateBotRequest, GetBotConversationRequest, SaveBotDocumentRequest,
+    SendBotMessageRequest, StopBotTurnRequest,
 };
-use test_bench::{Reply, Script, Takes, TestBench, eventually, isolated};
+use test_bench::{Reply, Script, Takes, TestBench, eventually, isolated, kill};
 
 struct Chat {
     bench: TestBench,
@@ -194,6 +194,64 @@ fn conversations_share_the_server_and_not_the_thread() {
     );
 }
 
+#[test]
+fn a_memory_that_changes_elsewhere_reaches_the_thread_that_waits() {
+    isolated(
+        a_memory_that_changes_elsewhere_reaches_the_thread_that_waits,
+        async |bench| {
+            let chat = Chat::open(bench).await;
+            let bot = chat.bot().await;
+            let remembers = async |memory: &str| {
+                let request = SaveBotDocumentRequest {
+                    bot_id: bot.clone(),
+                    kind: "memory".to_owned(),
+                    content: memory.to_owned(),
+                };
+                chat.state.save_document(request).await.unwrap();
+            };
+            remembers("# Memory\n\n- Ken is away\n").await;
+            let first = chat.say(&bot, "First").await;
+            assert!(is_rebuilt(&first));
+            remembers("# Memory\n\n- Ada reviews\n").await;
+            // To open the conversation gets nothing ready that the next turn cannot use.
+            chat.reads(&bot).await;
+            let second = chat.say(&bot, "Second").await;
+            assert_eq!(second["thread"], first["thread"]);
+            assert_eq!(chat.threads().len(), 1);
+            let prompt = second["prompt"].as_str().unwrap();
+            assert!(!prompt.contains("<system>") && !prompt.contains("First"));
+            let (gone, new) = prompt.split_once("new or corrected").unwrap();
+            assert!(gone.contains("no longer hold") && gone.contains("- Ken is away\n"));
+            assert!(new.contains("- Ada reviews\n"), "{prompt}");
+            let third = chat.say(&bot, "Third").await;
+            assert_eq!(third["thread"], first["thread"]);
+            assert!(!third["prompt"].as_str().unwrap().contains("memory_update"));
+
+            // A note of its own does not make the conversation cold either.
+            let remember = json!({ "entry": "Likes tea" });
+            let reply = Reply::when("Like tea").call("bot_update_memory", remember);
+            chat.bench.brain_replies(&reply.say("Noted."));
+            let mut finished = chat.state.turns.owner_messages().subscribe();
+            chat.send(&bot, "Like tea").await;
+            chat.answered(&mut finished).await;
+            let own = chat.say(&bot, "Own").await;
+            assert_eq!(own["thread"], first["thread"]);
+            assert_eq!(chat.threads().len(), 1);
+            let prompt = own["prompt"].as_str().unwrap();
+            assert!(prompt.contains("- Likes tea\n") && !prompt.contains("<system>"));
+
+            // A lost server: the thread is resumed with the prompt that it began with.
+            kill(pid(&own)).await;
+            remembers("# Memory\n\n- Ken is back\n").await;
+            let fourth = chat.say(&bot, "Fourth").await;
+            assert_eq!(fourth["resumes"], first["thread"]);
+            let prompt = fourth["prompt"].as_str().unwrap();
+            assert!(prompt.contains("- Ada reviews\n") && prompt.contains("- Ken is back\n"));
+            chat.close().await;
+        },
+    );
+}
+
 /// Codex forgets what it wrote of an answer that was stopped.
 #[test]
 fn after_a_stop_the_next_turn_knows_what_the_bot_wrote() {
@@ -259,8 +317,7 @@ fn a_lost_server_is_not_noticed() {
         let chat = Chat::open(bench).await;
         let bot = chat.bot().await;
         let first = chat.say(&bot, "First").await;
-        signal_process(pid(&first), Signal::Kill).unwrap();
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        kill(pid(&first)).await;
         let second = chat.say(&bot, "Second").await;
         assert_ne!(pid(&second), pid(&first));
         assert_eq!(second["resumes"], first["thread"]);
