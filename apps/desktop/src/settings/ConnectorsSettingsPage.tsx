@@ -1,3 +1,4 @@
+import { buildPageAddress } from "@sigo/commands";
 import { type Accessor, cleanup, computed, effect, signal, Text, untracked, View } from "nsh";
 import { Window } from "nsh/desktop";
 import {
@@ -210,13 +211,18 @@ export function ConnectorsSettingsPage(props: ConnectorsSettingsPageProps) {
   });
 
   function fix(computer: ConnectorsComputer, row: ConnectionRowData) {
-    const connection = encodeURIComponent(row.id);
-    const environment = encodeURIComponent(computer.environmentId);
-    openPage(FIX_TAB, `/?connector=${connection}&env=${environment}`, row.name);
+    const { environmentId } = computer;
+    const route = buildPageAddress({ kind: "connector", environmentId, connectionId: row.id });
+    openPage(FIX_TAB, route, row.name);
   }
 
   function openBot(bot: SidebarBotItemSliceVm, connectors: "show" | "add") {
-    openPage(`bot:${bot.botId}`, `${bot.route}&connectors=${connectors}`, bot.name);
+    const { environmentId, botId, name } = bot;
+    openPage(
+      `bot:${botId}`,
+      buildPageAddress({ kind: "bot", environmentId, botId, connectors }),
+      name,
+    );
   }
 
   async function disconnect({ computer, row }: Asking) {

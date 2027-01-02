@@ -49,7 +49,7 @@ const RESULTS_ROWS: readonly PaletteResultRowVm[] = [
     bot(3, 1),
     marked("The ", "sig", "nal handler is fixed"),
     "Iris",
-    { kindLabel: "Conversation", targetId: "iris", targetRoute: "/?bot=iris&env=local" },
+    { kindLabel: "Conversation", targetId: "iris", targetRoute: "/computers/local/bots/iris" },
   ),
   row(
     "task:SIGO-723",
@@ -72,7 +72,7 @@ const RESULTS_ROWS: readonly PaletteResultRowVm[] = [
     {
       kindLabel: "Project",
       targetId: "pr-signal",
-      targetRoute: "/?workspaces=ws-1&project=signal-routing-0123456789ab",
+      targetRoute: "/sigo-team/projects/signal-routing-0123456789ab",
     },
   ),
   row("command:sign-out", "command", icon("command"), marked("", "Sig", "n out"), "", {

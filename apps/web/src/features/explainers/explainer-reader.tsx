@@ -9,6 +9,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 
 import { Button, cn, NoticeButton, NoticeCard } from "../../ui/index.ts";
 import { useRestoredFallback } from "../shell/restore-location.ts";
+import { usePageLocation } from "../shell/use-page-location.ts";
 import { useOptionalWorkspaceTasksSession } from "../tasks/workspace-tasks-sync-context.tsx";
 import { useWorkspacesApi } from "../workspaces/workspaces-api.ts";
 import type { useExplainerAccess } from "./explainer-availability.ts";
@@ -111,7 +112,7 @@ export function ExplainerReader({
     void navigate({
       to: ".",
       replace: true,
-      search: (previous: Record<string, unknown>) => ({ ...previous, followUp: undefined }),
+      state: (previous) => ({ ...previous, followUpId: undefined }),
     });
   const discussion = useExplainerDiscussion(
     access,
@@ -140,6 +141,10 @@ export function ExplainerReader({
     replica?.status === "disconnected" ||
     (result?.kind === "loaded" && result.cached);
   const title = displayed?.title ?? summary?.title ?? "Explainer";
+  usePageLocation(
+    `${title} - Sigo`,
+    displayed ? { kind: "explainer", explainerId: id } : undefined,
+  );
   const loading =
     !displayed &&
     !deleted &&

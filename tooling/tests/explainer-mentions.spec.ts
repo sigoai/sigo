@@ -16,6 +16,7 @@ import { CREATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
 import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
 import { signInAs, startAccountSite } from "./account-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
+import { pageUrl } from "./page-url.ts";
 
 test.use({
   viewport: { width: 1440, height: 900 },
@@ -100,10 +101,12 @@ test("keeps Explainer mentions private until their author shares, then revokes l
 
     await signInAs(page, service, author.sessionToken);
     await signInAs(memberPage, service, member.sessionToken);
-    const docUrl = new URL(entry);
-    docUrl.searchParams.set("workspaces", workspaceId);
-    docUrl.searchParams.set("document", documentLinkReference(document));
-    await Promise.all([page.goto(docUrl.href), memberPage.goto(docUrl.href)]);
+    const docUrl = pageUrl(entry, service, {
+      kind: "document",
+      address: "payments",
+      document: documentLinkReference(document),
+    });
+    await Promise.all([page.goto(docUrl), memberPage.goto(docUrl)]);
     const authorBody = page.getByRole("textbox", { name: "Document body" });
     const memberBody = memberPage.getByRole("textbox", { name: "Document body" });
     const offer = page.getByRole("dialog", { name: "Share it with Payments?" });
@@ -138,10 +141,8 @@ test("keeps Explainer mentions private until their author shares, then revokes l
     });
     expect(searchDocumentsResultSchema.parse(search.result).hits).toEqual([]);
 
-    const taskUrl = new URL(entry);
-    taskUrl.searchParams.set("workspaces", workspaceId);
-    taskUrl.searchParams.set("task", "PAY-1");
-    await page.goto(taskUrl.href);
+    const taskUrl = pageUrl(entry, service, { kind: "task", address: "payments", taskId: "PAY-1" });
+    await page.goto(taskUrl);
     const taskBody = page.getByRole("textbox", { name: "Description" });
     await taskBody.click();
     await page.keyboard.type("@terminal");
@@ -163,8 +164,8 @@ test("keeps Explainer mentions private until their author shares, then revokes l
     await expect(preview).toContainText("v1");
     await capture(memberPage, "mention-preview");
     await readerChip.click();
-    await expect(memberPage).toHaveURL(/[?&]sharedExplainer=/);
-    await memberPage.goto(docUrl.href);
+    await expect(memberPage).toHaveURL(/\/payments\/explainers\/[^/?]+/);
+    await memberPage.goto(docUrl);
     await expect(readerChip).toBeVisible();
     await readerChip.hover();
     await expect(preview).toBeVisible();
@@ -212,7 +213,7 @@ test("keeps Explainer mentions private until their author shares, then revokes l
     expect(newer.status).toBe(201);
     expect((await request(`/${id}/share`, { workspaceId })).status).toBe(200);
     await retainedChip.click();
-    await expect(memberPage).toHaveURL(/[?&]sharedExplainer=/);
+    await expect(memberPage).toHaveURL(/\/payments\/explainers\/[^/?]+/);
     await expect(memberPage.getByText("by Leen, former member")).toBeVisible();
     await expect(
       memberPage.frameLocator('iframe[title="Explainer content"]').getByRole("heading", {

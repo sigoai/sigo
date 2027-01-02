@@ -7,6 +7,8 @@ date: 2026-12-06
 
 # 0067 Delivery and review: accept a revision, merge stays on GitHub, one Inbox
 
+> **Amended 2027-01-01 by [0273](./0273-the-task-page-answers-each-item-once.md).** The verdicts of a person's own agent stand in the description in the order the person wrote, `Recorded by Sigo` is the one heading in the Result, and the next step is one row that offers `Review next` and `Undo` after `Accept`.
+
 > **Amended 2026-12-31 by [ADR-0132](../../adr/0132-sigo-is-built-with-sigo-tasks.md).** A person's own agent delivers revisions to a Workspace Task as well. See [A person's own agent](#a-persons-own-agent), which replaces the reviewer picker, the rows of the Inbox table and the lock label for such a Task.
 
 > Amended by [0208](./0208-one-review-card-and-the-failed-question.md) (2026-12-26): the card for a Local Task, with the results of the checklist.

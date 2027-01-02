@@ -14,6 +14,9 @@ pub struct WorkspaceVerification {
     pub id: WorkspaceId,
     pub name: String,
     pub key: String,
+    /// An older Service does not send it.
+    #[serde(default)]
+    pub address: Option<String>,
     pub company: String,
     pub removed: bool,
     status: VerificationStatus,

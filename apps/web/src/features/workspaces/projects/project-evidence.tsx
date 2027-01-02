@@ -81,7 +81,7 @@ export function EvidenceRows({
             <Icon className="size-3.5 shrink-0 text-fg-muted" aria-hidden="true" />
             <span className="min-w-0 flex-1 wrap-anywhere">
               {document ? (
-                <Link {...documentLink(workspace.id, document)} className="hover:underline">
+                <Link {...documentLink(workspace.address, document)} className="hover:underline">
                   {label}
                 </Link>
               ) : row.kind === "link" ? (

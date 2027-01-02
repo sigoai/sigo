@@ -2,6 +2,8 @@ import { findLinkedProject, projectLinkReference } from "@sigo/workspaces/contra
 import { useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import { useCorrectsAddress } from "../../desktop-host/page-on-screen.ts";
+import { usePageLocation } from "../../shell/use-page-location.ts";
 import { TaskUndoToast } from "../../tasks/task-undo-toast.tsx";
 import {
   useWorkspaceSyncProblem,
@@ -72,15 +74,26 @@ function LoadedProjects({ reference, newOpen, closeNew, openNew }: WorkspaceProj
   const active = items.filter(isActiveProject);
   const metrics = useProjectTaskMetrics(session);
   const project = reference ? findLinkedProject(items, reference) : undefined;
+  usePageLocation(
+    project ? `${project.name} - ${workspace.name}` : `Projects - ${workspace.name}`,
+    project
+      ? {
+          kind: "workspace",
+          workspaceId: workspace.id,
+          page: { kind: "project", project: project.id },
+        }
+      : undefined,
+  );
   const canonical = project ? projectLinkReference(project) : undefined;
   const waitingForConnection = isFirstLoad && isOffline;
   const loading = isHydrating || (isFirstLoad && !waitingForConnection);
 
+  const correctsAddress = useCorrectsAddress();
   useEffect(() => {
-    if (reference && canonical && canonical !== reference) {
-      void navigate({ ...projectLink(workspace.id, canonical), replace: true });
+    if (correctsAddress && reference && canonical && canonical !== reference) {
+      void navigate({ ...projectLink(workspace.address, canonical), replace: true, state: true });
     }
-  }, [canonical, navigate, reference, workspace.id]);
+  }, [canonical, correctsAddress, navigate, reference, workspace.address]);
 
   useLayoutEffect(() => {
     if (newOpen || !returnFocus.current) return;
@@ -98,7 +111,7 @@ function LoadedProjects({ reference, newOpen, closeNew, openNew }: WorkspaceProj
         onCreate={(created) => {
           setNewProjectId(created.id);
           closeNew();
-          void navigate(projectLink(workspace.id, created));
+          void navigate(projectLink(workspace.address, created));
         }}
       />
     );
@@ -138,7 +151,7 @@ function LoadedProjects({ reference, newOpen, closeNew, openNew }: WorkspaceProj
       {!reference && ((!loading && !waitingForConnection && !syncProblem) || active.length > 0) && (
         <ProjectList
           projects={active}
-          workspaceId={workspace.id}
+          address={workspace.address}
           members={context.members}
           metrics={metrics}
           onNew={canMutate ? openNew : undefined}

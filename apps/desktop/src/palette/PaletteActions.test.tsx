@@ -307,15 +307,11 @@ test("a Project opens its page, and a conversation opens the tab the sidebar has
   const project = await openOn("project:pr-1");
   await project.app.press("id:palette-row-project:pr-1");
   expect(project.named("tab")).toEqual([
-    [
-      "palette-project-pr-1",
-      "/?workspaces=ws-1&project=signal-routing-0123456789ab",
-      "Signal routing",
-    ],
+    ["palette-project-pr-1", "/sigo-team/projects/signal-routing-0123456789ab", "Signal routing"],
   ]);
   expect(project.named("close").length).toBe(1);
 
   const conversation = await openOn("bot-conversation:iris");
   await conversation.app.press("id:palette-row-bot-conversation:iris");
-  expect(conversation.named("tab")).toEqual([["bot:iris", "/?bot=iris&env=local", "Iris"]]);
+  expect(conversation.named("tab")).toEqual([["bot:iris", "/computers/local/bots/iris", "Iris"]]);
 });

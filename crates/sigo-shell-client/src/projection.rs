@@ -14,7 +14,6 @@ mod spaces;
 mod streams;
 mod subscriptions;
 use bots::project_sidebar_bots;
-pub use bots::{bot_route, local_task_route};
 use chrome::project_active_tab_and_panes;
 use overview::project_pane_overview;
 use spaces::{

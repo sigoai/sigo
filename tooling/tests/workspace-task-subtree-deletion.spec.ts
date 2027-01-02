@@ -6,6 +6,7 @@ import {
   GET_TASK_CONTEXT_QUERY,
 } from "../../contexts/tasks/src/contract.ts";
 import { CREATE_PROJECT_MUTATION } from "../../contexts/workspaces/src/contract.ts";
+import { paymentsTaskUrl } from "./page-url.ts";
 import { startProjectAcceptance, type ProjectPlatform } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
 
@@ -27,12 +28,7 @@ async function verifySubtreeDeletion(browser: Browser, platform: ProjectPlatform
     const page = await openMember();
     await page.getByRole("tab", { name: "Tasks", exact: true }).click();
     const listUrl = page.url();
-    const detailUrl = (identifier: string) => {
-      const url = new URL(listUrl);
-      url.searchParams.set("task", identifier);
-      return url.href;
-    };
-    const openTask = (identifier: string) => page.goto(detailUrl(identifier));
+    const openTask = (identifier: string) => page.goto(paymentsTaskUrl(listUrl, identifier));
     const deleteSelectedTask = async () => {
       await page.getByRole("button", { name: "More actions", exact: true }).click();
       await page.getByRole("menuitem", { name: /Delete Task/ }).click();
@@ -100,10 +96,7 @@ async function verifySubtreeDeletion(browser: Browser, platform: ProjectPlatform
     ]);
 
     const ownerPage = await openOwner();
-    const ownerUrl = new URL(ownerPage.url());
-    ownerUrl.searchParams.set("tab", "tasks");
-    ownerUrl.searchParams.set("task", "PAY-3");
-    await ownerPage.goto(ownerUrl.href);
+    await ownerPage.goto(paymentsTaskUrl(ownerPage.url(), "PAY-3"));
     await ownerPage.getByRole("button", { name: "Restore PAY-1 and 2 sub-tasks" }).click();
     await expect(
       ownerPage.getByRole("heading", { name: "Test keyboard activation" }),
@@ -168,9 +161,7 @@ async function verifyOfflineRecovery(browser: Browser, platform: ProjectPlatform
         designState: "offline-no-project",
       },
     ]) {
-      const url = new URL(listUrl);
-      url.searchParams.set("task", task.parentIdentifier);
-      await page.goto(url.href);
+      await page.goto(paymentsTaskUrl(listUrl, task.parentIdentifier));
       const add = page.getByRole("button", { name: /Add sub-task/ });
       await expect(add).toBeVisible();
       await page.context().setOffline(true);

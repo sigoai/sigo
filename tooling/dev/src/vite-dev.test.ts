@@ -33,7 +33,7 @@ test(
       branch: "test",
     });
     closers.push(() => server.close());
-    for (const path of ["/", "/computers/env-test?space=s1"]) {
+    for (const path of ["/", "/computers/env-test/spaces/core/s1"]) {
       const response = await fetch(`http://127.0.0.1:${port}${path}`, {
         headers: { Accept: "text/html" },
       });

@@ -4,6 +4,7 @@ import { useWorkspaceTaskStatuses, useWorkspaceTasks } from "@sigo/tasks/headles
 import type { WorkspaceProject } from "@sigo/workspaces/contract";
 import { useEffect, useEffectEvent, useState } from "react";
 
+import { useCorrectsAddress } from "../desktop-host/page-on-screen.ts";
 import {
   isActiveProject,
   useWorkspaceProjects,
@@ -84,6 +85,7 @@ export interface WorkspaceTasksCardContentProps {
   /** The comment of the selected Task that a link leads to. */
   readonly linkedCommentId?: string | undefined;
   readonly onOpenTask: (taskKey: string) => void;
+  readonly onStepToTask?: ((taskKey: string) => void) | undefined;
   readonly onCloseTask: () => void;
   readonly onOpenProject?: ((project: WorkspaceProject) => void) | undefined;
   readonly onCanonicalizeTask?: ((workspaceId: string, taskKey: string) => void) | undefined;
@@ -99,6 +101,7 @@ function WorkspaceTasksCardLoaded({
   selectedTaskKey,
   linkedCommentId,
   onOpenTask,
+  onStepToTask,
   onCloseTask,
   onOpenProject,
   onCanonicalizeTask,
@@ -140,10 +143,12 @@ function WorkspaceTasksCardLoaded({
     onCanonicalizeTask?.(workspaceId, taskKey);
   });
 
+  const correctsAddress = useCorrectsAddress();
+
   // Canonicalize former Workspace keys (`OLD-41` -> `PAY-41`), lowercase identifiers (`pay-41` -> `PAY-41`),
   // or newly confirmed pending UUID links.
   useEffect(() => {
-    if (!selectedTaskKey || !selectedTask) return;
+    if (!correctsAddress || !selectedTaskKey || !selectedTask) return;
     const canonicalIdentifier =
       workspaceKey && selectedTask.number !== null
         ? `${workspaceKey}-${String(selectedTask.number)}`
@@ -152,11 +157,11 @@ function WorkspaceTasksCardLoaded({
     if (selectedTaskKey !== canonicalIdentifier) {
       canonicalize(workspace.id, canonicalIdentifier);
     }
-  }, [selectedTaskKey, selectedTask, workspace.id, workspaceKey]);
+  }, [correctsAddress, selectedTaskKey, selectedTask, workspace.id, workspaceKey]);
 
   // Resolve missing Tasks (former Workspace keys like `OLD-41`, cross-Workspace keys, or Deleted Tasks).
   useEffect(() => {
-    if (!selectedTaskKey || selectedTask) return;
+    if (!correctsAddress || !selectedTaskKey || selectedTask) return;
     const parsed = parseTaskIdentifier(selectedTaskKey);
     const isForeignKey =
       parsed !== null && workspaceKey.length > 0 && parsed.key !== workspaceKey.toUpperCase();
@@ -231,6 +236,7 @@ function WorkspaceTasksCardLoaded({
       cancelled = true;
     };
   }, [
+    correctsAddress,
     resolveTaskIdentifier,
     selectedTask,
     selectedTaskKey,
@@ -273,6 +279,7 @@ function WorkspaceTasksCardLoaded({
             task={selectedTask}
             linkedCommentId={linkedCommentId}
             onOpenTask={onOpenTask}
+            onStepToTask={onStepToTask}
             onCloseTask={onCloseTask}
             onOpenProject={onOpenProject}
           />

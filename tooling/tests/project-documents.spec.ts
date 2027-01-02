@@ -20,6 +20,7 @@ import {
 import { signInAs, startLocalService } from "./account-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { startLocalEnvironment } from "./local-environment.ts";
+import { pageUrl } from "./page-url.ts";
 
 test.use({
   viewport: { width: 1440, height: 900 },
@@ -115,14 +116,14 @@ test("Project Documents can be created, moved with descendants, and opened", asy
     await local.signIn(page);
     await signInAs(page, service, owner.sessionToken);
     function projectUrl(project: typeof payments) {
-      const url = new URL(local!.href);
-      url.searchParams.set("service", service.origin.origin);
-      url.searchParams.set("workspaces", workspace.id);
-      url.searchParams.set("project", projectLinkReference(project));
-      return url;
+      return pageUrl(local!.href, service, {
+        kind: "project",
+        address: workspace.address,
+        project: projectLinkReference(project),
+      });
     }
     const paymentsUrl = projectUrl(payments);
-    await page.goto(paymentsUrl.href);
+    await page.goto(paymentsUrl);
     await openDocuments(page);
     await expect(page.getByText("No Documents in this Project yet.")).toBeVisible();
     await addExisting(page, "Rollout plan");
@@ -139,13 +140,13 @@ test("Project Documents can be created, moved with descendants, and opened", asy
         ]),
       );
 
-    await page.goto(projectUrl(followup).href);
+    await page.goto(projectUrl(followup));
     await openDocuments(page);
     await addExisting(page, "Rollout plan", "Payments v2");
     await expect(page.getByRole("link", { name: /3DS2 challenge flow/ })).toBeVisible();
     await page.getByRole("link", { name: /3DS2 challenge flow/ }).click();
     await expect(page).toHaveURL(
-      new RegExp(`document=3ds2-challenge-flow-${documentShortIdFromId(grandchildId)}`),
+      new RegExp(`/documents/3ds2-challenge-flow-${documentShortIdFromId(grandchildId)}`),
     );
     await expect(page.getByRole("textbox", { name: "Document title" })).toHaveText(
       "3DS2 challenge flow",
@@ -154,7 +155,7 @@ test("Project Documents can be created, moved with descendants, and opened", asy
     guestPage = await browser.newPage();
     await local.signIn(guestPage);
     await signInAs(guestPage, service, guest.sessionToken);
-    await guestPage.goto(paymentsUrl.href);
+    await guestPage.goto(paymentsUrl);
     await openDocuments(guestPage);
     await expect(guestPage.getByRole("link", { name: /Release checklist/ })).toBeVisible();
     await expect(guestPage.getByRole("link", { name: /Rollout plan/ })).toHaveCount(0);

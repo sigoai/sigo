@@ -1,0 +1,3 @@
+# Serve the SPA shell without decoding an encoded slash inside a Computer, Space or terminal ID.
+# Otherwise the static host joins decoded segments and redirects to a different page.
+/computers/* / 200

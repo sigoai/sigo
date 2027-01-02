@@ -48,7 +48,7 @@ export function useTaskCommentReferences(
       : people,
     excludedMentionId: task ? currentAccountId : null,
     tasks: {
-      linkTo: (taskKey, commentAddress) => taskLink(workspace.id, taskKey, commentAddress),
+      linkTo: (taskKey, commentAddress) => taskLink(workspace.address, taskKey, commentAddress),
       currentId: task?.id,
       rows: session.getCollection(tasksCollectionDescriptor),
       statusName: (id) => resolveTaskStatus(id, byId)?.name,

@@ -54,16 +54,17 @@ test("a terminal without a pane peeks over the last Space of its core", () => {
   const reference = { environmentId: "e", coreId: "c", terminalId: "t9" };
   const link = () => terminalPlaceLink(reference, document, undefined);
   expect(link()).toMatchObject({
-    search: { core: "c", space: "alpha" },
+    params: { environmentId: "e", coreId: "c", spaceId: "alpha" },
     state: { peekedTerminal: "t9" },
   });
   markSpaceShown("e", "other", "alpha");
   markSpaceShown("e", "c", "beta");
-  expect(link()).toMatchObject({ search: { core: "c", space: "beta" } });
+  expect(link()).toMatchObject({ params: { environmentId: "e", coreId: "c", spaceId: "beta" } });
   markSpaceShown("e", "c", "closed since");
-  expect(link()).toMatchObject({ search: { core: "c", space: "alpha" } });
+  expect(link()).toMatchObject({ params: { environmentId: "e", coreId: "c", spaceId: "alpha" } });
   expect(terminalPlaceLink({ ...reference, terminalId: "t3" }, document, undefined)).toMatchObject({
-    search: { core: "c", space: "beta", layoutTab: "split" },
+    params: { environmentId: "e", coreId: "c", spaceId: "beta" },
+    search: { tab: "split" },
     state: { focusedPane: { id: "p3", terminalId: "t3" } },
   });
   expect(terminalPlaceLink(reference, { spaces: [] }, undefined)).toBeUndefined();

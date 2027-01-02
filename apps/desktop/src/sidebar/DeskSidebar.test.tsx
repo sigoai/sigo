@@ -103,7 +103,7 @@ test("sidebar rendered: Tasks stays until the account is known to have no Worksp
   await app.press("id:fixture-workspaces-unread");
   await app.waitFor("id:sidebar-tasks");
   await app.press("id:sidebar-tasks");
-  await app.waitFor("label:Last action: openPage workspaces /?workspaces=open Workspaces");
+  await app.waitFor("label:Last action: openPage workspaces /workspaces Workspaces");
 });
 
 test("sidebar rendered: the foot has the person with a menu, then Tasks and Settings", async () => {
@@ -119,7 +119,7 @@ test("sidebar rendered: the foot has the person with a menu, then Tasks and Sett
     await app.waitFor(`label:Last action: ${said}`);
   }
   await app.press("id:sidebar-tasks");
-  await app.waitFor("label:Last action: openPage workspaces /?workspaces=ws-personal Workspaces");
+  await app.waitFor("label:Last action: openPage workspaces /personal/tasks Workspaces");
   await app.press("id:sidebar-settings");
   await app.waitFor("label:Last action: openSettings undefined");
   const person = app.layout("id:sidebar-account");

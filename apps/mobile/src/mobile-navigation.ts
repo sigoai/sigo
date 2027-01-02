@@ -2,7 +2,7 @@ import type { BotPlace } from "@sigo/bots/contract";
 
 import type { SelectedBotRef } from "./bots/bots-list-screen.tsx";
 import type { HomeTab } from "./home-tabs.tsx";
-import type { MobileDestination, MobileExplainerTarget } from "./mobile-launch.ts";
+import type { MobileDestination, MobileExplainerPlace } from "./mobile-launch.ts";
 import { reuseTerminalLink, type TerminalLink, type TerminalPlace } from "./terminal-link.ts";
 
 // UI-decoupled mobile navigation stack (SIGO-615): the tabs (Terminals / Bots / Tasks, and Search on iOS) with
@@ -61,7 +61,11 @@ export interface MobileChangesDetail {
 }
 
 export type MobileExplainerDetail =
-  | { readonly kind: "explainer"; readonly key: string; readonly target: MobileExplainerTarget }
+  | {
+      readonly kind: "explainer";
+      readonly key: string;
+      readonly target: MobileExplainerPlace;
+    }
   | { readonly kind: "explainer-list"; readonly key: string; readonly target?: undefined };
 
 /** Every page of a Bot. */
@@ -185,7 +189,7 @@ export function initialMobileNavigation(
 
 export function openMobileExplainer(
   state: MobileNavigationState,
-  target?: MobileExplainerTarget,
+  target?: MobileExplainerPlace,
 ): MobileNavigationState {
   return {
     ...state,

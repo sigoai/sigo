@@ -13,6 +13,7 @@ import { signInAs, startAccountSite, startLocalService } from "./account-fixture
 import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { startLocalEnvironment } from "./local-environment.ts";
+import { pageUrl } from "./page-url.ts";
 import { openExplainers } from "./web-shell-page.ts";
 
 const publishedVersion = z.object({ id: z.uuid(), version: z.number().int() });
@@ -603,12 +604,10 @@ test("shares a live Explainer with Workspace members and revokes their open read
     });
     await signInAs(page, service, author.sessionToken);
     await signInAs(memberPage, service, member.sessionToken);
-    const ownerUrl = new URL(entry);
-    ownerUrl.searchParams.set("explainers", first.id);
-    const memberUrl = new URL(entry);
-    memberUrl.searchParams.set("workspaces", workspaceId);
-    memberUrl.searchParams.set("tab", "explainers");
-    await Promise.all([page.goto(ownerUrl.href), memberPage.goto(memberUrl.href)]);
+    await Promise.all([
+      page.goto(pageUrl(entry, service, { kind: "explainer", explainerId: first.id })),
+      memberPage.goto(pageUrl(entry, service, { kind: "sharedExplainers", address: "payments" })),
+    ]);
     await expect(memberPage.getByText("No Explainers shared in this Workspace")).toBeVisible();
     await page.getByRole("button", { name: "Only you Share" }).click();
     const panel = page.getByRole("dialog", { name: "Share" });
@@ -622,9 +621,7 @@ test("shares a live Explainer with Workspace members and revokes their open read
 
     await expect(memberPage.getByRole("link", { name: /Retry contract/ })).toBeVisible();
     await captureSharing(memberPage, "DeskExplainerList", "workspace");
-    const personal = new URL(entry);
-    personal.searchParams.set("explainers", "list");
-    await memberPage.goto(personal.href);
+    await memberPage.goto(pageUrl(entry, service, { kind: "explainers" }));
     await expect(memberPage.getByRole("link", { name: /Retry contract/ })).toHaveCount(0);
     await memberPage.getByRole("tab", { name: "Shared with me" }).click();
     await expect(memberPage.getByRole("link", { name: /Retry contract/ })).toBeVisible();

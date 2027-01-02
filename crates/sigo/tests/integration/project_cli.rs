@@ -167,6 +167,7 @@ fn handle_mock_request(
                 "id": guard.workspace_id,
                 "name": "Payments",
                 "key": "PAY",
+                "address": "payments",
                 "color": "tile-1",
                 "version": 1,
                 "role": guard.workspace_role,
@@ -726,10 +727,8 @@ fn project_cli_crud_delete_restore_errors_and_web_links() {
         assert_eq!(web_json["type"], "web_open");
         let expected_ref = format!("project-12345678-1234-4234-8234-{short_id}");
         let url = web_json["url"].as_str().unwrap();
-        assert!(
-            url.contains(&format!("project={expected_ref}")),
-            "url={url}"
-        );
+        let link = url::Url::parse(url).unwrap();
+        assert_eq!(link.path(), format!("/payments/projects/{expected_ref}"));
         assert_eq!(fs::read_to_string(&url_out).unwrap(), url);
     }
 

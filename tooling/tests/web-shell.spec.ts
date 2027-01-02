@@ -196,7 +196,7 @@ test("only choosing a computer asks it, and approving the code opens its Space",
   expect(pending).toBeDefined();
   const result = await runDevicesAsync(other.env, "approve", pending!.deviceId.slice(0, 12));
   expect(result.code, result.output).toBe(0);
-  await expect(page).toHaveURL(/space=gamma/, { timeout: 20_000 });
+  await expect(page).toHaveURL(/\/spaces\/[^/]+\/gamma(?:\?|$)/, { timeout: 20_000 });
   await expect(tab(page)).toBeVisible({ timeout: 20_000 });
 });
 
@@ -230,7 +230,7 @@ test("a denied first-use request stays on the page until the person asks again",
   expect(retry).toBeDefined();
   const approved = await runDevicesAsync(other.env, "approve", retry!.deviceId.slice(0, 12));
   expect(approved.code, approved.output).toBe(0);
-  await expect(page).toHaveURL(/space=gamma/, { timeout: 20_000 });
+  await expect(page).toHaveURL(/\/spaces\/[^/]+\/gamma(?:\?|$)/, { timeout: 20_000 });
 });
 
 test("a first-use code expires without asking a second time", async ({ page }) => {
@@ -274,14 +274,14 @@ test("the sidebar switches computers, Spaces and terminals without a new page", 
   expect(wasm.length).toBeGreaterThan(0);
 
   await sidebarOf(page).getByRole("link", { name: "Tasks", exact: true }).click();
-  await expect(page).toHaveURL(/workspaces=/);
+  await expect(page).toHaveURL(/\/workspaces(?:\?|$)|\/tasks(?:\?|$)/);
   await branch(page, home)
     .getByRole("button", { name: /^Spaces on / })
     .click();
   await expect(spaceRow(page, "beta")).not.toHaveAttribute("aria-current", "page");
 
   await spaceRow(page, "alpha").click();
-  await expect(page).toHaveURL(/space=alpha.*layoutTab=alpha-tab/);
+  await expect(page).toHaveURL(/\/spaces\/[^/]+\/alpha\?.*tab=alpha-tab/);
   await expect(page.getByRole("status").filter({ hasText: "Observing" })).toBeVisible({
     timeout: 20_000,
   });
@@ -359,7 +359,7 @@ test("a request that expires is asked again only while its computer is in front"
     localStorage.setItem(key, JSON.stringify({ kind: "computer", environmentId }));
   }, other.target.environmentId);
   await page.goto(site.entry);
-  await expect(page).toHaveURL(/space=alpha/, { timeout: 20_000 });
+  await expect(page).toHaveURL(/\/spaces\/[^/]+\/alpha(?:\?|$)/, { timeout: 20_000 });
   expect(asked().filter((code) => !first.includes(code))).toEqual([]);
 
   await computerRow(page, other).click();
@@ -460,7 +460,7 @@ test("without a last location, the most recently online trusted computer opens",
     await route.fulfill({ response, json: { ...listed, environments } });
   });
   await page.goto(site.entry);
-  await expect(page).toHaveURL(/space=alpha/, { timeout: 20_000 });
+  await expect(page).toHaveURL(/\/spaces\/[^/]+\/alpha(?:\?|$)/, { timeout: 20_000 });
   await expect(tab(page)).toBeVisible({ timeout: 20_000 });
 });
 
@@ -473,7 +473,7 @@ test("a closed last Space opens the first Space on a trusted computer", async ({
   await page.goto("about:blank");
   await writeSpaces(core.socketPath, [space("alpha", "t7")]);
   await page.goto(site.entry);
-  await expect(page).toHaveURL(/space=alpha/, { timeout: 20_000 });
+  await expect(page).toHaveURL(/\/spaces\/[^/]+\/alpha(?:\?|$)/, { timeout: 20_000 });
   await expect(tab(page)).toBeVisible({ timeout: 20_000 });
   await writeSpaces(core.socketPath, [space("alpha", "t7"), space("beta", second)]);
 });
@@ -484,7 +484,7 @@ test("a missing core opens a trusted Space, and its own link says so", async ({ 
   await spaceRow(page, "beta").click({ timeout: 20_000 });
   await expect(page.getByRole("heading", { name: "beta" })).toBeVisible();
   const gone = new URL(page.url());
-  const coreId = gone.searchParams.get("core") ?? "";
+  const coreId = gone.pathname.split("/").at(-2) ?? "";
   expect(coreId).not.toBe("");
 
   await page.goto("about:blank");
@@ -495,9 +495,9 @@ test("a missing core opens a trusted Space, and its own link says so", async ({ 
         localStorage.setItem(key, value.replace(id, "gone"));
   }, coreId);
   await page.goto(site.entry);
-  await expect(page).toHaveURL(/space=alpha/, { timeout: 20_000 });
+  await expect(page).toHaveURL(/\/spaces\/[^/]+\/alpha(?:\?|$)/, { timeout: 20_000 });
 
-  gone.searchParams.set("core", "gone");
+  gone.pathname = gone.pathname.replace(`/spaces/${coreId}/`, "/spaces/gone/");
   await page.goto(gone.href);
   await expect(page.getByText("This Space is closed.")).toBeVisible({ timeout: 20_000 });
 });
@@ -508,13 +508,13 @@ test("a Space that closes after the return says so instead of leading home", asy
   await spaceRow(page, "beta").click({ timeout: 20_000 });
   await expect(page.getByRole("heading", { name: "beta" })).toBeVisible();
   await page.goto(site.entry);
-  await expect(page).toHaveURL(/space=beta/);
+  await expect(page).toHaveURL(/\/spaces\/[^/]+\/beta(?:\?|$)/);
   await expect(page.getByRole("heading", { name: "beta" })).toBeVisible({ timeout: 20_000 });
   await expect(tab(page), "live, not from the snapshot").toBeVisible({ timeout: 20_000 });
 
   await writeSpaces(core.socketPath, [space("alpha", "t7")]);
   await expect(page.getByText("This Space is closed.")).toBeVisible({ timeout: 20_000 });
-  await expect(page).toHaveURL(/space=beta/);
+  await expect(page).toHaveURL(/\/spaces\/[^/]+\/beta(?:\?|$)/);
   await writeSpaces(core.socketPath, [space("alpha", "t7"), space("beta", second)]);
 });
 
@@ -575,14 +575,14 @@ test("a new page and a new sign-in return to the last place, and signing out for
     .getByRole("list", { name: "Terminals" })
     .getByRole("link", { name: "t7" })
     .click({ timeout: 20_000 });
-  await expect(page).toHaveURL(/layoutTab=alpha-tab/);
+  await expect(page).toHaveURL(/tab=alpha-tab/);
   await expect(page.getByRole("status").filter({ hasText: "Observing" })).toBeVisible({
     timeout: 20_000,
   });
 
   const reopened = await context.newPage();
   await reopened.goto(site.entry);
-  await expect(reopened).toHaveURL(/layoutTab=alpha-tab/);
+  await expect(reopened).toHaveURL(/tab=alpha-tab/);
   await reopened.close();
 
   const ended = await site.service.fetch("/api/auth/sign-out", {
@@ -592,7 +592,7 @@ test("a new page and a new sign-in return to the last place, and signing out for
   expect(ended.status).toBe(200);
   await page.goto(site.entry);
   await page.getByRole("button", { name: "Continue with GitHub" }).click();
-  await expect(page).toHaveURL(/layoutTab=alpha-tab/, { timeout: 20_000 });
+  await expect(page).toHaveURL(/tab=alpha-tab/, { timeout: 20_000 });
 
   await signOutFromSidebar(page);
   await expect(page.getByRole("heading", { name: "Sign in to Sigo" })).toBeVisible({

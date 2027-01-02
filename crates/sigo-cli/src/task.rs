@@ -1,6 +1,7 @@
 //! CLI Task commands: `sigo task list|view|next|start|create|edit|done|comment` (ADR-0063, ADR-0132).
 
 use sigo_types::id::{AccountId, TaskCommentId, TaskId};
+use sigo_types::page_address::Page;
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -10,8 +11,8 @@ use sigo_workspace_replica::{
     CHANGE_TASK_RELATIONS_MUTATION, CREATE_MANY_TASKS_MUTATION, CREATE_TASK_MUTATION, CacheInfo,
     ChangeTaskRelations, POST_COMMENT_MUTATION, TaskAssignee, TaskComment, TaskCommentThreadView,
     TaskDelivery, TaskFilters, TaskListRow, TaskPriority, TaskProjectContext, TaskRelationSide,
-    TaskRow, TaskStatusRow, UPDATE_TASK_MUTATION, find_task_label, parse_task_identifier,
-    resolve_task_status,
+    TaskRow, TaskSearch, TaskStatusRow, UPDATE_TASK_MUTATION, find_task_label,
+    parse_task_identifier, resolve_task_status,
 };
 use uuid::Uuid;
 
@@ -62,8 +63,13 @@ pub struct TaskListOptions {
     /// Use me, none, a member's Account ID, or an email visible to the Workspace Owner.
     #[arg(long)]
     pub assignee: Option<String>,
-    #[arg(long)]
+    /// Only Tasks with every one of these words in the number, the title or the names of the labels.
+    /// The last line says how many more Tasks have them only with their description.
+    #[arg(long, value_name = "TEXT")]
     pub search: Option<String>,
+    /// With --search, also list the Tasks that are found only in their description.
+    #[arg(long)]
+    pub descriptions: bool,
     /// Only the direct Sub-tasks of this Task.
     #[arg(long, value_name = "TASK")]
     pub parent: Option<String>,
@@ -184,6 +190,9 @@ struct TaskListRecord<'a> {
     workspace: &'a Workspace,
     tasks: Vec<TaskRecord<'a, TaskListRow>>,
     statuses: &'a [TaskStatusRow],
+    /// How many Tasks are found only in their description, listed or not. Null without a search,
+    /// and from a Host daemon that is too old to count them.
+    description_count: Option<u32>,
     cache: &'a Option<CacheInfo>,
 }
 
@@ -388,7 +397,18 @@ pub async fn run_list(
         None => None,
     };
     let status = normalized_filter(opts.status.as_deref(), 128)?;
-    let search = normalized_filter(opts.search.as_deref(), 500)?;
+    let search = normalized_filter(opts.search.as_deref(), 500)?.map(|text| TaskSearch {
+        text,
+        descriptions: opts.descriptions,
+    });
+    let searched = search.is_some();
+    if opts.descriptions && !searched {
+        return Err(CliError::new(
+            ErrorCode::Usage,
+            "--descriptions needs a search. Add --search with the words to find.",
+            "sigo task list --search <text> --descriptions",
+        ));
+    }
 
     let label = normalized_filter(opts.label.as_deref(), 128)?;
 
@@ -507,6 +527,17 @@ pub async fn run_list(
     }
     lines.push(String::new());
     lines.push(cache_text(result.cache));
+    match result.description_count {
+        Some(count @ 1..) if !opts.descriptions => lines.push(format!(
+            "{count} more in descriptions. Add --descriptions to list them."
+        )),
+        // An older Host daemon does not know the option and lists them all.
+        None if searched && !opts.descriptions => lines.push(
+            "The Host daemon is older than this command, so Tasks found only in their description are listed too. Restart it after `sigo update`."
+                .to_owned(),
+        ),
+        _ => {}
+    }
 
     output.result(
         &TaskListRecord {
@@ -519,6 +550,7 @@ pub async fn run_list(
                 })
                 .collect(),
             statuses: &live_statuses,
+            description_count: result.description_count,
             cache: &result.cache,
         },
         &lines.join("\n"),
@@ -554,9 +586,14 @@ pub async fn run_view(
             ));
         };
         return open_workspace_web(
-            &state_dir,
-            &result.workspace.id,
-            Some(("task", ident.as_str())),
+            &result.workspace,
+            |address| {
+                Ok(Page::Task {
+                    address,
+                    task_id: ident.as_str().parse()?,
+                    comment: None,
+                })
+            },
             output,
         )
         .await;

@@ -13,6 +13,7 @@ import { Route as ShellRouteImport } from "./routes/_shell";
 import { Route as DeviceRouteImport } from "./routes/device";
 import { Route as LoginRouteImport } from "./routes/login";
 import { Route as ShellIndexRouteImport } from "./routes/_shell.index";
+import { Route as ShellSplatRouteImport } from "./routes/_shell.$";
 import { Route as CliConnectedRouteImport } from "./routes/cli.connected";
 import { Route as DesktopConnectedRouteImport } from "./routes/desktop.connected";
 import { Route as JoinTokenRouteImport } from "./routes/join.$token";
@@ -21,6 +22,7 @@ import { Route as OauthCallbackRouteImport } from "./routes/oauth.callback";
 import { Route as ShellComputersEnvironmentIdRouteImport } from "./routes/_shell.computers.$environmentId";
 import { Route as ShellComputersEnvironmentIdIndexRouteImport } from "./routes/_shell.computers.$environmentId.index";
 import { Route as ShellComputersEnvironmentIdBotsBotIdRouteImport } from "./routes/_shell.computers.$environmentId.bots.$botId";
+import { Route as ShellComputersEnvironmentIdSpacesCoreIdSpaceIdRouteImport } from "./routes/_shell.computers.$environmentId.spaces.$coreId.$spaceId";
 import { Route as ShellComputersEnvironmentIdTerminalsCoreIdTerminalIdRouteImport } from "./routes/_shell.computers.$environmentId.terminals.$coreId.$terminalId";
 
 const ShellRoute = ShellRouteImport.update({
@@ -40,6 +42,11 @@ const LoginRoute = LoginRouteImport.update({
 const ShellIndexRoute = ShellIndexRouteImport.update({
   id: "/",
   path: "/",
+  getParentRoute: () => ShellRoute,
+} as any);
+const ShellSplatRoute = ShellSplatRouteImport.update({
+  id: "/$",
+  path: "/$",
   getParentRoute: () => ShellRoute,
 } as any);
 const CliConnectedRoute = CliConnectedRouteImport.update({
@@ -85,6 +92,12 @@ const ShellComputersEnvironmentIdBotsBotIdRoute =
     path: "/bots/$botId",
     getParentRoute: () => ShellComputersEnvironmentIdRoute,
   } as any);
+const ShellComputersEnvironmentIdSpacesCoreIdSpaceIdRoute =
+  ShellComputersEnvironmentIdSpacesCoreIdSpaceIdRouteImport.update({
+    id: "/spaces/$coreId/$spaceId",
+    path: "/spaces/$coreId/$spaceId",
+    getParentRoute: () => ShellComputersEnvironmentIdRoute,
+  } as any);
 const ShellComputersEnvironmentIdTerminalsCoreIdTerminalIdRoute =
   ShellComputersEnvironmentIdTerminalsCoreIdTerminalIdRouteImport.update({
     id: "/terminals/$coreId/$terminalId",
@@ -96,6 +109,7 @@ export interface FileRoutesByFullPath {
   "/": typeof ShellIndexRoute;
   "/device": typeof DeviceRoute;
   "/login": typeof LoginRoute;
+  "/$": typeof ShellSplatRoute;
   "/cli/connected": typeof CliConnectedRoute;
   "/desktop/connected": typeof DesktopConnectedRoute;
   "/join/$token": typeof JoinTokenRoute;
@@ -104,11 +118,13 @@ export interface FileRoutesByFullPath {
   "/computers/$environmentId": typeof ShellComputersEnvironmentIdRouteWithChildren;
   "/computers/$environmentId/": typeof ShellComputersEnvironmentIdIndexRoute;
   "/computers/$environmentId/bots/$botId": typeof ShellComputersEnvironmentIdBotsBotIdRoute;
+  "/computers/$environmentId/spaces/$coreId/$spaceId": typeof ShellComputersEnvironmentIdSpacesCoreIdSpaceIdRoute;
   "/computers/$environmentId/terminals/$coreId/$terminalId": typeof ShellComputersEnvironmentIdTerminalsCoreIdTerminalIdRoute;
 }
 export interface FileRoutesByTo {
   "/device": typeof DeviceRoute;
   "/login": typeof LoginRoute;
+  "/$": typeof ShellSplatRoute;
   "/cli/connected": typeof CliConnectedRoute;
   "/desktop/connected": typeof DesktopConnectedRoute;
   "/join/$token": typeof JoinTokenRoute;
@@ -117,6 +133,7 @@ export interface FileRoutesByTo {
   "/": typeof ShellIndexRoute;
   "/computers/$environmentId": typeof ShellComputersEnvironmentIdIndexRoute;
   "/computers/$environmentId/bots/$botId": typeof ShellComputersEnvironmentIdBotsBotIdRoute;
+  "/computers/$environmentId/spaces/$coreId/$spaceId": typeof ShellComputersEnvironmentIdSpacesCoreIdSpaceIdRoute;
   "/computers/$environmentId/terminals/$coreId/$terminalId": typeof ShellComputersEnvironmentIdTerminalsCoreIdTerminalIdRoute;
 }
 export interface FileRoutesById {
@@ -124,6 +141,7 @@ export interface FileRoutesById {
   "/_shell": typeof ShellRouteWithChildren;
   "/device": typeof DeviceRoute;
   "/login": typeof LoginRoute;
+  "/_shell/$": typeof ShellSplatRoute;
   "/cli/connected": typeof CliConnectedRoute;
   "/desktop/connected": typeof DesktopConnectedRoute;
   "/join/$token": typeof JoinTokenRoute;
@@ -133,6 +151,7 @@ export interface FileRoutesById {
   "/_shell/computers/$environmentId": typeof ShellComputersEnvironmentIdRouteWithChildren;
   "/_shell/computers/$environmentId/": typeof ShellComputersEnvironmentIdIndexRoute;
   "/_shell/computers/$environmentId/bots/$botId": typeof ShellComputersEnvironmentIdBotsBotIdRoute;
+  "/_shell/computers/$environmentId/spaces/$coreId/$spaceId": typeof ShellComputersEnvironmentIdSpacesCoreIdSpaceIdRoute;
   "/_shell/computers/$environmentId/terminals/$coreId/$terminalId": typeof ShellComputersEnvironmentIdTerminalsCoreIdTerminalIdRoute;
 }
 export interface FileRouteTypes {
@@ -141,6 +160,7 @@ export interface FileRouteTypes {
     | "/"
     | "/device"
     | "/login"
+    | "/$"
     | "/cli/connected"
     | "/desktop/connected"
     | "/join/$token"
@@ -149,11 +169,13 @@ export interface FileRouteTypes {
     | "/computers/$environmentId"
     | "/computers/$environmentId/"
     | "/computers/$environmentId/bots/$botId"
+    | "/computers/$environmentId/spaces/$coreId/$spaceId"
     | "/computers/$environmentId/terminals/$coreId/$terminalId";
   fileRoutesByTo: FileRoutesByTo;
   to:
     | "/device"
     | "/login"
+    | "/$"
     | "/cli/connected"
     | "/desktop/connected"
     | "/join/$token"
@@ -162,12 +184,14 @@ export interface FileRouteTypes {
     | "/"
     | "/computers/$environmentId"
     | "/computers/$environmentId/bots/$botId"
+    | "/computers/$environmentId/spaces/$coreId/$spaceId"
     | "/computers/$environmentId/terminals/$coreId/$terminalId";
   id:
     | "__root__"
     | "/_shell"
     | "/device"
     | "/login"
+    | "/_shell/$"
     | "/cli/connected"
     | "/desktop/connected"
     | "/join/$token"
@@ -177,6 +201,7 @@ export interface FileRouteTypes {
     | "/_shell/computers/$environmentId"
     | "/_shell/computers/$environmentId/"
     | "/_shell/computers/$environmentId/bots/$botId"
+    | "/_shell/computers/$environmentId/spaces/$coreId/$spaceId"
     | "/_shell/computers/$environmentId/terminals/$coreId/$terminalId";
   fileRoutesById: FileRoutesById;
 }
@@ -219,6 +244,13 @@ declare module "@tanstack/react-router" {
       path: "/";
       fullPath: "/";
       preLoaderRoute: typeof ShellIndexRouteImport;
+      parentRoute: typeof ShellRoute;
+    };
+    "/_shell/$": {
+      id: "/_shell/$";
+      path: "/$";
+      fullPath: "/$";
+      preLoaderRoute: typeof ShellSplatRouteImport;
       parentRoute: typeof ShellRoute;
     };
     "/cli/connected": {
@@ -277,6 +309,13 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof ShellComputersEnvironmentIdBotsBotIdRouteImport;
       parentRoute: typeof ShellComputersEnvironmentIdRoute;
     };
+    "/_shell/computers/$environmentId/spaces/$coreId/$spaceId": {
+      id: "/_shell/computers/$environmentId/spaces/$coreId/$spaceId";
+      path: "/spaces/$coreId/$spaceId";
+      fullPath: "/computers/$environmentId/spaces/$coreId/$spaceId";
+      preLoaderRoute: typeof ShellComputersEnvironmentIdSpacesCoreIdSpaceIdRouteImport;
+      parentRoute: typeof ShellComputersEnvironmentIdRoute;
+    };
     "/_shell/computers/$environmentId/terminals/$coreId/$terminalId": {
       id: "/_shell/computers/$environmentId/terminals/$coreId/$terminalId";
       path: "/terminals/$coreId/$terminalId";
@@ -290,6 +329,7 @@ declare module "@tanstack/react-router" {
 interface ShellComputersEnvironmentIdRouteChildren {
   ShellComputersEnvironmentIdIndexRoute: typeof ShellComputersEnvironmentIdIndexRoute;
   ShellComputersEnvironmentIdBotsBotIdRoute: typeof ShellComputersEnvironmentIdBotsBotIdRoute;
+  ShellComputersEnvironmentIdSpacesCoreIdSpaceIdRoute: typeof ShellComputersEnvironmentIdSpacesCoreIdSpaceIdRoute;
   ShellComputersEnvironmentIdTerminalsCoreIdTerminalIdRoute: typeof ShellComputersEnvironmentIdTerminalsCoreIdTerminalIdRoute;
 }
 
@@ -299,6 +339,8 @@ const ShellComputersEnvironmentIdRouteChildren: ShellComputersEnvironmentIdRoute
       ShellComputersEnvironmentIdIndexRoute,
     ShellComputersEnvironmentIdBotsBotIdRoute:
       ShellComputersEnvironmentIdBotsBotIdRoute,
+    ShellComputersEnvironmentIdSpacesCoreIdSpaceIdRoute:
+      ShellComputersEnvironmentIdSpacesCoreIdSpaceIdRoute,
     ShellComputersEnvironmentIdTerminalsCoreIdTerminalIdRoute:
       ShellComputersEnvironmentIdTerminalsCoreIdTerminalIdRoute,
   };
@@ -309,11 +351,13 @@ const ShellComputersEnvironmentIdRouteWithChildren =
   );
 
 interface ShellRouteChildren {
+  ShellSplatRoute: typeof ShellSplatRoute;
   ShellIndexRoute: typeof ShellIndexRoute;
   ShellComputersEnvironmentIdRoute: typeof ShellComputersEnvironmentIdRouteWithChildren;
 }
 
 const ShellRouteChildren: ShellRouteChildren = {
+  ShellSplatRoute: ShellSplatRoute,
   ShellIndexRoute: ShellIndexRoute,
   ShellComputersEnvironmentIdRoute:
     ShellComputersEnvironmentIdRouteWithChildren,

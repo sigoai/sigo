@@ -3,7 +3,7 @@
 # Component · TaskResult what came of a Task (TaskResult)
 
 - Source: [TaskResult.dc.html](../TaskResult.dc.html)
-- Source hash: `sha256:e21153dffd2dbe70`
+- Source hash: `sha256:9bd6d9121c6652a9`
 - Page title: Component · Result of a Task
 - Group: Shared components
 - Preview size: 760 × 820
@@ -16,7 +16,8 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
-| `state` | enum | waiting / files / earlier / changes / accepted / long / bare / list-changed / not-recorded | "waiting" |
+| `state` | enum | waiting / checks / files / earlier / changes / accepted / risks / long / bare / list-changed / not-recorded | "waiting" |
+| `who` | data | — | — |
 | `revision` | data | — | — |
 | `placed` | data | — | — |
 
@@ -24,8 +25,10 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=waiting / files / earlier / changes / accepted / long / bare / list-changed / not-recorded | desktop | partial | 1 |
-| state=waiting / files / earlier / changes / accepted / long / bare / list-changed / not-recorded | web | partial | 1 |
+| state=waiting / files / earlier / changes / accepted / long / bare / list-changed / not-recorded | desktop | implemented | 0 |
+| state=waiting / files / earlier / changes / accepted / long / bare / list-changed / not-recorded | web | implemented | 0 |
+| state=checks / risks | desktop | implemented | 0 |
+| state=checks / risks | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render TaskResult` into `docs/design/export/TaskResult/`, 2×, not committed):
 
@@ -49,10 +52,16 @@ State screenshots (run `pnpm design:render TaskResult` into `docs/design/export/
 | state=list-changed | light | `TaskResult/state-list-changed.light.png` |
 | state=not-recorded | dark | `TaskResult/state-not-recorded.dark.png` |
 | state=not-recorded | light | `TaskResult/state-not-recorded.light.png` |
+| state=checks | dark | `TaskResult/state-checks.dark.png` |
+| state=checks | light | `TaskResult/state-checks.light.png` |
+| state=risks | dark | `TaskResult/state-risks.dark.png` |
+| state=risks | light | `TaskResult/state-risks.light.png` |
 
 ## Shared components
 
-- **MarkIcon** (theme={{theme}}, platform=desk, who=claude, letter=, size=16)
+- **MarkIcon** (theme={{theme}}, platform=desk, who={{who}}, letter=, size=16)
+- **TaskChecklist** (theme={{theme}}, state=changed, placed=true)
+- **TaskChecklist** (theme={{theme}}, state=earlier, placed=true)
 
 ## Token
 
@@ -65,39 +74,17 @@ Only semantic elements, control flow (if / each) and component references are ke
 - section aria-label=“Result”
   - h2
     - “Result”
+    - component **MarkIcon**
     - “{{head}}”
     - “{{time}}”
   - if `{{feedback}}`
     - p “You asked for changes”
     - p “{{feedback}}”
-  - h3
-    - component **MarkIcon**
-    - “What Claude Code says”
   - each `{{summary}}` as `p`
     - p “{{p}}”
-  - if `{{items}}`
-    - ul aria-label=“Checklist”
-      - each `{{items}}` as `c`
-        - li
-          - svg
-          - “{{c.text}}”
-          - if `{{c.note}}` “{{c.note}}”
-          - “{{c.word}}”
   - if `{{listChanged}}`
     - p role=“note” “{{listChanged}}”
-  - if `{{checks}}`
-    - ul aria-label=“Checks”
-      - each `{{checks}}` as `c`
-        - li
-          - “{{c.name}}”
-          - “{{c.word}}”
-          - if `{{c.link}}`
-            - a aria-label=“Open {{c.name}}”
-              - svg
-  - if `{{pull}}`
-    - a
-      - “Pull request”
-      - “{{pull}}”
+    - component **TaskChecklist**
   - if `{{shots}}`
     - div role=“group” aria-label=“Files”
       - each `{{shots}}` as `i`
@@ -105,18 +92,41 @@ Only semantic elements, control flow (if / each) and component references are ke
           - if `{{i.plays}}`
             - svg
           - “{{i.name}}”
-  - h3 “What Sigo recorded”
+  - if `{{failed}}`
+    - ul aria-label=“Checks that did not pass”
+      - each `{{failed}}` as `c`
+        - li
+          - svg
+          - “{{c.name}}”
+          - “{{c.word}}”
+          - if `{{c.link}}`
+            - a aria-label=“Open {{c.name}}”
+              - svg
+  - if `{{passed}}`
+    - button aria-expanded=“{{passedOpen}}” type=“button”
+      - svg
+      - “{{passed}}”
+      - svg
+  - if `{{passedList}}`
+    - ul aria-label=“Checks that passed”
+      - each `{{passedList}}` as `c`
+        - li “{{c}}”
+  - if `{{pull}}`
+    - a
+      - svg
+      - “Pull request”
+      - “{{pull}}”
+  - h3 “Recorded by Sigo”
   - if `{{source}}`
-    - p
-      - “Branch”
+    - button aria-expanded=“{{filesOpen}}” type=“button”
+      - svg
+      - “6 changed files”
+      - “+142”
+      - “−38”
       - “fix/safari-pay”
       - “at”
       - “3f9c2ab”
       - “{{uncommitted}}”
-    - button aria-expanded=“{{filesOpen}}” type=“button”
-      - “6 changed files”
-      - “+142”
-      - “−38”
       - svg
     - if `{{files}}`
       - ul aria-label=“Changed files”
@@ -132,14 +142,14 @@ Only semantic elements, control flow (if / each) and component references are ke
   - if `{{earlier}}`
     - button aria-expanded=“{{earlierOpen}}” type=“button”
       - “r1”
+      - “by Claude Code”
       - “You asked for changes”
       - “1d”
       - svg
     - if `{{was}}`
       - p “{{was.feedback}}”
-      - h4 “What Claude Code said”
       - p “{{was.summary}}”
-      - p “{{was.count}}”
+      - component **TaskChecklist**
 
 ## Copy
 
@@ -147,61 +157,46 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - “Result”
 - “You asked for changes”
-- “What Claude Code says”
-- “Checklist”
-- “Checks”
-- “Open {{c.name}}”
-- “Pull request”
 - “Files”
 - “Open {{i.name}}”
-- “What Sigo recorded”
-- “Branch”
-- “fix/safari-pay”
-- “at”
-- “3f9c2ab”
+- “Checks that did not pass”
+- “Open {{c.name}}”
+- “Checks that passed”
+- “Pull request”
+- “Recorded by Sigo”
 - “6 changed files”
 - “+142”
 - “−38”
+- “fix/safari-pay”
+- “at”
+- “3f9c2ab”
 - “Changed files”
 - “The changes themselves stay on MacBook Pro.”
 - “r1”
+- “by Claude Code”
 - “1d”
-- “What Claude Code said”
 
 ### Script (default data and state-switched copy)
 
-- “Met”
-- “Not met”
-- “Not verified”
-- “M20 6 9 17l-5-5”
-- “M8.5 8.5l7 7M15.5 8.5l-7 7”
-- “Passed”
+- “Claude Code”
+- “Iris”
 - “Failed”
-- “VoiceOver reads the button label and the price”
-- “No device with VoiceOver was at hand.”
-- “The pay window opens within 300 ms in Safari 17”
-- “Chrome and Firefox behave as before”
-- “A refund is never larger than what was captured”
-- “It is for a capture in another currency, which is rounded up.”
-- “Support can read who started a refund”
-- “Needs a support account.”
-- “A partial capture is refunded in one step”
-- “The ledger has one line for each refund”
-- “A refund that was sent twice is made once”
-- “Tried with the same key ten times at once.”
-- “The merchant gets one email”
+- “M8.5 8.5l7 7M15.5 8.5l-7 7”
+- “M8 12h8”
+- “pnpm test --project web”
 - “M4 6l4 4 4-4”
 - “M6 4l4 4-4 4”
-- “r2, accepted by you”
+- “, accepted by you”
 - “Keep the word Pay on the button. VoiceOver should read the price after it.”
 - “Refunds of partial captures work from the payment page and from the API.”
 - “The rounding of other currencies needs a decision: our bank rounds up, our ledger rounds to the nearest cent.”
 - “Updated the four links in the footer. I opened each of them.”
 - “The pay window opens as soon as the button is pressed. The click was lost while the address form closed, so the button now listens to pointerup.”
 - “The checklist was changed after this. These are the items that the agent was given.”
-- “pnpm test”
+- “pnpm test:firefox”
 - “pnpm check:ledger”
-- “pnpm test --project web”
+- “pnpm test:sandbox-bank”
+- “Skipped”
 - “Nothing: the agent did not work in a Git repository.”
 - “, and changes that are not committed”
 - “New”

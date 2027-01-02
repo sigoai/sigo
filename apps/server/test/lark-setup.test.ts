@@ -72,13 +72,15 @@ test("The browser handoff opens Lark settings on the configured Web origin", asy
   expect(response.status).toBe(302);
   const url = new URL(z.url().parse(response.headers.get("location")));
   expect(url.origin).toBe(service.webOrigin);
+  expect(url.pathname).toBe("/payments/tasks");
   expect(Object.fromEntries(url.searchParams)).toEqual({
     service: service.origin.origin,
-    workspaces: id,
     workspaceSettings: "lark",
   });
   const verify = await service.fetch(path + "&workspaceSettings=members");
   expect(verify.headers.get("location")).not.toContain("workspaceSettings");
+  const unknown = await service.fetch("/v1/lark/verify?workspaceId=" + crypto.randomUUID());
+  expect(new URL(z.url().parse(unknown.headers.get("location"))).pathname).toBe("/workspaces");
 });
 
 async function exchange(sessionToken: string) {

@@ -2,7 +2,7 @@ import { Navigate, useSearch } from "@tanstack/react-router";
 import { useLayoutEffect, useState } from "react";
 
 import { useNow } from "../../ui/lib/clock.tsx";
-import { computerLink } from "../environment/computer-links.ts";
+import { computerLink, spaceLink } from "../environment/computer-links.ts";
 import { useEnvironmentTopology } from "../environment/environment-projection.ts";
 import { useFollowLayouts } from "../environment/layout-watch.ts";
 import { isComputerLive, useComputerPlaces } from "../environment/use-computer-places.ts";
@@ -62,7 +62,9 @@ export function OpeningComputer({
   if (offline || (isComputerLive(state) && directory)) {
     if (!offline && places.cores.length && !places.layouts && !places.unreadable) return null;
     const space = offline ? undefined : places.spaces?.[0];
-    const link = computerLink(computer.id, space && { core: space.coreId, space: space.spaceId });
+    const link = space
+      ? spaceLink(computer.id, space.coreId, space.spaceId)
+      : computerLink(computer.id);
     return (
       <Navigate
         {...link}

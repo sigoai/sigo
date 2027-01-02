@@ -1,6 +1,7 @@
 import { type Accessor, cleanup, computed, effect, untracked } from "nsh";
 import {
   type LayoutShellSnapshot,
+  type PaletteIndexSliceVm,
   type ShortcutsSnapshot,
   type SidebarSpacesSliceVm,
   SigoShortcuts,
@@ -18,6 +19,7 @@ export interface PaletteVisitRecorderProps {
   readonly layout: Accessor<LayoutShellSnapshot>;
   readonly sidebarSpaces: Accessor<SidebarSpacesSliceVm>;
   readonly webSurface: Accessor<WebSurfaceSnapshot>;
+  readonly paletteIndex: Accessor<Pick<PaletteIndexSliceVm, "workspaces">>;
   readonly signedIn: Accessor<boolean>;
 }
 
@@ -32,6 +34,7 @@ export function PaletteVisitRecorder(props: PaletteVisitRecorderProps) {
       spaces: props.sidebarSpaces(),
       webSurface: props.webSurface(),
       settings: props.shortcuts(),
+      workspaces: props.paletteIndex().workspaces,
       signedIn: props.signedIn(),
     }),
   );

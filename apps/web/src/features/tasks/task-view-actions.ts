@@ -77,9 +77,14 @@ export function taskViewActions(ctx: WorkspaceTasksContextValue, view: OpenTaskV
       });
     },
     copyLink: async (row: TaskViewRow): Promise<void> => {
-      const url = buildTaskViewShareUrl(pageHrefOr("https://sigo.sh/"), ctx.workspace.id, row.id, {
-        serviceOrigin: ctx.serviceOrigin,
-      });
+      const url = buildTaskViewShareUrl(
+        pageHrefOr("https://sigo.sh/"),
+        ctx.workspace.address,
+        row.id,
+        {
+          serviceOrigin: ctx.serviceOrigin,
+        },
+      );
       // The browser may refuse the clipboard, for example without focus.
       const copied = await copyTextToClipboard(url).catch(() => false);
       ctx.showInfoToast(copied ? "Link copied" : "Could not copy the link");

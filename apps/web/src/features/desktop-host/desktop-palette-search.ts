@@ -1,4 +1,5 @@
 import {
+  buildPageAddress,
   compareMatches,
   matchedLabels,
   matchItem,
@@ -10,7 +11,6 @@ import {
   type PreparedQuery,
 } from "@sigo/commands";
 import type { DesktopBridgePaletteSearchResultItemInput } from "@sigo/desktop-bridge";
-import { workspaceBrowserSearch, type WorkspaceBrowserResource } from "@sigo/workspaces/contract";
 
 // Native Desktop Command palette search over `sigo.desktop_bridge.v1` (`PaletteSearchRequest`):
 // projects already-loaded Web palette sources (open Workspace Tasks, Projects and Documents, Explainers) into
@@ -31,8 +31,8 @@ export interface DesktopPaletteSearchSources {
   /** Workspace palette items from the open Workspace; only `project` and `document` refs are used. */
   readonly workspaceItems: readonly PaletteItem[];
   readonly explainers: readonly DesktopPaletteExplainerRow[];
-  /** Name of the open Workspace, used as result context. */
-  readonly workspaceName?: string | undefined;
+  /** The open Workspace. Without it there is no address for its Tasks, Projects and Documents. */
+  readonly workspace?: { readonly name: string; readonly address: string } | undefined;
   /** Route key (identifier or id) for a Task in the open Workspace. */
   readonly taskRouteKey?: ((taskId: string) => string | undefined) | undefined;
   /** Reference in the canonical link of a Project or Document, which its page puts in the route. */
@@ -41,10 +41,6 @@ export interface DesktopPaletteSearchSources {
 
 export function clampPaletteSearchLimit(limit: number): number {
   return Math.max(1, Math.min(limit || DEFAULT_LIMIT, MAX_LIMIT));
-}
-
-function workspaceRoute(workspaceId: string, resource: WorkspaceBrowserResource): string {
-  return `/?${new URLSearchParams(workspaceBrowserSearch(workspaceId, resource)).toString()}`;
 }
 
 function findItems<T extends MatchableItem>(
@@ -63,6 +59,8 @@ function taskResults(
   sources: DesktopPaletteSearchSources,
 ): DesktopBridgePaletteSearchResultItemInput[] {
   const results: DesktopBridgePaletteSearchResultItemInput[] = [];
+  const { workspace } = sources;
+  if (!workspace) return results;
   for (const { item, match } of findItems(query, sources.taskItems)) {
     const { ref } = item;
     if (ref.kind !== "task") continue;
@@ -73,9 +71,9 @@ function taskResults(
       id: ref.taskId,
       title: item.title,
       subtitle: item.subtitle ?? "Task",
-      route: workspaceRoute(ref.workspaceId, { kind: "task", id: routeKey }),
+      route: buildPageAddress({ kind: "task", address: workspace.address, taskId: routeKey }),
       workspaceId: ref.workspaceId,
-      workspaceName: sources.workspaceName,
+      workspaceName: workspace.name,
       ...(labels.length > 0 && { labels: labels.map(({ name, color }) => ({ name, color })) }),
     });
   }
@@ -87,6 +85,8 @@ function projectResults(
   sources: DesktopPaletteSearchSources,
 ): DesktopBridgePaletteSearchResultItemInput[] {
   const results: DesktopBridgePaletteSearchResultItemInput[] = [];
+  const { workspace } = sources;
+  if (!workspace) return results;
   for (const { item } of findItems(query, sources.workspaceItems)) {
     const { ref } = item;
     if (ref.kind !== "project") continue;
@@ -96,9 +96,9 @@ function projectResults(
       id: ref.projectId,
       title: item.title,
       subtitle: item.subtitle ?? "Project",
-      route: workspaceRoute(ref.workspaceId, { kind: "project", id: reference }),
+      route: buildPageAddress({ kind: "project", address: workspace.address, project: reference }),
       workspaceId: ref.workspaceId,
-      workspaceName: sources.workspaceName,
+      workspaceName: workspace.name,
     });
   }
   return results;
@@ -109,6 +109,8 @@ function documentResults(
   sources: DesktopPaletteSearchSources,
 ): DesktopBridgePaletteSearchResultItemInput[] {
   const results: DesktopBridgePaletteSearchResultItemInput[] = [];
+  const { workspace } = sources;
+  if (!workspace) return results;
   for (const { item } of findItems(query, sources.workspaceItems)) {
     const { ref } = item;
     if (ref.kind !== "document") continue;
@@ -118,9 +120,13 @@ function documentResults(
       id: ref.documentId,
       title: item.title,
       subtitle: item.subtitle ?? "Document",
-      route: workspaceRoute(ref.workspaceId, { kind: "document", id: reference }),
+      route: buildPageAddress({
+        kind: "document",
+        address: workspace.address,
+        document: reference,
+      }),
       workspaceId: ref.workspaceId,
-      workspaceName: sources.workspaceName,
+      workspaceName: workspace.name,
     });
   }
   return results;
@@ -137,7 +143,7 @@ function explainerResults(
       id: row.id,
       title: row.title,
       subtitle: "Explainer",
-      route: `/?explainers=${encodeURIComponent(row.id)}`,
+      route: buildPageAddress({ kind: "explainer", explainerId: row.id }),
     });
   }
   return results;

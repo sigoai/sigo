@@ -155,6 +155,7 @@ const shot = (page: Page, state: string, panel: string, width: "wide" | "narrow"
 async function open(page: Page, href: string) {
   await page.goto(href, { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("main", { name: "Iris session" })).toBeVisible({ timeout: 20_000 });
+  await expect(page).toHaveTitle("Iris - Sigo");
 }
 
 async function write(page: Page, text: string) {

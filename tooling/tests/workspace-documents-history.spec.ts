@@ -18,6 +18,7 @@ import {
 } from "../../contexts/workspaces/src/contract.ts";
 import { signInAs, startAccountSite } from "./account-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
+import { pageUrl } from "./page-url.ts";
 
 async function captureDocumentDesign(page: Page, state: "info" | "history") {
   if (!process.env.SIGO_DESIGN_SHOTS) return;
@@ -72,10 +73,6 @@ test("Document history, live restore and Undo", async ({ browser }) => {
     await addWorkspaceMember(d1, workspace.id, member, { role: "member", invitedBy: owner });
     await addWorkspaceMember(d1, workspace.id, guest, { role: "guest", invitedBy: owner });
 
-    const baseUrl = new URL("/", site.webOrigin);
-    baseUrl.searchParams.set("service", service.origin.origin);
-    baseUrl.searchParams.set("workspaces", workspace.id);
-
     const client = createWorkspaceHttpClient({
       serviceOrigin: service.origin.origin,
       workspaceId: workspace.id,
@@ -117,8 +114,12 @@ test("Document history, live restore and Undo", async ({ browser }) => {
     });
     expect(saved.status).toBe(200);
     const slug = `checkout-runbook-${documentShortIdFromId(id)}`;
-    baseUrl.searchParams.set("document", slug);
-    const page = await openAuthedPage(owner.sessionToken, baseUrl.href);
+    const documentUrl = pageUrl(site.webOrigin, service, {
+      kind: "document",
+      address: workspace.address,
+      document: slug,
+    });
+    const page = await openAuthedPage(owner.sessionToken, documentUrl);
     const body = (p: Page) => p.getByRole("textbox", { name: "Document body" });
     const title = (p: Page) => p.getByRole("textbox", { name: "Document title" });
     const info = (p: Page) => p.getByRole("button", { name: /wrote,/ });
@@ -138,7 +139,7 @@ test("Document history, live restore and Undo", async ({ browser }) => {
     await expect(about).toContainText("Last changeMei");
     await captureDocumentDesign(page, "info");
     await page.keyboard.press("Escape");
-    const peer = await openAuthedPage(member.sessionToken, baseUrl.href);
+    const peer = await openAuthedPage(member.sessionToken, documentUrl);
     await expect(body(peer)).toContainText("Release notes");
     const heading = body(page).getByRole("heading", { name: "Before you ship" });
     const blockId = await heading.getAttribute("data-blockid");
@@ -252,7 +253,7 @@ test("Document history, live restore and Undo", async ({ browser }) => {
       "aria-selected",
       "true",
     );
-    await expect(page).toHaveURL(new RegExp("document=" + slug));
+    await expect(page).toHaveURL(new RegExp("/documents/" + slug));
     expect(await readDocument()).toMatchObject({
       title: "Checkout runbook",
       icon: "rocket",
@@ -301,7 +302,7 @@ test("Document history, live restore and Undo", async ({ browser }) => {
     await peerName.fill("Renamed");
     await peerName.press("Enter");
     await expect(versions(peer)).toContainText("Update Sigo to see earlier versions");
-    const reader = await openAuthedPage(guest.sessionToken, baseUrl.href);
+    const reader = await openAuthedPage(guest.sessionToken, documentUrl);
     await reader.route("**/revisions", (route) => route.abort(), { times: 1 });
     await openVersions(reader);
     await expect(versions(reader)).toContainText("Earlier versions did not load");

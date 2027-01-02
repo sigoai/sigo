@@ -22,8 +22,8 @@ vi.mock("@tanstack/react-router", async (load) => ({
   ...(await load<typeof import("@tanstack/react-router")>()),
   useNavigate:
     () =>
-    ({ search }: { search: (previous: Record<string, unknown>) => Record<string, string> }) =>
-      navigation(search({}).project),
+    ({ href }: { href: string }) =>
+      navigation(href.split("/").at(-1)),
   Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a>,
 }));
 

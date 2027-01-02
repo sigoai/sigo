@@ -19,6 +19,7 @@ mod inbox;
 mod intent;
 pub mod layout;
 pub mod operation_approvals;
+mod page_routes;
 mod palette;
 mod pane_words;
 mod ports;
@@ -58,6 +59,7 @@ pub use layout::{
     CloseKind, CloseQuestion, CloseQuestions, LayoutActionError, LayoutEffect, LayoutShellIntent,
     LayoutTarget, PaneAttention, StaleCloseQuestion, pane_to_close, terminal_at, terminal_launch,
 };
+pub use page_routes::{bot_route, local_task_route};
 pub use palette::{
     PaletteCommandInput, PaletteGroupId, PaletteHint, PaletteHintAction, PaletteInsidePaneInput,
     PaletteInsideTabInput, PaletteQueryRequest, PaletteQueryResult, PaletteResultGroup,
@@ -67,8 +69,8 @@ pub use palette::{
 pub use pane_words::{PaneWords, read_pane_words};
 pub use ports::{ShellEnvironmentStreamPort, ShellInboxStreamPort, SliceReceiver, SliceSlot};
 pub use projection::{
-    ComputerMetadataInput, ComputerOfflineState, PaneRuntimeInput, WorkbenchProjection, bot_route,
-    local_task_route, parse_last_seen_at_ms,
+    ComputerMetadataInput, ComputerOfflineState, PaneRuntimeInput, WorkbenchProjection,
+    parse_last_seen_at_ms,
 };
 pub use sidebar_chrome::{Fold, SidebarChrome, SidebarChromeController};
 pub use slices::{

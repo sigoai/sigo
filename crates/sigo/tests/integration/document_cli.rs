@@ -225,6 +225,7 @@ fn handle_mock_request(
                 "id": ws_id,
                 "name": "Handbook",
                 "key": "HAN",
+                "address": "han-docs",
                 "color": "tile-1",
                 "version": 1,
                 "role": guard.workspace_role,
@@ -579,22 +580,12 @@ fn document_cli_full_lifecycle_json_cjk_web_and_conflict() {
             parsed.origin().ascii_serialization(),
             "https://web.example.test"
         );
-        let params: HashMap<String, String> = parsed.query_pairs().into_owned().collect();
         assert_eq!(
-            params.get("workspaces").map(String::as_str),
-            Some("ws-han-1")
+            parsed.path(),
+            format!("/han-docs/documents/document-{doc_short_id}")
         );
-        let expected_doc_ref = format!("document-{doc_short_id}");
-        assert_eq!(
-            params.get("document").map(String::as_str),
-            Some(expected_doc_ref.as_str())
-        );
-        assert!(!params.contains_key("page"));
-        assert_eq!(
-            params.get("service").map(String::as_str),
-            Some(origin.as_str())
-        );
-        assert!(!params.contains_key("token"));
+        let params: Vec<(String, String)> = parsed.query_pairs().into_owned().collect();
+        assert_eq!(params, [("service".to_owned(), origin.clone())]);
     }
 
     // 7. Oversized > 512 KiB stdin fails with exit 2 (usage).

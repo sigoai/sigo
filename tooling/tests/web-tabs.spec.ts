@@ -74,7 +74,7 @@ test("a new tab takes the keyboard; closing it can be undone, and later ends its
   await page.getByRole("button", { name: "New in alpha" }).click();
   await page.getByRole("menuitem", { name: "Terminal", exact: true }).click();
   await expect(tabs(page)).toHaveCount(2);
-  await expect(page).toHaveURL(/layoutTab=tb/);
+  await expect(page).toHaveURL(/tab=tb/);
   await expect(input(page)).toBeFocused();
   await expect(observing(page)).toHaveCount(0);
   const pidFile = join(root, "shell.pid");
@@ -199,8 +199,8 @@ test("the computer and Space menus act on the row that opened them", async ({ br
     .click({ button: "right" });
   await page.getByRole("menuitem", { name: "New Space", exact: true }).click();
   await expect(page.getByRole("menu")).toHaveCount(0);
-  await expect(page).not.toHaveURL(/space=alpha/);
-  await expect(page).toHaveURL(/space=.+&layoutTab=/);
+  await expect(page).not.toHaveURL(/\/spaces\/[^/]+\/alpha(?:\?|$)/);
+  await expect(page).toHaveURL(/\/spaces\/[^/]+\/[^/]+\?.*tab=/);
   await expect(input(page)).toBeFocused();
 });
 
@@ -270,15 +270,47 @@ test("tabs follow the changes of another client", async ({ browser }) => {
   expect(third.running(), "another client closed it, so this page ends nothing").toBe(true);
 });
 
+test("a copied Space address opens its opaque tab and survives refresh and history", async ({
+  browser,
+}) => {
+  const first = startProgram();
+  const second = startProgram();
+  const named = space("a/b %2F", first.address, second.address);
+  named.name = "Release";
+  named.tabs[0]!.id = "true";
+  named.tabs[1]!.id = "1e5";
+  await writeSpaces(core.socketPath, [named]);
+  const page = await openComputer(browser);
+  const row = sidebarOf(page).getByRole("link", { name: "Release" });
+  await expect(row).toBeVisible({ timeout: 20_000 });
+  const url = new URL((await row.getAttribute("href"))!, page.url());
+  expect(url.pathname).toMatch(/\/spaces\/[^/]+\/a%2Fb%20%252F$/);
+  const service = url.searchParams.get("service")!;
+  url.search = new URLSearchParams({ tab: "1e5", service }).toString();
+  await page.goto(url.href);
+  await expect(front(page)).toHaveAttribute("id", "layout-tab-1e5", { timeout: 20_000 });
+  await expect(page).toHaveURL(url.href);
+  await expect(page).toHaveTitle(/Release/);
+  await page.reload();
+  await expect(front(page)).toHaveAttribute("id", "layout-tab-1e5", { timeout: 20_000 });
+  await tabs(page).first().click();
+  await expect(page).toHaveURL(/tab=true(?:&|$)/);
+  await page.goBack();
+  await expect(page).toHaveURL(url.href);
+  await expect(front(page)).toHaveAttribute("id", "layout-tab-1e5");
+  await page.goForward();
+  await expect(front(page)).toHaveAttribute("id", "layout-tab-true");
+});
+
 test("a link to a closed tab opens its Space and says so", async ({ browser }) => {
   await writeSpaces(core.socketPath, [space("alpha", "t7")]);
   const page = await openSpace(browser, "alpha");
-  await expect(page).toHaveURL(/layoutTab=alpha-tab/);
+  await expect(page).toHaveURL(/tab=alpha-tab/);
   const link = new URL(page.url());
-  link.searchParams.set("layoutTab", "gone");
+  link.searchParams.set("tab", "gone");
   await page.goto(link.href);
   await expect(page.getByText("That tab is closed.")).toBeVisible({ timeout: 20_000 });
-  await expect(page).toHaveURL(/layoutTab=alpha-tab/);
+  await expect(page).toHaveURL(/tab=alpha-tab/);
 });
 
 test("the last tab closes its Space, and undo opens both again", async ({ browser }) => {

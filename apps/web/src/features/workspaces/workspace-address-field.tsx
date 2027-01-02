@@ -1,3 +1,4 @@
+import { buildPageAddress } from "@sigo/commands";
 import {
   workspaceAddressSchema,
   workspaceAddressSuggestionSchema,
@@ -9,7 +10,7 @@ import { useState } from "react";
 
 import { Button, cn, Input } from "../../ui/index.ts";
 import { pageHrefOr } from "../account/page-location.ts";
-import { isOfficial } from "../account/service-choice.ts";
+import { officialService } from "../account/service-choice.ts";
 import { useDebouncedSearch } from "../tasks/task-search-source.ts";
 
 type Conflict = { address: string; suggestion: string };
@@ -86,12 +87,18 @@ export function useWorkspaceAddress(api: WorkspacesApi, initial: string, workspa
 
 export function workspaceUrlParts(origin: string) {
   const site = new URL(pageHrefOr("https://sigo.sh/"));
-  const service = new URL(origin);
+  const url = new URL(
+    buildPageAddress(
+      { kind: "workspace", address: "preview", service: new URL(origin).origin },
+      officialService?.origin,
+    ),
+    site,
+  );
   const prefix =
     site.protocol === "http:" || site.protocol === "https:" ? site.origin : "https://sigo.sh";
   return {
     prefix: prefix + "/",
-    suffix: isOfficial(service) ? "" : "?service=" + encodeURIComponent(origin),
+    suffix: url.search,
   };
 }
 

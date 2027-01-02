@@ -10,7 +10,7 @@ A Project stays a goal with an end, stored in the Workspace's `WorkspaceStore` n
 
 > Amended 2027-01-02 by [ADR-0131](./0131-a-bot-moves-a-project-forward.md) (accepted, not built): `Backlog` goes away and a migration makes such a Project a planned one; a Project also moves to `In progress` with `Start`; progress is the outcomes that are met; the Project lead and the Owners of the Workspace finish, pause, cancel, reopen, delete and restore a Project, no longer every Member; the brief and its collab room are removed. Until ADR-0131 is built, this ADR says what the code does.
 
-> Amended 2027-01-02 by [ADR-0136](./0136-the-path-names-the-page.md) (accepted, not built): a Project link is `/<address>/projects/<slug>-<shortId>`.
+> Amended 2027-01-02 by [ADR-0136](./0136-the-path-names-the-page.md): a Project link is `/<address>/projects/<slug>-<shortId>`.
 
 ## Decision
 
@@ -18,7 +18,7 @@ A Project stays a goal with an end, stored in the Workspace's `WorkspaceStore` n
 - **Progress** is completed Tasks out of Tasks that are not canceled. It is derived on read, never stored, and has no estimate weighting.
 - **Deleting** a Project is open to Members and the Owner. The person who deleted it or the Workspace Owner can restore it for 30 days, like a Deleted Task (revises 0123's 7 days). Its Tasks and Documents keep their Project reference while it is deleted and lose it only when it is purged, so restore re-links them with no bookkeeping.
 - **Inheritance**: a sub-task follows its parent Task's Project, and a child Document follows its root Document's Project. Only the root stores the reference; the store refuses a direct change on a child and moves children with their root in the same transaction.
-- **Links** are `?workspaces=<id>&project=<slug>-<shortId>`. `shortId` is the first 12 hex digits of the Project id, unique in the Workspace, and is the only part used to resolve; the slug is cosmetic and is rewritten after a rename. Projects get no per-Workspace number.
+- **Links** are `/<address>/projects/<slug>-<shortId>`. `shortId` is the first 12 hex digits of the Project id, unique in the Workspace, and is the only part used to resolve; the slug is cosmetic and is rewritten after a rename. Projects get no per-Workspace number.
 - **People**: a Project has no member list. Its people are its lead and the owners of its Tasks.
 - **Repositories** stay an ordered list on the Project, the first being the default. There is no Workspace-level repository entity; suggestions are derived from remotes already used by the Workspace's Projects.
 - **Table names match synced collection names**: primary tables are the plural entity (`projects`, `tasks`, `documents`), dependent tables are `<entity>_<noun>` (`project_events`, `task_events`, `task_statuses`, `task_comments`). `@sigo/sqlite-store` namespaces gain an explicit `primaryTable` that is allowed besides the namespace prefix, and the existing `*_items` tables are renamed by forward-only migrations.

@@ -4,6 +4,7 @@ import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { grantRpc } from "../../apps/server/test/grant-fixtures.ts";
 import { workspaceSchema } from "../../contexts/workspaces/src/contract.ts";
 import { signInAs, startAccountSite } from "./account-fixture.ts";
+import { pageUrl } from "./page-url.ts";
 
 test.use({ timezoneId: "Asia/Shanghai" });
 test("a frozen Workspace shows the full three-day recovery window and keeps its neighbor usable", async ({
@@ -39,7 +40,7 @@ test("a frozen Workspace shows the full three-day recovery window and keeps its 
       .bind(workspaceId, operationId, Date.UTC(2026, 11, 21, 11), frozenAt, frozenAt)
       .run();
     await signInAs(page, site.service, owner.sessionToken);
-    await page.goto(site.entry + "&workspaces=" + workspaceId);
+    await page.goto(pageUrl(site.entry, site.service, { kind: "tasks", address: "pay" }));
     await expect(page.getByText("Pausing Workspace changes")).toBeVisible();
     await expect(page.locator("dd")).toHaveText([/Dec 21, 2026.*19:00/, /Dec 24, 2026.*19:00/]);
     await expect(page.getByRole("button", { name: "New Task" })).toHaveCount(0);

@@ -11,7 +11,7 @@ import {
 } from "../infrastructure/workspace-deletion-store.ts";
 import { findWorkspace, listWorkspaces } from "../infrastructure/workspace-queries.ts";
 import { createWorkspace, updateWorkspace } from "../infrastructure/workspace-store.ts";
-import { grantChange, requireGrants, verifiedRows } from "./grant-control.ts";
+import { grantChange, requireGrants, settledGrant, verifiedRows } from "./grant-control.ts";
 import {
   effectsOf,
   refusalError,
@@ -112,7 +112,7 @@ export const workspaceLifecycleRoutes: Pick<
   ),
   collaborators: authed.collaborators.handler(({ context }) =>
     listWorkspaceCollaborators(context.db, context.memberProfiles, context.accountId, (id) =>
-      context.grants(id).current(id),
+      settledGrant(context, id).then((current) => current === true),
     ),
   ),
   restore: writer.restore.handler(async ({ input, context, errors }) => {

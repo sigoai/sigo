@@ -50,6 +50,7 @@ const GLYPH_BUTTON =
 export interface TaskListRowProps {
   readonly task: TaskRow;
   readonly workspaceKey: string;
+  readonly href?: string | undefined;
   /** See `widestTaskNumber`. */
   readonly widestNumber: string;
   readonly hierarchy?: {
@@ -102,6 +103,7 @@ export interface TaskListRowProps {
 export function TaskListRow({
   task,
   workspaceKey,
+  href,
   widestNumber,
   hierarchy,
   status,
@@ -278,10 +280,11 @@ export function TaskListRow({
         aria-description={onMoveKeyDown ? "Press Space to move." : undefined}
         onKeyDown={onMoveKeyDown}
         onBlur={onMoveBlur}
-        href={`#${encodeURIComponent(task.identifier ?? task.id)}`}
+        href={href}
         aria-label={rowAriaLabel}
         onFocus={onSelectRow}
         onClick={(event) => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
           event.preventDefault();
           onSelectRow();
           onOpenTask();

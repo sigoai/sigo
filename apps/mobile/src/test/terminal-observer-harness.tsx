@@ -138,7 +138,7 @@ export function harnessLink(coreId = "core") {
     service: new URL("https://example.test"),
     environmentId: "env",
     reference: { environmentId: "env", coreId, terminalId: "t1" },
-    href: `sigo://remote?environment=env&core=${coreId}&terminal=t1`,
+    href: `sigo://workbench/computers/env/terminals/${coreId}/t1`,
   };
 }
 

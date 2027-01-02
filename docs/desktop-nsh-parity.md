@@ -506,7 +506,7 @@ At the audit, NSH Desktop marked `open-ready-explainer`, `move-tab` and `resize-
 
 Deep links (`SIGO-1200`): Electron Desktop opened both link types below. NSH Desktop ignores them: `parse_workbench_deep_link` returns `None`, so opening one only brings Desktop to the front.
 
-- **Workspace resource deep links** (`sh.sigo.desktop:/?workspaces=<id>&document=|task=|project=|tab=`, `SIGO-1200`). Reason: nothing in Sigo creates these links, and `Copy link` in Desktop deliberately produces a Web URL, so a parser alone gives people nothing they can use (P3). An `Open in Desktop` entry on the Web would need its own ticket, designed together with the parser.
+- **Workspace resource deep links** (`sigo://` with the path of a Task, Project or Document, `SIGO-1200`). Reason: nothing in Sigo creates these links, and `Copy link` in Desktop deliberately produces a Web URL, so a parser alone gives people nothing they can use (P3). An `Open in Desktop` entry on the Web would need its own ticket, designed together with the parser.
 - **Workspace invitation deep links** (`sh.sigo.desktop:/join/<token>`, `SIGO-1200`). Reason: the join token is a bearer credential and must not enter generic deep-link records (P4, `SIGO-1139`). Invitations and Invite links use the Web URL `/join/<token>`, which opens in the browser.
 
 Pane settings (`SIGO-1204`):

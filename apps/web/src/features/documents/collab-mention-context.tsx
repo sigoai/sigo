@@ -8,7 +8,7 @@ import {
   documentLink,
   projectLink,
   taskLink,
-  workspaceMembersLink,
+  workspaceSettingsLink,
   workspaceExplainersLink,
 } from "../workspaces/workspaces-links.ts";
 
@@ -38,23 +38,21 @@ export function CollabMentionNavigationProvider({
 
 /** Provides router-backed mention navigation for the active Workspace. */
 export function WorkspaceMentionNavigationProvider({
-  workspaceId,
+  address,
   children,
 }: {
-  readonly workspaceId: string | undefined;
+  readonly address: string | undefined;
   readonly children: ReactNode;
 }) {
   const navigate = useNavigate();
-  const navigation: CollabMentionNavigation | null = workspaceId
+  const navigation: CollabMentionNavigation | null = address
     ? {
         openExplainer: (id, entryId) =>
-          void navigate(
-            entryId ? workspaceExplainersLink(workspaceId, entryId) : explainerLink(id),
-          ),
-        openMember: () => void navigate(workspaceMembersLink(workspaceId)),
-        openTask: (taskKey) => void navigate(taskLink(workspaceId, taskKey)),
-        openDocument: (doc) => void navigate(documentLink(workspaceId, doc)),
-        openProject: (project) => void navigate(projectLink(workspaceId, project)),
+          void navigate(entryId ? workspaceExplainersLink(address, entryId) : explainerLink(id)),
+        openMember: () => void navigate(workspaceSettingsLink("members")),
+        openTask: (taskKey) => void navigate(taskLink(address, taskKey)),
+        openDocument: (doc) => void navigate(documentLink(address, doc)),
+        openProject: (project) => void navigate(projectLink(address, project)),
       }
     : null;
   return (

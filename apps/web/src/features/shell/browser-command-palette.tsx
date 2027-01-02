@@ -55,7 +55,7 @@ import {
 import { activeTaskParentCommands, isTaskParentCommand } from "../tasks/task-move-commands.ts";
 import { isTaskComposingKey } from "../tasks/task-undo-stack.ts";
 import { useWorkspacePaletteItems } from "../workspaces/workspace-palette-items.ts";
-import { useCachedWorkspaceMembershipList } from "../workspaces/workspaces-api.ts";
+import { useCachedWorkspaceList } from "../workspaces/workspaces-api.ts";
 import {
   botPaletteItems,
   BrowserPaletteResultRow,
@@ -142,7 +142,9 @@ function BrowserCommandPaletteBody({
   const now = useNow(true);
   const desktopHost = useDesktopHost();
   const signedIn = useAccountSignIn().kind !== "signed_out";
-  const memberships = useCachedWorkspaceMembershipList();
+  const workspaces = useCachedWorkspaceList();
+  const memberships = workspaces?.map(({ id }) => id);
+  const addressOf = (id: string | undefined) => workspaces?.find((item) => item.id === id)?.address;
   const taskParentCommands = useStore(activeTaskParentCommands, (state) => state.commands);
   const { hidden: botsHidden, show: showBots } = useBotsSidebarHidden();
 
@@ -244,7 +246,7 @@ function BrowserCommandPaletteBody({
 
   function explainerLinkFor(ref: ItemRefOf<"explainer">) {
     const hit = explainerSearch.hits.find((item) => item.id === ref.explainerId);
-    return hit ? explainerMatchLink(hit, explainerAccess) : undefined;
+    return hit ? explainerMatchLink(hit, explainerAccess, addressOf(hit.workspaceId)) : undefined;
   }
 
   /** Closes the palette, and goes on where the keyboard was. */
@@ -284,7 +286,11 @@ function BrowserCommandPaletteBody({
       const link =
         ref.kind === "explainer"
           ? explainerLinkFor(ref)
-          : paletteLink(ref, (id) => tasks.routeKey(id) ?? taskSearch.routeKey(id));
+          : paletteLink(
+              ref,
+              (id) => tasks.routeKey(id) ?? taskSearch.routeKey(id),
+              "workspaceId" in ref ? addressOf(ref.workspaceId) : undefined,
+            );
       if (link) void navigate(link);
     });
   }

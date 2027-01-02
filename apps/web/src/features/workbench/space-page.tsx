@@ -13,7 +13,7 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "../../ui/index.ts";
-import { computerLink } from "../environment/computer-links.ts";
+import { spaceLink } from "../environment/computer-links.ts";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
 import { markSpaceShown } from "../environment/terminal-place.ts";
 import { SpaceFilesHost } from "../files/space-files-host.tsx";
@@ -38,12 +38,13 @@ import { PanesContext, type PanesInFront } from "./panes-context.ts";
 import { ScratchSheet } from "./scratch/scratch-sheet.tsx";
 import { useScratch } from "./scratch/use-scratch.ts";
 import { SpaceShortcuts } from "./space-shortcuts.tsx";
-import { paneNodes, TabStage } from "./tab-stage.tsx";
+import { paneNodes, paneTitle, TabStage } from "./tab-stage.tsx";
 import { agentGroups, tabItems } from "./tab-strip-model.ts";
 import { TabStrip, tabDomId, tabPanelDomId, type TabStripActions } from "./tab-strip.tsx";
 import { useCoreLayout } from "./use-core-layout.ts";
 import { useFocusedPane } from "./use-focused-pane.ts";
 import { usePeekedTerminal } from "./use-peeked-terminal.ts";
+import { useWorkbenchTitle } from "./use-workbench-title.ts";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -66,7 +67,7 @@ interface SpacePageProps {
 function useFrontTab(layout: CoreLayout, core: Core, space: LayoutSpace): string | undefined {
   const { environmentId } = useEnvironmentContext();
   const navigate = useNavigate();
-  const { layoutTab } = useSearch({ strict: false });
+  const { tab: layoutTab } = useSearch({ strict: false });
   const last = useStore(layout.store, ({ fronts }) => fronts[space.id]);
   const has = (tabId: string | undefined) => space.tabs.some(({ id }) => id === tabId);
   const front = [layoutTab, last].find(has) ?? space.tabs[0]?.id;
@@ -77,7 +78,7 @@ function useFrontTab(layout: CoreLayout, core: Core, space: LayoutSpace): string
     if (!front || front === layoutTab) return;
     const tabGone = layoutTab !== undefined && !layout.knew(layoutTab);
     void navigate({
-      ...computerLink(environmentId, { core: core.coreId, space: space.id, layoutTab: front }),
+      ...spaceLink(environmentId, core.coreId, space.id, front),
       replace: true,
       state: (state) => ({ ...state, tabGone }),
     });
@@ -127,6 +128,10 @@ function SpaceTabs({
   const place = JSON.stringify([environmentId, coreId, spaceId, front]);
   const peek = usePeek();
   const peeked = usePeekedTerminal(layout, { environmentId, coreId }, place);
+  const terminal = peeked
+    ? tabLabel({ panes: [peeked] }, core.terminals)
+    : frontPane?.content?.terminal && paneTitle(frontPane, core);
+  useWorkbenchTitle(terminal ? `${terminal} - ${name}` : name);
   const scratch = useScratch(client, core, spaceId, frontPane);
   const scratchRoot = useStore(scratch.scratch.store, ({ session }) => session?.root);
   const tabGone = useLocation({ select: ({ state }) => state.tabGone === true });
@@ -157,8 +162,7 @@ function SpaceTabs({
       setFailure(layoutFailure(error));
     }
   }
-  const show = (tabId: string) =>
-    navigate(computerLink(environmentId, { core: coreId, space: spaceId, layoutTab: tabId }));
+  const show = (tabId: string) => navigate(spaceLink(environmentId, coreId, spaceId, tabId));
 
   function close(place: TabPlace | PanePlace) {
     const terminals = Object.fromEntries(

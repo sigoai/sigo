@@ -10,6 +10,7 @@ import {
   virtualItemKey,
   type VirtualListItem,
 } from "./task-list-items.ts";
+import { useKeptScroll } from "./use-kept-scroll.ts";
 import { useTaskListVirtualizer } from "./use-task-list-virtualizer.ts";
 
 export interface TaskListCanvasHandle {
@@ -21,6 +22,8 @@ export interface TaskListCanvasSource {
   /** Items that set the row heights. Kept apart from `items`, so that a label preview measures nothing again. */
   readonly layout: readonly VirtualListItem[];
   readonly items: readonly VirtualListItem[];
+  /** Names the list, so that it opens again where it was left. */
+  readonly name: string;
   /** How many rows are drawn beyond each edge of the window. Fewer open the list sooner. */
   readonly spareRows: number;
 }
@@ -31,7 +34,7 @@ export interface TaskListCanvasSource {
  * each row values that keep their identity until the list itself changes.
  */
 export function TaskListCanvas({
-  source: { handle, layout, items, spareRows },
+  source: { handle, layout, items, name, spareRows },
   scrollRef,
   gap,
   view,
@@ -52,6 +55,7 @@ export function TaskListCanvas({
     spareRows,
     scrollRef,
   );
+  useKeptScroll(scrollRef, () => `list:${name}`);
   useImperativeHandle(handle, () => ({ scrollToTask }));
 
   const { move, moves } = view;

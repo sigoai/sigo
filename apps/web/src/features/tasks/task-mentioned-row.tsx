@@ -39,7 +39,7 @@ function SourceDocument({ source }: { source: Extract<MentionedIn, { documentId:
   const { workspace } = useWorkspaceTasksSession();
   return (
     <Link
-      {...documentLink(workspace.id, source.documentId, source.commentId)}
+      {...documentLink(workspace.address, source.documentId, source.commentId)}
       className="rounded-inner font-medium text-fg-muted no-underline hover:text-fg hover:underline focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
     >
       {source.title}

@@ -102,7 +102,7 @@ test.each([{ saved: undefined }, { saved: "previous" }])(
     vi.spyOn(account, "readAccountSession").mockResolvedValue(ADA);
     const client = seededClient(ADA);
     client.setQueryData(workspacesQueryKeys.list(SERVICE), [
-      { id: "team", key: "AC", name: "Acme", role: "owner" },
+      { id: "team", key: "AC", name: "Acme", role: "owner", address: "acme", formerAddresses: [] },
     ]);
     if (saved)
       recordLastLocation(
@@ -111,12 +111,12 @@ test.each([{ saved: undefined }, { saved: "previous" }])(
       );
     const router = renderAt(deviceHref("invalid"), client);
     fireEvent.click(await screen.findByRole("link", { name: "Open Devices" }));
-    await waitFor(() => expect(router.state.location.search).toMatchObject({ workspaces: "team" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/acme/tasks"));
     expect(router.state.location.search.settings).toBe("devices");
     expect(await screen.findByRole("heading", { name: "Devices" })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Close Settings" }));
     await waitFor(() => expect(router.state.location.search.settings).toBeUndefined());
-    expect(router.state.location.search.workspaces).toBe("team");
+    expect(router.state.location.pathname).toBe("/acme/tasks");
   },
 );
 
@@ -293,6 +293,14 @@ describe("browser workbench routes and unknown paths", () => {
       seededClient(ADA),
     );
     expect(await screen.findByRole("complementary", { name: "Sidebar" })).toBeVisible();
+  });
+
+  test("a Space link survives sign-in with its encoded ids and opaque tab", async () => {
+    const path = `/computers/${OTHER}/spaces/core%2F1/a%20%252F`;
+    const link = `${path}?tab=1e5&service=${encodeURIComponent(SERVICE)}`;
+    const location = await loadAt(link, { queryClient: seededClient(null) });
+    expect(location.pathname).toBe("/login");
+    expect(location.search.redirect).toBe(link);
   });
 
   test("unauthenticated terminal address redirects to sign-in with return URL", async () => {

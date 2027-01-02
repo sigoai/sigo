@@ -32,7 +32,7 @@ import { terminalLink } from "./terminal-link.ts";
 const SERVICE = new URL("https://sigo.example");
 
 function makeLink(environmentId: string, address: string) {
-  return terminalLink(SERVICE, environmentId, {
+  return terminalLink(SERVICE, {
     environmentId,
     coreId: "core-1",
     terminalId: address,

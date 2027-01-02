@@ -1,18 +1,17 @@
 import type { TaskRow } from "@sigo/tasks/contract";
 import type { WorkspaceMember, WorkspaceProject } from "@sigo/workspaces/contract";
-import { Folder } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import { cn } from "../../ui/index.ts";
-import { ProjectIcon } from "../workspaces/projects/project-visuals.tsx";
 import { formatTaskDetailDate } from "./task-detail-helpers.ts";
-import { TaskProjectLabel, TaskProjectPicker } from "./task-project-picker.tsx";
+import { TaskProjectPicker } from "./task-project-picker.tsx";
 
-export const WIDE_ROW_VALUE_CLASS =
-  "inline-flex min-h-7 max-w-full items-center gap-1 rounded-inner px-1.5 text-left text-body text-fg";
-export const WIDE_ROW_TRIGGER_CLASS = cn(
-  WIDE_ROW_VALUE_CLASS,
-  "cursor-pointer border-0 bg-transparent outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus",
+/** A value someone can press. Text without a mark starts where the marks start. */
+export const FACT_VALUE_CLASS =
+  "flex min-h-7.5 w-full min-w-0 items-center gap-2 rounded-row px-2 text-left text-body text-fg";
+export const FACT_BUTTON_CLASS = cn(
+  FACT_VALUE_CLASS,
+  "cursor-pointer border-0 bg-transparent outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus data-[state=open]:bg-fill-selected",
 );
 
 export function DetailPropertyRow({
@@ -23,34 +22,82 @@ export function DetailPropertyRow({
   readonly children: ReactNode;
 }) {
   return (
-    <div className="flex min-h-8 items-start">
-      <span className="w-18 flex-none text-label leading-7 text-fg-subtle">{label}</span>
+    <div className="flex min-h-7.5 items-start">
+      <span className="w-18 flex-none text-label leading-7.5 text-fg-subtle">{label}</span>
       <div className="min-w-0 flex-1">{children}</div>
     </div>
   );
 }
 
-export function DetailPropertyValue({
-  glyph,
-  children,
-  subdued,
-}: {
-  readonly glyph: ReactNode;
-  readonly children: ReactNode;
-  readonly subdued?: boolean;
-}) {
+export interface FactLook {
+  readonly glyph?: ReactNode;
+  readonly text: string;
+  /** Nothing is set. The text is then what a press does, or for a Guest that there is nothing. */
+  readonly isEmpty?: boolean | undefined;
+  readonly isOverdue?: boolean | undefined;
+  /** Where the value comes from, such as the parent. */
+  readonly origin?: string | undefined;
+}
+
+export function FactValue({ glyph, text, isEmpty, isOverdue, origin }: FactLook) {
   return (
     <>
-      <span aria-hidden="true" className="grid size-5 flex-none place-items-center">
-        {glyph}
+      {glyph && (
+        <span aria-hidden="true" className="grid min-w-3.5 flex-none place-items-center">
+          {glyph}
+        </span>
+      )}
+      <span
+        className={cn(
+          "truncate",
+          isEmpty && "text-fg-subtle",
+          isOverdue && "text-status-attention",
+        )}
+      >
+        {text}
       </span>
-      <span className={cn("truncate", subdued && "text-fg-subtle")}>{children}</span>
+      {origin && <span className="flex-none text-label text-fg-subtle">{origin}</span>}
     </>
   );
 }
 
-export const NARROW_CHIP_CLASS =
-  "inline-flex h-6.5 max-w-70 cursor-pointer items-center gap-1.5 rounded-capsule border-0 bg-fill-regular pr-2.5 pl-2 text-label text-fg outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus";
+/** A fact that only can be read. */
+export function FactText(look: FactLook) {
+  return (
+    <span className={FACT_VALUE_CLASS}>
+      <FactValue {...look} />
+    </span>
+  );
+}
+
+/** The button of a fact. Its name begins with the fact, and has the words that can be seen. */
+export function FactButton({
+  label,
+  look,
+  ...props
+}: Omit<ComponentProps<"button">, "type" | "children"> & {
+  readonly label: string;
+  readonly look: FactLook;
+}) {
+  return (
+    <button
+      type="button"
+      {...props}
+      aria-label={`${label}: ${look.text}`}
+      className={FACT_BUTTON_CLASS}
+    >
+      <FactValue {...look} />
+    </button>
+  );
+}
+
+/** A fact of the one line in a narrow window. */
+export const FACT_LINE_CLASS =
+  "inline-flex h-6 min-w-0 items-center gap-1.75 text-label text-fg-muted";
+export const FACT_LINE_BUTTON_CLASS = cn(
+  FACT_LINE_CLASS,
+  "-mx-1.5 cursor-pointer rounded-capsule border-0 bg-transparent px-1.5 outline-none hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus data-[state=open]:bg-fill-selected",
+);
 
 export function resolveCreatorLabel(
   task: TaskRow,
@@ -69,6 +116,7 @@ export function resolveCreatorLabel(
   return creatorFallbackName ? `${datePart} by ${creatorFallbackName}` : datePart;
 }
 
+/** A sub-task has the Project of its parent, and says so in the same line. */
 export function DetailProjectProperty({
   task,
   projects,
@@ -76,7 +124,6 @@ export function DetailProjectProperty({
   parentIdentifier,
   canMutate,
   onChangeProject,
-  wide = false,
 }: {
   readonly task: TaskRow;
   readonly projects: readonly WorkspaceProject[];
@@ -84,63 +131,27 @@ export function DetailProjectProperty({
   readonly parentIdentifier: string | null;
   readonly canMutate: boolean;
   readonly onChangeProject: (projectId: string | null) => void;
-  readonly wide?: boolean;
 }) {
-  const value = (
-    <DetailPropertyValue
-      glyph={
-        project ? (
-          <ProjectIcon icon={project.icon} color={project.color} className="size-4" />
-        ) : (
-          <Folder className="size-3.5 text-fg-subtle" />
-        )
-      }
-      subdued={!project}
-    >
-      {project?.name ?? "No Project"}
-    </DetailPropertyValue>
-  );
-  if (canMutate && task.parentTaskId === null) {
+  if (task.parentTaskId !== null)
     return (
-      <TaskProjectPicker
-        projects={projects}
-        projectId={project?.id ?? null}
-        onChange={onChangeProject}
-        className={wide ? undefined : NARROW_CHIP_CLASS}
-        trigger={
-          wide ? (
-            <button
-              type="button"
-              aria-label={project ? `Project: ${project.name}` : "Project"}
-              className={WIDE_ROW_TRIGGER_CLASS}
-            >
-              {value}
-            </button>
-          ) : undefined
-        }
+      <FactText
+        text={project?.name ?? "None"}
+        isEmpty={!project}
+        origin={`as ${parentIdentifier ?? "its parent"}`}
       />
     );
-  }
-  if (wide) {
-    return (
-      <span className="flex min-w-0 flex-col items-start">
-        <span className={WIDE_ROW_VALUE_CLASS}>{value}</span>
-        {task.parentTaskId !== null && (
-          <span className="pl-7.5 text-label text-fg-subtle">
-            Follows {parentIdentifier ?? "parent Task"}
-          </span>
-        )}
-      </span>
-    );
-  }
+  if (!canMutate) return <FactText text={project?.name ?? "None"} isEmpty={!project} />;
   return (
-    <span className="inline-flex max-w-full flex-wrap items-center gap-x-2 text-label text-fg-muted">
-      <span className="inline-flex min-w-0 items-center gap-1.5">
-        <TaskProjectLabel project={project} />
-      </span>
-      {task.parentTaskId !== null && (
-        <span className="text-fg-subtle">Follows {parentIdentifier ?? "parent Task"}</span>
-      )}
-    </span>
+    <TaskProjectPicker
+      projects={projects}
+      projectId={project?.id ?? null}
+      onChange={onChangeProject}
+      trigger={
+        <FactButton
+          label="Project"
+          look={{ text: project?.name ?? "Add to project", isEmpty: !project }}
+        />
+      }
+    />
   );
 }

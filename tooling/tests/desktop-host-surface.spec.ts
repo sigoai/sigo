@@ -344,9 +344,12 @@ test("host: desktop loads Workspace list & Task data with bridged JWT and refres
       },
     );
 
-    await page.goto(`${site.entry}&workspaces=${encodeURIComponent(workspace.id)}`, {
-      waitUntil: "domcontentloaded",
-    });
+    await page.goto(
+      `${site.webOrigin}/${workspace.address}/tasks?service=${encodeURIComponent(site.service.origin.origin)}`,
+      {
+        waitUntil: "domcontentloaded",
+      },
+    );
 
     await expect(page.getByRole("button", { name: /Desktop Bridge WS/ })).toBeVisible({
       timeout: 20_000,
@@ -365,7 +368,7 @@ test("host: desktop loads Workspace list & Task data with bridged JWT and refres
 
     // Workspace and Task remain rendered without interruption or login redirect.
     await expect(page.getByText("Verify proactive JWT renewal")).toBeVisible();
-    expect(new URL(page.url()).pathname).toBe("/");
+    expect(new URL(page.url()).pathname).toBe(`/${workspace.address}/tasks`);
     expect(await bridge.readTokenStorageAudit()).toEqual([]);
     await page.getByRole("button", { name: /Desktop Bridge WS/ }).click();
     await page.getByRole("menuitem", { name: "Workspace settings" }).click();
@@ -521,9 +524,12 @@ test("host: desktop hides Web chrome, preserves mounted tab pool across switches
       },
     );
 
-    await page.goto(`${site.entry}&workspaces=${encodeURIComponent(workspace.id)}`, {
-      waitUntil: "domcontentloaded",
-    });
+    await page.goto(
+      `${site.webOrigin}/${workspace.address}/tasks?service=${encodeURIComponent(site.service.origin.origin)}`,
+      {
+        waitUntil: "domcontentloaded",
+      },
+    );
 
     await expect(page.getByText("Keep draft alive across tabs")).toBeVisible({ timeout: 20_000 });
     await expect
@@ -567,7 +573,7 @@ test("host: desktop hides Web chrome, preserves mounted tab pool across switches
         case: "navigateWebSurface",
         value: {
           tabId: "tab-ws",
-          route: `/?workspaces=${encodeURIComponent(workspace.id)}`,
+          route: `/${workspace.address}/tasks`,
           activate: true,
           peek: false,
         },
@@ -600,7 +606,7 @@ test("host: desktop hides Web chrome, preserves mounted tab pool across switches
         case: "navigateWebSurface",
         value: {
           tabId: "tab-ws",
-          route: `/?workspaces=${encodeURIComponent(workspace.id)}`,
+          route: `/${workspace.address}/tasks`,
           activate: true,
           peek: false,
         },

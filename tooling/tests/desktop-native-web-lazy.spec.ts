@@ -188,7 +188,7 @@ test.describe("native NSH desktop lazy WebKit lifecycle @desktop-native", () => 
     // Opened tabs share the same WebKit instance.
     await session.client.webviewOpenTab({
       tabId: "tab-b",
-      route: "/?tab=documents",
+      route: "/workspaces",
       title: "Documents",
     });
     await expect

@@ -32,8 +32,7 @@ import { WORKSPACE_SYNC_COLLECTIONS } from "../../tasks/workspace-sync-collectio
 import { WorkspaceTasksSyncProvider } from "../../tasks/workspace-tasks-sync-context.tsx";
 import { WorkspaceProjectContent } from "./workspace-project-content.tsx";
 
-const navigate =
-  vi.fn<(options: { search: (previous: Record<string, unknown>) => unknown }) => void>();
+const navigate = vi.fn<(options: { href: string }) => void>();
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-router")>()),
   useNavigate: () => navigate,
@@ -512,9 +511,9 @@ it("follows a task to its new Project when using its breadcrumb", async () => {
     name: "Second",
   });
   await user.click(crumb);
-  expect(navigate.mock.lastCall?.[0].search({})).toMatchObject({
-    project: projectLinkReference(other),
-  });
+  expect(navigate.mock.lastCall?.[0].href).toBe(
+    `/${WORKSPACE.address}/projects/${projectLinkReference(other)}`,
+  );
 });
 it.each(['a"b', a.id])("opens the Task row and returns focus for ID %s", async (id) => {
   const user = await page([{ ...first, id }]);

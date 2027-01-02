@@ -29,7 +29,22 @@ export type Page = Common &
     | (Computer & { kind: "computer" })
     | (Computer & { kind: "space"; coreId: string; spaceId: string; tab?: string | undefined })
     | (Computer & { kind: "terminal"; coreId: string; terminalId: string })
-    | (Computer & { kind: "bot"; botId: string })
+    | (Computer & {
+        kind: "bot";
+        botId: string;
+        /** The conversation in place of the Main conversation. */
+        conversation?: string | undefined;
+        /** A conversation outside Sigo that Bot home shows. */
+        outside?: string | undefined;
+        /** The question that waits for the owner. */
+        decision?: string | undefined;
+        /** The Task of the Bot that Bot home shows. */
+        task?: string | undefined;
+        /** The place of a message in the conversation that the address names. */
+        message?: string | undefined;
+        /** Opens the Connectors of the Bot. */
+        connectors?: string | undefined;
+      })
     | (Computer & { kind: "newBot" })
     | (Computer & { kind: "localTask"; botId: string; taskId: string })
     | (Computer & { kind: "connector"; connectionId: string })
@@ -84,7 +99,17 @@ export const pageSchema: z.ZodType<Page> = z.discriminatedUnion("kind", [
     tab: text.optional(),
   }),
   z.strictObject({ kind: z.literal("terminal"), ...computer, coreId: id, terminalId: id }),
-  z.strictObject({ kind: z.literal("bot"), ...computer, botId }),
+  z.strictObject({
+    kind: z.literal("bot"),
+    ...computer,
+    botId,
+    conversation: text.optional(),
+    outside: text.optional(),
+    decision: text.optional(),
+    task: text.optional(),
+    message: text.optional(),
+    connectors: text.optional(),
+  }),
   z.strictObject({ kind: z.literal("newBot"), ...computer }),
   z.strictObject({ kind: z.literal("localTask"), ...computer, botId, taskId: id }),
   z.strictObject({ kind: z.literal("connector"), ...computer, connectionId: id }),
@@ -143,6 +168,14 @@ export function buildPageAddress(page: Page, defaultService?: string): string {
     if (page.view) query.set("view", page.view);
     if (page.label) query.set("label", page.label);
     if (page.status) query.set("status", page.status);
+  }
+  if (page.kind === "bot") {
+    if (page.conversation) query.set("conversation", page.conversation);
+    if (page.outside) query.set("outside", page.outside);
+    if (page.decision) query.set("decision", page.decision);
+    if (page.task) query.set("task", page.task);
+    if (page.message) query.set("message", page.message);
+    if (page.connectors) query.set("connectors", page.connectors);
   }
   if ("comment" in page && page.comment) query.set("comment", page.comment);
   if ("workspaceSettings" in page && page.workspaceSettings)
@@ -212,10 +245,33 @@ const queryKeys = new Set([
   "status",
   "comment",
   "tab",
+  "conversation",
+  "outside",
+  "decision",
+  "task",
+  "message",
+  "connectors",
 ]);
 
+/**
+ * The same address without the query that other programs add to a shared link, such as `utm_source`. The path names the
+ * page, so they change nothing. Home keeps its query: there the former addresses stay unknown.
+ */
+export function dropForeignQuery(input: string): string {
+  const at = input.indexOf("?");
+  if (at < 2) return input;
+  const pairs = input.slice(at + 1).split("&");
+  const own = pairs.filter((pair) =>
+    [...new URLSearchParams(pair).keys()].some((key) => queryKeys.has(key)),
+  );
+  return input.slice(0, at) + (own.length > 0 ? "?" + own.join("&") : "");
+}
+
+/** What an address names. */
+export type ParsedPage = Page | { kind: "unknown" };
+
 /** Parse a site-relative path and query. Split before decoding so an id can contain a slash. */
-export function parsePageAddress(input: string): Page | { kind: "unknown" } {
+export function parsePageAddress(input: string): ParsedPage {
   const unknown = { kind: "unknown" } as const;
   const [path, search = "", extra] = input.split("?");
   if (!path?.startsWith("/") || extra !== undefined || input.includes("#") || /\p{Cs}/u.test(input))

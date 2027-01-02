@@ -1144,7 +1144,7 @@ mod tests {
             request_id: String::new(),
             payload: Some(web_to_native::Payload::WebSurfaceReady(
                 sigo_protocol::desktop_bridge::v1::WebSurfaceReady {
-                    route: "/?workspaces=ws-1".into(),
+                    route: "/payments/tasks".into(),
                     mounted_tabs: 2,
                 },
             )),
@@ -1154,7 +1154,7 @@ mod tests {
             decode_bridge_incoming(&ready).unwrap(),
             BridgeIncoming::WebSurfaceReady {
                 request_id: None,
-                route: "/?workspaces=ws-1".into(),
+                route: "/payments/tasks".into(),
                 mounted_tabs: 2,
             }
         );
@@ -1165,7 +1165,7 @@ mod tests {
         let nav_bytes = encode_bridge_outgoing(&BridgeOutgoing::NavigateWebSurface {
             request_id: None,
             tab_id: "tab-1".parse().unwrap(),
-            route: "/?explainers=exp-1".into(),
+            route: "/explainers/exp-1".into(),
             activate: true,
             peek: true,
         });
@@ -1173,7 +1173,7 @@ mod tests {
         assert!(matches!(
             decoded.payload,
             Some(native_to_web::Payload::NavigateWebSurface(nav))
-                if nav.tab_id == "tab-1" && nav.route == "/?explainers=exp-1" && nav.activate && nav.peek
+                if nav.tab_id == "tab-1" && nav.route == "/explainers/exp-1" && nav.activate && nav.peek
         ));
 
         let focus_bytes = encode_bridge_outgoing(&BridgeOutgoing::FocusWebSurface {
@@ -1181,7 +1181,7 @@ mod tests {
             tab_id: "tab-1".parse().unwrap(),
             restore_caret: true,
             generation: 7,
-            route: "/?workspaces=ws-1&task=task-1".into(),
+            route: "/payments/tasks/PAY-1".into(),
         });
         let decoded_focus = NativeToWeb::decode(focus_bytes.as_slice()).unwrap();
         assert!(matches!(
@@ -1190,7 +1190,7 @@ mod tests {
                 if f.tab_id == "tab-1"
                     && f.restore_caret
                     && f.generation == 7
-                    && f.route == "/?workspaces=ws-1&task=task-1"
+                    && f.route == "/payments/tasks/PAY-1"
         ));
         let state_bytes = encode_bridge_outgoing(&BridgeOutgoing::WebFocusState {
             page_focused: false,
@@ -1447,7 +1447,7 @@ mod tests {
                             id: "task-1".into(),
                             title: "Fix OAuth".into(),
                             subtitle: "Payments".into(),
-                            route: "/?workspaces=ws-1&task=task-1".into(),
+                            route: "/payments/tasks/PAY-1".into(),
                             workspace_id: "ws-1".into(),
                             workspace_name: "Payments".into(),
                             unread: false,
@@ -1461,7 +1461,7 @@ mod tests {
                             id: "project-1".into(),
                             title: "Auth cleanup".into(),
                             subtitle: "Payments · In progress".into(),
-                            route: "/?workspaces=ws-1&project=auth-cleanup-0123456789ab".into(),
+                            route: "/payments/projects/auth-cleanup-0123456789ab".into(),
                             workspace_id: "ws-1".into(),
                             workspace_name: "Payments".into(),
                             unread: false,
@@ -1472,7 +1472,7 @@ mod tests {
                             id: "exp-1".into(),
                             title: "How auth works".into(),
                             subtitle: "Explainer".into(),
-                            route: "/?explainers=exp-1".into(),
+                            route: "/explainers/exp-1".into(),
                             workspace_id: String::new(),
                             workspace_name: String::new(),
                             unread: true,
@@ -1494,7 +1494,7 @@ mod tests {
                         id: "task-1".parse().unwrap(),
                         title: "Fix OAuth".into(),
                         subtitle: "Payments".into(),
-                        route: "/?workspaces=ws-1&task=task-1".into(),
+                        route: "/payments/tasks/PAY-1".into(),
                         workspace_id: Some("ws-1".parse().unwrap()),
                         workspace_name: "Payments".into(),
                         unread: false,
@@ -1508,7 +1508,7 @@ mod tests {
                         id: "project-1".parse().unwrap(),
                         title: "Auth cleanup".into(),
                         subtitle: "Payments · In progress".into(),
-                        route: "/?workspaces=ws-1&project=auth-cleanup-0123456789ab".into(),
+                        route: "/payments/projects/auth-cleanup-0123456789ab".into(),
                         workspace_id: Some("ws-1".parse().unwrap()),
                         workspace_name: "Payments".into(),
                         unread: false,
@@ -1519,7 +1519,7 @@ mod tests {
                         id: "exp-1".parse().unwrap(),
                         title: "How auth works".into(),
                         subtitle: "Explainer".into(),
-                        route: "/?explainers=exp-1".into(),
+                        route: "/explainers/exp-1".into(),
                         workspace_id: None,
                         workspace_name: String::new(),
                         unread: true,

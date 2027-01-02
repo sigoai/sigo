@@ -8,6 +8,7 @@ import { Ellipsis } from "lucide-react";
 import { Fragment } from "react";
 
 import {
+  cn,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -16,9 +17,10 @@ import {
 import { SubTaskProgressChip } from "./sub-task-progress-chip.tsx";
 import { TaskStatusGlyph } from "./task-glyphs.tsx";
 
-const linkClass =
-  "min-w-0 cursor-pointer truncate rounded-inner border-0 bg-transparent px-1 py-0.5 text-left text-body text-fg-muted outline-none hover:bg-fill-regular hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus";
+const LINK_CLASS =
+  "flex h-7 min-w-0 cursor-pointer items-center gap-1.5 rounded-capsule border-0 bg-transparent px-1.75 text-left text-body text-fg-muted outline-none hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus";
 
+/** Each Task above this one by its number. Its title is on the page of the sub-task, and in the tooltip. */
 export function TaskAncestorBreadcrumbs({
   ancestors,
   foldMiddle,
@@ -40,18 +42,17 @@ export function TaskAncestorBreadcrumbs({
         <>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <button type="button" aria-label="Show ancestors" className={linkClass}>
+              <button type="button" aria-label="Show ancestors" className={LINK_CLASS}>
                 <Ellipsis aria-hidden="true" className="size-4" />
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" aria-label="Ancestors">
               {folded.map((task) => (
-                <DropdownMenuItem
-                  key={task.id}
-                  title={task.identifier ?? undefined}
-                  onSelect={() => onOpenTask(task)}
-                >
-                  {task.title}
+                <DropdownMenuItem key={task.id} onSelect={() => onOpenTask(task)}>
+                  {task.identifier && (
+                    <span className="flex-none text-fg-subtle tabular-nums">{task.identifier}</span>
+                  )}
+                  <span className="truncate">{task.title}</span>
                 </DropdownMenuItem>
               ))}
             </DropdownMenuContent>
@@ -61,11 +62,14 @@ export function TaskAncestorBreadcrumbs({
       )}
       <button
         type="button"
-        title={ancestor.identifier ?? undefined}
-        className={linkClass}
+        {...(ancestor.identifier && {
+          "aria-label": `${ancestor.identifier} ${ancestor.title}`,
+          title: ancestor.title,
+        })}
+        className={cn(LINK_CLASS, "tabular-nums", ancestor.identifier && "flex-none")}
         onClick={() => onOpenTask(ancestor)}
       >
-        {ancestor.title}
+        {ancestor.identifier ?? <span className="truncate">{ancestor.title}</span>}
       </button>
     </Fragment>
   ));
@@ -88,16 +92,10 @@ export function TaskParentLine({
 }) {
   const statusById = new Map(statuses.map((status) => [status.id, status]));
   return (
-    <div className="mt-2 flex min-w-0 items-center gap-2 text-fg-muted">
-      <button
-        type="button"
-        onClick={() => onOpenTask(parent)}
-        className={linkClass}
-        title={parent.title}
-      >
-        <span className="text-fg-subtle">Sub-task of </span>
-        {parent.identifier && <span className="tabular-nums">{parent.identifier} </span>}
-        {parent.title}
+    <div className="mt-1 -ml-1.75 flex min-w-0 items-center gap-1 text-fg-muted">
+      <button type="button" onClick={() => onOpenTask(parent)} className={LINK_CLASS}>
+        <span className="flex-none text-fg-subtle">Sub-task of </span>
+        <span className="truncate">{parent.title}</span>
       </button>
       {progress && progress.total > 0 && (
         <DropdownMenu>

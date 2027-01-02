@@ -274,3 +274,21 @@ test("scrolling 10,000 Tasks costs at most 4 ms of script for each row that scro
     await fixture.dispose();
   }
 });
+
+test("Back restores the View and scroll position after a Task", async ({ browser }) => {
+  await withTasks(browser, 200, async (page) => {
+    const list = page.getByRole("region", { name: "Task groups" });
+    const rows = list.locator('[data-slot="task-row"]');
+    await expect(rows.first()).toBeVisible();
+    await list.hover();
+    await page.mouse.wheel(0, 1800);
+    await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBeGreaterThan(1000);
+    const before = await list.evaluate((element) => element.scrollTop);
+    await rows.getByRole("link").nth(12).click();
+    await expect(page).toHaveURL(/\/payments\/tasks\/PAY-/);
+    await expect(page).not.toHaveURL(/view=/);
+    await page.goBack();
+    await expect(taskViewTab(page, "All tasks")).toHaveAttribute("aria-current", "page");
+    await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBe(before);
+  });
+});

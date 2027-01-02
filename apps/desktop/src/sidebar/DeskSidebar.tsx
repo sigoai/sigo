@@ -1,3 +1,4 @@
+import { buildPageAddress } from "@sigo/commands";
 import { setAgentFold } from "@sigo/commands/agent-groups";
 import {
   type Accessor,
@@ -402,7 +403,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
       <SidebarFooter
         account={() => props.account?.()}
         bots={() => props.bots?.()}
-        route={front.route}
+        page={front.page}
         computerNotice={() => Boolean(props.computerNotice?.())}
         deviceWaiting={() => Boolean(props.deviceWaiting?.())}
         updater={() => props.updater?.()}
@@ -413,7 +414,11 @@ export function DeskSidebar(props: DeskSidebarProps) {
             return;
           }
           const first = props.bots?.().workspaces?.[0]?.route;
-          actions.openPage("workspaces", first ?? "/?workspaces=open", "Workspaces");
+          actions.openPage(
+            "workspaces",
+            first ?? buildPageAddress({ kind: "workspaces" }),
+            "Workspaces",
+          );
         }}
       />
     </>

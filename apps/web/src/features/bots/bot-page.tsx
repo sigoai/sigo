@@ -14,6 +14,7 @@ import { RoutineConversation } from "../routines/routine-conversation.tsx";
 import { settingsLink } from "../settings/settings-links.ts";
 import { useRestoredFallback } from "../shell/restore-location.ts";
 import { useBotSkills } from "../skills/skills-api.ts";
+import { useWorkbenchTitle } from "../workbench/use-workbench-title.ts";
 import { BotChatFailed, BotChatLoading } from "./bot-chat-gate.tsx";
 import { BotChatDialogs } from "./bot-chat-overlays.tsx";
 import type { BotChatWebhookUrl } from "./bot-chat-top.tsx";
@@ -118,6 +119,8 @@ function OneBotPage(props: BotPageProps) {
   );
   const { routine, setRoutine, conversations, open, owner } = standing;
   const { bot, documents, decisionCards } = view;
+  // Desktop names its own tabs.
+  useWorkbenchTitle(desktopHost ? undefined : bot?.name);
   // A Side conversation, or a new one, stands in the place of the Main conversation.
   const aside = open !== undefined && open.kind !== "main";
   const { items, activeTurn } = aside ? (owner.content ?? { items: [], activeTurn: null }) : view;

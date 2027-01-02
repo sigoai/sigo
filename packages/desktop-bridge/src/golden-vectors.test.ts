@@ -289,7 +289,7 @@ const FIXTURES: VectorFixture = {
           case: "reportWebRoute",
           value: {
             tabId: "web-tab-1",
-            route: "/?workspaces=ws-1&tab=projects",
+            route: "/payments/projects",
             title: "Projects",
             peek: false,
           },
@@ -299,7 +299,7 @@ const FIXTURES: VectorFixture = {
         requestId: "",
         payloadCase: "reportWebRoute",
         tabId: "web-tab-1",
-        route: "/?workspaces=ws-1&tab=projects",
+        route: "/payments/projects",
         title: "Projects",
         peek: false,
       },
@@ -381,7 +381,7 @@ const FIXTURES: VectorFixture = {
         payload: {
           case: "webSurfaceReady",
           value: {
-            route: "/?workspaces=ws-1",
+            route: "/payments/tasks",
             mountedTabs: 2,
           },
         },
@@ -389,7 +389,7 @@ const FIXTURES: VectorFixture = {
       expected: {
         requestId: "",
         payloadCase: "webSurfaceReady",
-        route: "/?workspaces=ws-1",
+        route: "/payments/tasks",
         mountedTabs: 2,
       },
     },
@@ -553,7 +553,7 @@ const FIXTURES: VectorFixture = {
           case: "navigateWebSurface",
           value: {
             tabId: "web-tab-1",
-            route: "/?workspaces=ws-1&taskLabel=lbl-urgent",
+            route: "/payments/tasks?label=lbl-urgent",
             activate: true,
             peek: false,
           },
@@ -563,7 +563,7 @@ const FIXTURES: VectorFixture = {
         requestId: "",
         payloadCase: "navigateWebSurface",
         tabId: "web-tab-1",
-        route: "/?workspaces=ws-1&taskLabel=lbl-urgent",
+        route: "/payments/tasks?label=lbl-urgent",
         activate: true,
         peek: false,
       },
@@ -635,7 +635,7 @@ const FIXTURES: VectorFixture = {
             tabId: "web-tab-1",
             restoreCaret: true,
             generation: 9n,
-            route: "/?workspaces=ws-1",
+            route: "/payments/tasks",
           },
         },
       },
@@ -645,7 +645,7 @@ const FIXTURES: VectorFixture = {
         tabId: "web-tab-1",
         restoreCaret: true,
         generation: 9,
-        route: "/?workspaces=ws-1",
+        route: "/payments/tasks",
       },
     },
     {

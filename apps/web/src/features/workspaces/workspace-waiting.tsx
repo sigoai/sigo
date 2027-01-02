@@ -15,6 +15,7 @@ import { Button, cn } from "../../ui/index.ts";
 import { usePageOnScreen } from "../desktop-host/page-on-screen.ts";
 import {
   isEditableShortcutTarget,
+  useDoesTaskPageAsk,
   useOpenWorkspaceWaiting,
   useOptionalWorkspaceTasksSession,
   useTaskListClock,
@@ -26,7 +27,7 @@ import {
   WorkspaceInboxDoneRows,
   WorkspaceInboxNeedsYouRows,
 } from "./workspace-inbox-items.tsx";
-import { useWorkspacesApi } from "./workspaces-api.ts";
+import { useCachedWorkspaceList, useWorkspacesApi } from "./workspaces-api.ts";
 import { taskLink, documentLink } from "./workspaces-links.ts";
 
 /** Cards that the person closed with `Later`. They are back when Sigo starts again, or somebody writes again. */
@@ -43,23 +44,14 @@ const keyOf = ({ workspace, subject, commentId, since }: WorkspaceInboxWaitingIt
  */
 export function WorkspaceWaiting({
   floats,
-  openTaskKey,
 }: {
-  /** The Task whose page is open. That page asks for the review itself. */
-  readonly openTaskKey?: string | undefined;
   /** Over a list, as the board draws it. Beside anything that is read or written it takes its own room. */
   readonly floats: boolean;
 }) {
   const open = useOptionalWorkspaceTasksSession();
   const { waiting } = useAccountWorkspaceInbox();
   return open ? (
-    <OfOpenWorkspace
-      key={open.workspace.id}
-      open={open}
-      inbox={waiting ?? []}
-      floats={floats}
-      openTaskKey={openTaskKey}
-    />
+    <OfOpenWorkspace key={open.workspace.id} open={open} inbox={waiting ?? []} floats={floats} />
   ) : (
     <OneCard waiting={waiting ?? []} openId={undefined} floats={floats} />
   );
@@ -69,12 +61,10 @@ function OfOpenWorkspace({
   open,
   inbox,
   floats,
-  openTaskKey,
 }: {
   readonly open: WorkspaceTasksContextValue;
   readonly inbox: readonly WorkspaceInboxWaitingItem[];
   readonly floats: boolean;
-  readonly openTaskKey: string | undefined;
 }) {
   const { waiting: here, isCurrent } = useOpenWorkspaceWaiting(open);
   const { id } = open.workspace;
@@ -84,11 +74,11 @@ function OfOpenWorkspace({
   const others = inbox.filter((item) =>
     item.workspace.id === id ? !isCurrent && !known.has(keyOf(item)) : true,
   );
-  const isAskedByPage = ({ workspace, reason, subject }: WorkspaceInboxWaitingItem) =>
-    workspace.id === id &&
-    reason === "review" &&
-    subject.kind === "task" &&
-    (subject.key === openTaskKey || subject.id === openTaskKey);
+  // An open Task with a result asks for its review and then names the next one, so a card beside it would ask twice
+  // (decision 0273).
+  const pageAsks = useDoesTaskPageAsk(id);
+  const isAskedByPage = ({ workspace, reason }: WorkspaceInboxWaitingItem) =>
+    pageAsks && workspace.id === id && reason === "review";
   const waiting = [...here, ...others]
     .filter((item) => !isAskedByPage(item))
     .sort((a, b) => a.since - b.since);
@@ -143,7 +133,9 @@ function OneCard({
   const [opening, setOpening] = useState<string>();
   if (opening && !waiting.some((item) => keyOf(item) === opening)) setOpening(undefined);
   const { api, items, notifications } = useAccountWorkspaceInbox();
+  const workspaces = useCachedWorkspaceList();
   const next = waiting.find((item) => keyOf(item) !== opening && !closed.has(keyOf(item)));
+  const address = workspaces?.find((item) => item.id === next?.workspace.id)?.address;
   // The account sends the newest request first. The oldest wait across both sources takes the card.
   const request = items.toReversed().find(({ id }) => !closed.has(id));
   const pending = request && (!next || request.createdAt <= next.since) ? request : undefined;
@@ -203,11 +195,12 @@ function OneCard({
             elsewhere={next.workspace.id !== openId}
             now={now}
             onOpen={() => {
+              if (!address) return;
               setOpening(nextKey);
               void navigate(
                 next.subject.kind === "task"
-                  ? taskLink(next.workspace.id, next.subject.key)
-                  : documentLink(next.workspace.id, next.subject.id, next.commentId ?? undefined),
+                  ? taskLink(address, next.subject.key)
+                  : documentLink(address, next.subject.id, next.commentId ?? undefined),
               ).catch(() => setOpening(undefined));
             }}
             onLater={later}

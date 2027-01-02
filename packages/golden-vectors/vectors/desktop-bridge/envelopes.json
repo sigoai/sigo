@@ -122,13 +122,13 @@
     },
     {
       "name": "report_web_route",
-      "wireHex": "42350a097765622d7461622d31121e2f3f776f726b7370616365733d77732d31267461623d70726f6a656374731a0850726f6a65637473",
-      "wireBase64": "QjUKCXdlYi10YWItMRIeLz93b3Jrc3BhY2VzPXdzLTEmdGFiPXByb2plY3RzGghQcm9qZWN0cw==",
+      "wireHex": "42290a097765622d7461622d3112122f7061796d656e74732f70726f6a656374731a0850726f6a65637473",
+      "wireBase64": "QikKCXdlYi10YWItMRISL3BheW1lbnRzL3Byb2plY3RzGghQcm9qZWN0cw==",
       "expected": {
         "requestId": "",
         "payloadCase": "reportWebRoute",
         "tabId": "web-tab-1",
-        "route": "/?workspaces=ws-1&tab=projects",
+        "route": "/payments/projects",
         "title": "Projects",
         "peek": false
       }
@@ -179,39 +179,39 @@
     },
     {
       "name": "web_surface_ready",
-      "wireHex": "5a150a112f3f776f726b7370616365733d77732d311002",
-      "wireBase64": "WhUKES8/d29ya3NwYWNlcz13cy0xEAI=",
+      "wireHex": "5a130a0f2f7061796d656e74732f7461736b731002",
+      "wireBase64": "WhMKDy9wYXltZW50cy90YXNrcxAC",
       "expected": {
         "requestId": "",
         "payloadCase": "webSurfaceReady",
-        "route": "/?workspaces=ws-1",
+        "route": "/payments/tasks",
         "mountedTabs": 2
       }
     },
     {
       "name": "palette_search_response_project",
-      "wireHex": "0a1070616c657474652d7365617263682d319201780a067369676e616c126e0804120970726f6a6563742d311a0e5369676e616c20726f7574696e6722085061796d656e74732a352f3f776f726b7370616365733d77732d312670726f6a6563743d7369676e616c2d726f7574696e672d303132333435363738396162320477732d313a085061796d656e7473",
-      "wireBase64": "ChBwYWxldHRlLXNlYXJjaC0xkgF4CgZzaWduYWwSbggEEglwcm9qZWN0LTEaDlNpZ25hbCByb3V0aW5nIghQYXltZW50cyo1Lz93b3Jrc3BhY2VzPXdzLTEmcHJvamVjdD1zaWduYWwtcm91dGluZy0wMTIzNDU2Nzg5YWIyBHdzLTE6CFBheW1lbnRz",
+      "wireHex": "0a1070616c657474652d7365617263682d319201710a067369676e616c12670804120970726f6a6563742d311a0e5369676e616c20726f7574696e6722085061796d656e74732a2e2f7061796d656e74732f70726f6a656374732f7369676e616c2d726f7574696e672d303132333435363738396162320477732d313a085061796d656e7473",
+      "wireBase64": "ChBwYWxldHRlLXNlYXJjaC0xkgFxCgZzaWduYWwSZwgEEglwcm9qZWN0LTEaDlNpZ25hbCByb3V0aW5nIghQYXltZW50cyouL3BheW1lbnRzL3Byb2plY3RzL3NpZ25hbC1yb3V0aW5nLTAxMjM0NTY3ODlhYjIEd3MtMToIUGF5bWVudHM=",
       "expected": {
         "requestId": "palette-search-1",
         "payloadCase": "paletteSearchResponse",
         "query": "signal",
         "itemKind": "PALETTE_SEARCH_ITEM_KIND_PROJECT",
         "itemId": "project-1",
-        "itemRoute": "/?workspaces=ws-1&project=signal-routing-0123456789ab"
+        "itemRoute": "/payments/projects/signal-routing-0123456789ab"
       }
     },
     {
       "name": "palette_search_response_task_label",
-      "wireHex": "0a1070616c657474652d7365617263682d329201620a08636865636b6f75741256080112077461736b2d33391a125041592d333920526566756e6420666c6f772a1d2f3f776f726b7370616365733d77732d31267461736b3d5041592d33394a160a08436865636b6f7574120a6c6162656c2d626c7565",
-      "wireBase64": "ChBwYWxldHRlLXNlYXJjaC0ykgFiCghjaGVja291dBJWCAESB3Rhc2stMzkaElBBWS0zOSBSZWZ1bmQgZmxvdyodLz93b3Jrc3BhY2VzPXdzLTEmdGFzaz1QQVktMzlKFgoIQ2hlY2tvdXQSCmxhYmVsLWJsdWU=",
+      "wireHex": "0a1070616c657474652d7365617263682d3292015b0a08636865636b6f7574124f080112077461736b2d33391a125041592d333920526566756e6420666c6f772a162f7061796d656e74732f7461736b732f5041592d33394a160a08436865636b6f7574120a6c6162656c2d626c7565",
+      "wireBase64": "ChBwYWxldHRlLXNlYXJjaC0ykgFbCghjaGVja291dBJPCAESB3Rhc2stMzkaElBBWS0zOSBSZWZ1bmQgZmxvdyoWL3BheW1lbnRzL3Rhc2tzL1BBWS0zOUoWCghDaGVja291dBIKbGFiZWwtYmx1ZQ==",
       "expected": {
         "requestId": "palette-search-2",
         "payloadCase": "paletteSearchResponse",
         "query": "checkout",
         "itemKind": "PALETTE_SEARCH_ITEM_KIND_TASK",
         "itemId": "task-39",
-        "itemRoute": "/?workspaces=ws-1&task=PAY-39",
+        "itemRoute": "/payments/tasks/PAY-39",
         "itemLabels": "Checkout label-blue"
       }
     },
@@ -383,13 +383,13 @@
     },
     {
       "name": "navigate_web_surface",
-      "wireHex": "32350a097765622d7461622d3112262f3f776f726b7370616365733d77732d31267461736b4c6162656c3d6c626c2d757267656e741801",
-      "wireBase64": "MjUKCXdlYi10YWItMRImLz93b3Jrc3BhY2VzPXdzLTEmdGFza0xhYmVsPWxibC11cmdlbnQYAQ==",
+      "wireHex": "322f0a097765622d7461622d3112202f7061796d656e74732f7461736b733f6c6162656c3d6c626c2d757267656e741801",
+      "wireBase64": "Mi8KCXdlYi10YWItMRIgL3BheW1lbnRzL3Rhc2tzP2xhYmVsPWxibC11cmdlbnQYAQ==",
       "expected": {
         "requestId": "",
         "payloadCase": "navigateWebSurface",
         "tabId": "web-tab-1",
-        "route": "/?workspaces=ws-1&taskLabel=lbl-urgent",
+        "route": "/payments/tasks?label=lbl-urgent",
         "activate": true,
         "peek": false
       }
@@ -429,15 +429,15 @@
     },
     {
       "name": "focus_web_surface",
-      "wireHex": "52220a097765622d7461622d311001180922112f3f776f726b7370616365733d77732d31",
-      "wireBase64": "UiIKCXdlYi10YWItMRABGAkiES8/d29ya3NwYWNlcz13cy0x",
+      "wireHex": "52200a097765622d7461622d3110011809220f2f7061796d656e74732f7461736b73",
+      "wireBase64": "UiAKCXdlYi10YWItMRABGAkiDy9wYXltZW50cy90YXNrcw==",
       "expected": {
         "requestId": "",
         "payloadCase": "focusWebSurface",
         "tabId": "web-tab-1",
         "restoreCaret": true,
         "generation": 9,
-        "route": "/?workspaces=ws-1"
+        "route": "/payments/tasks"
       }
     },
     {

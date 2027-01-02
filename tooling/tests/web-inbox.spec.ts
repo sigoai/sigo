@@ -270,7 +270,7 @@ test.describe("Agent actions", () => {
     await expect(waiting).toContainText("1");
     await expect(row(page, "delta")).toHaveAttribute("title", /Run this command/);
     await row(page, "delta").click();
-    await expect(page).toHaveURL(/layoutTab=delta-tab/);
+    await expect(page).toHaveURL(/tab=delta-tab/);
     await expect(row(page, "delta")).toHaveAttribute("aria-current", "page");
     expect(access(guarded).pending).toEqual([]);
     tell("delta", "working");
@@ -348,13 +348,13 @@ test.describe("Agent actions", () => {
     await menu(second, "gamma", "Cancel reminder");
     await expect(group(first, "Needs you")).toContainText("gamma");
 
-    await expect(first).toHaveURL(/layoutTab=gamma-tab/);
+    await expect(first).toHaveURL(/tab=gamma-tab/);
     await expect(row(first, "gamma")).toHaveAttribute("aria-current", "page");
     // Another row of the same Space changes the tab: the page, and what it is connected to, stay.
     const spacePage = first.locator('[data-slot="space-page"]');
     await spacePage.evaluate((element) => Reflect.set(element, "__sameSpace", true));
     await row(first, "beta").click();
-    await expect(first).toHaveURL(/layoutTab=beta-tab/);
+    await expect(first).toHaveURL(/tab=beta-tab/);
     await expect(row(first, "beta")).toHaveAttribute("aria-current", "page");
     await expect(row(first, "gamma")).not.toHaveAttribute("aria-current", "page");
     const mark = first.locator('[data-tab-id="gamma-tab"] [data-slot="status-dot"]');

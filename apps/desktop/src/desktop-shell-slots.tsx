@@ -1,3 +1,4 @@
+import { buildPageAddress } from "@sigo/commands";
 import type { Accessor, JSX } from "nsh";
 import { computed, View } from "nsh";
 import {
@@ -22,7 +23,7 @@ import {
 
 import type { DesktopShellProps } from "./desktop-shell-props.ts";
 import { FilePeekOverlay, FilesRail, focusTerminal, insertTargetName } from "./files/index.ts";
-import { botRoute, LendDialogHost } from "./lending/index.ts";
+import { LendDialogHost } from "./lending/index.ts";
 import { PaneOverviewHost } from "./overview/index.ts";
 import { CommandPaletteOverlay } from "./palette/index.ts";
 import { openSettings } from "./settings/index.ts";
@@ -308,7 +309,7 @@ export function DeskOverlayRoot(props: DeskOverlayRootProps) {
           else
             nativeSidebarActions.openPage(
               "bot:new",
-              botRoute("new", target.environmentId),
+              buildPageAddress({ kind: "newBot", environmentId: target.environmentId }),
               "New Bot",
             );
         }}

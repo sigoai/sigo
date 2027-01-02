@@ -105,27 +105,104 @@ fn a_merged_label_is_found_by_the_one_it_went_into() {
     assert_eq!(find("webhook"), None);
 }
 
-#[test]
-fn the_list_finds_labels_and_descriptions() {
+/// The IDs that the list shows, and how many Tasks it finds only in a description.
+fn listed(table: &mut TaskTable, filters: &TaskFilters) -> (Vec<String>, Option<u32>) {
+    let listing = table.list(filters, &"acct-1".parse().unwrap());
+    let mut ids: Vec<String> = listing
+        .tasks
+        .iter()
+        .map(|task| task.id.to_string())
+        .collect();
+    ids.sort_unstable();
+    (ids, listing.description_count)
+}
+
+fn search(text: &str, descriptions: bool) -> TaskFilters {
+    TaskFilters {
+        search: Some(TaskSearch {
+            text: text.to_owned(),
+            descriptions,
+        }),
+        ..TaskFilters::default()
+    }
+}
+
+/// `listed` has the word in a label, `described` only in its description, and `other` nowhere.
+fn table() -> TaskTable {
     let labels = vec![label("bug", "Bug", None, None)];
-    let mut listed = row(None, "Slow", "", &labels);
-    listed.id = "listed".parse().unwrap();
-    let mut described = row(None, "Slow", "A bug.", &[]);
-    described.id = "described".parse().unwrap();
-    let mut other = row(None, "Slow", "", &[]);
-    other.id = "other".parse().unwrap();
-    let mut table = TaskTable {
-        tasks: vec![listed, described, other],
+    let named = |id: &str, description, labels: &[TaskLabel]| {
+        let mut task = row(None, "Slow", description, labels);
+        task.id = id.parse().unwrap();
+        task
+    };
+    TaskTable {
+        tasks: vec![
+            named("listed", "", &labels),
+            named("described", "A bug.", &[]),
+            named("other", "", &[]),
+        ],
         statuses: Vec::new(),
         labels,
         relations: Vec::new(),
+    }
+}
+
+#[test]
+fn a_search_counts_descriptions_and_lists_them_when_asked() {
+    let mut table = table();
+    let narrow = listed(&mut table, &search("bug slow", false));
+    assert_eq!(narrow, (vec!["listed".to_owned()], Some(1)));
+    let wide = listed(&mut table, &search("bug slow", true));
+    let both = vec!["described".to_owned(), "listed".to_owned()];
+    assert_eq!(wide, (both, Some(1)));
+    assert_eq!(
+        listed(&mut table, &search("absent", false)),
+        (vec![], Some(0))
+    );
+    let (all, count) = listed(&mut table, &TaskFilters::default());
+    assert_eq!((all.len(), count), (3, None));
+}
+
+#[test]
+fn the_other_filters_hold_for_the_count_too() {
+    let mut table = table();
+    // A second Task of each kind, which the filters in the loop leave out.
+    let twins: Vec<TaskRow> = table.tasks[..2]
+        .iter()
+        .map(|task| TaskRow {
+            id: format!("{}-twin", task.id).parse().unwrap(),
+            ..task.clone()
+        })
+        .collect();
+    let extra = label("extra", "Extra", None, None);
+    for task in &mut table.tasks {
+        task.label_ids.push(extra.id.clone());
+        task.parent_task_id = Some("parent".parse().unwrap());
+        task.status_id = "status_backlog".parse().unwrap();
+        task.priority = TaskPriority::High;
+    }
+    table.labels.push(extra);
+    table.tasks.extend(twins);
+
+    assert_eq!(listed(&mut table, &search("bug", false)).1, Some(2));
+    let only = |change: fn(&mut TaskFilters)| {
+        let mut filters = search("bug", false);
+        change(&mut filters);
+        filters
     };
-    let filters = TaskFilters {
-        search: Some("bug slow".to_owned()),
-        ..TaskFilters::default()
-    };
-    let (found, _) = table.list(&filters, &"acct-1".parse().unwrap());
-    let mut ids: Vec<&str> = found.iter().map(|task| task.id.as_str()).collect();
-    ids.sort_unstable();
-    assert_eq!(ids, ["described", "listed"]);
+    for (name, filters) in [
+        ("label", only(|it| it.label = Some("extra".to_owned()))),
+        ("parent", only(|it| it.parent = "parent".parse().ok())),
+        ("status", only(|it| it.status = Some("Backlog".to_owned()))),
+        (
+            "priority",
+            only(|it| it.priority = Some(TaskPriority::High)),
+        ),
+    ] {
+        let found = listed(&mut table, &filters);
+        assert_eq!(found, (vec!["listed".to_owned()], Some(1)), "{name}");
+    }
+    // New work is what is not in the backlog, so this one leaves the twins.
+    let ready = listed(&mut table, &only(|it| it.ready = true));
+    assert_eq!(ready, (vec!["listed-twin".to_owned()], Some(1)));
 }

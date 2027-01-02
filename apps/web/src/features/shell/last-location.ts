@@ -10,7 +10,9 @@ import {
 // Where a person was, so that a new page or a new sign-in returns there. Ids only, one value for
 // each Service and account in `localStorage`. An expired session keeps it; signing out clears it.
 
-const PREFIX = "sigo:last-location:v1:";
+const PREFIX = "sigo:last-location:v2:";
+const PREVIOUS = "sigo:last-location:v1:";
+const WORKSPACE = "sigo:last-workspace:v1:";
 
 const id = z.string().min(1).max(256);
 const environmentId = z.string().refine(isRelayId);
@@ -24,7 +26,27 @@ const lastLocationSchema = z.discriminatedUnion("kind", [
   }),
   z.object({ kind: z.literal("terminal"), environmentId, coreId: id, terminalId: id }),
   z.object({ kind: z.literal("bot"), environmentId, botId: id }),
-  z.object({ kind: z.literal("workspace"), workspaceId: id }),
+  z.object({
+    kind: z.literal("workspace"),
+    workspaceId: id,
+    page: z
+      .discriminatedUnion("kind", [
+        z.object({
+          kind: z.literal("tasks"),
+          view: id.optional(),
+          label: id.optional(),
+          status: id.optional(),
+        }),
+        z.object({ kind: z.literal("task"), taskId: id, comment: id.optional() }),
+        z.object({ kind: z.literal("projects") }),
+        z.object({ kind: z.literal("project"), project: id }),
+        z.object({ kind: z.literal("documents") }),
+        z.object({ kind: z.literal("document"), document: id, comment: id.optional() }),
+        z.object({ kind: z.literal("sharedExplainers") }),
+        z.object({ kind: z.literal("sharedExplainer"), explainerId: id }),
+      ])
+      .optional(),
+  }),
   z.object({ kind: z.literal("explainer"), explainerId: id }),
 ]);
 export type LastLocation = z.infer<typeof lastLocationSchema>;
@@ -33,16 +55,10 @@ export type LastLocation = z.infer<typeof lastLocationSchema>;
 export function lastLocationOf(
   params: Readonly<Record<string, string | undefined>>,
   search: {
-    readonly workspaces?: string | undefined;
-    readonly explainers?: string | undefined;
-    readonly core?: string | undefined;
-    readonly space?: string | undefined;
-    readonly layoutTab?: string | undefined;
+    readonly tab?: string | undefined;
   },
 ): LastLocation | undefined {
-  if (search.workspaces) return { kind: "workspace", workspaceId: search.workspaces };
-  if (search.explainers) return { kind: "explainer", explainerId: search.explainers };
-  const { environmentId: computer, coreId, terminalId, botId } = params;
+  const { environmentId: computer, coreId, spaceId, terminalId, botId } = params;
   if (!computer) return undefined;
   if (coreId && terminalId)
     return { kind: "terminal", environmentId: computer, coreId, terminalId };
@@ -50,11 +66,11 @@ export function lastLocationOf(
   return {
     kind: "computer",
     environmentId: computer,
-    ...(search.core &&
-      search.space && {
-        core: search.core,
-        space: search.space,
-        ...(search.layoutTab && { layoutTab: search.layoutTab }),
+    ...(coreId &&
+      spaceId && {
+        core: coreId,
+        space: spaceId,
+        ...(search.tab && { layoutTab: search.tab }),
       }),
   };
 }
@@ -71,9 +87,18 @@ function parse(raw: string | null): LastLocation | undefined {
 
 export function readLastLocation(account: PaletteAccount): LastLocation | undefined {
   try {
-    return parse(localStorage.getItem(PREFIX + paletteAccountKey(account)));
+    const key = paletteAccountKey(account);
+    return parse(localStorage.getItem(PREFIX + key) ?? localStorage.getItem(PREVIOUS + key));
   } catch {
     // Unreadable storage has no location.
+    return undefined;
+  }
+}
+
+export function readLastWorkspace(account: PaletteAccount): string | undefined {
+  try {
+    return id.safeParse(localStorage.getItem(WORKSPACE + paletteAccountKey(account))).data;
+  } catch {
     return undefined;
   }
 }
@@ -85,6 +110,9 @@ export function recordLastLocation(
 ): void {
   const key = PREFIX + paletteAccountKey(account);
   try {
+    localStorage.removeItem(PREVIOUS + paletteAccountKey(account));
+    if (location?.kind === "workspace")
+      localStorage.setItem(WORKSPACE + paletteAccountKey(account), location.workspaceId);
     if (location) localStorage.setItem(key, JSON.stringify(location));
     else localStorage.removeItem(key);
   } catch {
@@ -107,6 +135,18 @@ function forget(origin: string, matches: (location: LastLocation | undefined) =>
 /** Signing out: no account of the Service keeps a location. */
 export function clearLastLocation(origin: string): void {
   forget(origin, () => true);
+  try {
+    for (const prefix of [WORKSPACE, PREVIOUS]) {
+      const target = prefix + paletteOriginKey(origin);
+      const keys = Array.from(
+        { length: localStorage.length },
+        (_, at) => localStorage.key(at) ?? "",
+      );
+      for (const key of keys) if (key.startsWith(target)) localStorage.removeItem(key);
+    }
+  } catch {
+    // Unavailable storage holds nothing to remove.
+  }
 }
 
 /** Lost access to a computer: returning there would ask it for approval again. */

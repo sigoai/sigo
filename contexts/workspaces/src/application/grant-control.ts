@@ -10,7 +10,8 @@ import {
 import type { WorkspacesContext } from "./router-context.ts";
 
 export interface WorkspaceGrantPort {
-  current(id: string, accountId?: string): Promise<boolean | "paused">;
+  /** `changing` while a change is recorded. Nobody has access then, and it says nothing about who has it after. */
+  current(id: string, accountId?: string): Promise<boolean | "paused" | "changing">;
   begin(
     id: string,
     operation: string,
@@ -57,12 +58,29 @@ export async function linkWorkspace(
   return row?.id;
 }
 
+/** Waits for a change that is being recorded, as long as `grantChange` waits for its turn. */
+export async function settledGrant(
+  { grants }: WorkspacesContext,
+  id: string,
+  accountId?: string,
+): Promise<boolean | "paused" | "changing"> {
+  const journal = grants(id);
+  let current = await journal.current(id, accountId);
+  for (let retry = 0; current === "changing" && retry < 6; retry++) {
+    await new Promise((resolve) => setTimeout(resolve, 10 * 2 ** retry));
+    current = await journal.current(id, accountId);
+  }
+  return current;
+}
+
 export async function requireGrants(
   context: WorkspacesContext,
   id: string | undefined,
 ): Promise<void> {
   if (!id) return;
-  const current = await context.grants(id).current(id, context.accountId);
+  const current = await settledGrant(context, id, context.accountId);
+  // Never `NOT_FOUND`: a client that hears it erases what it holds of the Workspace.
+  if (current === "changing") throw new ORPCError("SERVICE_UNAVAILABLE", { status: 503 });
   if (!current) throw new ORPCError("NOT_FOUND");
   if (current === "paused")
     throw new ORPCError("MEMBER_PAUSED", { status: 404, message: "Workspace access paused." });
@@ -73,9 +91,8 @@ export async function verifiedRows<T>(
   rows: readonly T[],
   workspace: (row: T) => string,
 ): Promise<T[]> {
-  const { grants } = context;
   const allowed = await Promise.all(
-    rows.map((row) => grants(workspace(row)).current(workspace(row), context.accountId)),
+    rows.map((row) => settledGrant(context, workspace(row), context.accountId)),
   );
   return rows.filter((_, i) => allowed[i] === true);
 }

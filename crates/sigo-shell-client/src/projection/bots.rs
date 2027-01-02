@@ -1,47 +1,8 @@
 use super::{
-    BTreeSet, BotId, EnvironmentId, Feature, PaletteBotItem, PaletteWorkspaceItem, ProjectionState,
+    BTreeSet, EnvironmentId, Feature, PaletteBotItem, PaletteWorkspaceItem, ProjectionState,
     SidebarBotItemSlice, SidebarBotsSlice, own_problem,
 };
-use crate::slices::LocalTaskTarget;
-
-/// Web surface route of one Bot: `/?bot=<id>&env=<environmentId>`.
-///
-/// Every native entry that opens a Bot builds its route here. The Web surface parses it in
-/// `parseDesktopWebRoute`.
-#[must_use]
-pub fn bot_route(bot_id: &BotId, environment_id: &EnvironmentId) -> String {
-    bot_page(bot_id.as_str(), environment_id.as_str())
-}
-
-fn bot_page(bot: &str, environment: &str) -> String {
-    let query = url::form_urlencoded::Serializer::new(String::new())
-        .append_pair("bot", bot)
-        .append_pair("env", environment)
-        .finish();
-    format!("/?{query}")
-}
-
-/// The card of a Local Task, which the page draws over the window.
-#[must_use]
-pub fn local_task_route(target: &LocalTaskTarget) -> String {
-    let query = url::form_urlencoded::Serializer::new(String::new())
-        .append_pair("bot", target.bot_id.as_str())
-        .append_pair("env", target.environment_id.as_str())
-        .append_pair("task", target.task_id.as_str())
-        .finish();
-    format!("/?{query}")
-}
-
-/// Web surface route of the New Bot dialog on this computer.
-fn new_bot_route(state: &ProjectionState) -> String {
-    let environment_id = state
-        .computers
-        .iter()
-        .find(|(_, record)| record.meta.is_self)
-        // The Environment carrier resolves `local` to this computer until its ID is known.
-        .map_or("local", |(id, _)| id.as_str());
-    bot_page("new", environment_id)
-}
+use crate::page_routes::{bot_route, new_bot_route};
 
 pub(super) fn project_sidebar_bots(
     state: &ProjectionState,
@@ -147,7 +108,14 @@ pub(super) fn project_sidebar_bots(
         active_bots,
         paused_bots,
         hidden_bot_ids: hidden_bot_ids.into_iter().collect(),
-        new_bot_route: new_bot_route(state),
+        new_bot_route: new_bot_route(
+            state
+                .computers
+                .iter()
+                .find(|(_, record)| record.meta.is_self)
+                // The Environment carrier resolves `local` to this computer until its ID is known.
+                .map_or(&EnvironmentId::from_static("local"), |(id, _)| id),
+        ),
         mention_waiting: state.signed_in && state.mention_waiting,
         workspaces,
         explainer_entry_visible: state.explainer_available,
@@ -166,7 +134,7 @@ mod bots_projection_tests {
         WorkbenchProjection,
     };
     use super::*;
-    use crate::slices::{ComputerFilter, InboxEntrySlice, InboxTarget};
+    use crate::slices::{ComputerFilter, InboxEntrySlice, InboxTarget, LocalTaskTarget};
     use sigo_environment_client::{LocalTaskInboxEntryInfo, LocalTaskWaitKind};
 
     fn sample_bot(id: &str, name: &str, status: &str, runtime: &str) -> BotSummaryInfo {
@@ -213,7 +181,7 @@ mod bots_projection_tests {
             workspace_id: "ws-1".parse().unwrap(),
             name: "Payments".into(),
             shared: true,
-            route: "/?workspaces=ws-1".into(),
+            route: "/payments/tasks".into(),
         }]));
 
         // Signed out: Bots, Workspaces, and Bot Inbox entries stay hidden.
@@ -237,12 +205,18 @@ mod bots_projection_tests {
         assert!(!signed.explainer_entry_visible);
 
         // The sidebar row, the palette entry, and New Bot open routes the Web surface parses.
-        assert_eq!(signed.active_bots[0].route, "/?bot=bot-1&env=env-local");
-        assert_eq!(signed.paused_bots[0].route, "/?bot=bot-2&env=env-local");
-        assert_eq!(signed.new_bot_route, "/?bot=new&env=env-local");
+        assert_eq!(
+            signed.active_bots[0].route,
+            "/computers/env-local/bots/bot-1"
+        );
+        assert_eq!(
+            signed.paused_bots[0].route,
+            "/computers/env-local/bots/bot-2"
+        );
+        assert_eq!(signed.new_bot_route, "/computers/env-local/bots/new");
         assert_eq!(
             proj.palette_index().bots[0].route,
-            "/?bot=bot-1&env=env-local"
+            "/computers/env-local/bots/bot-1"
         );
         let found = crate::query_palette(
             &proj.palette_index(),
@@ -257,8 +231,7 @@ mod bots_projection_tests {
             .flat_map(|group| &group.rows)
             .find(|row| row.item_kind == "bot")
             .expect("palette Bot row");
-        assert_eq!(row.target_route, "/?bot=bot-1&env=env-local");
-        assert_eq!(bot_page("a&b", "c d"), "/?bot=a%26b&env=c+d");
+        assert_eq!(row.target_route, "/computers/env-local/bots/bot-1");
 
         // Bot Inbox merged into SidebarInboxSlice and PaletteIndexSlice.
         let inbox = proj.sidebar_inbox();
@@ -300,7 +273,7 @@ mod bots_projection_tests {
                 id: "exp-1".parse().unwrap(),
                 title: "How auth works".into(),
                 subtitle: "Explainer".into(),
-                route: "/?explainers=exp-1".into(),
+                route: "/explainers/exp-1".into(),
                 workspace_id: None,
                 workspace_name: String::new(),
                 unread: true,
@@ -417,11 +390,14 @@ mod bots_projection_tests {
         };
         assert_eq!(
             routes(),
-            ["/?bot=iris&env=env-local", "/?bot=nova&env=env-other"]
+            [
+                "/computers/env-local/bots/iris",
+                "/computers/env-other/bots/nova"
+            ]
         );
 
         proj.remove_computer(&"env-other".parse().unwrap());
-        assert_eq!(routes(), ["/?bot=iris&env=env-local"]);
+        assert_eq!(routes(), ["/computers/env-local/bots/iris"]);
         assert_eq!(proj.palette_index().bots.len(), 1);
     }
 }

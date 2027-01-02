@@ -148,7 +148,7 @@ function ConnectedWorkspaceStatuses({ sync }: { readonly sync: WorkspaceTasksCon
           status,
           statuses: canonical,
           count,
-          workspaceId: workspace.id,
+          address: workspace.address,
           rolesText: statusRolesText(status),
         }}
         state={{

@@ -134,7 +134,7 @@ function ProjectPage(
     event.preventDefault();
     event.stopPropagation();
     if (active) close();
-    else void navigate(projectsLink(workspace.id));
+    else void navigate(projectsLink(workspace.address));
   }
 
   return (
@@ -147,14 +147,14 @@ function ProjectPage(
       <article className="flex min-h-0 min-w-0 flex-1 flex-col">
         <header className="flex h-11 shrink-0 items-center gap-1.5 px-3">
           <Link
-            {...projectsLink(workspace.id)}
+            {...projectsLink(workspace.address)}
             className="flex h-7 items-center gap-1 rounded-inner text-body text-fg-muted no-underline hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
           >
             <ChevronLeft aria-hidden="true" className="size-3.5" /> All Projects
           </Link>
           <span className="flex-1" />
           <Link
-            {...workspacesLink(workspace.id)}
+            {...workspacesLink(workspace.address)}
             className="flex h-7 items-center rounded-inner text-body text-fg-muted no-underline hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
           >
             All Tasks
@@ -278,7 +278,7 @@ function ProjectPage(
               onCloseTask={close}
               onOpenProject={(other) => {
                 if (other.id === project.id) close();
-                else void navigate(projectLink(workspace.id, other));
+                else void navigate(projectLink(workspace.address, other));
               }}
             />
           ) : (

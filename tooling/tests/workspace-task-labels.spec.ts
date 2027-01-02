@@ -7,6 +7,7 @@ import {
   taskRowSchema,
   UPDATE_TASK_MUTATION,
 } from "../../contexts/tasks/src/contract.ts";
+import { pageUrl } from "./page-url.ts";
 import {
   projectMod,
   startProjectAcceptance,
@@ -114,13 +115,14 @@ async function verifyTaskLabels(browser: Browser, platform: ProjectPlatform) {
     await field.press("Escape");
     await task.click();
     const properties = page.getByRole("complementary", { name: "Properties" });
-    await expect(properties.getByRole("button", { name: "Safari", exact: true })).toBeVisible();
-    await expect(properties.getByRole("button", { name: "Refunds", exact: true })).toBeVisible();
+    const taskLabels = properties.getByRole("button", { name: /^Labels: / });
+    await expect(taskLabels).toHaveAccessibleName(/Safari/);
+    await expect(taskLabels).toHaveAccessibleName(/Refunds/);
     await captureProjectDesign(page, platform, "DeskTaskDetail", { state: "labels" }, [
       "wide",
       "narrow",
     ]);
-    await properties.getByRole("button", { name: "Change labels" }).click();
+    await taskLabels.click();
     await expect(field).toBeFocused();
     await captureProjectDesign(page, platform, "DeskTaskDetail", { state: "label-picker" }, [
       "wide",
@@ -132,9 +134,9 @@ async function verifyTaskLabels(browser: Browser, platform: ProjectPlatform) {
 
     const safari = picker.getByRole("option", { name: "Safari", exact: true });
     const refunds = picker.getByRole("option", { name: "Refunds", exact: true });
-    const safariChip = properties.getByRole("button", { name: "Safari", exact: true });
-    const refundsChip = properties.getByRole("button", { name: "Refunds", exact: true });
-    await properties.getByRole("button", { name: "Change labels" }).click();
+    const safariChip = taskLabels.getByText("Safari", { exact: true });
+    const refundsChip = taskLabels.getByText("Refunds", { exact: true });
+    await taskLabels.click();
     await safari.click();
     await refunds.click();
     await field.press(projectMod + "+z");
@@ -153,7 +155,7 @@ async function verifyTaskLabels(browser: Browser, platform: ProjectPlatform) {
     await expect(safariChip).toBeVisible();
     await expect(refundsChip).toBeVisible();
 
-    await properties.getByRole("button", { name: "Change labels" }).click();
+    await taskLabels.click();
     await safari.click();
     await refunds.click();
     await field.press("Escape");
@@ -197,7 +199,7 @@ async function verifyTaskLabels(browser: Browser, platform: ProjectPlatform) {
       await guest.getByRole("link", { name: /Fix Safari pay click/ }).click();
       const guestProperties = guest.getByRole("complementary", { name: "Properties" });
       await expect(guestProperties.getByText("Checkout", { exact: true })).toBeVisible();
-      await expect(guestProperties.getByRole("button", { name: "Change labels" })).toHaveCount(0);
+      await expect(guestProperties.getByRole("button", { name: /^Labels/ })).toHaveCount(0);
       await guest.keyboard.press("l");
       await expect(guest.getByRole("dialog", { name: "Labels" })).toHaveCount(0);
       await captureProjectDesign(guest, platform, "DeskTaskDetail", { state: "guest-labels" }, [
@@ -416,8 +418,6 @@ async function verifyLabelSearch(browser: Browser, platform: ProjectPlatform) {
         if (key.startsWith("sigo:last-location:")) localStorage.removeItem(key);
     });
     await page.goto(base.href);
-    // The bare address leads to the only Workspace, and a palette opened before that is lost.
-    await expect(page).toHaveURL(/[?&]workspaces=/);
     await openPalette();
     const palette = page.locator("[data-command-palette]");
     const search = palette.getByRole("combobox");
@@ -453,9 +453,12 @@ async function verifyLabelSearch(browser: Browser, platform: ProjectPlatform) {
     // The open Workspace supplies status names synchronously from its replica.
     await search.press("Escape");
     await search.press("Escape");
-    const localTasks = new URL(fixture.workspaceUrl(base.href));
-    localTasks.searchParams.set("tab", "tasks");
-    await page.goto(localTasks.href);
+    await page.goto(
+      pageUrl(base.href, fixture.service, {
+        kind: "tasks",
+        address: fixture.workspace.address,
+      }),
+    );
     await expect(page.getByRole("link", { name: /Safari checkout fixes/ })).toBeVisible();
     await openPalette();
     await search.fill("checkout");
@@ -491,7 +494,7 @@ async function verifyLabelSearch(browser: Browser, platform: ProjectPlatform) {
     await captureProjectDesign(page, platform, "DeskPalette", { view: "labels-mixed" });
     await search.press("Enter");
 
-    await expect(page).toHaveURL(/[?&]taskLabel=checkout/);
+    await expect(page).toHaveURL(/\/tasks\?(?:.*&)?label=checkout/);
     await expect(taskViewTab(page, "All tasks")).toHaveAttribute("aria-current", "page");
     const filter = page.getByRole("button", { name: "Labels any of Checkout" });
     await expect(filter).toBeVisible();

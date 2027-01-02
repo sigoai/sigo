@@ -269,7 +269,8 @@ test("an interrupted transfer fences both sides, a warm socket and an old file U
     webSocket.addEventListener("close", (e) => resolve(e.code)),
   );
   await grantRpc(d1, id, "acceptWorkspaceTransfer", { actor: member.accountId });
-  expect((await getWorkspace(service, owner, id)).status).toBe(404);
+  // Refused, but not as `NOT_FOUND`: a client that hears that erases what it holds of the Workspace.
+  expect((await getWorkspace(service, owner, id)).status).toBe(503);
   expect((await service.fetch(url, { headers: headers(owner.sessionToken) })).status).toBe(404);
   webSocket.send("stale");
   await expect(closed).resolves.toBe(1013);
@@ -286,7 +287,7 @@ test("an interrupted transfer fences both sides, a warm socket and an old file U
       .bind(id, member.accountId),
     d1.prepare("UPDATE workspaces SET owner_account_id=? WHERE id=?").bind(member.accountId, id),
   ]);
-  expect((await getWorkspace(service, member, id)).status).toBe(404);
+  expect((await getWorkspace(service, member, id)).status).toBe(503);
 });
 
 test("a missing baseline never bootstraps from the registry", async () => {
@@ -325,7 +326,7 @@ test("confirmation cannot bless a rolled-back removal or an unrelated D1 grant",
   await expect(grantRpc(d1, id, "finish", { token })).rejects.toThrow(
     /Unexpected Workspace grant change/,
   );
-  expect((await getWorkspace(service, member, id)).status).toBe(404);
+  expect((await getWorkspace(service, member, id)).status).toBe(503);
   await d1
     .prepare("UPDATE workspace_memberships SET account_id=? WHERE workspace_id=? AND account_id=?")
     .bind(outsider.accountId, id, member.accountId)
@@ -333,7 +334,7 @@ test("confirmation cannot bless a rolled-back removal or an unrelated D1 grant",
   await expect(grantRpc(d1, id, "finish", { token })).rejects.toThrow(
     /Unexpected Workspace grant change/,
   );
-  expect((await getWorkspace(service, outsider, id)).status).toBe(404);
+  expect((await getWorkspace(service, outsider, id)).status).toBe(503);
   expect(JSON.parse(await grantRpc(d1, id, "evidence"))).toMatchObject({
     phase: "intent",
     subject: member.accountId,
