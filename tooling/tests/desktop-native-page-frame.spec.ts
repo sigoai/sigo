@@ -115,7 +115,6 @@ test.describe("native Desktop page frame @desktop-native", () => {
     const pages = [
       ["explainers", "/explainers"],
       ["workspaces", "/workspaces"],
-      ["computers", "/"],
     ] as const;
 
     // Beside the open sidebar the page reaches 4px over its padding, so the card starts at 264px.

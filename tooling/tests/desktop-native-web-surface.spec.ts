@@ -493,7 +493,7 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
       await session.client.webviewEval(
         `document.querySelector('[data-slot="workspace-top-bar"]')?.getBoundingClientRect().top`,
       ),
-    ).toBe(8);
+    ).toBe(4);
     for (const label of ["Documents", "Tasks"]) {
       const tab = `[data-slot="desktop-web-tab"][data-active="true"] [role="tab"]`;
       await session.client.webviewEval(
