@@ -551,7 +551,7 @@ impl FilesProjection {
         Ok(())
     }
 
-    async fn locate(
+    pub(super) async fn locate(
         &self,
         connection: &FilesConnection,
         request: &FileRequest,

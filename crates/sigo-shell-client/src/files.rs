@@ -40,13 +40,15 @@ use sigo_types::{BoxFuture, error::codes};
 use tokio_util::sync::{CancellationToken, DropGuard};
 
 pub use self::connection::{FilesConnection, FilesConnector, ShellFilesPort};
-pub use self::entry::FileAnswer;
+pub use self::entry::{FileAnswer, names_web_page};
 pub use self::links::{FileLink, parse_file_link};
 use self::live::{LiveRoot, LiveRootId};
 pub use self::slices::{
     build_direct_chat_patch_peek, build_failed_file_slice, build_loading_file_slice,
 };
-use self::slices::{build_rail_slice, is_markdown_path, join_root_and_rel, split_name_and_dir};
+use self::slices::{
+    build_rail_slice, is_markdown_path, is_web_page_path, join_root_and_rel, split_name_and_dir,
+};
 pub use self::snapshot::{
     FILES_SNAPSHOT_MAX_ROWS, FILES_SNAPSHOT_VERSION, FilesDirSnapshot, FilesSnapshotCache,
     FilesSnapshotQuery, FilesTreeSnapshot,

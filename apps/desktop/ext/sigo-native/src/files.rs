@@ -8,6 +8,7 @@
 use crate::bindings::account::snapshot::AccountStatus;
 pub use crate::bindings::files::snapshot::*;
 use sigo_shell_client::files::access::{AccountScope, Computer, Directory};
+use sigo_shell_client::files::names_web_page;
 use sigo_shell_client::files::navigation::RailSource;
 use sigo_types::id::{CoreId, EnvironmentId, SpaceId};
 use std::sync::Arc;
@@ -371,8 +372,27 @@ impl FilesController {
             .open_chat_path(environment_id, core_id, path, diff_patch);
     }
 
+    /// Follows a terminal file link: a page on this Mac opens in the browser, every other file in
+    /// `FilePeek`, which also shows a page that macOS could not open.
     pub fn sync_from_terminal_peek(&self, state: &FilePeekState) {
-        self.projection.sync_from_terminal_peek(state);
+        if !names_web_page(state) {
+            self.projection.sync_from_terminal_peek(state);
+            return;
+        }
+        let this = self.clone();
+        let state = state.clone();
+        self.runtime.spawn_tracked(async move {
+            if let Some(page) = this.projection.local_web_page(&state).await
+                && this
+                    .run_local_file(LocalFileAction::OpenFile, page)
+                    .await
+                    .is_ok()
+            {
+                this.close_file_peek();
+            } else {
+                this.projection.sync_from_terminal_peek(&state);
+            }
+        });
     }
 
     /// For a terminal link, which names its own computer.
