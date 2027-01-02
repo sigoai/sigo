@@ -1,5 +1,6 @@
 import { createStore } from "@sigo/state";
 import { useStore } from "@sigo/state/react";
+import { tasksCollectionDescriptor } from "@sigo/tasks/client";
 import {
   readWorkspaceInboxWaiting,
   workspaceInboxWaitingFields,
@@ -45,7 +46,7 @@ export function WorkspaceWaiting({
   floats,
   openTaskKey,
 }: {
-  /** The Task whose page is open. That page asks for the review itself. */
+  /** The Task whose page is open. A page with a result leads to the next one itself. */
   readonly openTaskKey?: string | undefined;
   /** Over a list, as the board draws it. Beside anything that is read or written it takes its own room. */
   readonly floats: boolean;
@@ -84,11 +85,22 @@ function OfOpenWorkspace({
   const others = inbox.filter((item) =>
     item.workspace.id === id ? !isCurrent && !known.has(keyOf(item)) : true,
   );
-  const isAskedByPage = ({ workspace, reason, subject }: WorkspaceInboxWaitingItem) =>
-    workspace.id === id &&
-    reason === "review" &&
-    subject.kind === "task" &&
-    (subject.key === openTaskKey || subject.id === openTaskKey);
+  const tasks = open.session.getCollection(tasksCollectionDescriptor);
+  // Its page asks for the review and then names the next one, so a card beside it would ask twice (decision 0273).
+  const pageHasResult = useStore(
+    tasks,
+    () =>
+      openTaskKey !== undefined &&
+      tasks
+        .list()
+        .some(
+          (task) =>
+            task.delivery !== undefined &&
+            (task.identifier === openTaskKey || task.id === openTaskKey),
+        ),
+  );
+  const isAskedByPage = ({ workspace, reason }: WorkspaceInboxWaitingItem) =>
+    pageHasResult && workspace.id === id && reason === "review";
   const waiting = [...here, ...others]
     .filter((item) => !isAskedByPage(item))
     .sort((a, b) => a.since - b.since);

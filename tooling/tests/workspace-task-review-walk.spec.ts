@@ -1,0 +1,238 @@
+import { expect, test, type Page } from "@playwright/test";
+
+import { startProjectAcceptance } from "./project-acceptance-fixture.ts";
+import { captureProjectDesign } from "./project-design-shots.ts";
+import { card, deliveries, ITEMS, result, settled, shots, step } from "./task-review-fixture.ts";
+
+// One checklist and the way from one result to the next (Design Decision 0273): what only a real browser shows.
+
+test.describe.configure({ timeout: 120_000 });
+
+const editor = (page: Page) => page.getByRole("textbox", { name: "Description" });
+const verdicts = (page: Page) =>
+  editor(page)
+    .locator("li")
+    .evaluateAll((rows) => rows.map((row) => (row as HTMLElement).dataset["verdict"] ?? ""));
+const ANSWERED = ["met", "met", "not_verified"];
+const caretAfter = async (page: Page, text: string) => {
+  await editor(page).getByText(text, { exact: true }).click();
+  await page.keyboard.press("End");
+};
+
+test("a person goes from one result to the next until nothing waits", async ({ browser }) => {
+  const fixture = await startProjectAcceptance(browser);
+  try {
+    const agent = await deliveries(fixture);
+    const made = await browser.newPage();
+    const { picture, recording } = await shots(made);
+    await made.close();
+    const files = [
+      await agent.upload("safari-17.png", "image/png", picture),
+      await agent.upload("chrome.png", "image/png", picture),
+      await agent.upload("recording.webm", "video/webm", recording),
+    ];
+    for (const [id, title] of [
+      ["notes", "\u5199\u53d1\u5e03\u8bf4\u660e"],
+      ["retry", "Retry webhook deliveries with backoff"],
+      ["pay", "Fix Safari pay click"],
+    ] as const) {
+      await agent.create(id, title);
+      await agent.deliver(id, { files });
+    }
+    const page = await fixture.openOwner();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+    await page.getByRole("link", { name: "Fix Safari pay click" }).click();
+    await expect(step(page, "r1 waits for your review")).toBeFocused();
+    await expect(card(page)).toContainText("1 not verified");
+
+    await test.step("the card is one row, and the page ends 24px above it", async () => {
+      await expect.poll(async () => (await card(page).boundingBox())?.height).toBe(56);
+      const scroller = page.locator('[data-slot="task-detail-scroll"]');
+      await scroller.evaluate((element) => element.scrollTo(0, element.scrollHeight));
+      const end = await scroller.evaluate((element) =>
+        Math.max(
+          ...[...element.querySelectorAll('[data-slot="task-result"] ~ *')].map(
+            (part) => part.getBoundingClientRect().bottom,
+          ),
+        ),
+      );
+      const top = (await card(page).boundingBox())?.y ?? 0;
+      expect(Math.round(top - end)).toBe(24);
+      await captureProjectDesign(page, "web", "DeskTaskDetail", { state: "review-scrolled" });
+    });
+
+    await test.step("the viewer goes round all files and gives the focus back", async () => {
+      const opener = result(page).getByRole("button", { name: "Open safari-17.png" });
+      await opener.click();
+      const viewer = page.getByRole("dialog");
+      await expect(viewer).toHaveAccessibleName("safari-17.png");
+      await expect(viewer).toContainText("1 / 3");
+      await expect(viewer.getByRole("img", { name: "safari-17.png" })).toBeVisible();
+      const box = await viewer.boundingBox();
+      expect([box?.width, box?.height]).toEqual([1440, 900]);
+      await captureProjectDesign(page, "web", "DeskTaskDetail", { state: "review-picture" });
+      await page.keyboard.press("j");
+      await page.keyboard.press("ControlOrMeta+Enter");
+      await page.keyboard.press("ArrowLeft");
+      await expect(viewer).toHaveAccessibleName("recording.webm");
+      await expect(viewer.locator("video")).toBeVisible();
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.press("ArrowRight");
+      await expect(viewer).toHaveAccessibleName("chrome.png");
+      await page.keyboard.press("Escape");
+      await expect(viewer).toHaveCount(0);
+      await expect(opener).toBeFocused();
+      await expect(step(page, "r1 waits for your review")).toBeVisible();
+      await opener.click();
+      // Beside the picture is the page behind it.
+      await page.mouse.click(20, 450);
+      await expect(viewer).toHaveCount(0);
+    });
+
+    await test.step("a second press of the shortcut answers nothing", async () => {
+      await card(page).focus();
+      await settled(page);
+      await page.keyboard.press("ControlOrMeta+Enter");
+      await page.keyboard.press("ControlOrMeta+Enter");
+      await expect(step(page, "You accepted r1")).toBeFocused();
+      // The list has it next as well, so `J` leads there too.
+      await expect(card(page)).toContainText(/Next in review: PAY-2 Retry webhook.*Review nextJ/);
+      // The card of Workspaces would ask for the same.
+      await expect(page.locator('[data-slot="waiting-mention"]')).toHaveCount(0);
+      await captureProjectDesign(page, "web", "DeskTaskDetail", { state: "review-accepted" });
+      await settled(page);
+      await page.keyboard.press("ControlOrMeta+Enter");
+      await page.keyboard.press("ControlOrMeta+Enter");
+      await expect(page.getByRole("heading", { name: "Retry webhook deliveries" })).toBeVisible();
+      await expect(step(page, "r1 waits for your review")).toBeFocused();
+      await settled(page);
+      await expect.poll(async () => (await agent.task("pay")).delivery?.state).toBe("accepted");
+      expect((await agent.task("retry")).delivery?.state).toBe("open");
+    });
+
+    await test.step("it goes on without a connection", async () => {
+      await page.context().setOffline(true);
+      await page.keyboard.press("ControlOrMeta+Enter");
+      await expect(card(page)).toContainText(
+        "It is sent when you are online. Next in review: PAY-1 \u5199\u53d1\u5e03\u8bf4\u660e",
+      );
+      await card(page).getByRole("button", { name: "Review next" }).click();
+      await expect(
+        page.getByRole("heading", { name: "\u5199\u53d1\u5e03\u8bf4\u660e" }),
+      ).toBeVisible();
+      await card(page).getByRole("button", { name: "Accept" }).click();
+      await expect(card(page)).toContainText("Nothing else waits for your review");
+      await page.context().setOffline(false);
+      for (const id of ["retry", "notes"])
+        await expect
+          .poll(async () => (await agent.task(id)).delivery?.state, { timeout: 30_000 })
+          .toBe("accepted");
+      await expect(card(page)).not.toContainText("It is sent");
+      await card(page).getByRole("button", { name: "All Tasks" }).click();
+      await expect(page.getByRole("region", { name: "Task groups" })).toBeVisible();
+    });
+  } finally {
+    await fixture.dispose();
+  }
+});
+
+test("verdicts stand beside the text, which people go on to write together", async ({
+  browser,
+}) => {
+  const fixture = await startProjectAcceptance(browser);
+  try {
+    const agent = await deliveries(fixture);
+    await agent.create("pay", "Fix Safari pay click");
+    await agent.deliver("pay");
+    const open = async (page: Page) => {
+      await page.getByRole("tab", { name: "Tasks", exact: true }).click();
+      await page.getByRole("link", { name: "Fix Safari pay click" }).click();
+      await expect.poll(() => verdicts(page)).toEqual(ANSWERED);
+    };
+    const page = await fixture.openOwner();
+    await open(page);
+    const member = await fixture.openMember();
+    await open(member);
+    const rows = editor(page).locator("li");
+
+    await test.step("a tick is a fact of its own", async () => {
+      await expect(rows.nth(2).getByRole("checkbox")).toBeVisible();
+      await expect(rows.nth(0).locator("label")).toHaveCSS("opacity", "0");
+      await rows.nth(0).hover();
+      await expect(rows.nth(0).locator("label")).toHaveCSS("opacity", "1");
+      await rows.nth(2).getByRole("checkbox").click();
+      await expect(editor(member).locator("li").nth(2).getByRole("checkbox")).toBeChecked();
+      await expect(editor(page)).toContainText("Checked by Claude Code in r1. 2 of 3 met");
+      await captureProjectDesign(editor(page), "web", "TaskChecklist", { state: "ticked" });
+    });
+
+    await test.step("an input method writes beside the verdicts, and they stay", async () => {
+      await caretAfter(
+        page,
+        "The pay button on the checkout page does not respond to clicks in Safari 17. Customers on Safari cannot pay.",
+      );
+      const keyboard = await page.context().newCDPSession(page);
+      for (const text of ["zhi", "\u652f\u4ed8"])
+        await keyboard.send("Input.imeSetComposition", {
+          text,
+          selectionStart: text.length,
+          selectionEnd: text.length,
+        });
+      await keyboard.send("Input.insertText", { text: "\u652f\u4ed8" });
+      await expect(editor(member)).toContainText("cannot pay.\u652f\u4ed8");
+      expect(await verdicts(page)).toEqual(ANSWERED);
+      // In a row of the checklist the words change, so the boxes are back while it is being composed.
+      await caretAfter(page, ITEMS[1]);
+      await keyboard.send("Input.imeSetComposition", {
+        text: "ye",
+        selectionStart: 2,
+        selectionEnd: 2,
+      });
+      await expect.poll(() => verdicts(page)).toEqual(["", "", ""]);
+      await keyboard.send("Input.imeSetComposition", {
+        text: "\u4e5f",
+        selectionStart: 1,
+        selectionEnd: 1,
+      });
+      await keyboard.send("Input.insertText", { text: "\u4e5f" });
+      await expect(rows.nth(1)).toContainText(`${ITEMS[1]}\u4e5f`);
+      await expect(editor(member).locator("li").nth(1)).toContainText(`${ITEMS[1]}\u4e5f`);
+      await expect.poll(() => verdicts(member)).toEqual(["", "", ""]);
+      await expect(result(page).getByRole("note")).toContainText("The checklist was changed");
+      await captureProjectDesign(page, "web", "DeskTaskDetail", { state: "review-list-changed" });
+      await page.keyboard.press("Backspace");
+      await expect.poll(() => verdicts(page)).toEqual(ANSWERED);
+      await expect.poll(() => verdicts(member)).toEqual(ANSWERED);
+      await expect(result(page).getByRole("list", { name: "Checklist" })).toHaveCount(0);
+    });
+
+    await test.step("nothing of it is in the document, and the keyboard goes through the rows", async () => {
+      await caretAfter(page, ITEMS[0]);
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("End");
+      await page.keyboard.type("!");
+      await expect(rows.nth(1)).toContainText(`${ITEMS[1]}!`);
+      await page.keyboard.press("Backspace");
+      await expect
+        .poll(async () => (await agent.task("pay")).descriptionMarkdown, { timeout: 15_000 })
+        .toMatch(/- \[x\] VoiceOver reads the button label and the price$/);
+      expect((await agent.task("pay")).descriptionMarkdown).not.toMatch(
+        /verified|Checked by|120 ms/,
+      );
+    });
+
+    await test.step("a Guest sees the ticks and no empty boxes, and after Accept nobody has them", async () => {
+      const guest = await fixture.openGuest();
+      await open(guest);
+      const boxes = (of: Page) => editor(of).getByRole("checkbox").filter({ visible: true });
+      await expect(boxes(guest)).toHaveCount(1);
+      await rows.nth(0).hover();
+      await card(page).getByRole("button", { name: "Accept" }).click();
+      await expect(boxes(page)).toHaveCount(1);
+      await expect(boxes(page)).toBeChecked();
+    });
+  } finally {
+    await fixture.dispose();
+  }
+});

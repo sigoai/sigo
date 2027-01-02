@@ -37,9 +37,11 @@ date: 2027-01-01
 
 ### The next step
 
-- **The card is one row of 56px**: what waits, and under it the risk, counted by kind: `1 not met, 1 not verified, 1 check failed`. Without a risk it says `All 3 met`, or nothing when there was no checklist. `Request changes…` and `Accept` are at its right.
+- **The card is one row of 56px**: what waits, and under it the risk, counted by kind: `1 not met, 1 not verified, 1 check failed`. A skipped check counts too. Without a risk it says `All 3 met`, or nothing when there was no checklist. `Request changes…` and `Accept` are at its right.
 - `Request changes…` opens its field in the same row, which grows with the text up to half of the window and then scrolls. What was written is kept as before ([0067](./0067-delivery-and-review.md)).
 - **After `Accept` it names the next result that waits for this person** and has `Review next` and `Undo`. When nothing waits it says so and leads to `All Tasks`.
+- **The next result is the next one of the list that the Task was opened from**, then those before it, then the longest wait. The decision works without a connection, and so does `Review next`: the card then also says that it is sent later.
+- While a Task with a result is open, the card that tells who waits ([0215](./0215-task-comments.md)) does not ask for another review of the same Workspace. The page leads there itself, and two cards would have two filled buttons.
 - `J` is the next Task of the list everywhere on this page. `Review next` shows `J` only while both lead to the same Task.
 - After the card changed it takes no key and no click for 600ms, so a second `⌘⏎` neither accepts the next result nor leaves the page.
 - Everything else that the card says today stays: a newer result, a teammate, nobody, offline, changes asked for. Choosing a Bot, answering a question and a failure keep the taller card, because they need more than one line.
