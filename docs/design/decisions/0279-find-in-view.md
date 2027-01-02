@@ -7,7 +7,7 @@ date: 2027-01-02
 
 # 0279 Find in view: ⌘F narrows the Task list in front, and one rule matches a Task everywhere
 
-> 2027-01-02. The owner asked for a complete Task search after comparing with `Find in view` of Linear, accepted the scope, and delegated the remaining decisions to the agent. [DeskTaskList](../DeskTaskList.dc.html) draws it in the states `find-*` (List) and `find-board-*` (Kanban), and [DeskPalette](../DeskPalette.dc.html) a Task found by a label in `labels-mixed`. `⌘K` and the search of the Service follow the rule; the rest is not built. The matching rule amends [ADR-0065](../../adr/0065-command-registry-and-command-palette.md).
+> 2027-01-02. The owner asked for a complete Task search after comparing with `Find in view` of Linear, accepted the scope, and delegated the remaining decisions to the agent. [DeskTaskList](../DeskTaskList.dc.html) draws it in the states `find-*` (List) and `find-board-*` (Kanban), and [DeskPalette](../DeskPalette.dc.html) a Task found by a label in `labels-mixed`. `⌘K` on Web and Desktop, the search of the Service and the CLI follow the rule, and `⌘K` finds Tasks of every Workspace on both; finding in the list is not built. The matching rule amends [ADR-0065](../../adr/0065-command-registry-and-command-palette.md).
 
 ## Background
 
