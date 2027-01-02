@@ -81,17 +81,24 @@ impl TurnEngine {
                 Some(turn_id) => store.get_turn(turn_id).await?,
                 None => None,
             };
-            let attachments = MessageAttachments {
+            // The model answers the last message, so those that joined the turn are in it too.
+            let mut text = item.text.clone();
+            let mut attachments = MessageAttachments {
                 ids: item.attachments.into_iter().map(|one| one.id).collect(),
                 skipped: item.skipped_attachments,
             };
-            (
-                "user".to_owned(),
-                item.text,
-                attachments,
-                turn,
-                Some(item.id),
-            )
+            if let Some(turn) = &turn {
+                for joined in store.messages_of_turn(&turn.id).await? {
+                    if joined.seq <= item.seq {
+                        continue;
+                    }
+                    text = format!("{text}\n\n{}", joined.text);
+                    let ids = joined.attachments.into_iter().map(|one| one.id);
+                    attachments.ids.extend(ids);
+                    attachments.skipped.extend(joined.skipped_attachments);
+                }
+            }
+            ("user".to_owned(), text, attachments, turn, Some(item.id))
         };
         // The turn of a Side or a Task conversation is tried again where it failed.
         let apart = store

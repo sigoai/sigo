@@ -1322,3 +1322,62 @@ async fn a_message_without_room_waits_for_what_its_summary_met() {
     .await;
     assert!(talk.prompted(6).await.contains("They said First."));
 }
+
+/// A program may have read what joined its turn, so nobody sends that again by itself. The owner reads in one
+/// card which messages have no answer, and one press has all of them answered.
+#[tokio::test]
+async fn a_crash_leaves_one_question_for_all_that_was_said_in_the_turn() {
+    let mut talk = Talk::new().await;
+    talk.next_run(&json!([{ "wait": "never" }]));
+    let first = talk.say("Look at the build").await;
+    talk.prompted(1).await;
+    let second = talk.say("And at the tests").await;
+    talk.state.shutdown();
+    talk.state.close().await;
+    let db = rusqlite::Connection::open(talk.root.join("state/bots.sqlite")).unwrap();
+    // As a crash leaves it after the program took the second message.
+    db.execute(
+        "UPDATE bot_conversation_items
+         SET turn_id = ?1, payload_json = json_set(payload_json, '$.turnId', ?1) WHERE id = ?2",
+        [&first.turn_id, &second.id],
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE bot_turn_messages SET turn_id = ?1, seq = 2 WHERE turn_id = ?2",
+        [&first.turn_id, &second.turn_id],
+    )
+    .unwrap();
+    db.execute("DELETE FROM bot_turns WHERE id = ?1", [&second.turn_id])
+        .unwrap();
+    db.execute(
+        "UPDATE bot_turns SET status = 'running', finished_at = NULL WHERE id = ?1",
+        [&first.turn_id],
+    )
+    .unwrap();
+    talk.restart().await;
+
+    let cards = talk.cards().await;
+    assert_eq!(cards.len(), 1, "{cards:?}");
+    let payload = &cards[0]["payload"];
+    assert_eq!(payload["cause"], "interrupted");
+    assert_eq!(payload["quote"], "Look at the build\n\nAnd at the tests");
+    a_moment().await;
+    assert_eq!(talk.prompts().len(), 1, "nothing is sent by itself");
+
+    let answer = sigo_protocol::bots::v1::AnswerDecisionCardRequest {
+        bot_id: talk.bot.clone(),
+        card_id: cards[0]["id"].as_str().unwrap().to_owned(),
+        expected_version: 1,
+        answer_json: r#"{"decision":"retry"}"#.to_owned(),
+        device_label: "Test".to_owned(),
+    };
+    talk.state.turns.answer_decision(answer).await.unwrap();
+    let prompt = talk.prompted(2).await;
+    let asked = prompt.trim_end();
+    assert!(
+        asked.contains("Look at the build\n\nAnd at the tests"),
+        "{prompt}"
+    );
+    talk.reads_at_last(&["> Look at the build", "> And at the tests", "Done."])
+        .await;
+}
