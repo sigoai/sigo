@@ -63,7 +63,13 @@ function TaskWithVersions(props: TaskDetailCollabShellProps) {
       {...props}
       onHistoryOpenChange={history.changeOpen}
       onShowHistory={history.showList}
-      renderDescription={({ task: slotTask, readOnly, onShowSubTasks }) => {
+      renderDescription={({
+        task: slotTask,
+        readOnly,
+        onShowSubTasks,
+        answer,
+        onChecklistStand,
+      }) => {
         return (
           <>
             <TaskCollabDescriptionEditor
@@ -76,6 +82,8 @@ function TaskWithVersions(props: TaskDetailCollabShellProps) {
               getToken={getAuthToken}
               currentUser={currentUser}
               preview={history.preview}
+              answer={answer}
+              onChecklistStand={onChecklistStand}
               onSessionChange={history.setRoom}
               onActiveRoomChange={setCollabRoomActive}
               onConvertSelection={

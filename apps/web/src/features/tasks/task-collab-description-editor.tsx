@@ -5,13 +5,16 @@ import {
   type CollabDocumentSession,
   type CollabSessionError,
 } from "@sigo/collab/client";
-import { formatTaskDescriptionRoomId } from "@sigo/collab/schema";
+import { formatProjectBriefRoomId, formatTaskDescriptionRoomId } from "@sigo/collab/schema";
 import type { TaskRow } from "@sigo/tasks/contract";
 import { CloudOff } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { pickCollabPresenceColor } from "./task-attachments.ts";
-import { sizeLimitWarningFor } from "./task-collab-description-helpers.ts";
+import {
+  sizeLimitWarningFor,
+  type CollabTiptapSurfaceProps,
+} from "./task-collab-description-helpers.ts";
 import type { PendingAttachmentUpload } from "./task-collab-image.tsx";
 import { CollabTiptapSurface } from "./task-collab-tiptap-surface.tsx";
 import { BriefText, TaskDescriptionSection } from "./task-description-section.tsx";
@@ -21,11 +24,14 @@ import { useCollabScope } from "./use-collab-scope.ts";
 // (`co-editing`, `slash`, `uploading`, `history`, `guest`; Decision 0075, 0124; ADR-0060; SIGO-655).
 // All Yjs / awareness / IndexedDB internals remain quarantined inside `@sigo/collab/client`.
 
-export interface TaskCollabDescriptionEditorProps {
+export interface TaskCollabDescriptionEditorProps extends Pick<
+  CollabTiptapSurfaceProps,
+  "answer" | "onChecklistStand"
+> {
   readonly workspaceId: string;
   readonly serviceOrigin: string;
   readonly task: TaskRow;
-  readonly onConvertSelection?: import("./task-collab-description-helpers.ts").CollabTiptapSurfaceProps["onConvertSelection"];
+  readonly onConvertSelection?: CollabTiptapSurfaceProps["onConvertSelection"];
   readonly isClosedTask: boolean;
   readonly isOffline: boolean;
   readonly readOnly: boolean;
@@ -49,13 +55,34 @@ type SessionGateState =
       readonly kind: "ready";
       readonly session: CollabDocumentSession;
       readonly sessionKey: string;
+      readonly waitingForBrief: boolean;
     };
 
 export function TaskCollabDescriptionEditor({
   task,
   isClosedTask,
+
+  ...props
+}: TaskCollabDescriptionEditorProps) {
+  return <CollabBodyEditor {...props} body={{ kind: "description", task, isClosedTask }} />;
+}
+
+type CollabBody =
+  | {
+      readonly kind: "description";
+      readonly task: TaskRow;
+      readonly isClosedTask: boolean;
+    }
+  | { readonly kind: "brief"; readonly projectId: string; readonly markdown: string };
+
+type CollabBodyEditorProps = Omit<TaskCollabDescriptionEditorProps, "task" | "isClosedTask"> & {
+  readonly body: CollabBody;
+};
+
+export function CollabBodyEditor({
   workspaceId,
   serviceOrigin,
+  body,
   isOffline,
   readOnly,
   getToken,
@@ -67,8 +94,15 @@ export function TaskCollabDescriptionEditor({
   initialUploads,
   initialSlashOpen,
   onConvertSelection,
-}: TaskCollabDescriptionEditorProps) {
-  const roomId = formatTaskDescriptionRoomId(task.id);
+  answer,
+  onChecklistStand,
+}: CollabBodyEditorProps) {
+  const isBrief = body.kind === "brief";
+  const isClosedTask = body.kind === "description" && body.isClosedTask;
+  const roomId =
+    body.kind === "brief"
+      ? formatProjectBriefRoomId(body.projectId)
+      : formatTaskDescriptionRoomId(body.task.id);
   const scope = useCollabScope(workspaceId);
   const scopeKey = `${scope}:${workspaceId}:${roomId}:${serviceOrigin}`;
   const [trackedScopeKey, setTrackedScopeKey] = useState(scopeKey);
@@ -78,6 +112,7 @@ export function TaskCollabDescriptionEditor({
           kind: "ready",
           session: sessionOverride,
           sessionKey: `override:${workspaceId}:${roomId}`,
+          waitingForBrief: false,
         }
       : { kind: "checking" },
   );
@@ -97,6 +132,7 @@ export function TaskCollabDescriptionEditor({
             kind: "ready",
             session: sessionOverride,
             sessionKey: `override:${workspaceId}:${roomId}`,
+            waitingForBrief: false,
           }
         : { kind: "checking" },
     );
@@ -116,6 +152,9 @@ export function TaskCollabDescriptionEditor({
   });
 
   const readCurrentOffline = useEffectEvent(() => isOffline);
+  const hasBriefSnapshot = useEffectEvent(
+    () => body.kind === "brief" && body.markdown.trim() !== "",
+  );
   const getTokenStable = useEffectEvent(() => getToken());
   const notifyActiveRoom = useEffectEvent((activeRoomId: string, active: boolean) => {
     onActiveRoomChange?.(activeRoomId, active);
@@ -123,7 +162,7 @@ export function TaskCollabDescriptionEditor({
 
   const handleCollabError = useEffectEvent((error: CollabSessionError) => {
     if (error.code === "size_limit_exceeded") {
-      setSizeLimitWarning(sizeLimitWarningFor());
+      setSizeLimitWarning(sizeLimitWarningFor(isBrief));
     }
   });
 
@@ -140,13 +179,16 @@ export function TaskCollabDescriptionEditor({
     notifyActiveRoom(roomId, true);
 
     async function mountSession(): Promise<void> {
-      if (readCurrentOffline() && isClosedTask) {
+      const hasSnapshot = hasBriefSnapshot();
+      let waitingForBrief = false;
+      if (hasSnapshot || (readCurrentOffline() && isClosedTask)) {
         const cached = await hasLocalCollabDocument(workspaceId, roomId);
         if (cancelled) return;
         if (!cached && readCurrentOffline()) {
           setGate({ kind: "offline-unavailable" });
           return;
         }
+        waitingForBrief = hasSnapshot && !cached;
       }
 
       const nextSession = openCollabDocument({
@@ -175,7 +217,17 @@ export function TaskCollabDescriptionEditor({
       }
 
       const sessionKey = `live:${workspaceId}:${roomId}:${String(Date.now())}`;
-      setGate({ kind: "ready", session: nextSession, sessionKey });
+      setGate({ kind: "ready", session: nextSession, sessionKey, waitingForBrief });
+      if (waitingForBrief) {
+        // Keep the snapshot visible until the room has loaded its server-side seed.
+        await nextSession.synced.then(
+          () => {
+            if (!cancelled)
+              setGate({ kind: "ready", session: nextSession, sessionKey, waitingForBrief: false });
+          },
+          () => undefined,
+        );
+      }
     }
 
     void mountSession();
@@ -239,27 +291,31 @@ export function TaskCollabDescriptionEditor({
         serviceOrigin={serviceOrigin}
         getToken={getToken}
         embedded={gate.kind === "offline-unavailable"}
+        answer={answer}
       />
     ) : (
       <BriefText markdown={body.markdown} serviceOrigin={serviceOrigin} getToken={getToken} />
     );
 
-  if (gate.kind === "offline-unavailable") {
+  const waitingForBrief = gate.kind === "ready" && gate.waitingForBrief;
+  if (gate.kind === "offline-unavailable" || (waitingForBrief && isOffline)) {
     return (
       <section
-        aria-label="Description"
-        data-slot="task-description"
+        aria-label={isBrief ? "Brief preview" : "Description"}
+        data-slot={isBrief ? undefined : "task-description"}
         className="relative flex flex-col gap-2.5"
       >
         <div
           role="status"
-          data-slot="task-offline-closed-notice"
+          data-slot={isBrief ? undefined : "task-offline-closed-notice"}
           className="inline-flex items-center gap-2 rounded-inner bg-fill-faint px-3 py-2 text-label text-fg-muted ring-1 ring-line-hair ring-inset"
         >
           <CloudOff aria-hidden="true" className="size-3.5 flex-none text-fg-subtle" />
           <span>
-            Offline &middot; Open this closed Task online once before editing its description
-            offline.
+            Offline &middot;{" "}
+            {isBrief
+              ? "Open this brief online once before editing it offline."
+              : "Open this closed Task online once before editing its description offline."}
           </span>
         </div>
         {preview}
@@ -274,11 +330,12 @@ export function TaskCollabDescriptionEditor({
       : null;
   const activeSessionKey = baseSessionKey ? `${baseSessionKey}:g${String(generationEpoch)}` : null;
 
-  if (!activeSession || !activeSessionKey) return preview;
+  if (!activeSession || !activeSessionKey || waitingForBrief) return preview;
 
   return (
     <CollabTiptapSurface
       key={activeSessionKey}
+      isBrief={isBrief}
       onConvertSelection={onConvertSelection}
       session={activeSession}
       workspaceId={workspaceId}
@@ -292,6 +349,8 @@ export function TaskCollabDescriptionEditor({
       initialUploads={initialUploads}
       initialSlashOpen={initialSlashOpen}
       focusRestoreKey={`${workspaceId}:${roomId}:description`}
+      answer={answer}
+      onChecklistStand={onChecklistStand}
     />
   );
 }

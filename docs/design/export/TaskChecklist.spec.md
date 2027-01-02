@@ -3,7 +3,7 @@
 # Component · TaskChecklist what a result says about each item (TaskChecklist)
 
 - Source: [TaskChecklist.dc.html](../TaskChecklist.dc.html)
-- Source hash: `sha256:0edc2e94c8959d5c`
+- Source hash: `sha256:1dcca8f95c18daff`
 - Page title: Component · Checklist of a Task that was answered
 - Group: Shared components
 - Preview size: 760 × 300
@@ -64,12 +64,12 @@ Only semantic elements, control flow (if / each) and component references are ke
     - li
       - svg role=“img” aria-label=“{{c.word}}”
       - if `{{c.opens}}`
-        - button aria-expanded=“{{c.open}}” type=“button”
-          - “{{c.text}}”
-          - svg
+        - button aria-expanded=“{{c.open}}” type=“button” “{{c.text}}”
       - if `{{c.still}}` “{{c.text}}”
       - if `{{c.note}}` “{{c.note}}”
       - if `{{c.says}}` “{{c.word}}”
+      - if `{{c.opens}}`
+        - svg
       - if `{{c.ticks}}`
         - span role=“checkbox” aria-label=“Tick {{c.text}}” aria-checked=“{{c.ticked}}” title=“{{c.tip}}”
           - if `{{c.on}}`

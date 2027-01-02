@@ -5,6 +5,8 @@ import type { ReactNode } from "react";
 
 import { cn } from "../../ui/index.ts";
 import { ExplainerMentionChip } from "../documents/explainer-mention-chip.tsx";
+import { markdownChecklistStand, type ChecklistAnswer } from "./task-checklist-answer.ts";
+import { CheckedBy, TaskChecklist } from "./task-checklist.tsx";
 import { TaskAttachmentImage } from "./task-collab-image.tsx";
 import {
   parseInlineMarkdown,
@@ -24,6 +26,13 @@ export interface TaskDescriptionSectionProps {
   readonly serviceOrigin?: string | undefined;
   readonly getToken?: (() => Promise<string>) | undefined;
   readonly embedded?: boolean | undefined;
+  /** What the newest result says about the checklist. */
+  readonly answer?: ChecklistAnswer | undefined;
+}
+
+/** One line of Markdown, as it stands in a list. */
+export function renderInlineMarkdown(markdown: string): ReactNode {
+  return renderInlineTokens(parseInlineMarkdown(markdown));
 }
 
 function renderInlineTokens(tokens: readonly InlineMarkdownToken[]): ReactNode {
@@ -189,16 +198,41 @@ function MarkdownPreview({
   serviceOrigin = "",
   getToken,
   empty,
+  answer,
 }: {
   readonly markdown: string;
   readonly serviceOrigin?: string | undefined;
   readonly getToken?: (() => Promise<string>) | undefined;
   readonly empty?: ReactNode;
+  readonly answer?: ChecklistAnswer | undefined;
 }) {
   const blocks = parseMarkdownBlocks(markdown);
-  return blocks.length > 0
-    ? blocks.map((block, index) => renderBlock(block, index, { serviceOrigin, getToken }))
-    : empty;
+  if (blocks.length === 0) return empty;
+  const isAnswered =
+    answer !== undefined &&
+    markdownChecklistStand(blocks, markdown, answer.findings) === "answered";
+  const lists = blocks.flatMap((block, index) => (block.kind === "checklist" ? [index] : []));
+  let answered = 0;
+  return blocks.map((block, index) => {
+    if (!isAnswered || block.kind !== "checklist")
+      return renderBlock(block, index, { serviceOrigin, getToken });
+    const first = answered;
+    answered += block.items.length;
+    return (
+      <div key={`answered-${String(index)}`}>
+        <TaskChecklist
+          findings={answer.findings.slice(first, answered)}
+          ticked={block.items.map(({ checked }) => checked)}
+          renderWords={renderInlineMarkdown}
+        />
+        {index === lists.at(-1) && (
+          <div className="mt-2">
+            <CheckedBy answer={answer} />
+          </div>
+        )}
+      </div>
+    );
+  });
 }
 
 /** The brief of a Project where it is read. */
@@ -217,12 +251,14 @@ export function TaskDescriptionSection({
   serviceOrigin,
   getToken,
   embedded = false,
+  answer,
 }: TaskDescriptionSectionProps) {
   const content = (
     <div className="sigo-collab-editor">
       <div className="sigo-rich-text">
         <MarkdownPreview
           markdown={task.descriptionMarkdown}
+          answer={answer}
           serviceOrigin={serviceOrigin}
           getToken={getToken}
           empty={<p className="m-0 text-body text-fg-subtle">No description yet.</p>}

@@ -105,7 +105,7 @@ const sent = (mutate: { mock: { calls: unknown[][] } }) =>
     .map(([input]) => input)
     .filter((input) => JSON.stringify(input).includes("decideDelivery"));
 
-it("shows what the agent says apart from what Sigo recorded, unmet items first", async () => {
+it("shows what the agent says apart from what Sigo recorded", async () => {
   await openTask([
     makeDelivery({
       pullRequest: "https://github.com/acme/checkout/pull/10812",
@@ -123,13 +123,14 @@ it("shows what the agent says apart from what Sigo recorded, unmet items first",
     }),
   ]);
   const result = await screen.findByRole("region", { name: /^Result/ });
-  const items = within(within(result).getByRole("list", { name: "Checklist" })).getAllByRole(
-    "listitem",
-  );
-  expect(items.map((item) => item.textContent)).toEqual([
-    "VoiceOver reads the priceNo device.Not verified",
-    "Opens fastMet",
+  // The description has the verdicts, in the order that the person wrote.
+  expect(within(result).queryByRole("list", { name: "Checklist" })).toBeNull();
+  const answered = within(screen.getByRole("list", { name: "Checklist" })).getAllByRole("listitem");
+  expect(answered.map((item) => item.textContent)).toEqual([
+    "Met: Opens fast",
+    "VoiceOver reads the priceNot verifiedNo device.",
   ]);
+  expect(screen.getByText("Checked by Codex in r1. 1 of 2 met")).toBeVisible();
   expect(within(result).getByRole("heading", { name: "What Codex says" })).toBeVisible();
   expect(within(result).getByRole("link", { name: "Open ci-ok" })).toHaveAttribute(
     "href",
@@ -147,7 +148,7 @@ it("shows what the agent says apart from what Sigo recorded, unmet items first",
 it("accepts the revision that was read, from the keyboard of the card", async () => {
   const { mutate } = await openTask([makeDelivery()]);
   const review = await card("r1 waits for your review");
-  expect(review).toHaveTextContent("1 of 2 items is not verified. Accept includes it.");
+  expect(review).toHaveTextContent("1 not verified");
   expect(review).toHaveFocus();
   await userEvent.keyboard("{Meta>}{Enter}{/Meta}");
   expect(sent(mutate)).toMatchObject([

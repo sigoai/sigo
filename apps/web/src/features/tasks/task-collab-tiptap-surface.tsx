@@ -15,6 +15,8 @@ import {
 } from "../documents/document-mention-menu.tsx";
 import { useSlashMenu } from "../documents/use-slash-menu.ts";
 import { uploadWorkspaceAttachment, validateAttachmentFile } from "./task-attachments.ts";
+import { TaskChecklistInEditor } from "./task-checklist-in-editor.tsx";
+import { createChecklistVerdicts } from "./task-checklist-verdicts.ts";
 import {
   extractImageFiles,
   type CollabTiptapSurfaceProps,
@@ -47,6 +49,8 @@ export function CollabTiptapSurface({
   initialUploads,
   initialSlashOpen = false,
   focusRestoreKey,
+  answer,
+  onChecklistStand,
 }: CollabTiptapSurfaceProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -208,16 +212,19 @@ export function CollabTiptapSurface({
     });
   }, [onSizeLimitWarningChange, session]);
 
-  const placeholderText = taskDescriptionPlaceholder(readOnly);
+  const [verdicts] = useState(createChecklistVerdicts);
+  const placeholderText = taskDescriptionPlaceholder(isBrief, readOnly);
 
   const editor = useEditor({
     editable: !readOnly,
     immediatelyRender: false,
     extensions: [
-      ...withCollabBlockViews(createCollabExtensions(), {
-        serviceOrigin,
-        getToken,
-      }),
+      ...verdicts.withPlaces(
+        withCollabBlockViews(createCollabExtensions(), {
+          serviceOrigin,
+          getToken,
+        }),
+      ),
       ...createCollabBindingExtensions({
         session,
         user: awarenessUser,
@@ -300,10 +307,17 @@ export function CollabTiptapSurface({
       <div
         className={cn("sigo-collab-editor", isBrief && "sigo-brief-text")}
         data-readonly={readOnly ? "true" : undefined}
-        data-testid="task-collab-editor-surface"
+        data-settled={answer?.isSettled ? "true" : undefined}
+        data-testid={isBrief ? undefined : "task-collab-editor-surface"}
       >
         <EditorContent editor={editor} />
       </div>
+      <TaskChecklistInEditor
+        editor={editor}
+        verdicts={verdicts}
+        answer={answer}
+        onStand={onChecklistStand}
+      />
 
       {uploads.map((upload) => (
         <TaskAttachmentUploadCard key={upload.id} upload={upload} />

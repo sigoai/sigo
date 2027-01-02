@@ -1,6 +1,6 @@
 import {
   assigneeAccountId,
-  describeUnmetFindings,
+  describeDeliveryRisk,
   type TaskDeliveryRow,
   type TaskRow,
 } from "@sigo/tasks/contract";
@@ -71,17 +71,15 @@ export function describeIncluded(included: readonly TaskRow[]): string {
 
 /** What `Accept` does beyond what the result says is done. */
 export function describeAccept(
-  { findings }: Pick<TaskDeliveryRow, "findings">,
+  delivery: Pick<TaskDeliveryRow, "findings" | "checks">,
   work: TaskRow["work"],
   included: readonly TaskRow[],
 ): string {
-  const unmet = describeUnmetFindings(findings);
-  const count = findings.filter(({ finding }) => finding !== "met").length;
   return [
-    unmet && `${unmet}. Accept includes ${count === 1 ? "it" : "them"}.`,
+    describeDeliveryRisk(delivery),
     describeIncluded(included),
     work && `${work.agentName} works on the Task again. Accept ends that work.`,
   ]
     .filter(Boolean)
-    .join(" ");
+    .join(". ");
 }

@@ -20,10 +20,11 @@ date: 2027-01-01
 
 ### One checklist
 
-- **Once a result answers the checklist, each item in the description has the agent's verdict in place of its checkbox**, in the order the person wrote. `Met` is one line, and one with a note has an arrow that opens it. `Not met` and `Not verified` say so in words and are always open. Below stands who checked it: `Checked by Claude Code in r2. 2 of 3 met`.
+- **Once a result answers the checklist, each item in the description has the agent's verdict in place of its checkbox**, in the order the person wrote. `Met` is one line, and one with a note has an arrow at its end that opens it. In the description only the arrow does, because a press on the words puts the caret there. `Not met` and `Not verified` say so in words and are always open. Below stands who checked it: `Checked by Claude Code in r2. 2 of 3 met`.
 - **The Result does not repeat the list.** An earlier result that is opened shows its own, because the description has the verdicts of the newest one only.
 - **A person's tick and an agent's verdict are two facts.** The box for the tick is at the end of the row: always there on what is not met or not verified, because that is what a person checks by hand, and under the pointer or with the keyboard on the rest. Ticking changes no verdict and no count. **Once the result is accepted an empty box goes**, because nobody is asked to check any more, and a tick that a person made stays. Until then a Guest sees ticks and no empty boxes.
-- **When the checklist was changed after the delivery, the checkboxes are back**, because the verdicts answer other words. The verdicts stay in the Result under the note that says so. A tick is not such a change.
+- **The verdicts are drawn beside the text and are never in the shared document.** Nobody can edit them, and they are in no export and no version of the description.
+- **When the checklist was changed after the delivery, the checkboxes are back**, because the verdicts answer other words. That happens while somebody types, and the verdicts return when the words do. The verdicts stay in the Result under the note that says so. A tick is not such a change.
 - With several lists in one description, the line on who checked it stands under the last one.
 
 ### The Result

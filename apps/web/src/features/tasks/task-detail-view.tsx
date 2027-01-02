@@ -1,5 +1,4 @@
 import {
-  findTaskStatusByRole,
   indexLiveTaskChildren,
   resolveTaskStatus,
   selectSubTaskProgress,
@@ -40,6 +39,7 @@ import { TaskResult } from "./task-result.tsx";
 import { TaskReviewCard } from "./task-review-card.tsx";
 import { TaskUndoToast } from "./task-undo-toast.tsx";
 import { useTaskWorkConfirmation } from "./task-work-confirmation.tsx";
+import { useTaskAnswer } from "./use-task-answer.ts";
 import { useTaskDetailActions } from "./use-task-detail-actions.ts";
 import { useTaskDetailChanges } from "./use-task-detail-changes.ts";
 import {
@@ -102,6 +102,7 @@ export function TaskDetailView({
   const updates = useTaskUpdates(session);
   const delivered = useTaskDeliveries(session, task.id);
   const newest = delivered.deliveries[0];
+  const { answer, stand, onChecklistStand } = useTaskAnswer(task, newest);
   const project = projects.find(({ id }) => id === task.projectId);
   const ancestors = taskAncestors(task, taskRows);
   const parent = ancestors.at(-1);
@@ -160,7 +161,6 @@ export function TaskDetailView({
     setHistoryOpen(nextOpen);
     onHistoryOpenChange?.(nextOpen);
   }
-
   const now = useTaskListClock(fixedNow);
   const statusById = new Map(statuses.map((status) => [status.id, status]));
   const memberNameById = new Map(members.map(({ accountId, name }) => [accountId, name]));
@@ -189,11 +189,6 @@ export function TaskDetailView({
     deleteTask(task);
     if (parent) onOpenTask(parent.identifier ?? parent.id);
     else onCloseTask();
-  }
-
-  function handleCancelTask() {
-    if (!canCancelTask || !canceledStatus) return;
-    changes.changeStatus(canceledStatus.id);
   }
 
   const { copyWithConfirmedNumber, copyLinkHint, copyIdHint, deleteHint } = useTaskDetailActions({
@@ -293,12 +288,12 @@ export function TaskDetailView({
         onCopyId={() => copyWithConfirmedNumber("id")}
         canMutate={canMutate}
         parentTaskId={task.parentTaskId}
-        canCancelTask={canCancelTask}
+        canCancelTask={changes.cancelTask !== undefined}
         projects={projects}
         historyPanelAvailable={renderHistoryPanel !== undefined}
         showHistory={historyOpen && isNarrow ? onShowHistory : undefined}
         onToggleHistory={() => updateHistoryOpen(!historyOpen)}
-        onCancelTask={handleCancelTask}
+        onCancelTask={() => changes.cancelTask?.()}
         onDeleteTask={handleDeleteTask}
         onCloseTask={onCloseTask}
         onOpenProject={onOpenProject}
@@ -365,9 +360,11 @@ export function TaskDetailView({
                 readOnly: !canMutate,
                 historyOpen,
                 onShowSubTasks: (ids) => setRevealedSubTasks([...ids]),
+                answer,
+                onChecklistStand,
               })
             ) : (
-              <TaskDescriptionSection task={task} readOnly={!canMutate} />
+              <TaskDescriptionSection task={task} readOnly={!canMutate} answer={answer} />
             )}
           </div>
 
@@ -401,7 +398,7 @@ export function TaskDetailView({
             <TaskResult
               key={`result:${task.id}`}
               deliveries={delivered.deliveries}
-              description={task.descriptionMarkdown}
+              stand={stand}
               workspaceId={workspace.id}
               roster={memberNameById}
               currentAccountId={currentAccountId}

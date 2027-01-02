@@ -2,11 +2,17 @@ import type { TaskEvent, TaskRow } from "@sigo/tasks/contract";
 import type { WorkspaceProject } from "@sigo/workspaces/contract";
 import type { ReactNode } from "react";
 
+import type { ChecklistAnswer, ChecklistStand } from "./task-checklist-answer.ts";
+
 export interface TaskDetailDescriptionSlotProps {
   readonly task: TaskRow;
   readonly readOnly: boolean;
   readonly historyOpen: boolean;
   readonly onShowSubTasks: (ids: readonly string[]) => void;
+  /** What the newest result says about the checklist. */
+  readonly answer: ChecklistAnswer | undefined;
+  /** An editor says where the verdicts are, because it knows a change before the Service does. */
+  readonly onChecklistStand: (stand: ChecklistStand | undefined) => void;
 }
 
 export interface TaskDetailViewProps {

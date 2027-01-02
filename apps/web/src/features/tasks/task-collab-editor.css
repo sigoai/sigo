@@ -347,6 +347,81 @@
   margin-top: 0.25rem;
 }
 
+/* A checklist that a result answered (TaskChecklist board, decision 0273). The verdict takes the place of the checkbox,
+   and the checkbox, which is the tick of a person, stands at the end of the row: always on what is not met or not
+   verified, and under the pointer or with the keyboard on the rest. */
+.sigo-task-text
+  .sigo-collab-editor
+  .ProseMirror
+  ul[data-type="taskList"]
+  li
+  > [data-verdict-part="lead"] {
+  flex: none;
+  margin-top: 0.25rem;
+}
+
+.sigo-collab-editor [data-verdict-part="trail"] {
+  order: 1;
+  flex: none;
+  height: 1.5rem;
+  margin-top: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+.sigo-collab-editor [data-verdict-part]:empty {
+  display: none;
+}
+
+.sigo-task-text .sigo-collab-editor .ProseMirror li > [data-verdict-part="note"] {
+  margin-top: 0;
+}
+
+.sigo-task-text .sigo-collab-editor .ProseMirror > [data-verdict-part="by"]:nth-child(n + 2) {
+  margin-top: 0.5rem;
+}
+
+.sigo-task-text .sigo-collab-editor .ProseMirror ul[data-type="taskList"] li[data-verdict] > label {
+  order: 2;
+}
+
+@media (hover: hover) {
+  .sigo-collab-editor
+    li[data-verdict="met"]:not([data-checked="true"], :hover)
+    > label:not(:focus-within) {
+    opacity: 0;
+  }
+}
+
+/* Nobody is asked to check what was accepted, and a Guest cannot tick. A tick that was made stays. */
+.sigo-collab-editor:is([data-settled="true"], [data-readonly="true"])
+  .ProseMirror
+  li[data-verdict]:not([data-checked="true"])
+  > label {
+  display: none;
+}
+
+/* Green is the word of the agent here. */
+.sigo-collab-editor
+  .ProseMirror
+  ul[data-type="taskList"]
+  li[data-verdict]
+  > label
+  > input[type="checkbox"]:checked::before {
+  border-color: var(--fill-primary);
+  background: var(--fill-primary);
+}
+
+.sigo-collab-editor
+  .ProseMirror
+  ul[data-type="taskList"]
+  li[data-verdict]
+  > label
+  > input[type="checkbox"]:checked::after {
+  border-color: var(--fg-on-primary);
+}
+
 /* Toggle block (`<details><summary>...</summary>...</details>`, Decision 0077, ADR-0069) */
 .sigo-collab-toggle {
   display: flex;

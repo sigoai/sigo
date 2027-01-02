@@ -1,18 +1,13 @@
-import {
-  hasTaskChecklistChanged,
-  orderTaskFindings,
-  TASK_FINDING_LABELS,
-  type TaskDeliveryCheck,
-  type TaskDeliveryFinding,
-  type TaskDeliveryRow,
-} from "@sigo/tasks/contract";
+import { type TaskDeliveryCheck, type TaskDeliveryRow } from "@sigo/tasks/contract";
 import { ChevronRight, SquareArrowOutUpRight } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 
-import { VerdictMark } from "../../ui/decision-card-marks.tsx";
 import { AgentMark, cn } from "../../ui/index.ts";
 import { CommentBody } from "../comments/comment-body.tsx";
 import type { TaskActivityRoster } from "./task-activity-people.tsx";
+import type { ChecklistStand } from "./task-checklist-answer.ts";
+import { TaskChecklist } from "./task-checklist.tsx";
+import { renderInlineMarkdown } from "./task-description-section.tsx";
 import { formatTaskUpdatedTime } from "./task-glyphs.tsx";
 import { TaskResultFiles } from "./task-result-files.tsx";
 import { TaskResultSource } from "./task-result-source.tsx";
@@ -29,7 +24,8 @@ const CAPTION_CLASS =
 export interface TaskResultProps {
   /** The newest first, at least one. */
   readonly deliveries: readonly TaskDeliveryRow[];
-  readonly description: string;
+  /** Where the verdicts on the checklist are. */
+  readonly stand: ChecklistStand;
   readonly workspaceId: string;
   readonly roster: TaskActivityRoster;
   readonly currentAccountId: string | null;
@@ -38,7 +34,7 @@ export interface TaskResultProps {
 
 export function TaskResult({
   deliveries: [current, ...earlier],
-  description,
+  stand,
   workspaceId,
   roster,
   currentAccountId,
@@ -76,13 +72,17 @@ export function TaskResult({
       <div className="mt-1 text-body-lg leading-5.5 wrap-anywhere">
         <CommentBody markdown={current.summary} />
       </div>
-      <Findings findings={findings} />
-      {hasTaskChecklistChanged(description, findings) && (
-        <p role="note" className="m-0 mt-1.5 text-fg-muted">
+      {stand === "changed" && (
+        <p role="note" className="m-0 mt-4 text-fg-muted">
           {findings.length > 0
             ? "The checklist was changed after this. These are the items that the agent was given."
             : "The checklist was added after this, so the agent did not answer it."}
         </p>
+      )}
+      {stand !== "answered" && findings.length > 0 && (
+        <div className="mt-1.5">
+          <TaskChecklist findings={findings} renderWords={renderInlineMarkdown} />
+        </div>
       )}
       <Checks checks={current.checks} />
       {current.pullRequest !== null && <PullRequestLink url={current.pullRequest} />}
@@ -142,40 +142,6 @@ function ResultCaption({
       <AgentMark agent={agentName.replaceAll(" ", "-")} fallback="agent" aria-hidden />
       {children}
     </h3>
-  );
-}
-
-/** What is not met or not verified comes first and is never folded. The marks differ in shape, not only in color. */
-function Findings({ findings }: { readonly findings: readonly TaskDeliveryFinding[] }) {
-  if (findings.length === 0) return null;
-  return (
-    <ul aria-label="Checklist" className="m-0 mt-2 list-none p-0">
-      {orderTaskFindings(findings).map(({ item, finding, note }, index) => (
-        // The same words can be in a checklist twice, and nothing moves in a list that is only read.
-        <li
-          key={`${String(index)}:${item}`}
-          className="flex items-start gap-2.5 py-1.25 text-body-lg leading-5.5"
-        >
-          <VerdictMark verdict={finding} className="mt-0.75 size-4" />
-          <span className="min-w-0 flex-1 wrap-anywhere">
-            <span className="block">{item}</span>
-            {note && (
-              <span className="block text-body leading-5 whitespace-pre-wrap text-fg-muted">
-                {note}
-              </span>
-            )}
-          </span>
-          <span
-            className={cn(
-              "flex-none text-label leading-5.5",
-              finding === "met" ? "text-fg-subtle" : "font-medium text-fg",
-            )}
-          >
-            {TASK_FINDING_LABELS[finding]}
-          </span>
-        </li>
-      ))}
-    </ul>
   );
 }
 
@@ -278,7 +244,11 @@ function EarlierDelivery({
           <div className="mt-1 text-body-lg leading-5.5 wrap-anywhere">
             <CommentBody markdown={summary} />
           </div>
-          <Findings findings={findings} />
+          {findings.length > 0 && (
+            <div className="mt-2">
+              <TaskChecklist findings={findings} renderWords={renderInlineMarkdown} />
+            </div>
+          )}
           <Checks checks={checks} />
           {pullRequest !== null && <PullRequestLink url={pullRequest} />}
           <TaskResultFiles workspaceId={workspaceId} files={files} />
