@@ -244,6 +244,9 @@ pub enum BridgeIncoming {
         changes: u32,
         sync_stopped: bool,
     },
+    ReportKeptMessages {
+        count: u32,
+    },
     RequestDesktopUpdate,
     ReportExplainerSummary {
         request_id: Option<OperationId>,

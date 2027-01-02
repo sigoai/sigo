@@ -1,5 +1,6 @@
 use crate::{
-    PageZoom, PageZoomLevel, Presentation, Snapshot, Tab, WebHost, WebHostEffect, WebHostEvent,
+    KeptMessages, PageZoom, PageZoomLevel, Presentation, Snapshot, Tab, WebHost, WebHostEffect,
+    WebHostEvent,
     routes::{
         bot_of_route, is_dialog_route, normalize_web_route, settings_section_of, title_for_route,
     },
@@ -93,6 +94,8 @@ pub enum Command {
         id: Option<AccountId>,
     },
     ServiceOrigin(String),
+    /// The page counted the messages to Bots that only its storage has.
+    KeptMessages(u32),
     BlockedBridge,
     BlockedNavigation,
     Title(String),
@@ -107,7 +110,8 @@ pub(crate) enum Effect {
     PicturePage,
     Zoom(PageZoomLevel),
     OpenSettings(String),
-    SaveAppearance,
+    /// Writes what a new start has to know. One write covers every change before it.
+    Save,
 }
 
 /// Maximum mounted Web tabs tracked in the bounded SPA tab pool (ADR-0087 §5).
@@ -753,7 +757,7 @@ impl State {
                 if let Some(reduced) = reduced_motion {
                     self.snapshot.reduced_motion = reduced;
                 }
-                self.effects.push(Effect::SaveAppearance);
+                self.effects.push(Effect::Save);
                 self.sync_preferences();
             }
             Command::Zoom(zoom) => {
@@ -764,7 +768,7 @@ impl State {
                 if next != self.snapshot.page_zoom {
                     self.snapshot.page_zoom = next;
                     self.effects.push(Effect::Zoom(next));
-                    self.effects.push(Effect::SaveAppearance);
+                    self.effects.push(Effect::Save);
                 }
             }
             Command::Ready {
@@ -796,9 +800,19 @@ impl State {
                 if self.snapshot.account_id != id {
                     self.pending_palette_search = None;
                     self.pending_outgoing.clear();
+                    if id.is_none() {
+                        // The storage of the account is deleted with its session.
+                        self.keep_messages(None);
+                    }
                 }
                 self.snapshot.account_id = id;
                 self.snapshot.service_origin = service_origin;
+            }
+            Command::KeptMessages(count) => {
+                let Some(account_id) = self.snapshot.account_id.clone() else {
+                    return false;
+                };
+                self.keep_messages((count > 0).then_some(KeptMessages { account_id, count }));
             }
             Command::ServiceOrigin(origin) => self.snapshot.service_origin = origin,
             Command::BlockedBridge => {
@@ -821,6 +835,13 @@ impl State {
             }
         }
         true
+    }
+
+    fn keep_messages(&mut self, kept: Option<KeptMessages>) {
+        if self.snapshot.kept != kept {
+            self.snapshot.kept = kept;
+            self.effects.push(Effect::Save);
+        }
     }
 }
 

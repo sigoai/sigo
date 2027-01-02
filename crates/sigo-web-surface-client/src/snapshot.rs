@@ -1,4 +1,4 @@
-use crate::{PageZoomLevel, WebHostPhase};
+use crate::{KeptMessages, PageZoomLevel, WebHostPhase};
 use sigo_account_client::{BridgeDensityPreference, BridgeRightPanel, BridgeThemePreference};
 use sigo_types::id::{AccountId, TabId};
 
@@ -52,6 +52,8 @@ pub struct Snapshot {
     pub reduced_motion: bool,
     pub service_origin: String,
     pub account_id: Option<AccountId>,
+    /// What the page of an account last reported.
+    pub kept: Option<KeptMessages>,
     pub last_focus_target: String,
     pub blocked_bridge_count: u64,
     pub blocked_navigation_count: u64,
@@ -93,6 +95,7 @@ impl Default for Snapshot {
             reduced_motion: false,
             service_origin: String::new(),
             account_id: None,
+            kept: None,
             last_focus_target: "pane".into(),
             blocked_bridge_count: 0,
             blocked_navigation_count: 0,
@@ -108,6 +111,15 @@ impl Default for Snapshot {
 }
 
 impl Snapshot {
+    /// How many messages to Bots are deleted when this account signs out, because only its Web storage
+    /// has them.
+    #[must_use]
+    pub fn kept_messages(&self) -> u32 {
+        let kept = self.kept.as_ref();
+        kept.filter(|kept| Some(&kept.account_id) == self.account_id.as_ref())
+            .map_or(0, |kept| kept.count)
+    }
+
     #[must_use]
     pub fn focus_target(&self, expected: Option<u64>) -> Option<(u64, TabId, String)> {
         if expected.is_some_and(|epoch| self.navigation_epoch != epoch) {

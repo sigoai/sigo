@@ -151,6 +151,7 @@ pub(crate) async fn dispatch_bridge_frame(
             | web_to_native::Payload::ReportExplainerSummary(_)
             | web_to_native::Payload::ReportWaitingMentions(_)
             | web_to_native::Payload::ReportUnsyncedChanges(_)
+            | web_to_native::Payload::ReportKeptMessages(_)
             | web_to_native::Payload::RequestDesktopUpdate(_)
             | web_to_native::Payload::PaletteSearchResponse(_)
             | web_to_native::Payload::OpenLivePreview(_)
@@ -694,6 +695,11 @@ pub fn decode_bridge_incoming(frame: &[u8]) -> Result<BridgeIncoming, BridgeDeco
             BridgeIncoming::ReportUnsyncedChanges {
                 changes: report.changes,
                 sync_stopped: report.sync_stopped,
+            }
+        }
+        Some(web_to_native::Payload::ReportKeptMessages(report)) => {
+            BridgeIncoming::ReportKeptMessages {
+                count: report.count,
             }
         }
         Some(web_to_native::Payload::RequestDesktopUpdate(_)) => {
@@ -1381,6 +1387,18 @@ mod tests {
                 changes: 3,
                 sync_stopped: true,
             }
+        );
+
+        let kept_bytes = WebToNative {
+            request_id: String::new(),
+            payload: Some(web_to_native::Payload::ReportKeptMessages(
+                sigo_protocol::desktop_bridge::v1::ReportKeptMessages { count: 2 },
+            )),
+        }
+        .encode_to_vec();
+        assert_eq!(
+            decode_bridge_incoming(&kept_bytes).unwrap(),
+            BridgeIncoming::ReportKeptMessages { count: 2 }
         );
 
         // Invalid: unread=true when available=false must fail closed.

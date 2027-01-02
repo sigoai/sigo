@@ -84,7 +84,7 @@ P1 decides most of it: what goes well needs no words, and what does not says wha
 
 ## Not covered
 
-- **Signing out while messages are kept on the device** deletes them. The question before signing out then has one more sentence: `2 messages that wait on this iPhone are deleted.` It is not drawn. A browser asks only then, and a phone asks the same before it switches to another account. The menu of Desktop does not ask yet.
+- **Signing out while messages are kept on the device** deletes them. The question before signing out then has one more sentence: `2 messages that wait on this iPhone are deleted.` It is not drawn. A browser asks only then, and a phone asks the same before it switches to another account. Desktop asks in its menu and in Settings, only then too, and also before a page was open.
 - **Pictures and files offline** are not kept; the message field keeps them until the computer is back (`awayPictures`).
 - **The notification of a long answer** has the form of every notification (rule T21) and no board of its own.
 - **`BotBlocks`, block `waitsTurn`**, is the line of 0238 that the app shows today. It goes when SIGO-1584 builds the line of `BotMessage`.

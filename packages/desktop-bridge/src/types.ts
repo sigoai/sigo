@@ -242,6 +242,8 @@ export interface DesktopBridgeClient {
   reportExplainerSummary(input: DesktopBridgeExplainerSummaryInput): void;
   /** Whether somebody who mentioned the person waits, in any Workspace. */
   reportWaitingMentions(waiting: boolean): void;
+  /** How many messages to Bots only this device has. Signing out deletes them. */
+  reportKeptMessages(count: number): void;
   /** What an update of Desktop would leave behind. */
   reportUnsyncedChanges(input: DesktopBridgeUnsyncedChanges): void;
   /** Has native do the next step of its updater: check, download, or install and restart. */
