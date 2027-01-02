@@ -57,7 +57,10 @@ async function openTaskList() {
   for (let settled = 0; settled < 5; settled += 1) await frame();
 }
 
-afterEach(() => {
+afterEach(async () => {
+  // A list opens again where it was left, and the next test starts at the top.
+  list.scrollTop = 0;
+  await frame();
   cleanup();
   session.close();
 });
