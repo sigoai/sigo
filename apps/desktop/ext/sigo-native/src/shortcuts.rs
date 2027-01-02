@@ -22,8 +22,6 @@ use sigo_layout_client::{CloseDisposition, SplitDirection};
 use sigo_terminal_client::KeyMods;
 use sigo_types::id::{PaneId, SpaceId};
 
-#[cfg(any(test, feature = "automation"))]
-use crate::binding_id::OptionalJsId;
 use crate::layout::{LayoutController, LayoutShellIntent};
 use crate::menu_probe::MenuItemId;
 use crate::scratch::ScratchController;
@@ -228,18 +226,6 @@ impl ShortcutsController {
         section: String,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
         self.apply(Command::Settings { open, section }).await
-    }
-
-    pub async fn open_palette(
-        &self,
-        scope: &str,
-        restore: OptionalJsId<PaneId>,
-    ) -> Result<ShortcutsSnapshot, ShortcutError> {
-        self.apply(Command::OpenPalette {
-            scope: scope.to_owned(),
-            restore: restore.into_inner(),
-        })
-        .await
     }
 
     pub async fn close_palette(&self) -> Result<ShortcutsSnapshot, ShortcutError> {
@@ -485,7 +471,11 @@ mod tests {
         let workbench = WorkbenchManager::new(ShellStore::new());
         let layout = LayoutController::new(workbench.clone());
         controller
-            .open_palette("spaces", OptionalJsId::default())
+            .apply(Command::OpenPalette {
+                scope: "spaces".into(),
+                query: String::new(),
+                restore: None,
+            })
             .await
             .unwrap();
         let mut event: ShortcutKeyEvent = serde_json::from_value(serde_json::json!({

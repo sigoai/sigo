@@ -3,7 +3,7 @@
 # Desktop · Task list (DeskTaskList)
 
 - Source: [DeskTaskList.dc.html](../DeskTaskList.dc.html)
-- Source hash: `sha256:20bbbfd74c986c40`
+- Source hash: `sha256:4efd1a41a03382d7`
 - Page title: Desktop · Task list
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | all / mine / updates / updates-empty / empty / first-load / loading / loadError / update-required / update-downloading / update-ready / server-behind / offline / offline-pending / unavailable / noWorkspaces / guest / pending-number / undo-toast / members / switcher / switcherDeleted / row / filter-menu / status-filter / assignee-filter / filter-any / filter-closed / filter-empty / filter-sub-tasks / project-filter / project-group / label-group / nested / long-numbers / progress-tip / parent-deleted / scrolled-end / label-picker / assignee-picker / labels-more / label-not-added / labels-undo-refused / bulk / bulk-labels / bulk-assign / bulk-confirm / display / sub-tasks-display / list-drag / board / board-scrolled / display-board / swimlanes / label-board / label-board-drag / drag-manual / drag-sorted / drag-multi / drag-denied / keyboard-lift / keyboard-moved / move-menu / view / view-changed / view-menu / view-more / view-new / view-label-gone / view-gone | "all" |
+| `state` | enum | all / mine / updates / updates-empty / empty / first-load / loading / loadError / update-required / update-downloading / update-ready / server-behind / offline / offline-pending / unavailable / noWorkspaces / guest / pending-number / undo-toast / members / switcher / switcherDeleted / row / filter-menu / status-filter / assignee-filter / filter-any / filter-closed / filter-empty / filter-sub-tasks / project-filter / project-group / label-group / nested / long-numbers / progress-tip / parent-deleted / scrolled-end / label-picker / assignee-picker / labels-more / label-not-added / labels-undo-refused / bulk / bulk-labels / bulk-assign / bulk-confirm / display / sub-tasks-display / list-drag / board / board-scrolled / display-board / swimlanes / label-board / label-board-drag / drag-manual / drag-sorted / drag-multi / drag-denied / keyboard-lift / keyboard-moved / move-menu / view / view-changed / view-menu / view-more / view-new / view-label-gone / view-gone / find / find-results / find-descriptions / find-only-descriptions / find-number / find-elsewhere / find-none / find-board / find-board-results / find-board-descriptions / find-board-only-descriptions / find-board-number / find-board-elsewhere / find-board-none | "all" |
 | `width` | enum | wide / narrow / small | "wide" |
 
 Manifest records (`docs/design/manifest.json`):
@@ -95,6 +95,8 @@ Manifest records (`docs/design/manifest.json`):
 | state=update-required / server-behind, platform=web | web | implemented | 0 |
 | state=filter-sub-tasks, platform=desktop, width=wide / narrow | desktop | partial | 0 |
 | state=filter-sub-tasks, platform=web, width=wide / narrow | web | partial | 0 |
+| state=find / find-results / find-descriptions / find-only-descriptions / find-number / find-elsewhere / find-none / find-board / find-board-results / find-board-descriptions / find-board-only-descriptions / find-board-number / find-board-elsewhere / find-board-none, platform=desktop, width=wide / narrow / small | desktop | partial | 0 |
+| state=find / find-results / find-descriptions / find-only-descriptions / find-number / find-elsewhere / find-none / find-board / find-board-results / find-board-descriptions / find-board-only-descriptions / find-board-number / find-board-elsewhere / find-board-none, platform=web, width=wide / narrow / small | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/export/DeskTaskList/`, 2×, not committed):
 
@@ -480,6 +482,174 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 | platform=web, state=filter-sub-tasks, width=wide | light | `DeskTaskList/platform-web__state-filter-sub-tasks__width-wide.light.png` |
 | platform=web, state=filter-sub-tasks, width=narrow | dark | `DeskTaskList/platform-web__state-filter-sub-tasks__width-narrow.dark.png` |
 | platform=web, state=filter-sub-tasks, width=narrow | light | `DeskTaskList/platform-web__state-filter-sub-tasks__width-narrow.light.png` |
+| platform=desktop, state=find, width=wide | dark | `DeskTaskList/platform-desktop__state-find__width-wide.dark.png` |
+| platform=desktop, state=find, width=wide | light | `DeskTaskList/platform-desktop__state-find__width-wide.light.png` |
+| platform=desktop, state=find, width=narrow | dark | `DeskTaskList/platform-desktop__state-find__width-narrow.dark.png` |
+| platform=desktop, state=find, width=narrow | light | `DeskTaskList/platform-desktop__state-find__width-narrow.light.png` |
+| platform=desktop, state=find, width=small | dark | `DeskTaskList/platform-desktop__state-find__width-small.dark.png` |
+| platform=desktop, state=find, width=small | light | `DeskTaskList/platform-desktop__state-find__width-small.light.png` |
+| platform=desktop, state=find-results, width=wide | dark | `DeskTaskList/platform-desktop__state-find-results__width-wide.dark.png` |
+| platform=desktop, state=find-results, width=wide | light | `DeskTaskList/platform-desktop__state-find-results__width-wide.light.png` |
+| platform=desktop, state=find-results, width=narrow | dark | `DeskTaskList/platform-desktop__state-find-results__width-narrow.dark.png` |
+| platform=desktop, state=find-results, width=narrow | light | `DeskTaskList/platform-desktop__state-find-results__width-narrow.light.png` |
+| platform=desktop, state=find-results, width=small | dark | `DeskTaskList/platform-desktop__state-find-results__width-small.dark.png` |
+| platform=desktop, state=find-results, width=small | light | `DeskTaskList/platform-desktop__state-find-results__width-small.light.png` |
+| platform=desktop, state=find-descriptions, width=wide | dark | `DeskTaskList/platform-desktop__state-find-descriptions__width-wide.dark.png` |
+| platform=desktop, state=find-descriptions, width=wide | light | `DeskTaskList/platform-desktop__state-find-descriptions__width-wide.light.png` |
+| platform=desktop, state=find-descriptions, width=narrow | dark | `DeskTaskList/platform-desktop__state-find-descriptions__width-narrow.dark.png` |
+| platform=desktop, state=find-descriptions, width=narrow | light | `DeskTaskList/platform-desktop__state-find-descriptions__width-narrow.light.png` |
+| platform=desktop, state=find-descriptions, width=small | dark | `DeskTaskList/platform-desktop__state-find-descriptions__width-small.dark.png` |
+| platform=desktop, state=find-descriptions, width=small | light | `DeskTaskList/platform-desktop__state-find-descriptions__width-small.light.png` |
+| platform=desktop, state=find-only-descriptions, width=wide | dark | `DeskTaskList/platform-desktop__state-find-only-descriptions__width-wide.dark.png` |
+| platform=desktop, state=find-only-descriptions, width=wide | light | `DeskTaskList/platform-desktop__state-find-only-descriptions__width-wide.light.png` |
+| platform=desktop, state=find-only-descriptions, width=narrow | dark | `DeskTaskList/platform-desktop__state-find-only-descriptions__width-narrow.dark.png` |
+| platform=desktop, state=find-only-descriptions, width=narrow | light | `DeskTaskList/platform-desktop__state-find-only-descriptions__width-narrow.light.png` |
+| platform=desktop, state=find-only-descriptions, width=small | dark | `DeskTaskList/platform-desktop__state-find-only-descriptions__width-small.dark.png` |
+| platform=desktop, state=find-only-descriptions, width=small | light | `DeskTaskList/platform-desktop__state-find-only-descriptions__width-small.light.png` |
+| platform=desktop, state=find-number, width=wide | dark | `DeskTaskList/platform-desktop__state-find-number__width-wide.dark.png` |
+| platform=desktop, state=find-number, width=wide | light | `DeskTaskList/platform-desktop__state-find-number__width-wide.light.png` |
+| platform=desktop, state=find-number, width=narrow | dark | `DeskTaskList/platform-desktop__state-find-number__width-narrow.dark.png` |
+| platform=desktop, state=find-number, width=narrow | light | `DeskTaskList/platform-desktop__state-find-number__width-narrow.light.png` |
+| platform=desktop, state=find-number, width=small | dark | `DeskTaskList/platform-desktop__state-find-number__width-small.dark.png` |
+| platform=desktop, state=find-number, width=small | light | `DeskTaskList/platform-desktop__state-find-number__width-small.light.png` |
+| platform=desktop, state=find-elsewhere, width=wide | dark | `DeskTaskList/platform-desktop__state-find-elsewhere__width-wide.dark.png` |
+| platform=desktop, state=find-elsewhere, width=wide | light | `DeskTaskList/platform-desktop__state-find-elsewhere__width-wide.light.png` |
+| platform=desktop, state=find-elsewhere, width=narrow | dark | `DeskTaskList/platform-desktop__state-find-elsewhere__width-narrow.dark.png` |
+| platform=desktop, state=find-elsewhere, width=narrow | light | `DeskTaskList/platform-desktop__state-find-elsewhere__width-narrow.light.png` |
+| platform=desktop, state=find-elsewhere, width=small | dark | `DeskTaskList/platform-desktop__state-find-elsewhere__width-small.dark.png` |
+| platform=desktop, state=find-elsewhere, width=small | light | `DeskTaskList/platform-desktop__state-find-elsewhere__width-small.light.png` |
+| platform=desktop, state=find-none, width=wide | dark | `DeskTaskList/platform-desktop__state-find-none__width-wide.dark.png` |
+| platform=desktop, state=find-none, width=wide | light | `DeskTaskList/platform-desktop__state-find-none__width-wide.light.png` |
+| platform=desktop, state=find-none, width=narrow | dark | `DeskTaskList/platform-desktop__state-find-none__width-narrow.dark.png` |
+| platform=desktop, state=find-none, width=narrow | light | `DeskTaskList/platform-desktop__state-find-none__width-narrow.light.png` |
+| platform=desktop, state=find-none, width=small | dark | `DeskTaskList/platform-desktop__state-find-none__width-small.dark.png` |
+| platform=desktop, state=find-none, width=small | light | `DeskTaskList/platform-desktop__state-find-none__width-small.light.png` |
+| platform=desktop, state=find-board, width=wide | dark | `DeskTaskList/platform-desktop__state-find-board__width-wide.dark.png` |
+| platform=desktop, state=find-board, width=wide | light | `DeskTaskList/platform-desktop__state-find-board__width-wide.light.png` |
+| platform=desktop, state=find-board, width=narrow | dark | `DeskTaskList/platform-desktop__state-find-board__width-narrow.dark.png` |
+| platform=desktop, state=find-board, width=narrow | light | `DeskTaskList/platform-desktop__state-find-board__width-narrow.light.png` |
+| platform=desktop, state=find-board, width=small | dark | `DeskTaskList/platform-desktop__state-find-board__width-small.dark.png` |
+| platform=desktop, state=find-board, width=small | light | `DeskTaskList/platform-desktop__state-find-board__width-small.light.png` |
+| platform=desktop, state=find-board-results, width=wide | dark | `DeskTaskList/platform-desktop__state-find-board-results__width-wide.dark.png` |
+| platform=desktop, state=find-board-results, width=wide | light | `DeskTaskList/platform-desktop__state-find-board-results__width-wide.light.png` |
+| platform=desktop, state=find-board-results, width=narrow | dark | `DeskTaskList/platform-desktop__state-find-board-results__width-narrow.dark.png` |
+| platform=desktop, state=find-board-results, width=narrow | light | `DeskTaskList/platform-desktop__state-find-board-results__width-narrow.light.png` |
+| platform=desktop, state=find-board-results, width=small | dark | `DeskTaskList/platform-desktop__state-find-board-results__width-small.dark.png` |
+| platform=desktop, state=find-board-results, width=small | light | `DeskTaskList/platform-desktop__state-find-board-results__width-small.light.png` |
+| platform=desktop, state=find-board-descriptions, width=wide | dark | `DeskTaskList/platform-desktop__state-find-board-descriptions__width-wide.dark.png` |
+| platform=desktop, state=find-board-descriptions, width=wide | light | `DeskTaskList/platform-desktop__state-find-board-descriptions__width-wide.light.png` |
+| platform=desktop, state=find-board-descriptions, width=narrow | dark | `DeskTaskList/platform-desktop__state-find-board-descriptions__width-narrow.dark.png` |
+| platform=desktop, state=find-board-descriptions, width=narrow | light | `DeskTaskList/platform-desktop__state-find-board-descriptions__width-narrow.light.png` |
+| platform=desktop, state=find-board-descriptions, width=small | dark | `DeskTaskList/platform-desktop__state-find-board-descriptions__width-small.dark.png` |
+| platform=desktop, state=find-board-descriptions, width=small | light | `DeskTaskList/platform-desktop__state-find-board-descriptions__width-small.light.png` |
+| platform=desktop, state=find-board-only-descriptions, width=wide | dark | `DeskTaskList/platform-desktop__state-find-board-only-descriptions__width-wide.dark.png` |
+| platform=desktop, state=find-board-only-descriptions, width=wide | light | `DeskTaskList/platform-desktop__state-find-board-only-descriptions__width-wide.light.png` |
+| platform=desktop, state=find-board-only-descriptions, width=narrow | dark | `DeskTaskList/platform-desktop__state-find-board-only-descriptions__width-narrow.dark.png` |
+| platform=desktop, state=find-board-only-descriptions, width=narrow | light | `DeskTaskList/platform-desktop__state-find-board-only-descriptions__width-narrow.light.png` |
+| platform=desktop, state=find-board-only-descriptions, width=small | dark | `DeskTaskList/platform-desktop__state-find-board-only-descriptions__width-small.dark.png` |
+| platform=desktop, state=find-board-only-descriptions, width=small | light | `DeskTaskList/platform-desktop__state-find-board-only-descriptions__width-small.light.png` |
+| platform=desktop, state=find-board-number, width=wide | dark | `DeskTaskList/platform-desktop__state-find-board-number__width-wide.dark.png` |
+| platform=desktop, state=find-board-number, width=wide | light | `DeskTaskList/platform-desktop__state-find-board-number__width-wide.light.png` |
+| platform=desktop, state=find-board-number, width=narrow | dark | `DeskTaskList/platform-desktop__state-find-board-number__width-narrow.dark.png` |
+| platform=desktop, state=find-board-number, width=narrow | light | `DeskTaskList/platform-desktop__state-find-board-number__width-narrow.light.png` |
+| platform=desktop, state=find-board-number, width=small | dark | `DeskTaskList/platform-desktop__state-find-board-number__width-small.dark.png` |
+| platform=desktop, state=find-board-number, width=small | light | `DeskTaskList/platform-desktop__state-find-board-number__width-small.light.png` |
+| platform=desktop, state=find-board-elsewhere, width=wide | dark | `DeskTaskList/platform-desktop__state-find-board-elsewhere__width-wide.dark.png` |
+| platform=desktop, state=find-board-elsewhere, width=wide | light | `DeskTaskList/platform-desktop__state-find-board-elsewhere__width-wide.light.png` |
+| platform=desktop, state=find-board-elsewhere, width=narrow | dark | `DeskTaskList/platform-desktop__state-find-board-elsewhere__width-narrow.dark.png` |
+| platform=desktop, state=find-board-elsewhere, width=narrow | light | `DeskTaskList/platform-desktop__state-find-board-elsewhere__width-narrow.light.png` |
+| platform=desktop, state=find-board-elsewhere, width=small | dark | `DeskTaskList/platform-desktop__state-find-board-elsewhere__width-small.dark.png` |
+| platform=desktop, state=find-board-elsewhere, width=small | light | `DeskTaskList/platform-desktop__state-find-board-elsewhere__width-small.light.png` |
+| platform=desktop, state=find-board-none, width=wide | dark | `DeskTaskList/platform-desktop__state-find-board-none__width-wide.dark.png` |
+| platform=desktop, state=find-board-none, width=wide | light | `DeskTaskList/platform-desktop__state-find-board-none__width-wide.light.png` |
+| platform=desktop, state=find-board-none, width=narrow | dark | `DeskTaskList/platform-desktop__state-find-board-none__width-narrow.dark.png` |
+| platform=desktop, state=find-board-none, width=narrow | light | `DeskTaskList/platform-desktop__state-find-board-none__width-narrow.light.png` |
+| platform=desktop, state=find-board-none, width=small | dark | `DeskTaskList/platform-desktop__state-find-board-none__width-small.dark.png` |
+| platform=desktop, state=find-board-none, width=small | light | `DeskTaskList/platform-desktop__state-find-board-none__width-small.light.png` |
+| platform=web, state=find, width=wide | dark | `DeskTaskList/platform-web__state-find__width-wide.dark.png` |
+| platform=web, state=find, width=wide | light | `DeskTaskList/platform-web__state-find__width-wide.light.png` |
+| platform=web, state=find, width=narrow | dark | `DeskTaskList/platform-web__state-find__width-narrow.dark.png` |
+| platform=web, state=find, width=narrow | light | `DeskTaskList/platform-web__state-find__width-narrow.light.png` |
+| platform=web, state=find, width=small | dark | `DeskTaskList/platform-web__state-find__width-small.dark.png` |
+| platform=web, state=find, width=small | light | `DeskTaskList/platform-web__state-find__width-small.light.png` |
+| platform=web, state=find-results, width=wide | dark | `DeskTaskList/platform-web__state-find-results__width-wide.dark.png` |
+| platform=web, state=find-results, width=wide | light | `DeskTaskList/platform-web__state-find-results__width-wide.light.png` |
+| platform=web, state=find-results, width=narrow | dark | `DeskTaskList/platform-web__state-find-results__width-narrow.dark.png` |
+| platform=web, state=find-results, width=narrow | light | `DeskTaskList/platform-web__state-find-results__width-narrow.light.png` |
+| platform=web, state=find-results, width=small | dark | `DeskTaskList/platform-web__state-find-results__width-small.dark.png` |
+| platform=web, state=find-results, width=small | light | `DeskTaskList/platform-web__state-find-results__width-small.light.png` |
+| platform=web, state=find-descriptions, width=wide | dark | `DeskTaskList/platform-web__state-find-descriptions__width-wide.dark.png` |
+| platform=web, state=find-descriptions, width=wide | light | `DeskTaskList/platform-web__state-find-descriptions__width-wide.light.png` |
+| platform=web, state=find-descriptions, width=narrow | dark | `DeskTaskList/platform-web__state-find-descriptions__width-narrow.dark.png` |
+| platform=web, state=find-descriptions, width=narrow | light | `DeskTaskList/platform-web__state-find-descriptions__width-narrow.light.png` |
+| platform=web, state=find-descriptions, width=small | dark | `DeskTaskList/platform-web__state-find-descriptions__width-small.dark.png` |
+| platform=web, state=find-descriptions, width=small | light | `DeskTaskList/platform-web__state-find-descriptions__width-small.light.png` |
+| platform=web, state=find-only-descriptions, width=wide | dark | `DeskTaskList/platform-web__state-find-only-descriptions__width-wide.dark.png` |
+| platform=web, state=find-only-descriptions, width=wide | light | `DeskTaskList/platform-web__state-find-only-descriptions__width-wide.light.png` |
+| platform=web, state=find-only-descriptions, width=narrow | dark | `DeskTaskList/platform-web__state-find-only-descriptions__width-narrow.dark.png` |
+| platform=web, state=find-only-descriptions, width=narrow | light | `DeskTaskList/platform-web__state-find-only-descriptions__width-narrow.light.png` |
+| platform=web, state=find-only-descriptions, width=small | dark | `DeskTaskList/platform-web__state-find-only-descriptions__width-small.dark.png` |
+| platform=web, state=find-only-descriptions, width=small | light | `DeskTaskList/platform-web__state-find-only-descriptions__width-small.light.png` |
+| platform=web, state=find-number, width=wide | dark | `DeskTaskList/platform-web__state-find-number__width-wide.dark.png` |
+| platform=web, state=find-number, width=wide | light | `DeskTaskList/platform-web__state-find-number__width-wide.light.png` |
+| platform=web, state=find-number, width=narrow | dark | `DeskTaskList/platform-web__state-find-number__width-narrow.dark.png` |
+| platform=web, state=find-number, width=narrow | light | `DeskTaskList/platform-web__state-find-number__width-narrow.light.png` |
+| platform=web, state=find-number, width=small | dark | `DeskTaskList/platform-web__state-find-number__width-small.dark.png` |
+| platform=web, state=find-number, width=small | light | `DeskTaskList/platform-web__state-find-number__width-small.light.png` |
+| platform=web, state=find-elsewhere, width=wide | dark | `DeskTaskList/platform-web__state-find-elsewhere__width-wide.dark.png` |
+| platform=web, state=find-elsewhere, width=wide | light | `DeskTaskList/platform-web__state-find-elsewhere__width-wide.light.png` |
+| platform=web, state=find-elsewhere, width=narrow | dark | `DeskTaskList/platform-web__state-find-elsewhere__width-narrow.dark.png` |
+| platform=web, state=find-elsewhere, width=narrow | light | `DeskTaskList/platform-web__state-find-elsewhere__width-narrow.light.png` |
+| platform=web, state=find-elsewhere, width=small | dark | `DeskTaskList/platform-web__state-find-elsewhere__width-small.dark.png` |
+| platform=web, state=find-elsewhere, width=small | light | `DeskTaskList/platform-web__state-find-elsewhere__width-small.light.png` |
+| platform=web, state=find-none, width=wide | dark | `DeskTaskList/platform-web__state-find-none__width-wide.dark.png` |
+| platform=web, state=find-none, width=wide | light | `DeskTaskList/platform-web__state-find-none__width-wide.light.png` |
+| platform=web, state=find-none, width=narrow | dark | `DeskTaskList/platform-web__state-find-none__width-narrow.dark.png` |
+| platform=web, state=find-none, width=narrow | light | `DeskTaskList/platform-web__state-find-none__width-narrow.light.png` |
+| platform=web, state=find-none, width=small | dark | `DeskTaskList/platform-web__state-find-none__width-small.dark.png` |
+| platform=web, state=find-none, width=small | light | `DeskTaskList/platform-web__state-find-none__width-small.light.png` |
+| platform=web, state=find-board, width=wide | dark | `DeskTaskList/platform-web__state-find-board__width-wide.dark.png` |
+| platform=web, state=find-board, width=wide | light | `DeskTaskList/platform-web__state-find-board__width-wide.light.png` |
+| platform=web, state=find-board, width=narrow | dark | `DeskTaskList/platform-web__state-find-board__width-narrow.dark.png` |
+| platform=web, state=find-board, width=narrow | light | `DeskTaskList/platform-web__state-find-board__width-narrow.light.png` |
+| platform=web, state=find-board, width=small | dark | `DeskTaskList/platform-web__state-find-board__width-small.dark.png` |
+| platform=web, state=find-board, width=small | light | `DeskTaskList/platform-web__state-find-board__width-small.light.png` |
+| platform=web, state=find-board-results, width=wide | dark | `DeskTaskList/platform-web__state-find-board-results__width-wide.dark.png` |
+| platform=web, state=find-board-results, width=wide | light | `DeskTaskList/platform-web__state-find-board-results__width-wide.light.png` |
+| platform=web, state=find-board-results, width=narrow | dark | `DeskTaskList/platform-web__state-find-board-results__width-narrow.dark.png` |
+| platform=web, state=find-board-results, width=narrow | light | `DeskTaskList/platform-web__state-find-board-results__width-narrow.light.png` |
+| platform=web, state=find-board-results, width=small | dark | `DeskTaskList/platform-web__state-find-board-results__width-small.dark.png` |
+| platform=web, state=find-board-results, width=small | light | `DeskTaskList/platform-web__state-find-board-results__width-small.light.png` |
+| platform=web, state=find-board-descriptions, width=wide | dark | `DeskTaskList/platform-web__state-find-board-descriptions__width-wide.dark.png` |
+| platform=web, state=find-board-descriptions, width=wide | light | `DeskTaskList/platform-web__state-find-board-descriptions__width-wide.light.png` |
+| platform=web, state=find-board-descriptions, width=narrow | dark | `DeskTaskList/platform-web__state-find-board-descriptions__width-narrow.dark.png` |
+| platform=web, state=find-board-descriptions, width=narrow | light | `DeskTaskList/platform-web__state-find-board-descriptions__width-narrow.light.png` |
+| platform=web, state=find-board-descriptions, width=small | dark | `DeskTaskList/platform-web__state-find-board-descriptions__width-small.dark.png` |
+| platform=web, state=find-board-descriptions, width=small | light | `DeskTaskList/platform-web__state-find-board-descriptions__width-small.light.png` |
+| platform=web, state=find-board-only-descriptions, width=wide | dark | `DeskTaskList/platform-web__state-find-board-only-descriptions__width-wide.dark.png` |
+| platform=web, state=find-board-only-descriptions, width=wide | light | `DeskTaskList/platform-web__state-find-board-only-descriptions__width-wide.light.png` |
+| platform=web, state=find-board-only-descriptions, width=narrow | dark | `DeskTaskList/platform-web__state-find-board-only-descriptions__width-narrow.dark.png` |
+| platform=web, state=find-board-only-descriptions, width=narrow | light | `DeskTaskList/platform-web__state-find-board-only-descriptions__width-narrow.light.png` |
+| platform=web, state=find-board-only-descriptions, width=small | dark | `DeskTaskList/platform-web__state-find-board-only-descriptions__width-small.dark.png` |
+| platform=web, state=find-board-only-descriptions, width=small | light | `DeskTaskList/platform-web__state-find-board-only-descriptions__width-small.light.png` |
+| platform=web, state=find-board-number, width=wide | dark | `DeskTaskList/platform-web__state-find-board-number__width-wide.dark.png` |
+| platform=web, state=find-board-number, width=wide | light | `DeskTaskList/platform-web__state-find-board-number__width-wide.light.png` |
+| platform=web, state=find-board-number, width=narrow | dark | `DeskTaskList/platform-web__state-find-board-number__width-narrow.dark.png` |
+| platform=web, state=find-board-number, width=narrow | light | `DeskTaskList/platform-web__state-find-board-number__width-narrow.light.png` |
+| platform=web, state=find-board-number, width=small | dark | `DeskTaskList/platform-web__state-find-board-number__width-small.dark.png` |
+| platform=web, state=find-board-number, width=small | light | `DeskTaskList/platform-web__state-find-board-number__width-small.light.png` |
+| platform=web, state=find-board-elsewhere, width=wide | dark | `DeskTaskList/platform-web__state-find-board-elsewhere__width-wide.dark.png` |
+| platform=web, state=find-board-elsewhere, width=wide | light | `DeskTaskList/platform-web__state-find-board-elsewhere__width-wide.light.png` |
+| platform=web, state=find-board-elsewhere, width=narrow | dark | `DeskTaskList/platform-web__state-find-board-elsewhere__width-narrow.dark.png` |
+| platform=web, state=find-board-elsewhere, width=narrow | light | `DeskTaskList/platform-web__state-find-board-elsewhere__width-narrow.light.png` |
+| platform=web, state=find-board-elsewhere, width=small | dark | `DeskTaskList/platform-web__state-find-board-elsewhere__width-small.dark.png` |
+| platform=web, state=find-board-elsewhere, width=small | light | `DeskTaskList/platform-web__state-find-board-elsewhere__width-small.light.png` |
+| platform=web, state=find-board-none, width=wide | dark | `DeskTaskList/platform-web__state-find-board-none__width-wide.dark.png` |
+| platform=web, state=find-board-none, width=wide | light | `DeskTaskList/platform-web__state-find-board-none__width-wide.light.png` |
+| platform=web, state=find-board-none, width=narrow | dark | `DeskTaskList/platform-web__state-find-board-none__width-narrow.dark.png` |
+| platform=web, state=find-board-none, width=narrow | light | `DeskTaskList/platform-web__state-find-board-none__width-narrow.light.png` |
+| platform=web, state=find-board-none, width=small | dark | `DeskTaskList/platform-web__state-find-board-none__width-small.dark.png` |
+| platform=web, state=find-board-none, width=small | light | `DeskTaskList/platform-web__state-find-board-none__width-small.light.png` |
 
 ## Shared components
 
@@ -502,7 +672,7 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 
 ## Token
 
-`--elevation-`, `--elevation-composer-focus`, `--elevation-lift`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-scrollbar-hover`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--label-blue`, `--label-gray`, `--label-green`, `--label-orange`, `--label-red`, `--label-teal`, `--label-violet`, `--label-yellow`, `--line`, `--line-control`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-popover`
+`--elevation-`, `--elevation-composer-focus`, `--elevation-lift`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-primary-dim`, `--fill-regular`, `--fill-scrim`, `--fill-scrollbar-hover`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--label-blue`, `--label-gray`, `--label-green`, `--label-orange`, `--label-red`, `--label-teal`, `--label-violet`, `--label-yellow`, `--line`, `--line-control`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-popover`
 
 ## Structure
 
@@ -566,6 +736,15 @@ Only semantic elements, control flow (if / each) and component references are ke
             - button type=“button” “Cancel”
             - button type=“button” “Create View”
       - if `{{arranges}}`
+        - if `{{canFind}}`
+          - button aria-label=“Find in view” type=“button” title=“Find in view ⌘F”
+            - svg
+        - if `{{find}}`
+          - div role=“search”
+            - svg
+            - input aria-label=“Find in view” type=“search” placeholder=“Find in view”
+            - button aria-label=“Close Find in view” type=“button”
+              - svg
         - button aria-expanded=“{{filterMenuOpen}}” type=“button”
           - svg
           - “Filter”
@@ -577,7 +756,7 @@ Only semantic elements, control flow (if / each) and component references are ke
                 - “{{m.name}}”
                 - if `{{m.submenu}}`
                   - svg
-        - “{{openCount}}”
+        - span role=“status” aria-label=“{{countLabel}}” “{{openCount}}”
         - div role=“radiogroup” aria-label=“Layout”
           - each `{{layouts}}` as `v`
             - button role=“radio” aria-label=“{{v.name}}” aria-checked=“{{v.on}}” type=“button” title=“{{v.name}}”
@@ -614,6 +793,11 @@ Only semantic elements, control flow (if / each) and component references are ke
             - if `{{saveMenu}}`
               - button aria-label=“More ways to save” type=“button”
                 - svg
+    - if `{{findLine}}`
+      - div role=“status”
+        - if `{{findLine.none}}` “{{findLine.none}}”
+        - each `{{findLine.more}}` as `m`
+          - button type=“button” “{{m}}”
   - if `{{isList}}`
     - section aria-label=“Tasks”
       - if `{{onlyFinished}}`
@@ -636,7 +820,7 @@ Only semantic elements, control flow (if / each) and component references are ke
             - each `{{g.rows}}` as `r`
               - li
                 - if `{{r.gap}}`
-                - a aria-label=“{{r.aria}}”
+                - a aria-label=“{{r.aria}}” aria-current=“{{r.current}}”
                 - if `{{r.toggle}}`
                   - button aria-label=“Sub-tasks of {{r.title}}” aria-expanded=“{{r.expanded}}” type=“button”
                     - svg
@@ -647,7 +831,11 @@ Only semantic elements, control flow (if / each) and component references are ke
                 - if `{{r.task}}`
                   - span role=“img” aria-label=“{{r.p.label}}” title=“{{r.p.label}}”
                     - svg
-                  - span aria-label=“{{r.keyLabel}}” “{{r.key}}”
+                  - span aria-label=“{{r.keyLabel}}”
+                    - each `{{r.keyMarks}}` as `h`
+                      - “{{h.pre}}”
+                      - mark “{{h.hit}}”
+                    - “{{r.shownKey}}”
                 - if `{{r.icon}}`
                   - svg
                 - if `{{r.status}}`
@@ -655,8 +843,16 @@ Only semantic elements, control flow (if / each) and component references are ke
                 - if `{{r.parentTitle}}`
                   - “{{r.parentTitle}}”
                   - “›”
+                - each `{{r.titleMarks}}` as `h`
+                  - “{{h.pre}}”
+                  - mark “{{h.hit}}”
                 - “{{r.title}}”
                 - if `{{r.news}}` “{{r.news}}”
+                - if `{{r.about}}`
+                  - each `{{r.about.marks}}` as `h`
+                    - “{{h.pre}}”
+                    - mark “{{h.hit}}”
+                  - “{{r.about.tail}}”
                 - if `{{r.idle}}`
                   - if `{{r.work}}`
                     - component **MarkIcon**
@@ -673,7 +869,11 @@ Only semantic elements, control flow (if / each) and component references are ke
                           - svg
                           - “{{q.name}}”
                           - “{{q.count}}”
-                  - each `{{r.labels}}` as `l` “{{l.name}}”
+                  - each `{{r.labels}}` as `l`
+                    - each `{{l.marks}}` as `h`
+                      - “{{h.pre}}”
+                      - mark “{{h.hit}}”
+                    - “{{l.text}}”
                   - if `{{r.more}}`
                     - button aria-label=“{{r.moreLabel}}” type=“button” “{{r.more}}”
                     - if `{{r.moreOpen}}`
@@ -740,11 +940,14 @@ Only semantic elements, control flow (if / each) and component references are ke
                 - li
                   - if `{{r.gap}}`
                   - if `{{r.key}}`
-                    - a aria-label=“{{r.aria}}”
+                    - a aria-label=“{{r.aria}}” aria-current=“{{r.current}}”
                     - if `{{r.ranked}}`
                       - span role=“img” aria-label=“{{r.p.label}}” title=“{{r.p.label}}”
                         - svg
-                    - “{{r.key}}”
+                    - each `{{r.keyMarks}}` as `h`
+                      - “{{h.pre}}”
+                      - mark “{{h.hit}}”
+                    - “{{r.shownKey}}”
                     - if `{{r.parentTitle}}`
                       - svg
                       - “{{r.parentTitle}}”
@@ -755,9 +958,21 @@ Only semantic elements, control flow (if / each) and component references are ke
                     - if `{{r.live}}`
                       - if `{{r.asks}}`
                         - span role=“img” aria-label=“Needs you” title=“Needs you”
+                    - each `{{r.titleMarks}}` as `h`
+                      - “{{h.pre}}”
+                      - mark “{{h.hit}}”
                     - “{{r.title}}”
+                    - if `{{r.about}}`
+                      - each `{{r.about.marks}}` as `h`
+                        - “{{h.pre}}”
+                        - mark “{{h.hit}}”
+                      - “{{r.about.tail}}”
                     - if `{{r.hasFacts}}`
-                      - each `{{r.labels}}` as `l` “{{l.name}}”
+                      - each `{{r.labels}}` as `l`
+                        - each `{{l.marks}}` as `h`
+                          - “{{h.pre}}”
+                          - mark “{{h.hit}}”
+                        - “{{l.text}}”
                       - if `{{r.more}}`
                         - button aria-label=“{{r.moreLabel}}” type=“button” “{{r.more}}”
                         - if `{{r.moreOpen}}`
@@ -804,7 +1019,7 @@ Only semantic elements, control flow (if / each) and component references are ke
       - if `{{closedColumns}}`
         - div role=“group” aria-label=“Finished”
           - each `{{closedColumns}}` as `z`
-            - button aria-label=“{{z.name}}, {{z.count}} Tasks, show column” aria-expanded=“false” type=“button”
+            - button aria-label=“{{z.name}}, {{z.count}} Tasks{{z.found}}, show column” aria-expanded=“false” type=“button”
               - svg
               - “{{z.name}}”
               - “{{z.count}}”
@@ -893,6 +1108,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Who sees it”
 - “Cancel”
 - “Create View”
+- “Find in view”
+- “Find in view ⌘F”
+- “Close Find in view”
 - “Filter”
 - “Layout”
 - “Display”
@@ -915,7 +1133,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “{{r.stack}} Tasks”
 - “Move to”
 - “Finished”
-- “{{z.name}}, {{z.count}} Tasks, show column”
+- “{{z.name}}, {{z.count}} Tasks{{z.found}}, show column”
 - “Selected Tasks”
 - “8 selected”
 - “Clear selection”
@@ -951,6 +1169,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Restart”
 - “Your server is being updated”
 - “This version of Sigo is newer than your server. Payments opens by itself once the server is updated.”
+- “provider secret”
 - “M”
 - “0Z”
 - “M8 8L8”
@@ -1049,6 +1268,14 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Keep both renderers behind a switch”
 - “Refund fails when two cards paid”
 - “Any started”
+- “Each provider signs its events with a key of its own.”
+- “… no payout has used it since March.”
+- “… as soon as a payout fails at the bank, and again an hour later.”
+- “… the second refund is taken from the next payout.”
+- “No Tasks match “”
+- “more in descriptions”
+- “more in All tasks”
+- “Search all Workspaces”
 - “M2.5 4.5h11v7h-11zM2.5 7h11”
 - “M9 1.75L4 9h4l-1 5.25L12 7H8z”
 - “M3 4h10M3 8h10M3 12h10”
@@ -1166,6 +1393,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “List”
 - “Kanban”
 - “M3 2.750h2v10.500H3zM7 2.750h2v7H7zM11 2.750h2v9h-2z”
+- “Tasks”
 - “No open Task has Triage. These are finished.”
 - “Show”
 - “Assign…”

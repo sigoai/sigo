@@ -2,7 +2,9 @@ import {
   desktopPageZoomAction,
   explicitlyPassesShortcut,
   isAppleKeyboard,
+  isOutsideTerminals,
   isPaletteEntry,
+  worksInTextFields,
   isTerminalEditShortcut,
   isTerminalViewShortcut,
   matchEffectiveShortcut,
@@ -123,7 +125,8 @@ export function matchWebAction(
     (id) =>
       viewportOnly
         ? isTerminalViewportCommand(id) && shortcutAvailableNow(id)
-        : isTerminalEditShortcut(id) || (runsOn(surface, id) && shortcutAvailableNow(id)),
+        : isTerminalEditShortcut(id) ||
+          (!isOutsideTerminals(id) && runsOn(surface, id) && shortcutAvailableNow(id)),
   );
 }
 
@@ -148,7 +151,7 @@ export function matchWebWorkbenchAction(
     if (surface === "modal") return isPaletteEntry(id) && Boolean(element?.closest(PALETTE));
     if (editor) {
       if (surface !== "workbench") return false;
-      return isPaletteEntry(id) || (Boolean(composer) && isTabOrPaneCommand(id));
+      return worksInTextFields(id) || (Boolean(composer) && isTabOrPaneCommand(id));
     }
     if (surface === "scratch" && (id === "toggle-pane-zoom" || id === "open-scratch-as-pane"))
       return true;

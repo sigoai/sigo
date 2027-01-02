@@ -279,7 +279,17 @@ async fn task_list(
                         .map(|p| p.as_str().to_owned())
                         .unwrap_or_default(),
                     assignee: filters.assignee.clone().unwrap_or_default(),
-                    search: filters.search.clone().unwrap_or_default(),
+                    search: filters
+                        .search
+                        .as_ref()
+                        .map(|search| search.text.clone())
+                        .unwrap_or_default(),
+                    descriptions: Some(
+                        filters
+                            .search
+                            .as_ref()
+                            .is_some_and(|search| search.descriptions),
+                    ),
                     parent_task_id: filters
                         .parent
                         .as_ref()
@@ -324,6 +334,7 @@ async fn task_list(
             .collect::<Result<_, _>>()
             .map_err(|err| invalid_replica_id(&err))?,
         relations,
+        description_count: resp.description_count,
         cache: resp.cache.map(cache_from_proto),
     }))
 }

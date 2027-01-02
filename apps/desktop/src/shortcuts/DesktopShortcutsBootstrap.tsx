@@ -48,6 +48,7 @@ import {
   toRegisteredBindingVm,
 } from "./nsh-keymap.ts";
 import { rightPanelInFront } from "./right-panel.ts";
+import { taskListInFront } from "./task-list-in-front.ts";
 
 export interface DesktopShortcutsBootstrapProps {
   readonly shortcuts: Accessor<ShortcutsSnapshot>;
@@ -111,13 +112,13 @@ function runWorkbenchCommand(
   const focusedPaneId = layoutSnap?.focusedPaneId ?? "";
   switch (action) {
     case "command-palette":
-      void SigoShortcuts.openPalette("", focusedPaneId);
+      void SigoShortcuts.openPalette("", focusedPaneId, "");
       return;
     case "search-commands":
-      void SigoShortcuts.openPalette("commands", focusedPaneId);
+      void SigoShortcuts.openPalette("commands", focusedPaneId, "");
       return;
     case "search-spaces":
-      void SigoShortcuts.openPalette("spaces", focusedPaneId);
+      void SigoShortcuts.openPalette("spaces", focusedPaneId, "");
       return;
     case "keyboard-settings":
       openSettings("keyboard");
@@ -223,6 +224,11 @@ function runWorkbenchCommand(
       dispatchToPane(layoutSnap?.peek.open ? layoutSnap.peek.paneId : focusedPaneId, {
         type: "setPaneSearchOpen",
         open: true,
+      });
+      return;
+    case "find-in-view":
+      void SigoWebSurface.findInView().catch(() => {
+        // The page can close between the press and the message.
       });
       return;
     case "redraw-terminal":
@@ -356,7 +362,11 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
               zoomPage(zoom);
               return;
             }
-            runDesktopCommand(spec.action, props.layout?.(), props.scratch?.());
+            const pageInFront = props.webSurface?.().presentation.kind === "page";
+            const action = (pageInFront && spec.pageAction) || spec.action;
+            // A page without a Task list does not search the terminal that it covers.
+            if (spec.pageAction === action && !taskListInFront(props.webSurface?.())) return;
+            runDesktopCommand(action, props.layout?.(), props.scratch?.());
           },
           { when: spec.when, repeat: spec.repeat, overFocused: spec.when === "always" },
         );
@@ -386,6 +396,7 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
       layout: layoutSnap,
       scratchFocused: Boolean(scratchSnap?.open && scratchOwnsFocus(scratchSnap.focusTarget)),
       explainerReady: readyExplainerOn(layoutSnap?.focusedPaneId ?? "") !== undefined,
+      taskListInFront: taskListInFront(props.webSurface?.()),
       ...(scratchSnap ? { scratch: scratchMenuStateFromSnapshot(scratchSnap) } : {}),
     });
     return reuse(previous, next);

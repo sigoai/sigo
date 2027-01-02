@@ -1,9 +1,10 @@
 //! WebKit transport is native. Routing and generation checks belong to the Web surface.
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64_STD};
 use sigo_account_client::{
-    BridgeIncoming, BridgeOutgoing, BridgePaletteSearchResultItem, BridgePreferences,
-    decode_bridge_incoming, encode_bridge_outgoing,
+    BridgeIncoming, BridgeOutgoing, BridgePreferences, decode_bridge_incoming,
+    encode_bridge_outgoing,
 };
+use sigo_types::palette::PaletteWebResultItem;
 use sigo_types::{
     BoxFuture,
     id::{AttemptId, BotId, CoreId, EnvironmentId, TerminalId},
@@ -52,10 +53,11 @@ pub trait BridgePort: Send + Sync {
     fn shortcuts(&self) -> BridgeOutgoing;
     fn sync_visibility(&self);
     fn explainer_summary(&self, available: bool, count: u32, unread: bool);
+    fn search_everywhere(&self, query: String);
     fn waiting_mentions(&self, waiting: bool);
     fn unsynced_changes(&self, changes: u32, sync_stopped: bool) -> BoxFuture<'_, ()>;
     fn request_update(&self) -> BoxFuture<'_, ()>;
-    fn palette_results(&self, items: Vec<BridgePaletteSearchResultItem>);
+    fn palette_results(&self, query: String, items: Vec<PaletteWebResultItem>);
     fn deliver(&self, frame: String);
 }
 
@@ -138,6 +140,10 @@ impl BridgeRouter {
                     self.surface
                         .post_from(generation, Command::RightPanel { tab_id, panel });
                 }
+            }
+            BridgeIncoming::ReportFindInView { available } => {
+                self.surface
+                    .post_from(generation, Command::FindInViewAvailable(available));
             }
             frame => {
                 return Ok(Some(Incoming {
@@ -311,6 +317,7 @@ impl BridgeRouter {
                 has_unread,
                 ..
             } => port.explainer_summary(available, count, has_unread),
+            BridgeIncoming::SearchEverywhere { query } => port.search_everywhere(query),
             BridgeIncoming::ReportWaitingMentions { waiting } => port.waiting_mentions(waiting),
             BridgeIncoming::ReportUnsyncedChanges {
                 changes,
@@ -321,7 +328,9 @@ impl BridgeRouter {
                     .post_from(generation, Command::KeptMessages(count));
             }
             BridgeIncoming::RequestDesktopUpdate => port.request_update().await,
-            BridgeIncoming::PaletteSearchResponse { items, .. } => port.palette_results(items),
+            BridgeIncoming::PaletteSearchResponse { query, items, .. } => {
+                port.palette_results(query, items);
+            }
             BridgeIncoming::Empty { request_id } => {
                 let reply = BASE64_STD.encode(encode_bridge_outgoing(&BridgeOutgoing::Error {
                     request_id,
@@ -335,6 +344,7 @@ impl BridgeRouter {
             BridgeIncoming::CarrierStreamFrame { .. }
             | BridgeIncoming::CarrierCloseStream { .. }
             | BridgeIncoming::CarrierResetStream { .. }
+            | BridgeIncoming::ReportFindInView { .. }
             | BridgeIncoming::ReportRightPanel { .. } => {}
         }
         Ok(None)

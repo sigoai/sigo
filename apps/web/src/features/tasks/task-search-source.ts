@@ -44,6 +44,8 @@ export interface TaskSearchSourceInput {
 
 export interface TaskSearchSource {
   readonly items: readonly PaletteItem[];
+  /** Whether the Service has answered the current query. Until then there are no items. */
+  readonly answered: boolean;
   /** Workspaces the current response vouches for; used to authorize its items while the Workspace list is uncached. */
   readonly workspaceIds: readonly string[];
   /** Route key (identifier) of a Task in the current response. */
@@ -118,12 +120,16 @@ export function useTaskSearchSource(input: TaskSearchSourceInput): TaskSearchSou
     refetchOnReconnect: false,
   });
   // The answer counts only for the query on screen now; while a newer query settles, it is ignored.
-  const hits = enabled && settled === normalized ? (search.data?.hits ?? []) : [];
-  if (hits.length === 0) return { items: NO_ITEMS, workspaceIds: [], routeKey: () => undefined };
+  const answer = enabled && settled === normalized ? search.data : undefined;
+  const answered = answer !== undefined;
+  const hits = answer?.hits ?? [];
+  if (hits.length === 0)
+    return { items: NO_ITEMS, answered, workspaceIds: [], routeKey: () => undefined };
   const names = new Map(workspaces?.map(({ id, name }) => [id, name]));
   const identifiers = new Map(hits.map(({ taskId, identifier }) => [taskId, identifier]));
   return {
     items: taskSearchPaletteItems(hits, (workspaceId) => names.get(workspaceId)),
+    answered,
     workspaceIds: [...new Set(hits.map(({ workspaceId }) => workspaceId))],
     routeKey: (taskId) => identifiers.get(taskId),
   };

@@ -30,6 +30,7 @@ function initialWebSurface(): WebSurfaceSnapshot {
       },
     ],
     rightPanel: { kind: "none" },
+    findInView: false,
     peekTabId: "",
     peekRoute: "",
     peekTitle: "",

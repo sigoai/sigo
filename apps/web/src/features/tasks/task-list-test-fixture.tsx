@@ -37,9 +37,11 @@ import {
   type WorkspaceSyncSession,
 } from "@sigo/workspaces/headless";
 import { render } from "@testing-library/react";
+import type { ComponentProps } from "react";
 import { vi } from "vitest";
 
 import type { DesktopHost } from "../desktop-host/desktop-host.ts";
+import { TabInFrontContext } from "../desktop-host/page-on-screen.ts";
 import { DesktopHostContext } from "../desktop-host/use-desktop-host.ts";
 import { TASK_COMMENT_TEXT_MUTATIONS } from "./refused-task-comments.ts";
 import { TaskListView } from "./task-list-view.tsx";
@@ -375,47 +377,43 @@ export async function createSeededSession(options: {
   };
 }
 
-export function renderList(options: {
+export function renderList({
+  session,
+  fixedProjectId,
+  role = "owner",
+  onOpenTask = vi.fn(),
+  desktopHost,
+  inFront = true,
+  ...provider
+}: {
   readonly session: WorkspaceSyncSession;
   readonly fixedProjectId?: string;
   readonly role?: WorkspaceRole;
   readonly onOpenTask?: (task: TaskRow) => void;
-  readonly initialFirstLoad?: boolean;
-  readonly initialProgress?: { loaded: number; total: number } | null;
-  readonly initialOffline?: boolean;
-  readonly initialPendingCount?: number;
   /** Desktop around the page; a browser without it. */
   readonly desktopHost?: DesktopHost;
-}) {
-  const workspace: Workspace = {
-    ...WORKSPACE,
-    role: options.role ?? "owner",
-    canInvite: (options.role ?? "owner") !== "guest",
-  };
+  /** Whether its Desktop tab is in front. */
+  readonly inFront?: boolean;
+} & Pick<
+  ComponentProps<typeof WorkspaceTasksSyncProvider>,
+  "initialFirstLoad" | "initialProgress" | "initialOffline" | "initialPendingCount" | "viewLink"
+>) {
+  const workspace: Workspace = { ...WORKSPACE, role, canInvite: role !== "guest" };
   return render(
-    <DesktopHostContext value={options.desktopHost}>
-      <WorkspaceTasksSyncProvider
-        workspace={workspace}
-        members={MEMBERS}
-        currentAccountId="acc-zio"
-        sessionOverride={options.session}
-        {...(options.initialFirstLoad !== undefined && {
-          initialFirstLoad: options.initialFirstLoad,
-        })}
-        {...(options.initialProgress !== undefined && { initialProgress: options.initialProgress })}
-        {...(options.initialOffline !== undefined && { initialOffline: options.initialOffline })}
-        {...(options.initialPendingCount !== undefined && {
-          initialPendingCount: options.initialPendingCount,
-        })}
-      >
-        <WorkspaceOfflineStatus />
-        <WorkspaceNewTaskButton />
-        <TaskListView
-          onOpenTask={options.onOpenTask ?? vi.fn()}
-          now={NOW}
-          fixedProjectId={options.fixedProjectId}
-        />
-      </WorkspaceTasksSyncProvider>
+    <DesktopHostContext value={desktopHost}>
+      <TabInFrontContext value={inFront}>
+        <WorkspaceTasksSyncProvider
+          workspace={workspace}
+          members={MEMBERS}
+          currentAccountId="acc-zio"
+          sessionOverride={session}
+          {...provider}
+        >
+          <WorkspaceOfflineStatus />
+          <WorkspaceNewTaskButton />
+          <TaskListView onOpenTask={onOpenTask} now={NOW} fixedProjectId={fixedProjectId} />
+        </WorkspaceTasksSyncProvider>
+      </TabInFrontContext>
     </DesktopHostContext>,
   );
 }

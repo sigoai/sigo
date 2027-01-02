@@ -1,12 +1,16 @@
 import type { PaletteItem } from "@sigo/commands";
 
 import type { TaskRow } from "./contract.ts";
+import type { TaskLabelRow } from "./contract/task-labels.ts";
 import type { TaskViewRow } from "./contract/task-views.ts";
+import type { TaskLabelIndex } from "./domain/task-label-filter.ts";
+import { resolveTaskLabels } from "./domain/task-labels.ts";
 import { BUILT_IN_TASK_VIEWS } from "./domain/task-view.ts";
 import type { TaskSearchHit } from "./task-search.ts";
 
-// Task Palette items (ADR-0065): pure projection of a Workspace's local Task replica. Tasks match by identifier and
-// title only, the same fields as remote Task search, so a word that appears only in a description never matches.
+// Task Palette items (ADR-0065): pure projection of a Workspace's local Task replica. Tasks match by the words of
+// their identifier, title and labels, like remote Task search (Design Decision 0281), so a word that appears only
+// in a description never matches.
 
 /** Primary Command of a Task Palette item: open the Task detail. */
 export const OPEN_TASK_COMMAND = "open-task";
@@ -20,6 +24,7 @@ export interface TaskPaletteSnapshot {
   readonly tasks: readonly TaskRow[];
   /** Display name of a Task's status, such as `In progress`. */
   readonly statusName: (statusId: string) => string | undefined;
+  readonly labels: TaskLabelIndex<TaskLabelRow>;
 }
 
 /** Text a Task row shows and matches on: the identifier, then the title (`SIGO-723 Project lifecycle`). */
@@ -29,7 +34,7 @@ export function taskPaletteTitle(identifier: string | null, title: string): stri
 
 /** One item per live Task; the title leads with the identifier (`SIGO-723 Project lifecycle`). */
 export function taskPaletteItems(snapshot: TaskPaletteSnapshot): PaletteItem[] {
-  const { workspaceId, workspaceName, statusName } = snapshot;
+  const { workspaceId, workspaceName, statusName, labels } = snapshot;
   const liveTasks = snapshot.tasks.filter((task) => task.deletedAt === null);
   const byId = new Map(liveTasks.map((task) => [task.id, task]));
   const items: PaletteItem[] = [];
@@ -45,6 +50,7 @@ export function taskPaletteItems(snapshot: TaskPaletteSnapshot): PaletteItem[] {
         accessories: { parent: { title: parent.title, identifier: parent.identifier } },
       }),
       searchTerms: [],
+      wordMatch: { labels: resolveTaskLabels(task.labelIds ?? [], labels) },
       primaryCommand: OPEN_TASK_COMMAND,
       enterable: false,
     });
@@ -88,6 +94,7 @@ export function taskSearchPaletteItems(
       ...(subtitle && { subtitle }),
       ...(hit.parent && { accessories: { parent: hit.parent } }),
       searchTerms: [],
+      wordMatch: { labels: hit.labels ?? [] },
       primaryCommand: OPEN_TASK_COMMAND,
       enterable: false,
     } satisfies PaletteItem;

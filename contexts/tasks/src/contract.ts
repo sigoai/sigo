@@ -136,16 +136,25 @@ export {
 
 export {
   queryTasks,
-  selectTaskRows,
   type QueryTasksOptions,
   type QueryTasksResult,
   type TaskCategoryGroup,
   type TaskStatusGroup,
-  type TaskCommandFilters,
   type TaskDueDateFilter,
   type TaskListFilters,
+  type TaskSearch,
 } from "./domain/query.ts";
-export type { TaskSearchMatch } from "./domain/task-search.ts";
+export {
+  matchTask,
+  parseTaskQuery,
+  findTaskByNumber,
+  prepareTaskSearch,
+  type MatchableTask,
+  type MatchableTaskLabel,
+  type TaskMatch,
+  type TaskQuery,
+} from "./domain/task-match.ts";
+export type { TextRange } from "@sigo/commands";
 export { taskStatusFilterFrom, taskStatusFilterIds } from "./domain/task-status-filter.ts";
 export { compareTasksByOrdering, type TaskOrdering } from "./domain/task-ordering.ts";
 

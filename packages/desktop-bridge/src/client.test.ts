@@ -459,6 +459,14 @@ describe("createDesktopBridgeClient", () => {
     deliver({ requestId: "", payload: { case: "toggleRightPanel", value: { tabId: "tab-1" } } });
     expect(toggled).toEqual(["tab-1"]);
 
+    const found = vi.fn();
+    const stopFinding = client.onFindInView(found);
+    const find = { requestId: "", payload: { case: "findInView", value: {} } } as const;
+    deliver(find);
+    stopFinding();
+    deliver(find);
+    expect(found).toHaveBeenCalledTimes(1);
+
     const answers: string[] = [];
     const stop = client.onConnectorSignInReturned((answer) => answers.push(answer));
     const returned = {
@@ -507,6 +515,7 @@ describe("createDesktopBridgeClient", () => {
             route: "/payments/tasks/PAY-9",
             workspaceId: "ws-1",
             workspaceName: "Payments",
+            labels: [{ name: "Auth", color: "label-blue" }],
           },
         ],
       });
@@ -528,6 +537,8 @@ describe("createDesktopBridgeClient", () => {
     });
 
     expect(searchRequests).toEqual([{ requestId: "ps-42", query: "auth", limit: 10 }]);
+    client.searchEverywhere("payout");
+    client.reportFindInView(true);
     expect(sent.map((m) => m.payload.case)).toEqual([
       "reportExplainerSummary",
       "reportExplainerSummary",
@@ -536,7 +547,11 @@ describe("createDesktopBridgeClient", () => {
       "reportKeptMessages",
       "requestDesktopUpdate",
       "paletteSearchResponse",
+      "searchEverywhere",
+      "reportFindInView",
     ]);
+    expect(sent[8]?.payload).toMatchObject({ value: { available: true } });
+    expect(sent[7]?.payload).toMatchObject({ value: { query: "payout" } });
     expect(sent[0]?.payload).toMatchObject({
       case: "reportExplainerSummary",
       value: { available: true, count: 3, hasUnread: true },
@@ -557,7 +572,11 @@ describe("createDesktopBridgeClient", () => {
           query: "auth",
           items: [
             expect.objectContaining({ id: "exp-1", route: "/explainers/exp-1" }),
-            expect.objectContaining({ id: "task-9", workspaceId: "ws-1" }),
+            expect.objectContaining({
+              id: "task-9",
+              workspaceId: "ws-1",
+              labels: [expect.objectContaining({ name: "Auth", color: "label-blue" })],
+            }),
           ],
         },
       },

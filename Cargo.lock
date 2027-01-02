@@ -4484,6 +4484,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+ "unicode-normalization",
  "url",
  "uuid",
 ]
@@ -4621,6 +4622,7 @@ dependencies = [
  "serde_path_to_error",
  "sigo-types",
  "thiserror",
+ "unicode-normalization",
  "url",
  "zeroize",
 ]
@@ -4729,6 +4731,7 @@ version = "0.1.0"
 dependencies = [
  "futures-util",
  "proptest",
+ "prost",
  "rusqlite",
  "serde",
  "serde_json",

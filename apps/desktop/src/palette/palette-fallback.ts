@@ -9,19 +9,20 @@ import type {
   PaletteQueryResultVm,
   PaletteResultGroupVm,
   PaletteResultRowVm,
-  PaletteTextSpanVm,
+  PaletteTextVm,
 } from "./palette-types.ts";
 
-function splitSpan(text: string, query: string): PaletteTextSpanVm {
+function markQuery(text: string, query: string): PaletteTextVm {
   const needle = query.trim();
-  if (!needle) return { pre: text, hit: "", post: "" };
+  const whole = [{ text, hit: false }];
+  if (!needle) return whole;
   const idx = text.toLowerCase().indexOf(needle.toLowerCase());
-  if (idx === -1) return { pre: text, hit: "", post: "" };
-  return {
-    pre: text.slice(0, idx),
-    hit: text.slice(idx, idx + needle.length),
-    post: text.slice(idx + needle.length),
-  };
+  if (idx === -1) return whole;
+  return [
+    { text: text.slice(0, idx), hit: false },
+    { text: text.slice(idx, idx + needle.length), hit: true },
+    { text: text.slice(idx + needle.length), hit: false },
+  ];
 }
 
 /**
@@ -50,8 +51,9 @@ export function buildFallbackPaletteProjection(params: {
       itemKind: "space",
       kindLabel: "Space",
       lead: { kind: "space", value: "", tone: 0 },
-      title: splitSpan(space.displayName, params.query),
+      title: markQuery(space.displayName, params.query),
       fullTitle: space.displayName,
+      labels: [],
       metaMatch: null,
       meta: [space.computerName, space.machineName, space.branch || space.folder]
         .filter(Boolean)
@@ -81,8 +83,9 @@ export function buildFallbackPaletteProjection(params: {
       itemKind: cmd.kind,
       kindLabel: cmd.kind === "settings-page" ? "Settings" : "Command",
       lead: { kind: "icon", value: cmd.kind === "settings-page" ? "settings" : "command", tone: 0 },
-      title: splitSpan(cmd.title, params.query),
+      title: markQuery(cmd.title, params.query),
       fullTitle: cmd.title,
+      labels: [],
       metaMatch: null,
       meta: cmd.unavailableReason ?? "",
       openCountLabel: null,

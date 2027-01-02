@@ -95,4 +95,20 @@ describe("rankItems performance", () => {
       expect(elapsed).toBeLessThan(BUDGET_MS);
     },
   );
+
+  // The Tasks of a Workspace match by words, and most of them carry a label.
+  const taskItems = items.map((item, index) =>
+    Object.assign({}, item, {
+      wordMatch: { labels: index % 4 === 0 ? [] : [{ name: CJK_WORDS[index % 5] ?? "" }] },
+    }),
+  );
+  it.each(["s", "web sigo", "部署", "修复 web", "zzzz"])(
+    `finds ${ITEM_COUNT} items by words for %j within ${BUDGET_MS}ms`,
+    (query) => {
+      const elapsed = fastestMs(() => {
+        rankItems(taskItems, { query, scope: "root", now: NOW, isOwnerAuthorized, memory });
+      });
+      expect(elapsed).toBeLessThan(BUDGET_MS);
+    },
+  );
 });

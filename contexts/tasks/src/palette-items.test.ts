@@ -1,7 +1,7 @@
 import { authorizeOwners, rankPaletteItems } from "@sigo/commands";
 import { describe, expect, it } from "vitest";
 
-import type { TaskRow } from "./contract.ts";
+import { buildTaskLabelIndex, type TaskLabelRow, type TaskRow } from "./contract.ts";
 import { taskPaletteItems, taskSearchPaletteItems } from "./palette-items.ts";
 
 function task(id: string, identifier: string, title: string, description = ""): TaskRow {
@@ -28,12 +28,32 @@ function task(id: string, identifier: string, title: string, description = ""): 
   };
 }
 
+function label(id: string, name: string, mergedIntoId: string | null = null): TaskLabelRow {
+  return {
+    id,
+    name,
+    nameKey: name.toLowerCase(),
+    description: null,
+    color: "label-blue",
+    groupId: null,
+    mergedIntoId,
+    archivedAt: null,
+    deletedAt: null,
+    createdBy: "acc-1",
+    updatedBy: "acc-1",
+    createdAt: 1,
+    updatedAt: 1,
+  };
+}
+const labels = buildTaskLabelIndex([label("defect", "Defect", "bug"), label("bug", "Bug")]);
+
 function search(query: string, tasks: readonly TaskRow[]) {
   const items = taskPaletteItems({
     workspaceId: "ws-1",
     workspaceName: "Sigo",
     tasks,
     statusName: () => "Todo",
+    labels,
   });
   return rankPaletteItems(items, {
     query,
@@ -62,6 +82,7 @@ describe("Task Palette items", () => {
       workspaceName: "Payments",
       tasks: rows,
       statusName: () => "Todo",
+      labels,
     });
     expect(items[1]?.accessories?.parent).toEqual({
       title: "Fix Safari pay click",
@@ -80,6 +101,23 @@ describe("Task Palette items", () => {
     ]);
   });
 
+  it("match every word in any order, and never scattered letters", () => {
+    const telegram = task("t-3", "PAY-50", "Telegram 机器人发送图片失败");
+    expect(search("telegram 图片", [telegram])).toHaveLength(1);
+    expect(search("图片 50", [telegram])).toHaveLength(1);
+    expect(search("telegram 视频", [telegram])).toEqual([]);
+    expect(search("tgrm", [telegram])).toEqual([]);
+  });
+
+  it("match by the name of a label, also of one that was merged into it", () => {
+    const [first, second] = tasks;
+    if (!first || !second) throw new Error("Expected two Tasks");
+    const rows = [{ ...first, labelIds: ["defect"] }, second];
+    expect(search("bug", rows)).toEqual(["PAY-41 Fix Safari pay click"]);
+    expect(search("41 bug", rows)).toEqual(["PAY-41 Fix Safari pay click"]);
+    expect(search("defect", rows)).toEqual([]);
+  });
+
   it("leave out deleted Tasks and Tasks of Workspaces the account left", () => {
     const deleted = { ...task("t-4", "PAY-60", "Safari crash"), deletedAt: 5 };
     expect(search("safari", [deleted])).toEqual([]);
@@ -88,6 +126,7 @@ describe("Task Palette items", () => {
       workspaceName: "Old",
       tasks,
       statusName: () => undefined,
+      labels,
     });
     expect(
       rankPaletteItems(items, {
@@ -110,6 +149,7 @@ describe("taskSearchPaletteItems", () => {
           identifier: "OPS-7",
           title: "Rotate keys",
           parent: { title: "Audit access", identifier: "OPS-3" },
+          labels: [{ name: "Security", color: "label-red" }],
         },
         { workspaceId: "ws-gone", taskId: "t8", number: 8, identifier: "OLD-8", title: "Old" },
       ],
@@ -122,6 +162,7 @@ describe("taskSearchPaletteItems", () => {
         subtitle: "Ops",
         accessories: { parent: { title: "Audit access", identifier: "OPS-3" } },
         searchTerms: [],
+        wordMatch: { labels: [{ name: "Security", color: "label-red" }] },
         primaryCommand: "open-task",
         enterable: false,
       },
@@ -129,6 +170,7 @@ describe("taskSearchPaletteItems", () => {
         ref: { kind: "task", workspaceId: "ws-gone", taskId: "t8" },
         title: "OLD-8 Old",
         searchTerms: [],
+        wordMatch: { labels: [] },
         primaryCommand: "open-task",
         enterable: false,
       },

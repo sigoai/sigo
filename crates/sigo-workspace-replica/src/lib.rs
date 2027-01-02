@@ -32,6 +32,7 @@ mod store;
 mod sync;
 mod task_graph;
 mod task_list;
+mod task_match;
 mod types;
 
 pub use comments::{
@@ -64,10 +65,12 @@ pub use model::{
 };
 pub use mutations::{
     CacheInfo, MutationOutcome, OutboxEntry, ReplicaChange, ReplicaEntity, ReplicaMutation,
-    ReplicaValidationError, TaskFilters, WorkspaceSyncMetadata, parse_replica_entity,
+    ReplicaValidationError, TaskFilters, TaskSearch, WorkspaceSyncMetadata, parse_replica_entity,
     validate_replica_mutation,
 };
-pub use optimistic::{effective_task_project_id, optimistic_task_rows, select_task_rows};
+pub use optimistic::{
+    TaskSelection, effective_task_project_id, optimistic_task_rows, select_task_rows,
+};
 pub use project_evidence::{
     ADD_EVIDENCE_MUTATION, REMOVE_EVIDENCE_MUTATION, project_evidence, valid_evidence,
 };
@@ -116,7 +119,8 @@ pub use store::{
     WorkspaceReplicaStore, forget_stopped_workspace_replica, pending_services_if_exists,
 };
 pub use task_graph::{TaskGraph, list_names};
-pub use task_list::{TaskRelations, TaskTable, find_task_label, resolve_task_label};
+pub use task_list::{TaskListing, TaskRelations, TaskTable, find_task_label, resolve_task_label};
+pub use task_match::{TaskMatchCircle, TaskQuery};
 pub use types::{
     CHANGE_TASK_RELATIONS_MUTATION, CREATE_DOCUMENT_MUTATION, CREATE_MANY_TASKS_MUTATION,
     CREATE_TASK_MUTATION, DOCUMENTS_COLLECTION, GET_DOCUMENT_QUERY, MAX_CREATE_TASK_BATCH_SIZE,

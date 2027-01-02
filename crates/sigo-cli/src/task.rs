@@ -10,9 +10,9 @@ use serde_json::{Map, Value, json};
 use sigo_workspace_replica::{
     CHANGE_TASK_RELATIONS_MUTATION, CREATE_MANY_TASKS_MUTATION, CREATE_TASK_MUTATION, CacheInfo,
     ChangeTaskRelations, POST_COMMENT_MUTATION, TaskAssignee, TaskComment, TaskCommentThreadView,
-    TaskDelivery, TaskFilters, TaskListRow, TaskPriority, TaskProjectContext, TaskRelationSide,
-    TaskRow, TaskStatusRow, UPDATE_TASK_MUTATION, find_task_label, parse_task_identifier,
-    resolve_task_status,
+    TaskDelivery, TaskFilters, TaskLabel, TaskListRow, TaskPriority, TaskProjectContext, TaskQuery,
+    TaskRelationSide, TaskRow, TaskSearch, TaskStatusRow, UPDATE_TASK_MUTATION, find_task_label,
+    parse_task_identifier, resolve_task_status,
 };
 use uuid::Uuid;
 
@@ -45,7 +45,7 @@ use crate::local_state::cli_state_dir;
 use crate::output::{CliError, OutputWriter};
 use crate::workspace::{
     PickerOption, TaskViewData, Workspace, WorkspaceOperation, WorkspaceReply, cache_text,
-    can_choose_reference, choose_reference, current_workspace, new_id, open_workspace_web,
+    can_choose_reference, choose_reference_by, current_workspace, new_id, open_workspace_web,
     preferred_workspace_selector, read_catalog, resolve_live_task, sanitize_display,
     select_workspace, workspace_request, workspace_role_text,
 };
@@ -63,8 +63,13 @@ pub struct TaskListOptions {
     /// Use me, none, a member's Account ID, or an email visible to the Workspace Owner.
     #[arg(long)]
     pub assignee: Option<String>,
-    #[arg(long)]
+    /// Only Tasks with every one of these words in the number, the title or the names of the labels.
+    /// The last line says how many more Tasks have them only with their description.
+    #[arg(long, value_name = "TEXT")]
     pub search: Option<String>,
+    /// With --search, also list the Tasks that are found only in their description.
+    #[arg(long)]
+    pub descriptions: bool,
     /// Only the direct Sub-tasks of this Task.
     #[arg(long, value_name = "TASK")]
     pub parent: Option<String>,
@@ -185,6 +190,9 @@ struct TaskListRecord<'a> {
     workspace: &'a Workspace,
     tasks: Vec<TaskRecord<'a, TaskListRow>>,
     statuses: &'a [TaskStatusRow],
+    /// How many Tasks are found only in their description, listed or not. Null without a search,
+    /// and from a Host daemon that is too old to count them.
+    description_count: Option<u32>,
     cache: &'a Option<CacheInfo>,
 }
 
@@ -308,6 +316,27 @@ async fn read_task_reference(
     }
 }
 
+/// The options whose Task the query finds, by the rule that `sigo task list --search` follows too.
+/// `options` has one option for each of `tasks`, in their order.
+fn find_task_options<'a>(
+    options: &'a [PickerOption<TaskId>],
+    tasks: &[TaskListRow],
+    labels: &[TaskLabel],
+    query: &str,
+) -> Vec<&'a PickerOption<TaskId>> {
+    let query = TaskQuery::parse(query);
+    options
+        .iter()
+        .zip(tasks)
+        .filter(|(_, task)| {
+            query
+                .as_ref()
+                .is_none_or(|query| query.finds_row(task, labels))
+        })
+        .map(|(option, _)| option)
+        .collect()
+}
+
 async fn choose_task(
     state_dir: &Path,
     workspace_flag: Option<&str>,
@@ -351,7 +380,9 @@ async fn choose_task(
             hint: Some(row.identifier.clone().unwrap_or_else(|| row.id.to_string())),
         })
         .collect();
-    let task_id = choose_reference("Task", &options, next)?;
+    let task_id = choose_reference_by("Task", &options, next, |query| {
+        find_task_options(&options, &list.tasks, &list.labels, query)
+    })?;
     match workspace_request(
         state_dir,
         WorkspaceOperation::TaskView {
@@ -389,7 +420,18 @@ pub async fn run_list(
         None => None,
     };
     let status = normalized_filter(opts.status.as_deref(), 128)?;
-    let search = normalized_filter(opts.search.as_deref(), 500)?;
+    let search = normalized_filter(opts.search.as_deref(), 500)?.map(|text| TaskSearch {
+        text,
+        descriptions: opts.descriptions,
+    });
+    let searched = search.is_some();
+    if opts.descriptions && !searched {
+        return Err(CliError::new(
+            ErrorCode::Usage,
+            "--descriptions needs a search. Add --search with the words to find.",
+            "sigo task list --search <text> --descriptions",
+        ));
+    }
 
     let label = normalized_filter(opts.label.as_deref(), 128)?;
 
@@ -508,6 +550,17 @@ pub async fn run_list(
     }
     lines.push(String::new());
     lines.push(cache_text(result.cache));
+    match result.description_count {
+        Some(count @ 1..) if !opts.descriptions => lines.push(format!(
+            "{count} more in descriptions. Add --descriptions to list them."
+        )),
+        // An older Host daemon does not know the option and lists them all.
+        None if searched && !opts.descriptions => lines.push(
+            "The Host daemon is older than this command, so Tasks found only in their description are listed too. Restart it after `sigo update`."
+                .to_owned(),
+        ),
+        _ => {}
+    }
 
     output.result(
         &TaskListRecord {
@@ -520,6 +573,7 @@ pub async fn run_list(
                 })
                 .collect(),
             statuses: &live_statuses,
+            description_count: result.description_count,
             cache: &result.cache,
         },
         &lines.join("\n"),
@@ -997,6 +1051,49 @@ mod tests {
         let fixture: Value = serde_json::from_str(&raw).expect("parse shared status fixture");
         serde_json::from_value(fixture.get("statuses").expect("statuses").clone())
             .expect("parse fixture statuses")
+    }
+
+    #[test]
+    fn the_picker_finds_a_task_by_its_words_and_labels_and_not_by_scattered_letters() {
+        let task = |id: &str, identifier: &str, title: &str, labels: &[&str]| -> TaskListRow {
+            serde_json::from_value(json!({
+                "id": id, "number": null, "identifier": identifier, "title": title,
+                "statusId": "status_planned", "priority": "none", "assignee": null, "dueDate": null,
+                "descriptionSource": "", "projectId": null, "outcomeId": null, "parentTaskId": null,
+                "subTaskOrderKey": null, "manualOrderKey": "a0", "labelIds": labels,
+                "createdBy": "acct-1", "createdAt": 1, "updatedAt": 1, "deletedAt": null,
+                "deletedBy": null,
+            }))
+            .expect("Task row")
+        };
+        let tasks = [
+            task("t-1", "PAY-1", "Telegram \u{56fe}\u{7247}", &[]),
+            task("t-2", "PAY-2", "Slow webhook", &["l-1"]),
+        ];
+        let labels: Vec<TaskLabel> = serde_json::from_value(json!([{
+            "id": "l-1", "name": "Billing", "nameKey": "billing", "color": "label-blue",
+            "description": "", "groupId": null, "position": 0, "version": 1, "createdBy": "acct-1",
+            "createdAt": 1, "updatedAt": 1, "deletedAt": null, "mergedIntoId": null,
+        }]))
+        .expect("labels");
+        let options: Vec<_> = tasks
+            .iter()
+            .map(|row| PickerOption {
+                value: row.id.clone(),
+                label: row.title.clone(),
+                hint: None,
+            })
+            .collect();
+        let found = |query| -> Vec<String> {
+            find_task_options(&options, &tasks, &labels, query)
+                .iter()
+                .map(|option| option.value.to_string())
+                .collect()
+        };
+        assert_eq!(found("\u{56fe}\u{7247} telegram"), ["t-1"]);
+        assert_eq!(found("billing pay-2"), ["t-2"]);
+        assert_eq!(found("slwh"), Vec::<String>::new());
+        assert_eq!(found(" "), ["t-1", "t-2"]);
     }
 
     #[test]

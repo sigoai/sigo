@@ -12,6 +12,7 @@ import {
   type TaskLabelSuggestionContext,
   type TaskLabelGroupRow,
   type TaskLabelRow,
+  type TaskMatch,
   type TaskRow,
 } from "@sigo/tasks/contract";
 import { useWorkspaceSyncCollection } from "@sigo/workspaces/headless";
@@ -124,6 +125,7 @@ export function TaskLabelControls({
   canMutate,
   mode,
   excludedLabelId,
+  matches,
   open,
   onOpenChange,
 }: {
@@ -133,6 +135,8 @@ export function TaskLabelControls({
   /** `fact` is the row of the Task page, with all labels one below the other. */
   readonly mode: "row" | "card" | "fact";
   readonly excludedLabelId?: string | undefined;
+  /** The labels that `Find in view` matched. These are always shown. */
+  readonly matches?: TaskMatch["labels"] | undefined;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }) {
@@ -154,9 +158,17 @@ export function TaskLabelControls({
   const displayLabels = excludedLabelId
     ? assigned.filter(({ id }) => id !== excludedLabelId)
     : assigned;
-  const limit = isRow ? 2 : isCard ? 3 : displayLabels.length;
-  const shown = displayLabels.slice(0, limit);
-  const extra = displayLabels.slice(limit);
+  const matched = new Map(matches?.map(({ labelId, ranges }) => [labelId, ranges]));
+  const room = isRow ? 2 : isCard ? 3 : displayLabels.length;
+  const limit = Math.max(room, matched.size);
+  const firstShown = [
+    ...displayLabels.filter(({ id }) => matched.has(id)),
+    ...displayLabels.filter(({ id }) => !matched.has(id)),
+  ].slice(0, limit);
+  const shown = displayLabels.filter((label) => firstShown.includes(label));
+  const extra = displayLabels.filter((label) => !firstShown.includes(label));
+  // Where a row has room for one label only.
+  const [only] = firstShown;
   if (shown.length === 0 && (!canMutate || (isCard && !open))) return null;
 
   function openFrom(button: HTMLButtonElement) {
@@ -174,15 +186,19 @@ export function TaskLabelControls({
     return edit.current;
   }
 
-  const chips = shown.map((label, index) => (
+  function roomClass(id: string) {
+    if (matched.has(id)) return undefined;
+    return id === only?.id ? LIST_ROW_ROOM.labels : LIST_ROW_ROOM.secondLabel;
+  }
+
+  const chips = shown.map((label) => (
     <TaskLabelChip
       key={label.id}
       label={label}
+      ranges={matched.get(label.id)}
       plain={isRow || isFact}
       showTooltip={canMutate}
-      className={
-        isRow ? (index === 0 ? LIST_ROW_ROOM.labels : LIST_ROW_ROOM.secondLabel) : undefined
-      }
+      className={isRow ? roomClass(label.id) : undefined}
       {...(canMutate && !isFact && { open, onClick: openFrom })}
     />
   ));
@@ -244,9 +260,9 @@ export function TaskLabelControls({
           className={isRow ? LIST_ROW_ROOM.secondLabel : undefined}
         />
       )}
-      {isRow && displayLabels.length > 1 && (
+      {isRow && displayLabels.some(({ id }) => id !== only?.id && !matched.has(id)) && (
         <MoreTaskLabels
-          labels={displayLabels.slice(1)}
+          labels={displayLabels.filter(({ id }) => id !== only?.id && !matched.has(id))}
           canMutate={canMutate}
           plain
           className={LIST_ROW_ROOM.oneLabelOnly}

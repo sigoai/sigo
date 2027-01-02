@@ -242,6 +242,9 @@ message TaskListFilters {
   string label = 7;
   // Only what an agent can take now.
   bool ready = 8;
+  // With a search, whether to list the Tasks that are found only in their description too. Absent from a CLI that is
+  // older than the field, which expects them.
+  optional bool descriptions = 9;
 }
 
 message ListTasksRequest {
@@ -284,6 +287,8 @@ message ListTasksResponse {
   repeated TaskLabelEntry labels = 5;
   // One for each listed Task that has any.
   repeated TaskRelationsEntry relations = 6;
+  // How many Tasks are found only in their description, listed or not. Absent without a search.
+  optional uint32 description_count = 7;
 }
 
 message GetTaskRequest {

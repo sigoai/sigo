@@ -1728,12 +1728,6 @@ export interface PaletteGroup {
   rows: (PaletteRow)[];
 }
 
-export interface PaletteHighlight {
-  pre: string;
-  hit: string;
-  post: string;
-}
-
 export interface PaletteInboxItemVm {
   target: InboxTargetVm;
   computerName: string;
@@ -1756,6 +1750,12 @@ export interface PaletteIndexSliceVm {
 }
 
 export type PaletteKind = "space" | "tab" | "terminal" | "computer" | "inbox" | "bot" | "bot-conversation" | "workspace" | "task" | "project" | "document" | "explainer" | "label" | "command" | "settings-page" | "search-all";
+
+export interface PaletteLabelTag {
+  name: string;
+  color: string;
+  text: (PaletteTextPiece)[];
+}
 
 export interface PaletteLead {
   kind: PaletteLeadKind;
@@ -1813,9 +1813,10 @@ export interface PaletteRow {
   itemKind: PaletteKind;
   kindLabel: string;
   lead: PaletteLead;
-  title: PaletteHighlight;
+  title: (PaletteTextPiece)[];
   fullTitle: string;
-  metaMatch?: PaletteHighlight | null;
+  labels: (PaletteLabelTag)[];
+  metaMatch?: (PaletteTextPiece)[] | null;
   meta: string;
   openCountLabel?: string | null;
   statusDot?: PaletteDot | null;
@@ -1887,6 +1888,11 @@ export interface PaletteTerminalItemVm {
   agentState?: AgentLabel | null;
   isRemoteMachine: boolean;
   machineName?: string | null;
+}
+
+export interface PaletteTextPiece {
+  text: string;
+  hit: boolean;
 }
 
 export interface PaletteVisibility {
@@ -2853,6 +2859,8 @@ export interface WebSurfaceSnapshot {
   openTabs: (WebTabVm)[];
   /** The panel of the page in front; `None` when no page is. */
   rightPanel: WebRightPanel;
+  /** The page in front has a Task list for `Find in view`. */
+  findInView: boolean;
   peekTabId: string;
   peekRoute: string;
   peekTitle: string;
@@ -3499,8 +3507,8 @@ export interface SigoShortcutsModule {
   setSettingsState(open: boolean, section: string): Promise<ShortcutsSnapshot>;
   /** Syncs Shortcut Diagnostic capture field state (`DP-117`). */
   syncDiagnosticState(update: DiagnosticStateUpdate): Promise<ShortcutsSnapshot>;
-  /** Opens the native Command palette (`scope`: `""`, `"commands"`, `"spaces"`). */
-  openPalette(scope: string, restorePaneId: string): Promise<ShortcutsSnapshot>;
+  /** Opens the native Command palette (`scope`: `""`, `"all"`, `"commands"`, `"spaces"`) with `query` already typed. */
+  openPalette(scope: string, restorePaneId: string, query: string): Promise<ShortcutsSnapshot>;
   /** Opens or closes the `DeskNewTerminal` dialog for `target_space_id` (sidebar `+`, native menu, and Command palette `New terminal`). */
   setNewTerminalDialogState(open: boolean, targetSpaceId: string): Promise<ShortcutsSnapshot>;
   /** Closes the native Command palette. */
@@ -3582,6 +3590,8 @@ export interface SigoWebSurfaceModule {
   zoomPage(action: PageZoom): void;
   /** Shows or hides the right panel of the page in front. Does nothing when it has none. */
   toggleRightPanel(): void;
+  /** Opens `Find in view` of the page in front and gives that page the keyboard. */
+  findInView(): Promise<void>;
   /** Opens or activates a Web tab inside the long-lived `sigo.webview`. */
   openTab(tabId: string, route: string, title: string): Promise<WebSurfaceSnapshot>;
   /** Activates an existing Web tab without unmounting other tabs. */

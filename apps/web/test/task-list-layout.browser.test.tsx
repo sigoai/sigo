@@ -123,6 +123,7 @@ test.each(["open-header", "closed-header"] as const)(
         position: 0,
       }),
       count: 1,
+      viewCount: 1,
       tasks: [],
       isClosed: kind === "closed-header",
       defaultFolded: kind === "closed-header",

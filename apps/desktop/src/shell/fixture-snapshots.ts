@@ -340,6 +340,7 @@ export function makeFixtureWebSurface(theme: "dark" | "light"): WebSurfaceSnapsh
     mountedTabs: 1,
     openTabs: [],
     rightPanel: { kind: "none" },
+    findInView: true,
     peekTabId: "",
     peekRoute: "",
     peekTitle: "",

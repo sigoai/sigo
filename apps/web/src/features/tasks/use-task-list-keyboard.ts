@@ -52,6 +52,8 @@ interface UseTaskListKeyboardOptions {
   readonly deleteTask: (task: import("@sigo/tasks/contract").TaskRow) => void;
   readonly onSelectionShortcut: (event: KeyboardEvent, active: ActiveTaskRow | null) => boolean;
   readonly scrollToTask: (occurrence: string) => void;
+  /** Closes `Find in view`; absent while it is closed or a selection has the Escape key. */
+  readonly closeFind: (() => void) | undefined;
 }
 
 const PICKERS: ReadonlyMap<string, ActiveRowPickerKind> = new Map([
@@ -76,6 +78,7 @@ export function useTaskListKeyboard({
   openNewTask,
   deleteTask,
   scrollToTask,
+  closeFind,
   onSelectionShortcut,
 }: UseTaskListKeyboardOptions) {
   const handleWindowKeyDown = useEffectEvent((event: KeyboardEvent) => {
@@ -95,6 +98,12 @@ export function useTaskListKeyboard({
       if (!canMutate) return;
       event.preventDefault();
       openNewTask(undefined, projectId);
+      return;
+    }
+
+    if (!hasModifier && key === "Escape" && closeFind) {
+      event.preventDefault();
+      closeFind();
       return;
     }
 

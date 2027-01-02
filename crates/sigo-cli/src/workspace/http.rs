@@ -273,13 +273,14 @@ async fn task_list(
     filters: TaskFilters,
 ) -> Result<WorkspaceReply, CliError> {
     let (mut table, _) = pull_task_table(client, account, &workspace.id).await?;
-    let (tasks, relations) = table.list(&filters, &account.account.id);
+    let listing = table.list(&filters, &account.account.id);
     Ok(WorkspaceReply::TaskList(TaskListData {
         workspace,
-        tasks: tasks.into_iter().map(TaskListRow::from).collect(),
+        tasks: listing.tasks.into_iter().map(TaskListRow::from).collect(),
         statuses: table.statuses,
         labels: table.labels,
-        relations,
+        relations: listing.relations,
+        description_count: listing.description_count,
         cache: None,
     }))
 }

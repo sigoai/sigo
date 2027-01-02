@@ -1,0 +1,290 @@
+{
+  "cases": [
+    {
+      "name": "two words in the title, in its order",
+      "query": "telegram 图片",
+      "task": { "identifier": "SIGO-1475", "title": "Telegram 机器人发送图片失败" },
+      "circle": "primary",
+      "marked": { "title": "[Telegram] 机器人发送[图片]失败" }
+    },
+    {
+      "name": "two words in the title, in another order",
+      "query": "图片 telegram",
+      "task": { "identifier": "SIGO-1475", "title": "Telegram 机器人发送图片失败" },
+      "circle": "primary",
+      "marked": { "title": "[Telegram] 机器人发送[图片]失败" }
+    },
+    {
+      "name": "full-width letters and an ideographic space in the query",
+      "query": "ＴＥＬＥＧＲＡＭ　图片",
+      "task": { "title": "Telegram 图片" },
+      "circle": "primary",
+      "marked": { "title": "[Telegram] [图片]" }
+    },
+    {
+      "name": "full-width letters in the title",
+      "query": "telegram",
+      "task": { "title": "修复 ＴｅｌｅＧｒａｍ 登录" },
+      "circle": "primary",
+      "marked": { "title": "修复 [ＴｅｌｅＧｒａｍ] 登录" }
+    },
+    {
+      "name": "one word is missing",
+      "query": "telegram 视频",
+      "task": { "title": "Telegram 图片", "description": "只有图片" },
+      "circle": null
+    },
+    {
+      "name": "the number and the name of a label",
+      "query": "1475 Bug",
+      "task": { "identifier": "SIGO-1475", "title": "Upload fails", "labels": ["docs", "bug"] },
+      "circle": "primary",
+      "marked": { "identifier": "SIGO-[1475]", "labels": ["docs", "[bug]"] }
+    },
+    {
+      "name": "another number with that label",
+      "query": "1475 bug",
+      "task": { "identifier": "SIGO-1476", "title": "Upload fails", "labels": ["bug"] },
+      "circle": null
+    },
+    {
+      "name": "the whole identifier",
+      "query": "sigo-1475",
+      "task": { "identifier": "SIGO-1475", "title": "Upload fails" },
+      "circle": "primary",
+      "marked": { "identifier": "[SIGO-1475]" }
+    },
+    {
+      "name": "a label name with two words, found by one",
+      "query": "体验",
+      "task": { "title": "Upload fails", "labels": ["用户 体验"] },
+      "circle": "primary",
+      "marked": { "labels": ["用户 [体验]"] }
+    },
+    {
+      "name": "scattered letters",
+      "query": "sgtm",
+      "task": {
+        "identifier": "SIGO-1",
+        "title": "Show the group of a terminal menu",
+        "description": "Sigo terminal"
+      },
+      "circle": null
+    },
+    {
+      "name": "the words are not joined across fields",
+      "query": "failsbug",
+      "task": { "title": "Upload fails", "labels": ["bug"] },
+      "circle": null
+    },
+    {
+      "name": "only in the description",
+      "query": "idempotency",
+      "task": { "title": "Update retries", "description": "Handle **idempotency** keys." },
+      "circle": "description",
+      "marked": { "description": "Handle **[idempotency]** keys." }
+    },
+    {
+      "name": "one word in the title and another in the description",
+      "query": "keys retries",
+      "task": { "title": "Update retries", "description": "Handle idempotency keys." },
+      "circle": "description",
+      "marked": { "title": "Update [retries]", "description": "Handle idempotency [keys]." }
+    },
+    {
+      "name": "in the title and the description alike",
+      "query": "retries",
+      "task": { "title": "Update retries", "description": "More retries." },
+      "circle": "primary",
+      "marked": { "title": "Update [retries]" }
+    },
+    {
+      "name": "the description is clipped around the word that was missing",
+      "query": "needle",
+      "task": {
+        "title": "Haystack",
+        "description": "aaaaaaaaaa bbbbbbbbbb cccccccccc dddddddddd\n\n  Ｎｅｅｄｌｅ   eeeeeeeeee ffffffffff gggggggggg hhhhhhhhhh iiiiiiiiii jjjjjjjjjj"
+      },
+      "circle": "description",
+      "marked": {
+        "description": "... cccccccccc dddddddddd [Ｎｅｅｄｌｅ] eeeeeeeeee ffffffffff gggggggggg hhhhhhhhhh iiiiiiiiii jjjjjj..."
+      }
+    },
+    {
+      "name": "a cut description begins at a whole word",
+      "query": "payout",
+      "task": {
+        "title": "Refunds",
+        "description": "When two cards paid for one order, the second refund is taken from the next payout."
+      },
+      "circle": "description",
+      "marked": { "description": "... is taken from the next [payout]." }
+    },
+    {
+      "name": "a cut description without spaces begins at a character",
+      "query": "重试",
+      "task": {
+        "title": "Upload",
+        "description": "上传图片失败以后用户看不到任何原因也不知道下一步应该做什么所以队列会自动重试三次"
+      },
+      "circle": "description",
+      "marked": {
+        "description": "...用户看不到任何原因也不知道下一步应该做什么所以队列会自动[重试]三次"
+      }
+    },
+    {
+      "name": "a description that is cut between two words keeps both",
+      "query": "taken",
+      "task": {
+        "title": "Refunds",
+        "description": "When two cards paid for one order, the second refund is taken."
+      },
+      "circle": "description",
+      "marked": { "description": "... order, the second refund is [taken]." }
+    },
+    {
+      "name": "emoji before the word",
+      "query": "deploy",
+      "task": { "title": "🚀👩‍💻 Ｆｉｘ Deploy 🎉 deploy" },
+      "circle": "primary",
+      "marked": { "title": "🚀👩‍💻 Ｆｉｘ [Deploy] 🎉 [deploy]" }
+    },
+    {
+      "name": "characters that grow when they are normalized, before the word",
+      "query": "web",
+      "task": { "title": "㍿ … ﬁx İ ½ Web" },
+      "circle": "primary",
+      "marked": { "title": "㍿ … ﬁx İ ½ [Web]" }
+    },
+    {
+      "name": "a part of a character that grows marks the whole character",
+      "query": "ix",
+      "task": { "title": "Hot ﬁx" },
+      "circle": "primary",
+      "marked": { "title": "Hot [ﬁx]" }
+    },
+    {
+      "name": "combining marks compose",
+      "query": "café",
+      "task": { "title": "A cafe\u0301 opens" },
+      "circle": "primary",
+      "marked": { "title": "A [cafe\u0301] opens" }
+    },
+    {
+      "name": "a half-width voiced mark composes",
+      "query": "ガイド",
+      "task": { "title": "新しいｶﾞｲﾄﾞです" },
+      "circle": "primary",
+      "marked": { "title": "新しい[ｶﾞｲﾄﾞ]です" }
+    },
+    {
+      "name": "decomposed Hangul",
+      "query": "한글",
+      "task": { "title": "\u1112\u1161\u11ab\u1100\u1173\u11af 입력" },
+      "circle": "primary",
+      "marked": { "title": "[\u1112\u1161\u11ab\u1100\u1173\u11af] 입력" }
+    },
+    {
+      "name": "a final sigma is a sigma",
+      "query": "ΟΔΟΣ",
+      "task": { "title": "οδοσα και οδος" },
+      "circle": "primary",
+      "marked": { "title": "[οδοσ]α και [οδος]" }
+    },
+    {
+      "name": "words that overlap are marked once",
+      "query": "deploy loyal",
+      "task": { "title": "deployal loyal" },
+      "circle": "primary",
+      "marked": { "title": "[deployal] [loyal]" }
+    },
+    {
+      "name": "standalone Hangul letters after a word are not part of it",
+      "query": "test",
+      "task": { "title": "Testㅋㅋ done" },
+      "circle": "primary",
+      "marked": { "title": "[Test]ㅋㅋ done" }
+    },
+    {
+      "name": "a standalone Hangul letter after a space",
+      "query": "ㄱ",
+      "task": { "title": "항목 ㄱㄴㄷ" },
+      "circle": "primary",
+      "marked": { "title": "항목 [ㄱ]ㄴㄷ" }
+    },
+    {
+      "name": "places that overlap are marked together",
+      "query": "aba",
+      "task": { "title": "x ababa" },
+      "circle": "primary",
+      "marked": { "title": "x [ababa]" }
+    },
+    {
+      "name": "a letter and a mark that are one character only in lower case",
+      "query": "J\u030cani",
+      "task": { "title": "J\u030cani opens" },
+      "circle": "primary",
+      "marked": { "title": "[J\u030cani] opens" }
+    },
+    {
+      "name": "the same letter as one character in the query",
+      "query": "\u01f0ani",
+      "task": { "title": "J\u030cani opens" },
+      "circle": "primary",
+      "marked": { "title": "[J\u030cani] opens" }
+    },
+    {
+      "name": "a zero-width no-break space is no space",
+      "query": "telegram\ufeffupload",
+      "task": { "title": "Telegram upload" },
+      "circle": null
+    },
+    {
+      "name": "a next-line character is a space",
+      "query": "upload\u0085telegram",
+      "task": { "title": "Telegram upload" },
+      "circle": "primary",
+      "marked": { "title": "[Telegram] [upload]" }
+    },
+    {
+      "name": "a dot at the end finds an ellipsis in a description",
+      "query": "failed.",
+      "task": { "title": "Upload", "description": "It failed\u2026 again" },
+      "circle": "description",
+      "marked": { "description": "It [failed\u2026] again" }
+    },
+    {
+      "name": "dots at the start reach into an ellipsis in a description",
+      "query": "..md",
+      "task": { "title": "Upload", "description": "See\u2026md" },
+      "circle": "description",
+      "marked": { "description": "See[\u2026md]" }
+    },
+    {
+      "name": "a dot between letters is not an ellipsis in a description",
+      "query": "cli.md",
+      "task": { "title": "Upload", "description": "See cli\u2026md" },
+      "circle": null
+    },
+    {
+      "name": "dots between letters are an ellipsis and a dot in a description",
+      "query": "cli....md",
+      "task": { "title": "Upload", "description": "See cli.\u2026md" },
+      "circle": "description",
+      "marked": { "description": "See [cli.\u2026md]" }
+    },
+    {
+      "name": "more dots than an ellipsis has",
+      "query": "....",
+      "task": { "title": "Upload", "description": "Wait\u2026 then\u2026." },
+      "circle": "description",
+      "marked": { "description": "Wait\u2026 then[\u2026.]" }
+    },
+    {
+      "name": "a Task without a number yet",
+      "query": "1475",
+      "task": { "title": "New Task" },
+      "circle": null
+    }
+  ]
+}

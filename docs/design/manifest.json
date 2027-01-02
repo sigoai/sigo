@@ -10585,6 +10585,34 @@
       "status": "partial"
     },
     {
+      "board": "DeskTaskList",
+      "state": {
+        "state": "find|find-results|find-descriptions|find-only-descriptions|find-number|find-elsewhere|find-none|find-board|find-board-results|find-board-descriptions|find-board-only-descriptions|find-board-number|find-board-elsewhere|find-board-none",
+        "platform": "desktop",
+        "width": "wide|narrow|small"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "fixture": "e2e:tooling/tests/desktop-native-find-in-view.spec.ts#the key searches the terminal with the keyboard, and opens Find in view over a Task list",
+      "status": "partial"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "state": "find|find-results|find-descriptions|find-only-descriptions|find-number|find-elsewhere|find-none|find-board|find-board-results|find-board-descriptions|find-board-only-descriptions|find-board-number|find-board-elsewhere|find-board-none",
+        "platform": "web",
+        "width": "wide|narrow|small"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-find-design.spec.ts#Find in view shows what the board of the Task list draws",
+      "status": "partial"
+    },
+    {
       "board": "DeskNewTask",
       "state": {
         "state": "blank|filled",

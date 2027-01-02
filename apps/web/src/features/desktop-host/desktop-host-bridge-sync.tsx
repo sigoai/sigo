@@ -1,16 +1,15 @@
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 
 import { pageRouteOr } from "../account/page-location.ts";
 import { useExplainerAccess } from "../explainers/explainer-availability.ts";
 import { useExplainerReplica } from "../explainers/use-explainer-replica.ts";
+import { executeShortcut } from "../keyboard/shortcut-registry.ts";
 import { applyAppearance, saveAppearance, startAppearance } from "../settings/appearance.ts";
 import { useActiveWorkspaceTasksBridge, useTaskPaletteSource } from "../tasks/index.ts";
 import { useWorkspacePaletteSource } from "../workspaces/workspace-palette-items.ts";
-import {
-  searchDesktopPaletteItems,
-  type DesktopPaletteSearchSources,
-} from "./desktop-palette-search.ts";
 import { useDesktopHost } from "./use-desktop-host.ts";
+import { useDesktopPaletteAnswers } from "./use-desktop-palette-answers.ts";
+import { useReportedFindInView } from "./use-reported-find-in-view.ts";
 import { useReturnedConnectorSignIn } from "./use-returned-connector-sign-in.ts";
 
 interface SigoWindowCaretHelper {
@@ -21,7 +20,7 @@ interface SigoWindowCaretHelper {
 /**
  * Synchronizes native NSH Desktop preferences (`SyncPreferences`), shortcuts (`SyncShortcuts`),
  * focus/caret restoration (`FocusWebSurface`), Explainer summary (`ReportExplainerSummary`),
- * Command palette search over loaded Tasks, Projects, Documents, and Explainers
+ * Command palette search over Tasks, Projects, Documents, and Explainers
  * (`PaletteSearchRequest`/`PaletteSearchResponse`), and `WebSurfaceReady`
  * over `sigo.desktop_bridge.v1`.
  *
@@ -30,39 +29,27 @@ interface SigoWindowCaretHelper {
 export function DesktopHostBridgeSync() {
   const desktopHost = useDesktopHost();
   useReturnedConnectorSignIn(desktopHost);
+  useReportedFindInView(desktopHost);
   const explainerAccess = useExplainerAccess();
   const explainerReplica = useExplainerReplica(explainerAccess);
-  const explainerRowsRef = useRef<readonly { id: string; title: string; version: number }[]>([]);
   // Open Workspace Tasks, Projects and Documents from the local replica; empty when no Workspace is loaded.
   const taskSource = useTaskPaletteSource(true);
   const workspaceSource = useWorkspacePaletteSource();
   const workspace = useActiveWorkspaceTasksBridge()?.workspace;
-  const paletteSourcesRef = useRef<Omit<DesktopPaletteSearchSources, "explainers">>({
-    taskItems: [],
-    workspaceItems: [],
-  });
-  useEffect(() => {
-    paletteSourcesRef.current = {
-      taskItems: taskSource.items,
-      workspaceItems: workspaceSource.items,
-      linkReference: workspaceSource.linkReference,
-      workspace,
-      taskRouteKey: taskSource.routeKey,
-    };
-  }, [taskSource, workspaceSource, workspace]);
 
   const activeRows = (explainerReplica?.rows ?? []).filter((row) => row.deletedAt == null);
   const explainerCount = explainerAccess.enabled ? activeRows.length : 0;
   const explainerHasUnread =
     explainerAccess.enabled && activeRows.some((row) => Boolean(row.publicationTerminal));
 
-  useEffect(() => {
-    explainerRowsRef.current = activeRows.map((row) => ({
-      id: row.id,
-      title: row.title,
-      version: row.version,
-    }));
-  }, [activeRows]);
+  useDesktopPaletteAnswers(desktopHost, {
+    taskItems: taskSource.items,
+    workspaceItems: workspaceSource.items,
+    explainers: activeRows,
+    linkReference: workspaceSource.linkReference,
+    workspace,
+    taskRouteKey: taskSource.routeKey,
+  });
 
   useEffect(() => {
     if (!desktopHost) return;
@@ -124,17 +111,7 @@ export function DesktopHostBridgeSync() {
       editable?.focus({ preventScroll: true });
     });
 
-    const offPaletteSearch = desktopHost.onPaletteSearchRequest((req) => {
-      const items = searchDesktopPaletteItems(req.query, req.limit, {
-        ...paletteSourcesRef.current,
-        explainers: explainerRowsRef.current,
-      });
-      desktopHost.respondPaletteSearch({
-        requestId: req.requestId,
-        query: req.query,
-        items,
-      });
-    });
+    const offFindInView = desktopHost.onFindInView(() => void executeShortcut("find-in-view"));
 
     desktopHost.notifyWebSurfaceReady(pageRouteOr("/"), 1);
 
@@ -143,7 +120,7 @@ export function DesktopHostBridgeSync() {
       offShortcuts();
       offFocus();
       offFocusState();
-      offPaletteSearch();
+      offFindInView();
       stopAppearance();
     };
   }, [desktopHost]);

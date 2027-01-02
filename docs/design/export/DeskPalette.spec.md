@@ -3,7 +3,7 @@
 # Desktop · ⌘K command palette (DeskPalette)
 
 - Source: [DeskPalette.dc.html](../DeskPalette.dc.html)
-- Source hash: `sha256:d1909c112ef84d39`
+- Source hash: `sha256:14eb0158ecf47efb`
 - Page title: Desktop · Search
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -120,6 +120,10 @@ Only semantic elements, control flow (if / each) and component references are ke
           - “{{r.pre}}”
           - “{{r.hit}}”
           - “{{r.post}}”
+          - if `{{r.tag}}`
+            - “{{r.tag.pre}}”
+            - “{{r.tag.hit}}”
+            - “{{r.tag.post}}”
           - “{{r.metaPre}}”
           - “{{r.metaHit}}”
           - “{{r.metaPost}}”
@@ -236,7 +240,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Checkout”
 - “Payments”
 - “PAY-40 Safari checkout fixes”
+- “PAY-46 Apple Pay on web checkout”
 - “PAY-37 Checkout button redesign”
+- “PAY-39 Refund flow for partial captures”
+- “PAY-34 Check the pay window with pop-ups blocked”
 - “Bug”
 - “Bugs”
 - “No open Tasks”

@@ -20,6 +20,7 @@ export interface DesktopBridgeEventBus {
   onNavigate(listener: (event: DesktopBridgeNavigateEvent) => void): () => void;
   onCloseTab(listener: (tabId: string) => void): () => void;
   onToggleRightPanel(listener: (tabId: string) => void): () => void;
+  onFindInView(listener: () => void): () => void;
   onDesktopUpdate(listener: (update: DesktopBridgeUpdate) => void): () => void;
   onConnectorSignInReturned(listener: (answer: string) => void): () => void;
   onSendKeptMessages(listener: () => void): () => void;
@@ -62,6 +63,7 @@ export function createDesktopBridgeEventBus(): DesktopBridgeEventBus {
   const navigateListeners = new Set<(event: DesktopBridgeNavigateEvent) => void>();
   const closeTabListeners = new Set<(tabId: string) => void>();
   const toggleRightPanelListeners = new Set<(tabId: string) => void>();
+  const findInViewListeners = new Set<() => void>();
   const updateListeners = new Set<(update: DesktopBridgeUpdate) => void>();
   const signInReturnedListeners = new Set<(answer: string) => void>();
   const sendKeptListeners = new Set<() => void>();
@@ -90,6 +92,8 @@ export function createDesktopBridgeEventBus(): DesktopBridgeEventBus {
       } else if (envelope.payload.case === "toggleRightPanel") {
         const tabId = envelope.payload.value.tabId;
         for (const listener of toggleRightPanelListeners) listener(tabId);
+      } else if (envelope.payload.case === "findInView") {
+        for (const listener of findInViewListeners) listener();
       } else if (envelope.payload.case === "syncDesktopUpdate") {
         const update = fromProtoUpdate(envelope.payload.value);
         for (const listener of updateListeners) listener(update);
@@ -186,6 +190,12 @@ export function createDesktopBridgeEventBus(): DesktopBridgeEventBus {
         toggleRightPanelListeners.delete(listener);
       };
     },
+    onFindInView(listener) {
+      findInViewListeners.add(listener);
+      return () => {
+        findInViewListeners.delete(listener);
+      };
+    },
     onDesktopUpdate(listener) {
       updateListeners.add(listener);
       return () => {
@@ -247,6 +257,7 @@ export function createDesktopBridgeEventBus(): DesktopBridgeEventBus {
       navigateListeners.clear();
       closeTabListeners.clear();
       toggleRightPanelListeners.clear();
+      findInViewListeners.clear();
       updateListeners.clear();
       signInReturnedListeners.clear();
       sendKeptListeners.clear();

@@ -17,6 +17,8 @@ export type Page = Common &
         view?: string | undefined;
         label?: string | undefined;
         status?: string | undefined;
+        /** The text of `Find in view`. */
+        find?: string | undefined;
       })
     | (Workspace & { kind: "projects" })
     | (Workspace & { kind: "project"; project: string })
@@ -76,6 +78,7 @@ export const pageSchema: z.ZodType<Page> = z.discriminatedUnion("kind", [
     view: text.optional(),
     label: text.optional(),
     status: text.optional(),
+    find: text.optional(),
   }),
   z.strictObject({ kind: z.literal("projects"), ...workspace }),
   z.strictObject({ kind: z.literal("project"), ...workspace, project: id }),
@@ -168,6 +171,7 @@ export function buildPageAddress(page: Page, defaultService?: string): string {
     if (page.view) query.set("view", page.view);
     if (page.label) query.set("label", page.label);
     if (page.status) query.set("status", page.status);
+    if (page.find) query.set("find", page.find);
   }
   if (page.kind === "bot") {
     if (page.conversation) query.set("conversation", page.conversation);
@@ -243,6 +247,7 @@ const queryKeys = new Set([
   "view",
   "label",
   "status",
+  "find",
   "comment",
   "tab",
   "conversation",

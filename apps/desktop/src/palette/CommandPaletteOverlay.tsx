@@ -180,7 +180,7 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
     return filterPaletteActions(base, actionsQuery());
   });
 
-  usePrefill(isOpen, everywhere, query);
+  usePrefill(isOpen, () => props.shortcuts().paletteQuery, everywhere, query);
 
   function resetLocalState() {
     query.set("");

@@ -6,10 +6,12 @@
 use serde::{Deserialize, Serialize};
 use sigo_types::id::{
     ApprovalRequestId, BotId, CoreId, EnvironmentId, ExplainerId, PaneId, SpaceId, TabId, TaskId,
-    TerminalId, WorkspaceEntityId, WorkspaceId,
+    TerminalId, WorkspaceId,
 };
 
 use crate::features::FeatureProblem;
+
+pub use sigo_types::palette::{PaletteWebResultItem, PaletteWebResultKind, PaletteWebResultLabel};
 
 /// The shell wire format uses an empty string for an absent selection.
 pub(crate) mod optional_id {
@@ -840,23 +842,6 @@ pub struct PaletteWorkspaceItem {
     pub route: String,
 }
 
-/// Web-owned entity (Task, Project, Document, Explainer) returned over `sigo.desktop_bridge.v1` for the
-/// Command palette (`SIGO-1106`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PaletteWebResultItem {
-    /// `"task"` | `"project"` | `"document"` | `"explainer"`.
-    pub kind: String,
-    pub id: WorkspaceEntityId,
-    pub title: String,
-    pub subtitle: String,
-    pub route: String,
-    #[serde(default, with = "optional_id")]
-    pub workspace_id: Option<WorkspaceId>,
-    pub workspace_name: String,
-    pub unread: bool,
-}
-
 /// Command palette search index slice across Computers, Spaces, Terminals, Inbox, Bots,
 /// Workspaces, and bridge-sourced Web entities (Tasks, Projects, Documents, Explainers).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -869,4 +854,6 @@ pub struct PaletteIndexSlice {
     pub bots: Vec<PaletteBotItem>,
     pub workspaces: Vec<PaletteWorkspaceItem>,
     pub web_results: Vec<PaletteWebResultItem>,
+    /// The query that `web_results` answer.
+    pub web_results_query: String,
 }

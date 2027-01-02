@@ -101,6 +101,8 @@ pub struct WebSurfaceSnapshot {
     pub open_tabs: Vec<WebTabVm>,
     /// The panel of the page in front; `None` when no page is.
     pub right_panel: WebRightPanel,
+    /// The page in front has a Task list for `Find in view`.
+    pub find_in_view: bool,
     pub peek_tab_id: OptionalJsId<TabId>,
     pub peek_route: String,
     pub peek_title: String,
@@ -160,6 +162,7 @@ impl From<sigo_web_surface_client::Snapshot> for WebSurfaceSnapshot {
                 })
                 .collect(),
             right_panel: snapshot.right_panel.into(),
+            find_in_view: snapshot.find_in_view,
             peek_tab_id: snapshot.peek_tab_id.into(),
             peek_route: snapshot.peek_route,
             peek_title: snapshot.peek_title,

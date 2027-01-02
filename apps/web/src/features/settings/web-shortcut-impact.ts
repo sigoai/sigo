@@ -29,6 +29,7 @@ export function webShortcutImpacts(
   if (apple && desktopMac && known) {
     entries.push(
       ["terminal-search", "browser Find in page"],
+      ["find-in-view", "browser Find in page"],
       ["split-right", "bookmark current page"],
     );
     entries.push([
@@ -43,6 +44,7 @@ export function webShortcutImpacts(
     (environment.platform === "windows" || environment.platform === "linux")
   ) {
     entries.push(
+      ["find-in-view", "browser Find in page"],
       ["split-right", "browser Bookmark Manager"],
       // Edge says that it is Chromium.
       ["split-down", "sidebar search in Edge"],

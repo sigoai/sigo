@@ -24,17 +24,24 @@ import {
   type TaskLabelFilterOption,
   type TaskLabelIndex,
 } from "./task-label-filter.ts";
+import { resolveTaskLabel, resolveTaskLabels, type TaskLabelReference } from "./task-labels.ts";
 import {
   buildTaskListRows,
   type TaskListPresentationOptions,
   type TaskListPresentationRow,
 } from "./task-list-rows.ts";
+import {
+  matchTask,
+  parseTaskQuery,
+  taskDescriptionHasOtherWords,
+  taskHasWords,
+  type TaskMatch,
+} from "./task-match.ts";
 import { compareTasksByOrdering, type TaskOrdering } from "./task-ordering.ts";
-import { matchTaskSearch, type TaskSearchMatch } from "./task-search.ts";
 import { taskStatusFilterIds } from "./task-status-filter.ts";
 
 // Fast local-replica Task query engine: filters, category grouping,
-// within-group priority sorting, and identifier/title/description search with match snippets.
+// within-group priority sorting, and search by the rule in `task-match.ts`.
 // Designed to stay well under the 50 ms budget over 10,000 Tasks (Decision 0124).
 
 /** Assignee filter value that stands for the person who looks, so one View works for everyone. */
@@ -69,6 +76,16 @@ export interface TaskStatusGroup {
   readonly tasks: readonly TaskRow[];
   readonly listRows?: readonly TaskListPresentationRow[] | undefined;
   readonly count: number;
+  /** Tasks that the View has in this group, whether or not the search finds them. */
+  readonly viewCount: number;
+}
+
+/** What to search for. The names of labels are part of the rule, so a search cannot leave them out. */
+export interface TaskSearch {
+  readonly text: string;
+  readonly labels: TaskLabelIndex<TaskLabelReference & { readonly name: string }>;
+  /** Adds the Tasks that are found only by their description, in their own groups. */
+  readonly includeDescriptions?: boolean | undefined;
 }
 
 /** Existing name for status groups; list groups are now one status each (Decision 0154). */
@@ -83,9 +100,10 @@ export interface QueryTasksOptions {
   readonly filters?: TaskListFilters | undefined;
   readonly labelIndex?: TaskLabelIndex | undefined;
   readonly countLabelOptions?: boolean | undefined;
-  readonly search?: string | undefined;
+  readonly search?: TaskSearch | undefined;
   readonly list?: TaskListPresentationOptions | undefined;
   readonly now?: number | undefined;
+  /** Also keeps a closed group that has Tasks when the search finds none of them, so columns stay in place. */
   readonly includeEmptyOpenGroups?: boolean | undefined;
 }
 
@@ -96,41 +114,17 @@ export interface QueryTasksResult {
   readonly labelCounts: ReadonlyMap<TaskLabelFilterOption, number>;
   /** Live status counts under every filter except `statusIds`, used by the Status filter. */
   readonly statusCounts: ReadonlyMap<string, number>;
-  readonly matchesByTaskId: ReadonlyMap<string, TaskSearchMatch>;
-}
-
-export interface TaskCommandFilters {
-  readonly status?: string | undefined;
-  readonly priority?: TaskPriority | undefined;
-  readonly assignee?: TaskAssigneeFilter | undefined;
-  readonly search?: string | undefined;
-}
-
-export function selectTaskRows(
-  tasks: readonly TaskRow[],
-  statuses: readonly TaskStatusRow[],
-  filters: TaskCommandFilters,
-  accountId: string,
-): readonly TaskRow[] {
-  const status = filters.status?.toLowerCase();
-  const statusIds = status
-    ? statuses
-        .filter((entry) => entry.id.toLowerCase() === status || entry.name.toLowerCase() === status)
-        .map((entry) => entry.id)
-    : undefined;
-  if (statusIds?.length === 0) return [];
-  const { assignee } = filters;
-  return queryTasks({
-    tasks,
-    statuses,
-    currentAccountId: accountId,
-    filters: {
-      statusIds,
-      priorities: filters.priority ? [filters.priority] : undefined,
-      assignees: assignee === undefined ? undefined : [assignee],
-    },
-    search: filters.search,
-  }).groups.flatMap((group) => group.tasks);
+  /** Tasks that the View has, whether or not the search finds them. */
+  readonly viewCount: number;
+  /** Tasks of the View that are found only by their description, shown or not. */
+  readonly descriptionCount: number;
+  /**
+   * Tasks that the filters leave out and `All tasks` would show: those found by number, title or label, or where no
+   * Task at all is found by these, those that only their description has.
+   */
+  readonly outsideViewCount: number;
+  /** Where the search matches a Task. It is worked out when asked, because a list shows few rows at a time. */
+  readonly matchOf: (task: TaskRow) => TaskMatch | null;
 }
 
 function matchesDueDateFilter(
@@ -151,6 +145,8 @@ function matchesDueDateFilter(
   }
 }
 
+const NO_NAMES: readonly string[] = [];
+
 /**
  * Filters, searches, groups by live status (Decision 0154: open statuses in reverse settings order
  * within Started -> Unstarted -> Backlog, then each Completed and Canceled status in settings order),
@@ -164,9 +160,10 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
   const orderedStatuses = orderTaskStatusesForList(statuses);
   const groupById = new Map<
     string,
-    { readonly status: TaskStatusRow; readonly bucket: TaskRow[] }
+    { readonly status: TaskStatusRow; readonly bucket: TaskRow[]; viewCount: number }
   >();
-  for (const status of orderedStatuses) groupById.set(status.id, { status, bucket: [] });
+  for (const status of orderedStatuses)
+    groupById.set(status.id, { status, bucket: [], viewCount: 0 });
   const unknownStatuses = new Map<string, TaskStatusRow>();
 
   const filters = options.filters;
@@ -186,11 +183,19 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
       ? computeDueDateWindow(options.now ?? Date.now())
       : { todayIso: "", soonEndIso: "" };
 
-  const normalizedSearch = options.search ? options.search.trim().toLowerCase() : "";
-  const hasSearch = normalizedSearch.length > 0;
-  const searchTokens = hasSearch ? normalizedSearch.split(/\s+/).filter(Boolean) : [];
+  const search = options.search;
+  const query = search ? parseTaskQuery(search.text) : null;
+  const labelNames = new Map<string, string>();
+  if (query && search)
+    for (const id of search.labels.keys()) {
+      const label = resolveTaskLabel(id, search.labels);
+      if (label) labelNames.set(id, label.name);
+    }
+  const namesOf = ({ labelIds }: TaskRow): readonly string[] =>
+    labelIds?.length
+      ? labelIds.map((id) => labelNames.get(id)).filter((name) => name !== undefined)
+      : NO_NAMES;
 
-  const matchesByTaskId = new Map<string, TaskSearchMatch>();
   const labelCounts = new Map<TaskLabelFilterOption, number>();
   const statusCounts = new Map<string, number>();
   const labelIndex = options.labelIndex;
@@ -210,12 +215,19 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
         : undefined;
   let totalCount = 0;
   let openCount = 0;
+  let viewCount = 0;
+  let descriptionCount = 0;
+  let foundAnywhere = 0;
+  let foundInView = 0;
 
   const tasks = options.tasks;
   const idsWithSubTasks = filters?.hasSubTasks ? selectTaskIdsWithSubTasks(tasks) : null;
   for (let i = 0; i < tasks.length; i += 1) {
     const task = tasks[i];
     if (!task || task.deletedAt !== null) continue;
+    // Before the filters, because what they leave out is counted too.
+    const found = query === null || taskHasWords(query, task, namesOf(task));
+    if (found) foundAnywhere += 1;
     if (options.list?.subTasks === "hidden" && task.parentTaskId !== null) continue;
     if (idsWithSubTasks !== null && !idsWithSubTasks.has(task.id)) continue;
 
@@ -232,7 +244,7 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
           status = fallbackTaskStatus(id);
           unknownStatuses.set(id, status);
         }
-        group = { status, bucket: [] };
+        group = { status, bucket: [], viewCount: 0 };
         groupById.set(id, group);
       }
     }
@@ -255,11 +267,12 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
 
     const category: TaskStatusCategory = status.category;
 
-    const match = hasSearch ? matchTaskSearch(task, normalizedSearch, searchTokens) : null;
-    if (hasSearch && match === null) continue;
+    const foundInDescription =
+      query !== null && !found && taskDescriptionHasOtherWords(query, task, namesOf(task));
+    const shown = found || (foundInDescription && search?.includeDescriptions === true);
 
     if (labelIndex) {
-      const countLabels = countLabelOptions && !isStatusCategoryClosed(category);
+      const countLabels = shown && countLabelOptions && !isStatusCategoryClosed(category);
       if (countLabels || matchesLabels) {
         const soleId = task.labelIds?.length === 1 ? task.labelIds[0] : undefined;
         let membership = soleId === undefined ? undefined : singleLabelMembership.get(soleId);
@@ -271,20 +284,27 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
         if (matchesLabels && !matchesLabels(membership)) continue;
       }
     }
-    statusCounts.set(resolvedStatusId, (statusCounts.get(resolvedStatusId) ?? 0) + 1);
+    if (shown) statusCounts.set(resolvedStatusId, (statusCounts.get(resolvedStatusId) ?? 0) + 1);
     if (statusIdSet !== null && !statusIdSet.has(resolvedStatusId)) continue;
-    if (match) matchesByTaskId.set(task.id, match);
+    viewCount += 1;
+    group.viewCount += 1;
+    if (found) foundInView += 1;
+    if (foundInDescription) descriptionCount += 1;
+    if (!shown) continue;
     group.bucket.push(task);
     totalCount += 1;
   }
 
-  const includeEmptyOpenGroups = options.includeEmptyOpenGroups ?? false;
+  const includeEmptyGroups = options.includeEmptyOpenGroups ?? false;
   const groups: TaskStatusGroup[] = [];
   const pushGroup = (status: TaskStatusRow) => {
-    const bucket = groupById.get(status.id)?.bucket ?? [];
+    const { bucket, viewCount: groupViewCount } = groupById.get(status.id) ?? {
+      bucket: [],
+      viewCount: 0,
+    };
     const closed = isStatusCategoryClosed(status.category);
     if (!closed) openCount += bucket.length;
-    if (bucket.length === 0 && (closed || !includeEmptyOpenGroups)) return;
+    if (bucket.length === 0 && (!includeEmptyGroups || (closed && groupViewCount === 0))) return;
     bucket.sort((a, b) => compareTasksByOrdering(a, b, options.ordering ?? "priority"));
     groups.push({
       statusId: status.id,
@@ -297,8 +317,21 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
       tasks: bucket,
       listRows: options.list && buildTaskListRows(bucket, options.list),
       count: bucket.length,
+      viewCount: groupViewCount,
     });
   };
+
+  /** Where nothing matches at all, `All tasks` shows the descriptions at once, so those are counted. */
+  function outsideViewCount(): number {
+    if (!query) return 0;
+    if (foundAnywhere > 0) return foundAnywhere - foundInView;
+    let inDescriptions = 0;
+    for (const task of tasks) {
+      if (task.deletedAt !== null) continue;
+      if (taskDescriptionHasOtherWords(query, task, namesOf(task))) inDescriptions += 1;
+    }
+    return inDescriptions - descriptionCount;
+  }
 
   for (const status of orderedStatuses) pushGroup(status);
   for (const status of unknownStatuses.values()) pushGroup(status);
@@ -309,6 +342,12 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
     openCount,
     labelCounts,
     statusCounts,
-    matchesByTaskId,
+    viewCount,
+    descriptionCount,
+    outsideViewCount: outsideViewCount(),
+    matchOf: (task) =>
+      query && search
+        ? matchTask(query, task, resolveTaskLabels(task.labelIds ?? [], search.labels))
+        : null,
   };
 }

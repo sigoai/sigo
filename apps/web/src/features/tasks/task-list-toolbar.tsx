@@ -15,6 +15,7 @@ import { TaskDisplayMenu } from "./task-display-menu.tsx";
 import { useShowLastChange, type TaskGroupingPreferences } from "./task-display-preferences.ts";
 import { FilterChip, FilterMenuItem } from "./task-filter-choice.tsx";
 import { taskFilterChoices } from "./task-filter-choices.tsx";
+import { TaskFindCount, TaskFindField, type TaskFindFieldProps } from "./task-find-field.tsx";
 import type { TaskLabelFilterOptions } from "./task-label-filter.tsx";
 import { FILTER_CHIP_CLASS } from "./task-list-filters.ts";
 import type { TaskStatusFilterOptions } from "./task-status-filter.tsx";
@@ -40,6 +41,7 @@ export interface TaskListToolbarProps {
   readonly groupingPreferences: TaskGroupingPreferences;
   readonly isProjectList: boolean;
   readonly labelFilter: TaskLabelFilterOptions;
+  readonly find: TaskFindFieldProps;
 }
 
 export function TaskListToolbar({
@@ -57,6 +59,7 @@ export function TaskListToolbar({
   groupingPreferences,
   isProjectList,
   labelFilter,
+  find,
 }: TaskListToolbarProps) {
   const { filters, layout, ordering, subTasks } = view.definition;
   const {
@@ -111,7 +114,8 @@ export function TaskListToolbar({
     <div data-slot="task-list-toolbar" className="@container flex-none">
       <header
         data-slot="task-list-header"
-        className="flex h-12 min-w-0 items-center gap-1.5 pr-3 pl-3"
+        // In a narrow page the field of `Find in view` has a line of its own.
+        className="flex min-h-12 min-w-0 items-center gap-1.5 px-3 py-2.5 @max-[40rem]:flex-wrap"
       >
         {isProjectList ? (
           <span className="flex-1" />
@@ -125,6 +129,7 @@ export function TaskListToolbar({
             onFormChange={setViewForm}
           />
         )}
+        <TaskFindField {...find} />
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
             <button
@@ -136,7 +141,7 @@ export function TaskListToolbar({
               )}
             >
               <ListFilter aria-hidden="true" className="size-3.5" />
-              Filter
+              <span className="@max-[28rem]:sr-only">Filter</span>
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent
@@ -157,9 +162,13 @@ export function TaskListToolbar({
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
-        <span className="hidden flex-none px-1.5 text-label text-fg-subtle tabular-nums @min-[38rem]:inline">
-          {String(openCount)} open
-        </span>
+        {find.count ? (
+          <TaskFindCount {...find.count} />
+        ) : (
+          <span className="hidden flex-none px-1.5 text-label text-fg-subtle tabular-nums @min-[38rem]:inline">
+            {String(openCount)} open
+          </span>
+        )}
         <div role="radiogroup" aria-label="Layout" className={SEGMENT_GROUP_CLASS}>
           {(
             [

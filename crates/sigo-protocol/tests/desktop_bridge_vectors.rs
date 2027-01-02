@@ -37,7 +37,7 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
     let web_cases = vectors["webToNative"]
         .as_array()
         .expect("webToNative array");
-    assert_eq!(web_cases.len(), 24);
+    assert_eq!(web_cases.len(), 27);
     for case in web_cases {
         let name = case["name"].as_str().expect("name");
         let wire = decode_hex(case["wireHex"].as_str().expect("wireHex"));
@@ -145,6 +145,18 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
                 }
                 other => panic!("unexpected payload for {name}: {other:?}"),
             },
+            "reportFindInView" => match &decoded.payload {
+                Some(web_to_native::Payload::ReportFindInView(report)) => {
+                    assert_eq!(report.available, expected["available"].as_bool().unwrap());
+                }
+                other => panic!("unexpected payload for {name}: {other:?}"),
+            },
+            "searchEverywhere" => match &decoded.payload {
+                Some(web_to_native::Payload::SearchEverywhere(intent)) => {
+                    assert_eq!(intent.query, expected["query"].as_str().unwrap());
+                }
+                other => panic!("unexpected payload for {name}: {other:?}"),
+            },
             "openTerminalPane" => match &decoded.payload {
                 Some(web_to_native::Payload::OpenTerminalPane(req)) => {
                     assert_eq!(
@@ -218,6 +230,15 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
                     );
                     assert_eq!(item.id, expected["itemId"].as_str().unwrap());
                     assert_eq!(item.route, expected["itemRoute"].as_str().unwrap());
+                    let labels: Vec<String> = item
+                        .labels
+                        .iter()
+                        .map(|label| format!("{} {}", label.name, label.color))
+                        .collect();
+                    assert_eq!(
+                        labels.join(", "),
+                        expected["itemLabels"].as_str().unwrap_or_default()
+                    );
                 }
                 other => panic!("unexpected payload for {name}: {other:?}"),
             },
@@ -330,7 +351,7 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
     let native_cases = vectors["nativeToWeb"]
         .as_array()
         .expect("nativeToWeb array");
-    assert_eq!(native_cases.len(), 21);
+    assert_eq!(native_cases.len(), 22);
     for case in native_cases {
         let name = case["name"].as_str().expect("name");
         let wire = decode_hex(case["wireHex"].as_str().expect("wireHex"));
@@ -501,6 +522,10 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
                 }
                 other => panic!("unexpected payload for {name}: {other:?}"),
             },
+            "findInView" => assert!(matches!(
+                decoded.payload,
+                Some(native_to_web::Payload::FindInView(_))
+            )),
             "sendKeptMessages" => assert!(matches!(
                 decoded.payload,
                 Some(native_to_web::Payload::SendKeptMessages(_))

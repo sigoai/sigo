@@ -224,6 +224,34 @@ fn the_right_panel_follows_the_page_in_front() {
 }
 
 #[test]
+fn only_a_page_that_reports_a_task_list_can_find_in_it() {
+    let mut web = State::new(Snapshot::default());
+    web.transition(None, WebHostEvent::Demanded);
+    web.transition(None, WebHostEvent::BridgeReady);
+    web.open_tab(None, "/payments/tasks", None);
+    // `Updates` has the address of a Task list, and no list to look in.
+    assert!(!web.settle().0.find_in_view);
+    assert!(!web.apply(Command::FindInView));
+
+    assert!(web.apply(Command::FindInViewAvailable(true)));
+    assert!(web.settle().0.find_in_view);
+    assert!(web.apply(Command::FindInView));
+
+    web.hide();
+    assert!(!web.settle().0.find_in_view);
+    assert!(!web.apply(Command::FindInView));
+    web.open_tab(None, "/payments/tasks", None);
+    assert!(web.settle().0.find_in_view);
+
+    // The next Web process says it again.
+    let at = std::time::Instant::now();
+    web.transition(None, WebHostEvent::ProcessCrashed { at });
+    web.settle();
+    web.transition(None, WebHostEvent::BridgeReady);
+    assert!(!web.settle().0.find_in_view);
+}
+
+#[test]
 fn a_page_gets_the_latest_step_of_an_update_when_it_loads() {
     let step = |percent| {
         Command::DesktopUpdate(BridgeOutgoing::SyncDesktopUpdate {

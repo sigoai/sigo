@@ -339,3 +339,16 @@ describe("host detection (ADR-0087)", () => {
     expect(context.desktopHost).toBeUndefined();
   });
 });
+
+test.each(["1.10", "1e3", "007", "true", '"Release"', "[1, 2]", "a&b=c", " x"])(
+  "the address keeps the text of Find in view as it was typed: %s",
+  (find) => {
+    const { parseSearch, stringifySearch } = createAppRouter(
+      { queryClient: createTestQueryClient() },
+      createMemoryHistory(),
+    ).options;
+    const address = stringifySearch?.({ view: "all", find }) ?? "";
+    expect(new URLSearchParams(address).get("find")).toBe(find);
+    expect(parseSearch?.(address)).toEqual({ view: "all", find });
+  },
+);

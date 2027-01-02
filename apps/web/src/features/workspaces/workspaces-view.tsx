@@ -23,7 +23,11 @@ import {
   WorkspaceTabsPill,
   WorkspaceTasksCardContent,
 } from "../tasks/index.ts";
-import { useTaskListCapture, useTaskListPosition } from "../tasks/task-list-history.ts";
+import {
+  useTaskFindScope,
+  useTaskListCapture,
+  useTaskListPosition,
+} from "../tasks/task-list-history.ts";
 import { LinkedWorkspaceDocuments } from "./linked-workspace-documents.tsx";
 import { NewWorkspaceDialog } from "./new-workspace-dialog.tsx";
 import {
@@ -76,6 +80,8 @@ interface WorkspacesViewProps {
   readonly taskLabel?: string | undefined;
   readonly taskStatus?: string | undefined;
   readonly taskView?: string | undefined;
+  /** The text of `Find in view`. */
+  readonly find?: string | undefined;
 }
 
 export function WorkspacesView(props: WorkspacesViewProps) {
@@ -123,6 +129,7 @@ function SignedInWorkspacesView({
   } = useWorkspaceResolution(api, requested);
   const position = useTaskListPosition(watchedId ?? "");
   const remember = useTaskListCapture(watchedId ?? "");
+  const findScope = useTaskFindScope();
   const activeWorkspace = applyWorkspaceRoleOverride(baseWorkspace, liveRoleOverride);
   const pausedAccess = access?.status === "paused" ? access : undefined;
   const settled = useWorkspaceLocation(page, removed || pausedAccess ? undefined : activeWorkspace);
@@ -167,7 +174,7 @@ function SignedInWorkspacesView({
 
   const viewLink = workspaceTaskViewLink(
     activeWorkspace?.address,
-    taskSearch,
+    { ...taskSearch, findScope },
     navigate,
     position,
     remember,
@@ -327,8 +334,9 @@ function SignedInWorkspacesView({
                   view: position?.label || position?.status ? undefined : position?.view,
                   label: position?.label,
                   status: position?.status,
+                  find: position?.find,
                 }),
-                state: { taskList: position },
+                state: { taskList: position, taskFind: position?.findScope },
               })
             }
             onCanonicalizeTask={(workspaceId, taskKey) =>

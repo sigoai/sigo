@@ -14,6 +14,7 @@ function hiddenSurface(): WebSurfaceSnapshot {
     mountedTabs: 0,
     openTabs: [],
     rightPanel: { kind: "none" },
+    findInView: false,
     peekTabId: "",
     peekRoute: "",
     peekTitle: "",

@@ -32,6 +32,8 @@ export interface DesktopCommandContext {
   readonly rightPanel: RightPanelInFront;
   /** The focused terminal has a ready Explainer. */
   readonly explainerReady?: boolean;
+  /** The Web page in front has a Task list. */
+  readonly taskListInFront?: boolean;
 }
 
 /** Whether `action` has something to act on now. A Command this cannot tell about counts as available. */
@@ -101,9 +103,10 @@ function hasTarget(action: DesktopCommandId, layout: LayoutShellSnapshot): boole
 
 function canRun(
   action: DesktopCommandId,
-  { layout, rightPanel, explainerReady }: DesktopCommandContext,
+  { layout, rightPanel, explainerReady, taskListInFront }: DesktopCommandContext,
 ): boolean {
   if (action === "open-ready-explainer") return explainerReady === true;
+  if (action === "find-in-view") return taskListInFront === true;
   if (action === "toggle-right-panel") return rightPanel.surface !== "none";
   if (action === "toggle-files") return rightPanel.surface === "files";
   return !layout || hasTarget(action, layout);

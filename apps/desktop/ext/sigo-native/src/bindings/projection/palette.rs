@@ -7,7 +7,7 @@ use crate::{InboxTargetVm, ShellError};
 use nsh_core::prelude::{JsObject, PropEnum};
 use sigo_shell_client::{
     PaletteCommandInput, PaletteHint, PaletteHintAction, PaletteInsidePaneInput,
-    PaletteInsideTabInput, PaletteQueryRequest, PaletteQueryResult, PaletteScope, PaletteTextSpan,
+    PaletteInsideTabInput, PaletteQueryRequest, PaletteQueryResult, PaletteScope, PaletteTextPart,
 };
 use sigo_types::id::{CoreId, EnvironmentId, PaletteItemId, PaneId, SpaceId, TabId, TerminalId};
 
@@ -228,20 +228,23 @@ pub(crate) struct PaletteChip {
 }
 
 #[derive(Debug, JsObject)]
-pub(crate) struct PaletteHighlight {
-    pre: String,
-    hit: String,
-    post: String,
+pub(crate) struct PaletteTextPiece {
+    text: String,
+    hit: bool,
 }
 
-impl From<PaletteTextSpan> for PaletteHighlight {
-    fn from(span: PaletteTextSpan) -> Self {
-        Self {
-            pre: span.pre,
-            hit: span.hit,
-            post: span.post,
-        }
-    }
+fn pieces(parts: Vec<PaletteTextPart>) -> Vec<PaletteTextPiece> {
+    parts
+        .into_iter()
+        .map(|PaletteTextPart { text, hit }| PaletteTextPiece { text, hit })
+        .collect()
+}
+
+#[derive(Debug, JsObject)]
+pub(crate) struct PaletteLabelTag {
+    name: String,
+    color: String,
+    text: Vec<PaletteTextPiece>,
 }
 
 #[derive(Debug, JsObject)]
@@ -257,9 +260,10 @@ pub(crate) struct PaletteRow {
     item_kind: PaletteKind,
     kind_label: String,
     lead: PaletteLead,
-    title: PaletteHighlight,
+    title: Vec<PaletteTextPiece>,
     full_title: String,
-    meta_match: Option<PaletteHighlight>,
+    labels: Vec<PaletteLabelTag>,
+    meta_match: Option<Vec<PaletteTextPiece>>,
     meta: String,
     open_count_label: Option<String>,
     status_dot: Option<PaletteDot>,
@@ -338,9 +342,18 @@ impl TryFrom<PaletteQueryResult> for PaletteResult {
                         value: row.lead.value,
                         tone: row.lead.tone,
                     },
-                    title: row.title.into(),
+                    title: pieces(row.title),
                     full_title: row.full_title,
-                    meta_match: row.meta_match.map(Into::into),
+                    labels: row
+                        .labels
+                        .into_iter()
+                        .map(|label| PaletteLabelTag {
+                            name: label.name,
+                            color: label.color,
+                            text: pieces(label.text),
+                        })
+                        .collect(),
+                    meta_match: row.meta_match.map(pieces),
                     meta: row.meta,
                     open_count_label: row.open_count_label,
                     status_dot: row

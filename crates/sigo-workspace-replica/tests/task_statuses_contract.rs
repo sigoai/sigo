@@ -187,12 +187,14 @@ fn task_list_filter_and_grouping_resolve_merged_status_names() {
     let staging = select_task_rows(
         tasks.clone(),
         &fixture.statuses,
+        &[],
         &TaskFilters {
             status: Some("Old staging alias".to_owned()),
             ..TaskFilters::default()
         },
         &"acct-1".parse().unwrap(),
-    );
+    )
+    .tasks;
     let mut ids: Vec<&str> = staging.iter().map(|task| task.id.as_str()).collect();
     ids.sort_unstable();
     assert_eq!(ids, vec!["direct", "merged"]);
@@ -200,12 +202,14 @@ fn task_list_filter_and_grouping_resolve_merged_status_names() {
     let planned = select_task_rows(
         tasks,
         &fixture.statuses,
+        &[],
         &TaskFilters {
             status: Some("Deleted planned".to_owned()),
             ..TaskFilters::default()
         },
         &"acct-1".parse().unwrap(),
-    );
+    )
+    .tasks;
     assert_eq!(planned.len(), 1);
     assert_eq!(planned[0].id, "planned".parse().unwrap());
 }

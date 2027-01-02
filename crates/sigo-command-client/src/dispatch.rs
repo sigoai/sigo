@@ -254,6 +254,7 @@ impl Controller {
                 };
                 self.apply(Command::OpenPalette {
                     scope: scope.to_owned(),
+                    query: String::new(),
                     restore: layout.focused,
                 })
                 .await?;

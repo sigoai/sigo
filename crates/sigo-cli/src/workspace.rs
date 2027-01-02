@@ -49,7 +49,7 @@ pub use defaults::{forget_workspace_default, read_workspace_default, save_worksp
 use http::read_workspace_http;
 pub(crate) use http::read_workspace_members;
 pub use http::resolve_live_task;
-pub use picker::{PickerOption, can_choose_reference, choose_reference};
+pub use picker::{PickerOption, can_choose_reference, choose_reference, choose_reference_by};
 pub(crate) use selection::paused_access;
 pub use selection::{preferred_workspace_selector, select_workspace};
 pub(crate) use unsent::{announce_unsent, run_unsent};
@@ -90,6 +90,9 @@ pub struct TaskListData {
     pub statuses: Vec<TaskStatusRow>,
     pub labels: Vec<TaskLabel>,
     pub relations: TaskRelations,
+    /// How many Tasks are found only in their description, listed or not. `None` without a search,
+    /// and from a Host daemon that is too old to count them.
+    pub description_count: Option<u32>,
     pub cache: Option<CacheInfo>,
 }
 
@@ -569,6 +572,7 @@ pub async fn run_view(
                     view: None,
                     label: None,
                     status: None,
+                    find: None,
                 })
             },
             output,

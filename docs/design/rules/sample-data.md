@@ -152,6 +152,8 @@ From the first one comes the proposed Task `Make the payout export faster`, `Ask
 | PAY-63 | Keep both renderers behind a switch         | Canceled  | Mei           |                                  |
 | PAY-26 | Refund fails when two cards paid            | Duplicate | Leen          | (duplicate of PAY-39)            |
 
+Where `Find in view` looks into descriptions: `PAY-73` says `Each provider signs its events with a key of its own.`, `PAY-42` `no payout has used it since March.`, `PAY-36` `as soon as a payout fails at the bank, and again an hour later.`, and `PAY-26` `the second refund is taken from the next payout.` `payout` finds 6 of the 31 Tasks, and 3 more in descriptions.
+
 Two more are used only where a Task mentions an Explainer: `PAY-80 Answer an agent from the lock screen` and `PAY-81 Terminal link in alerts`.
 
 ### Projects

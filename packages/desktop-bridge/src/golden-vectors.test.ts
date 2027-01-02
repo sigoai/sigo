@@ -3,6 +3,7 @@ import { describe, expect, test } from "vitest";
 import { z } from "zod";
 
 import { CARRIER_VECTOR_FIXTURES } from "./golden-vectors-carrier-fixtures.ts";
+import { PALETTE_VECTOR_FIXTURES } from "./golden-vectors-palette-fixtures.ts";
 import {
   AccountTokenStatus,
   base64ToBytes,
@@ -12,7 +13,6 @@ import {
   DensityPreference,
   encodeNativeToWeb,
   encodeWebToNative,
-  PaletteSearchItemKind,
   RightPanelState,
   SensitiveActionErrorCode,
   ThemePreference,
@@ -259,6 +259,26 @@ const FIXTURES: VectorFixture = {
       },
     },
     {
+      name: "search_everywhere_intent",
+      init: {
+        requestId: "",
+        payload: { case: "searchEverywhere", value: { query: "payout \u6536\u6b3e" } },
+      },
+      expected: {
+        requestId: "",
+        payloadCase: "searchEverywhere",
+        query: "payout \u6536\u6b3e",
+      },
+    },
+    {
+      name: "report_find_in_view",
+      init: {
+        requestId: "",
+        payload: { case: "reportFindInView", value: { available: true } },
+      },
+      expected: { requestId: "", payloadCase: "reportFindInView", available: true },
+    },
+    {
       name: "open_terminal_pane_intent",
       init: {
         requestId: "",
@@ -393,37 +413,7 @@ const FIXTURES: VectorFixture = {
         mountedTabs: 2,
       },
     },
-    {
-      name: "palette_search_response_project",
-      init: {
-        requestId: "palette-search-1",
-        payload: {
-          case: "paletteSearchResponse",
-          value: {
-            query: "signal",
-            items: [
-              {
-                kind: PaletteSearchItemKind.PROJECT,
-                id: "project-1",
-                title: "Signal routing",
-                subtitle: "Payments",
-                route: "/payments/projects/signal-routing-0123456789ab",
-                workspaceId: "ws-1",
-                workspaceName: "Payments",
-              },
-            ],
-          },
-        },
-      },
-      expected: {
-        requestId: "palette-search-1",
-        payloadCase: "paletteSearchResponse",
-        query: "signal",
-        itemKind: "PALETTE_SEARCH_ITEM_KIND_PROJECT",
-        itemId: "project-1",
-        itemRoute: "/payments/projects/signal-routing-0123456789ab",
-      },
-    },
+    ...PALETTE_VECTOR_FIXTURES,
     ...CARRIER_VECTOR_FIXTURES.webToNative,
   ],
   nativeToWeb: [
@@ -708,6 +698,11 @@ const FIXTURES: VectorFixture = {
         payloadCase: "toggleRightPanel",
         tabId: "bot:env-1:bot-7",
       },
+    },
+    {
+      name: "find_in_view",
+      init: { requestId: "", payload: { case: "findInView", value: {} } },
+      expected: { requestId: "", payloadCase: "findInView" },
     },
     {
       name: "connector_sign_in_returned",

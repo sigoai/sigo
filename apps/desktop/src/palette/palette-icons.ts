@@ -30,6 +30,7 @@ const COMMAND_ICONS: Partial<Readonly<Record<DesktopCommandId, IconName>>> = {
   "rename-pane": "pencil",
   "open-ready-explainer": "book-open",
   "terminal-search": "search",
+  "find-in-view": "search",
   "redraw-terminal": "refresh-cw",
   "insert-file": "paperclip",
   "copy-terminal-id": "copy",

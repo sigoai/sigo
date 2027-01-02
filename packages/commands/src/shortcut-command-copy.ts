@@ -67,6 +67,7 @@ export const SHORTCUT_COMMAND_COPY: Readonly<
     "Requires a ready Explainer",
   ],
   "terminal-search": ["Search terminal", "Current terminal", "Requires searchable terminal output"],
+  "find-in-view": ["Find in view", "Current Task list", "Requires an open Task list"],
   "redraw-terminal": ["Redraw terminal", "Current terminal", "Requires input control"],
   "rename-pane": ["Rename pane", "Current pane", "Requires an editable terminal pane"],
   "insert-file": ["Insert file…", "Current terminal", "Requires an editable terminal pane"],
@@ -187,6 +188,7 @@ const VIEW_MENU = new Set<ShortcutId>([
   "toggle-files",
   "show-all-panes",
   "toggle-scratch",
+  "find-in-view",
 ]);
 
 /** Native menu placement of a Desktop Command: Sigo app menu, View, Terminal, or Terminal > Navigation. */

@@ -14,8 +14,10 @@ import {
   useTaskBoardColumns,
 } from "./task-board-projection.ts";
 import type { TaskGroupingPreferences } from "./task-display-preferences.ts";
+import { foundBoardColumns } from "./task-find-projection.ts";
 import type { WorkspaceTaskLabels } from "./task-label-controls.tsx";
 import { useTaskLabelSections } from "./task-label-grouping.ts";
+import type { FoundTasks } from "./use-task-find-query.ts";
 import type { useTaskListQuery } from "./use-task-list-query.ts";
 import { useTaskListRows } from "./use-task-list-rows.ts";
 
@@ -34,6 +36,7 @@ export function useTaskListProjection({
   onlyClosed,
   isProjectList,
   hasFilters,
+  found,
 }: {
   filtered: ReturnType<typeof useTaskListQuery>;
   preferences: TaskGroupingPreferences;
@@ -49,9 +52,11 @@ export function useTaskListProjection({
   onlyClosed: boolean;
   isProjectList: boolean;
   hasFilters: boolean;
+  found: FoundTasks | undefined;
 }) {
-  const { grouping, swimlanes, labelGroup, groupByLabel, showCompleted, showEmptyColumns } =
-    preferences;
+  const { grouping, swimlanes, labelGroup, groupByLabel, showEmptyColumns } = preferences;
+  // Finished Tasks are found too, also where the View leaves them out.
+  const showCompleted = preferences.showCompleted || found !== undefined;
   const expandedClosed = useExpandedClosedTaskGroups(filtered.groups, closedOverrides, onlyClosed);
   const labelSections = useTaskLabelSections(
     filtered.groups,
@@ -64,7 +69,7 @@ export function useTaskListProjection({
   );
   // A status that is filtered out has no column, not an empty one.
   const shownStatusIds = taskStatusFilterIds(filters, filtered.statuses);
-  const columns = useTaskBoardColumns({
+  const viewColumns = useTaskBoardColumns({
     groups: filtered.groups,
     grouping,
     statuses: shownStatusIds?.length
@@ -104,14 +109,33 @@ export function useTaskListProjection({
     showEmptyColumns: true,
     ordering,
   });
+  const closedIds =
+    found && !preferences.showCompleted
+      ? new Set(
+          filtered.groups.flatMap(({ isClosed, tasks }) =>
+            isClosed ? tasks.map(({ id }) => id) : [],
+          ),
+        )
+      : undefined;
+  const columns = found
+    ? foundBoardColumns(
+        viewColumns,
+        found,
+        ({ group, tasks }) =>
+          !showEmptyColumns &&
+          group.dimension.startsWith("label") &&
+          tasks.every(({ id }) => closedIds?.has(id)),
+      )
+    : viewColumns;
+  const shownLanes = found ? foundBoardColumns(laneGroups, found, () => false) : laneGroups;
   const lanes =
     layout === "kanban" && swimlanes
-      ? projectTaskBoardLanes(columns, laneGroups, menuColumns)
+      ? projectTaskBoardLanes(columns, shownLanes, menuColumns)
       : undefined;
   const rows = useTaskListRows({
     groups: filtered.groups,
     grouping,
-    columns,
+    columns: viewColumns,
     ordering,
     presentation,
     labelSections,
@@ -120,6 +144,7 @@ export function useTaskListProjection({
     expandedClosed,
     projectsById,
     members,
+    found,
   });
   return { columns, menuColumns, lanes, rows };
 }

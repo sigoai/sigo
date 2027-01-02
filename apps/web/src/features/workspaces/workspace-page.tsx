@@ -78,6 +78,7 @@ export function WorkspacePage({
       taskLabel={page.kind === "tasks" ? page.label : undefined}
       taskStatus={page.kind === "tasks" ? page.status : undefined}
       taskView={page.kind === "tasks" ? page.view : undefined}
+      find={page.kind === "tasks" ? page.find : undefined}
     />
   );
 }

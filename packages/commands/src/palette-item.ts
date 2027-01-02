@@ -1,11 +1,17 @@
 import type { ItemKind, ItemRef } from "./item-ref.ts";
-import type { MatchTier } from "./matching.ts";
+import type { TextMatchTier, WordMatch } from "./matching.ts";
 import type { PaletteItemStatus } from "./ranking.ts";
 
 /** Pre-scored match from a full-text search engine (FTS5 / MiniSearch) used when title matching misses. */
 export interface PaletteFallbackMatch {
-  readonly tier: MatchTier;
+  readonly tier: TextMatchTier;
   readonly score: number;
+}
+
+/** A label that an item carries, with its color token. */
+export interface PaletteItemLabel {
+  readonly name: string;
+  readonly color: string;
 }
 
 /** Extra row information shown beside a Palette item's title. */
@@ -32,6 +38,8 @@ export interface PaletteItem {
   readonly accessories?: PaletteItemAccessories;
   /** Text the matcher searches besides the title (for example computer or Space name). */
   readonly searchTerms: readonly string[];
+  /** Matches by whole words of the title and these labels instead. A row shows the labels it was found by. */
+  readonly wordMatch?: WordMatch<PaletteItemLabel>;
   /** Alternate labels that lead the subtitle only when they supply the best match. */
   readonly subtitleTerms?: readonly string[];
   /** Optional fallback tier and relevance score for full-text body hits when title matching returns null. */

@@ -8,7 +8,11 @@ import {
 } from "@sigo/tasks/contract";
 
 import type { DragLocation } from "../../ui/drag-and-drop.tsx";
-import { taskBoardOccurrenceId, type TaskBoardColumn } from "./task-board-projection.ts";
+import {
+  taskBoardOccurrenceId,
+  type TaskBoardColumn,
+  type TaskBoardLane,
+} from "./task-board-projection.ts";
 import type { useTaskListSelection } from "./use-task-list-selection.ts";
 
 export type TaskBoardSelection = ReturnType<typeof useTaskListSelection>;
@@ -27,6 +31,19 @@ export function boardTaskOccurrences(columns: readonly TaskBoardColumn[]): Board
       columnId: column.id,
     })),
   );
+}
+
+/** The cards of the open lanes and columns, from left to right and down each column. */
+export function visibleBoardOccurrences(
+  columns: readonly TaskBoardColumn[],
+  lanes: readonly TaskBoardLane[] | undefined,
+  collapsedLanes: ReadonlySet<string>,
+  isOpen: (column: TaskBoardColumn) => boolean,
+): BoardTaskOccurrence[] {
+  const cells = lanes
+    ? lanes.filter(({ header }) => !collapsedLanes.has(header.id)).flatMap(({ cells }) => cells)
+    : columns;
+  return boardTaskOccurrences(cells.filter(isOpen));
 }
 
 export interface BoardDragSelection {

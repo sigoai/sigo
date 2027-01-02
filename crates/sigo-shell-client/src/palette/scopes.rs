@@ -1,18 +1,17 @@
 use super::{
     Candidate, CoreId, EnvironmentId, HashMap, HashSet, PaletteGroupId, PaletteIndexSlice,
     PaletteItemId, PaletteQueryRequest, PaletteResultGroup, PaletteResultRow, PaletteRowLead,
-    PaletteTargetId, SEARCH_ALL, SpaceId, SpaceKey, TerminalId, bot_candidate,
-    bot_conversation_candidate, command_candidate, computer_candidate, inbox_candidate, plain_span,
-    score_candidate, space_candidate, space_key, split_highlight, status_dot_for_agent_state,
-    terminal_candidate, terminal_copy_text, terminal_row_id, web_result_candidate,
-    workspace_candidate,
+    PaletteTargetId, PaletteWebResultKind, PaletteWords, SEARCH_ALL, SpaceId, SpaceKey, TerminalId,
+    bot_candidate, bot_conversation_candidate, command_candidate, computer_candidate,
+    inbox_candidate, plain_text, score_candidate, space_candidate, space_key,
+    status_dot_for_agent_state, terminal_candidate, terminal_copy_text, terminal_row_id,
+    web_result_candidate, workspace_candidate,
 };
 
 pub(super) fn project_spaces_scope(
     index: &PaletteIndexSlice,
     request: &PaletteQueryRequest,
-    trimmed: &str,
-    query_lower: &str,
+    query: &PaletteWords,
     recent_map: &HashMap<&PaletteItemId, usize>,
     space_dots: &HashMap<SpaceKey<'_>, String>,
     offline_envs: &HashSet<&EnvironmentId>,
@@ -38,27 +37,14 @@ pub(super) fn project_spaces_scope(
             };
         }
 
-        let score = if trimmed.is_empty() {
-            let recent_bonus = recent_map.get(&cand.row.id).map_or(0, |r| {
-                100u16.saturating_sub(u16::try_from(*r).unwrap_or(u16::MAX))
+        let recent_rank = recent_map.get(&cand.row.id).copied();
+        let score = if query.is_empty() {
+            let recent_bonus = recent_rank.map_or(0, |r| {
+                100u16.saturating_sub(u16::try_from(r).unwrap_or(u16::MAX))
             });
             Some(recent_bonus)
         } else {
-            score_candidate(
-                &cand,
-                trimmed,
-                query_lower,
-                recent_map.get(&cand.row.id).copied(),
-            )
-            .map(|(s, t_span, m_span)| {
-                if let Some(span) = t_span {
-                    cand.row.title = span;
-                }
-                if let Some(span) = m_span {
-                    cand.row.meta_match = Some(span);
-                }
-                s
-            })
+            score_candidate(&mut cand, query, recent_rank)
         };
 
         if let Some(s) = score {
@@ -89,31 +75,20 @@ pub(super) fn project_spaces_scope(
 
 pub(super) fn project_commands_scope(
     request: &PaletteQueryRequest,
-    trimmed: &str,
-    query_lower: &str,
+    query: &PaletteWords,
     recent_map: &HashMap<&PaletteItemId, usize>,
 ) -> Vec<PaletteResultGroup> {
     let mut scored: Vec<(u16, usize, PaletteResultRow)> = Vec::new();
     for (idx, cmd) in request.commands.iter().enumerate() {
         let mut cand = command_candidate(cmd);
         cand.row.kind_label.clear();
-        if trimmed.is_empty() {
-            let recent_bonus = recent_map.get(&cand.row.id).map_or(0, |r| {
-                100u16.saturating_sub(u16::try_from(*r).unwrap_or(u16::MAX))
+        let recent_rank = recent_map.get(&cand.row.id).copied();
+        if query.is_empty() {
+            let recent_bonus = recent_rank.map_or(0, |r| {
+                100u16.saturating_sub(u16::try_from(r).unwrap_or(u16::MAX))
             });
             scored.push((recent_bonus, idx, cand.row));
-        } else if let Some((s, t_span, m_span)) = score_candidate(
-            &cand,
-            trimmed,
-            query_lower,
-            recent_map.get(&cand.row.id).copied(),
-        ) {
-            if let Some(span) = t_span {
-                cand.row.title = span;
-            }
-            if let Some(span) = m_span {
-                cand.row.meta_match = Some(span);
-            }
+        } else if let Some(s) = score_candidate(&mut cand, query, recent_rank) {
             scored.push((s, idx, cand.row));
         }
     }
@@ -134,9 +109,8 @@ pub(super) fn project_inside_space(
     request: &PaletteQueryRequest,
     space_id: &SpaceId,
     space_name: &str,
-    trimmed: &str,
+    query: &PaletteWords,
 ) -> Vec<PaletteResultGroup> {
-    let query_lower = trimmed.to_lowercase();
     let mut groups: Vec<PaletteResultGroup> = Vec::new();
 
     if !request.inside_tabs.is_empty() {
@@ -156,9 +130,7 @@ pub(super) fn project_inside_space(
                 } else {
                     tab.name.clone()
                 };
-                if trimmed.is_empty() || title.to_lowercase().contains(&query_lower) {
-                    let span =
-                        split_highlight(&title, trimmed).unwrap_or_else(|| plain_span(&title));
+                if let Some(span) = query.mark_row(&title, &[]) {
                     let (Ok(id), Some(target_id)) = (
                         format!("tab:{}", tab.tab_id).parse(),
                         PaletteTargetId::of(&tab.tab_id),
@@ -172,6 +144,7 @@ pub(super) fn project_inside_space(
                         lead: PaletteRowLead::icon("layers"),
                         title: span,
                         full_title: title,
+                        labels: Vec::new(),
                         meta_match: None,
                         meta: String::new(),
                         open_count_label: None,
@@ -198,15 +171,9 @@ pub(super) fn project_inside_space(
                     } else {
                         pane.title.clone()
                     };
-                    let matches = trimmed.is_empty()
-                        || title.to_lowercase().contains(&query_lower)
-                        || pane.subtitle.to_lowercase().contains(&query_lower)
-                        || tab.name.to_lowercase().contains(&query_lower);
-                    if !matches {
+                    let Some(span) = query.mark_row(&title, &[&pane.subtitle, &tab.name]) else {
                         continue;
-                    }
-                    let span =
-                        split_highlight(&title, trimmed).unwrap_or_else(|| plain_span(&title));
+                    };
                     let id = terminal_row_id(
                         request.active_environment_id.as_ref(),
                         request.active_core_id.as_ref(),
@@ -223,6 +190,7 @@ pub(super) fn project_inside_space(
                         lead: PaletteRowLead::program(pane.program_key.as_deref()),
                         title: span,
                         full_title: title,
+                        labels: Vec::new(),
                         meta_match: None,
                         meta: pane.subtitle.clone(),
                         open_count_label: None,
@@ -277,13 +245,8 @@ pub(super) fn project_inside_space(
             continue;
         };
         cand.row.kind_label.clear();
-        if !trimmed.is_empty() {
-            let Some((_, t_span, _)) = score_candidate(&cand, trimmed, &query_lower, None) else {
-                continue;
-            };
-            if let Some(span) = t_span {
-                cand.row.title = span;
-            }
+        if !query.is_empty() && score_candidate(&mut cand, query, None).is_none() {
+            continue;
         }
         rows.push(cand.row);
     }
@@ -297,15 +260,10 @@ pub(super) fn project_inside_space(
     groups
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "parameter struct waits for a second use"
-)]
 pub(super) fn project_root_scope(
     index: &PaletteIndexSlice,
     request: &PaletteQueryRequest,
-    trimmed: &str,
-    query_lower: &str,
+    query: &PaletteWords,
     recent_map: &HashMap<&PaletteItemId, usize>,
     favorite_set: &HashSet<&PaletteItemId>,
     space_dots: &HashMap<SpaceKey<'_>, String>,
@@ -351,14 +309,15 @@ pub(super) fn project_root_scope(
     for cmd in &request.commands {
         all_candidates.push(command_candidate(cmd));
     }
+    let answers_query = index.web_results_query == request.query.trim();
     for web_item in &index.web_results {
-        all_candidates.extend(web_result_candidate(web_item));
+        all_candidates.extend(web_result_candidate(web_item, answers_query));
     }
     if let Some(range) = &request.range_environment_id {
         all_candidates.retain(|cand| in_range(&cand.row, range));
     }
 
-    if trimmed.is_empty() {
+    if query.is_empty() {
         return project_empty_root(
             &all_candidates,
             recent_map,
@@ -368,28 +327,16 @@ pub(super) fn project_root_scope(
     }
 
     let mut native_scored: Vec<(u16, u8, String, PaletteResultRow)> = Vec::new();
-    let mut web_sections: HashMap<&'static str, Vec<(u16, String, PaletteResultRow)>> =
+    let mut web_sections: HashMap<PaletteWebResultKind, Vec<(u16, String, PaletteResultRow)>> =
         HashMap::new();
 
     for mut cand in all_candidates {
-        let Some((score, t_span, m_span)) = score_candidate(
-            &cand,
-            trimmed,
-            query_lower,
-            recent_map.get(&cand.row.id).copied(),
-        ) else {
+        let recent_rank = recent_map.get(&cand.row.id).copied();
+        let Some(score) = score_candidate(&mut cand, query, recent_rank) else {
             continue;
         };
-        if let Some(span) = t_span {
-            cand.row.title = span;
-        }
-        if let Some(span) = m_span {
-            cand.row.meta_match = Some(span);
-        }
-        if cand.is_web_section
-            && let Some(section) = cand.web_section_label
-        {
-            web_sections.entry(section).or_default().push((
+        if let Some(kind) = cand.web_kind {
+            web_sections.entry(kind).or_default().push((
                 score,
                 cand.row.full_title.to_lowercase(),
                 cand.row,
@@ -420,8 +367,13 @@ pub(super) fn project_root_scope(
     }
 
     // Append Web surface sections in canonical order (absent when Web SPA is not ready).
-    for section in ["Tasks", "Projects", "Documents", "Explainers", "Labels"] {
-        if let Some(mut items) = web_sections.remove(section) {
+    for (kind, section) in [
+        (PaletteWebResultKind::Task, "Tasks"),
+        (PaletteWebResultKind::Project, "Projects"),
+        (PaletteWebResultKind::Document, "Documents"),
+        (PaletteWebResultKind::Explainer, "Explainers"),
+    ] {
+        if let Some(mut items) = web_sections.remove(&kind) {
             items.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
             groups.push(PaletteResultGroup {
                 id: PaletteGroupId(format!("web-{}", section.to_lowercase())),
@@ -458,8 +410,9 @@ fn search_all_row() -> Option<PaletteResultRow> {
             value: String::from("search"),
             tone: 1,
         },
-        title: plain_span(&title),
+        title: plain_text(&title),
         full_title: title,
+        labels: Vec::new(),
         meta_match: None,
         meta: String::new(),
         open_count_label: None,

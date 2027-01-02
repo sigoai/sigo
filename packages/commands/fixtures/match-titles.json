@@ -1,0 +1,55 @@
+{
+  "cases": [
+    { "name": "word initials", "query": "sw", "title": "sigo-web", "marked": "[s]igo-[w]eb" },
+    {
+      "name": "word initials of a path and of camelCase",
+      "query": "ssc",
+      "title": "src/ShellClient",
+      "marked": "[s]rc/[S]hell[C]lient"
+    },
+    {
+      "name": "more letters than one of each word",
+      "query": "siwe",
+      "title": "sigo-web",
+      "marked": "[si]go-[we]b"
+    },
+    {
+      "name": "a space between words that a hyphen joins",
+      "query": "sigo web",
+      "title": "sigo-web",
+      "marked": "[sigo]-[web]"
+    },
+    {
+      "name": "scattered letters, as near to each other as they can be",
+      "query": "dply",
+      "title": "d deploy",
+      "marked": "d [d]e[pl]o[y]"
+    },
+    {
+      "name": "full-width letters in the query",
+      "query": "ＳＷ",
+      "title": "sigo web",
+      "marked": "[s]igo [w]eb"
+    },
+    { "name": "words in another order", "query": "web sigo", "title": "sigo-web", "marked": null },
+    { "name": "a letter that is not there", "query": "swx", "title": "sigo-web", "marked": null },
+    {
+      "name": "the words of a query with Chinese text in another order",
+      "query": "图片 telegram",
+      "title": "Telegram 图片",
+      "marked": "[Telegram] [图片]"
+    },
+    {
+      "name": "no scattered letters in a query with Chinese text",
+      "query": "图失",
+      "title": "图片失败",
+      "marked": null
+    },
+    {
+      "name": "no scattered letters in a query with Japanese text",
+      "query": "カド",
+      "title": "カード",
+      "marked": null
+    }
+  ]
+}

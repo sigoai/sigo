@@ -76,6 +76,7 @@ const WORKBENCH_COMMANDS: ReadonlySet<ShortcutId> = new Set<ShortcutId>([
   "show-changes",
   "toggle-right-panel",
   "rename-pane",
+  "find-in-view",
 ]);
 
 /** Commands whose Web key also works outside a terminal, where the browser may have a use for it. */

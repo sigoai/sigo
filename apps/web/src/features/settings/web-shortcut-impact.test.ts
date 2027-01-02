@@ -40,6 +40,7 @@ test("lists known overrides per browser without guessing for unknown browsers", 
       false,
     ).map(({ chord, browserAction }) => [chord, browserAction]),
   ).toEqual([
+    ["Ctrl+F", "browser Find in page"],
     ["Ctrl+Shift+O", "browser Bookmark Manager"],
     ["Ctrl+Shift+E", "sidebar search in Edge"],
     ["Ctrl+Shift+K", "duplicate tab in Edge"],

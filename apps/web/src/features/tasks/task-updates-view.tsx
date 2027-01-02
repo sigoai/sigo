@@ -89,6 +89,7 @@ export function TaskUpdatesView({
     openNewTask: ctx.openNewTask,
     deleteTask: ctx.deleteTask,
     scrollToTask: (occurrence) => canvasHandle.current?.scrollToTask(occurrence),
+    closeFind: undefined,
     onSelectionShortcut: () => false,
   });
 
