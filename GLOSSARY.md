@@ -408,12 +408,12 @@ A Workspace's rule that its Members prove, through a Lark app its Owner set up, 
 _Avoid_: SSO (in UI), organization login, Lark as a **Chat app** (which a person connects to their own Bot)
 
 **Workspace address**:
-The last part of a Workspace's **Sign-in link**, such as `acme`, unique across that service and changeable by its Owner. Connecting Lark makes it from the Workspace name. Web never says "address": it asks for the Workspace name and shows the whole link. Distinct from the **Workspace key**, which prefixes Task numbers and is unique only among one Owner's Workspaces ([ADR-0128](./docs/adr/0128-lark-verification-guards-a-workspace.md)).
-_Avoid_: Workspace address (in Web UI), Workspace key, slug (in UI), domain
+The name of a Workspace in links, such as `edgex` in `sigo.sh/edgex/tasks/EDG-1`. Every Workspace has one. It is unique across that service and changeable by its Owner, and a former address keeps leading to the same Workspace. The UI calls it `Workspace URL`. Distinct from the **Workspace key**, which prefixes Task numbers and is unique only among one Owner's Workspaces ([ADR-0135](./docs/adr/0135-the-path-names-the-page.md), not implemented yet).
+_Avoid_: Workspace address (in UI), Workspace key, slug, domain
 
 **Sign-in link**:
-The link that signs colleagues in to one Workspace with Lark, such as `sigo.sh/lark/acme`. It gives no access by itself, unlike an Invite link: Lark verification and automatic joining decide who enters.
-_Avoid_: Workspace address (in Web UI), login URL, Invite link
+The link that signs colleagues in to one Workspace with Lark, such as `sigo.sh/lark/acme`. It ends in the **Workspace address** and gives no access by itself, unlike an Invite link: Lark verification and automatic joining decide who enters.
+_Avoid_: Workspace URL, login URL, Invite link
 
 **Ownership transfer**:
 The Owner's offer to make one existing Member the Owner. The Workspace keeps its plan, and the recipient of a paid Workspace confirms a payment method before accepting; the previous Owner then stays as a Member.
