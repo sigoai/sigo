@@ -409,7 +409,7 @@ A Workspace's rule that its Members prove, through a Lark app its Owner set up, 
 _Avoid_: SSO (in UI), organization login, Lark as a **Chat app** (which a person connects to their own Bot)
 
 **Workspace address**:
-The name of a Workspace in links, such as `edgex` in `sigo.sh/edgex/tasks/EDG-1`. Every Workspace has one. It is unique across that service and changeable by its Owner, and a former address keeps leading to the same Workspace. The UI calls it `Workspace URL`. Distinct from the **Workspace key**, which prefixes Task numbers and is unique only among one Owner's Workspaces ([ADR-0135](./docs/adr/0135-the-path-names-the-page.md), not implemented yet).
+The name of a Workspace in links, such as `edgex` in `sigo.sh/edgex/tasks/EDG-1`. Every Workspace has one. It is unique across that service and changeable by its Owner, and a former address keeps leading to the same Workspace. The UI calls it `Workspace URL`. Distinct from the **Workspace key**, which prefixes Task numbers and is unique only among one Owner's Workspaces ([ADR-0136](./docs/adr/0136-the-path-names-the-page.md), not implemented yet).
 _Avoid_: Workspace address (in UI), Workspace key, slug, domain
 
 **Sign-in link**:
