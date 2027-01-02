@@ -25,7 +25,7 @@ The production build profile pins `EXPO_PUBLIC_SIGO_SERVICE_ORIGIN=https://api.s
 - `eas --version` satisfies `cli.version` in `eas.json`; `fastlane` and `pod` are on `PATH`; a full Xcode is installed under `/Applications` (the script sets `DEVELOPER_DIR` when `xcode-select` points at Command Line Tools).
 - Marketing version: `expo.version` in `app.json`. The build number is managed remotely by EAS (`appVersionSource: remote` + `autoIncrement`), so only bump `expo.version` for a new user-facing release.
 
-- The published Desktop speaks this commit's Environment protocol. `pnpm ship:ios` checks the update feed and stops otherwise: release Desktop first ([ADR-0108](../../../../docs/adr/0108-one-answer-to-compatibility.md)).
+CI and the published Desktop are not prerequisites ([ADR-0108](../../../../docs/adr/0108-one-answer-to-compatibility.md)). After the upload, `pnpm ship:ios` prints a note when the published Desktop speaks an older Environment protocol.
 
 **Done when** the tree is clean and every prerequisite above is present.
 
@@ -33,11 +33,14 @@ The production build profile pins `EXPO_PUBLIC_SIGO_SERVICE_ORIGIN=https://api.s
 
 ```sh
 cd apps/mobile
-pnpm ship:ios                # build + submit
+pnpm ship:ios                # build, submit, and wait until Apple says VALID
 pnpm ship:ios --no-submit    # build only; leaves the IPA in apps/mobile/build/
+pnpm ship:ios --ipa <path>   # submit a finished build; also resumes after a failed submit or tag push
 ```
 
-The `eas-build-post-install` hook (`scripts/eas-post-install.mjs`) builds the workspace dependencies and downloads GhosttyKit inside the EAS checkout. The `.ipa` lands in `apps/mobile/build/` (gitignored).
+The `eas-build-post-install` hook (`scripts/eas-post-install.mjs`) builds the workspace dependencies and downloads GhosttyKit inside the EAS checkout. The `.ipa` lands in `apps/mobile/build/` (gitignored). The hook also writes the commit of that checkout to `<name>.ipa.commit`, and the upload is tagged at it: HEAD can move before EAS makes its clone.
+
+Run it as a background command: it takes longer than a foreground command may. When the build succeeded and a later step failed, use `--ipa` with that file instead of building again.
 
 If the build stops with `Credentials are not set up` or asks to generate a provisioning profile, run the first-credentials flow below; it needs a real TTY, so hand it to the operator rather than driving prompts from an agent shell.
 
@@ -45,13 +48,16 @@ If the build stops with `Credentials are not set up` or asks to generate a provi
 
 ### 3. Confirm Apple processing
 
+`pnpm ship:ios` waits up to 30 minutes for this and exits with an error when Apple refuses the build. Processing usually takes 5-15 minutes. To look again later:
+
 ```sh
-pnpm asc builds   # VALID = processed and installable from TestFlight
+pnpm asc wait <version> <build>   # exits 0 once the build is VALID
+pnpm asc builds                   # the latest 10 builds
 ```
 
-Processing takes 5-15 minutes. Report the marketing version and build number to the operator.
+Report the marketing version and build number to the operator.
 
-**Done when** the new build shows `VALID`.
+**Done when** the output shows the version, the build and `VALID`.
 
 ### 4. Testers (operator)
 

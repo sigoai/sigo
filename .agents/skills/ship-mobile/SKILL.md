@@ -148,6 +148,8 @@ Requires matching device UDID in the provisioning profile, valid development/ad-
 
 An explicit `$ship-mobile` invocation without a target authorizes building the current HEAD and uploading it to TestFlight. Run the release workflow immediately without asking for a second confirmation. If the operator specifies a different mobile task, follow that request. For an iOS build-only request, use `pnpm ship:ios --no-submit`.
 
+TestFlight waits for neither CI nor a Desktop release. Do not check `ci-ok`, and do not release or repair Desktop first. When the command prints a note about the Environment protocol, repeat it to the operator: the build cannot open computers that run the published Desktop.
+
 Follow [references/testflight.md](references/testflight.md) whenever shipping an iOS build to testers, running the first-credentials setup for a bundle, or debugging EAS signing and submit failures.
 
 ## 5. Push Notification Build Gaps

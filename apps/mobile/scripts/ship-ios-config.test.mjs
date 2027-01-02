@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -7,12 +7,15 @@ import { describe, expect, test } from "vitest";
 
 import {
   buildArgs,
+  buildCommitFile,
   developerDirOverride,
   parseShipArgs,
+  readBuildCommit,
   shipEnv,
   submitAndTag,
   submitArgs,
   submitIos,
+  waitUntilValid,
 } from "./ship-ios-config.mjs";
 
 const ios = {
@@ -33,6 +36,17 @@ describe("ship:ios flags", () => {
       interactive: true,
       submit: false,
     });
+  });
+
+  test("submits a finished build with --ipa alone", () => {
+    expect(parseShipArgs(["--ipa", "build/a.ipa"])).toEqual({
+      interactive: false,
+      submit: true,
+      ipa: "build/a.ipa",
+    });
+    expect(() => parseShipArgs(["--ipa"])).toThrow("--ipa needs a path");
+    expect(() => parseShipArgs(["--ipa", "--no-submit"])).toThrow("--ipa needs a path");
+    expect(() => parseShipArgs(["--ipa", "a.ipa", "--no-submit"])).toThrow("takes no other flag");
   });
 
   test("rejects unknown flags instead of ignoring them", () => {
@@ -165,6 +179,50 @@ describe("eas invocation", () => {
       "/m/build/a.ipa",
       "--non-interactive",
     ]);
+  });
+});
+
+test("a submit reads the commit that was built, and refuses a build without one", () => {
+  const dir = mkdtempSync(join(tmpdir(), "sigo-ios-commit-"));
+  try {
+    const ipa = join(dir, "a.ipa");
+    expect(() => readBuildCommit(ipa)).toThrow("the commit of this build is not known");
+    writeFileSync(buildCommitFile(ipa), "main\n");
+    expect(() => readBuildCommit(ipa)).toThrow("names no commit");
+    writeFileSync(buildCommitFile(ipa), `${"a".repeat(40)}\n`);
+    expect(readBuildCommit(ipa)).toBe("a".repeat(40));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe("Apple processing", () => {
+  const wait = (answers) => {
+    const queue = [...answers];
+    return waitUntilValid(
+      async () => {
+        const answer = queue.shift();
+        if (answer instanceof Error) throw answer;
+        return answer;
+      },
+      { attempts: answers.length, sleep: async () => {} },
+    );
+  };
+
+  test("waits through an unlisted build, a failed read and processing", async () => {
+    await expect(
+      wait([undefined, new Error("offline"), "PROCESSING", "VALID"]),
+    ).resolves.toBeUndefined();
+  });
+
+  test("stops at once when Apple refuses the build", async () => {
+    await expect(wait(["INVALID", "VALID"])).rejects.toThrow("Apple refused the build: INVALID");
+  });
+
+  test("names the last answer when time is up", async () => {
+    await expect(wait(["PROCESSING", new Error("offline")])).rejects.toThrow(
+      "Last answer: offline",
+    );
   });
 });
 

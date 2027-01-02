@@ -20,13 +20,14 @@ A phone showed the terminal of an agent, and in the place of its Chat the senten
 - `pnpm proto:breaking` enforces it. It compares with the last stable Desktop tag, because that is what people run, and because a commit on `main` compared with `main` always passes. A break passes only with a higher version. There are no waivers.
 - A client has no state for a single service that the computer does not know. The Chat state `unsupported` is deleted.
 
-### No client is released before a Desktop that speaks its protocol (P5)
+### Web is not released before a Desktop that speaks its protocol (P5)
 
-- `pnpm ship:ios` and the automatic Web release read the version in the Desktop update feed and the protocol of its tag. A tag alone does not count, because its release can have failed.
+- The automatic Web release reads the version in the Desktop update feed and the protocol of its tag. A tag alone does not count, because its release can have failed.
+- TestFlight does not wait (amended by the owner on 2027-01-02). Its builds go to internal testers, and a Desktop release that is stuck must not hold them. `pnpm ship:ios` says after the upload when the published Desktop speaks an older protocol. Such a build cannot open a computer until its Desktop is updated.
 - Only Web waits. The API and Relay do not read the Environment protocol, so they go out with every green push (amended 2026-12-29). The Workspace sync contract holds nothing either: the Service serves older versions ([ADR-0090](./0090-versioned-workspace-sync-contract.md)).
 - Web goes out by itself after the Desktop release that it waited for.
 - Web waits only when production does not speak the new protocol yet. An urgent fix is released by hand with `ahead-of-desktop`.
-- The cost: after a raised version, Web and the phone app come after Desktop, and the release records keep one commit for the Service and one for Web.
+- The cost: after a raised version, Web comes after Desktop, and the release records keep one commit for the Service and one for Web.
 
 ### A device can ask a computer to update (P1)
 
