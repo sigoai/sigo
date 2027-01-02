@@ -1,5 +1,5 @@
 //! Messages that are so old that their owner is asked first whether they still want an answer, whatever they
-//! waited for (decision 0272).
+//! waited for (decision 0277).
 use rusqlite::{Connection, OptionalExtension, params};
 use sigo_store::{StoreError, row_id};
 use sigo_types::id::{BotId, ConversationId, ConversationItemId, TurnId};

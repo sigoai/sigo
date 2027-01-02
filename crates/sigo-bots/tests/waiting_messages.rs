@@ -977,7 +977,14 @@ async fn an_old_message_asks_first_when_there_is_room_for_it() {
         talk.summary_does(3_999, &json!([{ "fail": "The model broke" }]))
             .await;
         breaks();
-        talk.prompted(4).await;
+        let listed = ListBotConversationsRequest {
+            bot_id: talk.bot.clone(),
+        };
+        eventually("the failed summary", async || {
+            let listed = talk.state.list_bot_conversations(&listed).await.unwrap();
+            listed.conversations[0].summary_failed.then_some(())
+        })
+        .await;
         breaks();
         breaks();
         let old = talk.say("Third").await;
