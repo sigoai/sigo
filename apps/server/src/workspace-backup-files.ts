@@ -1,7 +1,14 @@
 import { z } from "zod";
 
-import { append, archivedFile, type ArchiveBindings } from "./workspace-file-archive.ts";
-import { canonicalFileKey, protectWorkspaceFile, type WorkspaceFile } from "./workspace-files.ts";
+import { mapConcurrent } from "./concurrent.ts";
+import {
+  append,
+  archivedFile,
+  PARALLEL_READS,
+  retryArchiveIO,
+  type ArchiveBindings,
+} from "./workspace-file-archive.ts";
+import { canonicalFileKey, protectWorkspaceFile } from "./workspace-files.ts";
 
 export interface FileSources extends ArchiveBindings {
   CLOUD_STORAGE: R2Bucket;
@@ -85,14 +92,12 @@ export class FileInventory {
       environment: env.ENVIRONMENT,
       fetch: (request: Request) => append(request, env),
     };
-    const files: WorkspaceFile[] = [];
-    for (const { key, legacyVersion } of this.references(id)) {
+    return mapConcurrent(this.references(id), PARALLEL_READS, async ({ key, legacyVersion }) => {
       const bucket = key.startsWith("workspace-copies/")
         ? env.EXPLAINER_CONTENT
         : env.CLOUD_STORAGE;
       const ref = await archivedFile(env, canonicalFileKey(key, legacyVersion));
-      files.push(ref ?? (await protectWorkspaceFile(bucket, key, archive, legacyVersion)));
-    }
-    return files;
+      return ref ?? retryArchiveIO(() => protectWorkspaceFile(bucket, key, archive, legacyVersion));
+    });
   }
 }
