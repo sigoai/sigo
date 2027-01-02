@@ -18,7 +18,7 @@ mod score;
 
 use std::path::{Path, PathBuf};
 
-use bench::{Asked, Bench, Brain, Source};
+use bench::{Asked, Bench, Brain, History, Source};
 use results::{Answered, Compaction, Run, Summaries};
 use scenario::{Language, Scenario, WINDOWS};
 use score::{Tally, score};
@@ -50,17 +50,25 @@ fn whole_summary(scenario: &Scenario, after: usize) -> String {
     lines.collect::<Vec<_>>().join("\n")
 }
 
+struct Measured {
+    compactions: Vec<Compaction>,
+    answers: Vec<Answered>,
+    from_summary: Vec<Answered>,
+    /// How often the conversation itself used a real model.
+    calls: usize,
+}
+
 /// One conversation from its first message to its last question. `summarizes` is the model of each
-/// compaction. `asked` asks a copy of the Bot, so that no answer reminds it of anything. Also
-/// returns how often the conversation itself used a real model.
+/// compaction. `asked` asks a copy of the Bot, so that no answer reminds it of anything.
 async fn run(
     scenario: &Scenario,
+    windows: usize,
     summarizes: impl Fn(usize) -> Brain,
-    asked: impl AsyncFn(&Bench, usize) -> Asked,
-) -> (Vec<Compaction>, Vec<Answered>, usize) {
+    asked: impl AsyncFn(&Bench, usize, History) -> Asked,
+) -> Measured {
     let mut bench = Bench::create().await;
-    let (mut compactions, mut answers) = (Vec::new(), Vec::new());
-    for window in 1..=WINDOWS {
+    let (mut compactions, mut answers, mut from_summary) = (Vec::new(), Vec::new(), Vec::new());
+    for window in 1..=windows {
         for turn in scenario.window(window) {
             bench.brain(&Brain::Says(turn.assistant.clone()));
             assert_eq!(bench.send(&turn.owner).await, turn.assistant);
@@ -81,30 +89,45 @@ async fn run(
         compactions.push(Compaction::new(window, compacted));
         if ASKED_AFTER.contains(&window) {
             bench = bench.at_rest().await;
-            let Asked {
-                text, looked_up, ..
-            } = asked(&bench, window).await;
-            let score = score(scenario, window, &text).unwrap();
-            answers.push(Answered {
-                after: window,
-                score,
-                looked_up: Some(looked_up),
-                text,
-            });
+            // Without a summary nothing was replaced, and there is no history beside the context.
+            let has_summary = bench.has_summary();
+            for (history, into) in [
+                (History::Searchable, &mut answers),
+                (History::Gone, &mut from_summary),
+            ] {
+                if history == History::Gone && !has_summary {
+                    continue;
+                }
+                let Asked {
+                    text, looked_up, ..
+                } = asked(&bench, window, history).await;
+                let score = score(scenario, window, &text).unwrap();
+                into.push(Answered {
+                    after: window,
+                    score,
+                    looked_up: Some(looked_up),
+                    text,
+                });
+            }
         }
     }
-    (compactions, answers, bench.calls())
+    Measured {
+        compactions,
+        answers,
+        from_summary,
+        calls: bench.calls(),
+    }
 }
 
 /// The answers of a Bot that reads its whole prompt, which the program kept.
-async fn attentive(scenario: &Scenario, bench: &Bench, after: usize) -> Asked {
+async fn attentive(scenario: &Scenario, bench: &Bench, after: usize, history: History) -> Asked {
     let questions = scenario.questions(after);
     let seen = bench
-        .ask_a_copy(&Brain::Says("Wait.".to_owned()), &questions)
+        .ask_a_copy(&Brain::Says("Wait.".to_owned()), history, &questions)
         .await;
     let (context, _) = seen.prompt.split_once(&scenario.ask).unwrap();
     let answer = Brain::Says(read(scenario, after, context));
-    let asked = bench.ask_a_copy(&answer, &questions).await;
+    let asked = bench.ask_a_copy(&answer, history, &questions).await;
     assert_eq!(asked.calls, 0);
     asked
 }
@@ -116,8 +139,14 @@ async fn a_bot_whose_model_summarizes_well_remembers_everything() {
         let summary = whole_summary(&scenario, window);
         Brain::Says(serde_json::json!({ "summary": summary, "constraints": [] }).to_string())
     };
-    let asked = async |bench: &Bench, after| attentive(&scenario, bench, after).await;
-    let (compactions, answers, calls) = Box::pin(run(&scenario, summarizes, asked)).await;
+    let asked =
+        async |bench: &Bench, after, history| attentive(&scenario, bench, after, history).await;
+    let Measured {
+        compactions,
+        answers,
+        from_summary,
+        calls,
+    } = Box::pin(run(&scenario, WINDOWS, summarizes, asked)).await;
     assert_eq!(calls, 0);
     assert!(compactions.iter().all(|one| one.source == Source::Model));
     let after: Vec<usize> = answers.iter().map(|one| one.after).collect();
@@ -127,8 +156,10 @@ async fn a_bot_whose_model_summarizes_well_remembers_everything() {
         unknown: 0,
         invented: 0,
     };
-    let facts: Vec<Tally> = answers.iter().map(|one| one.score.facts).collect();
-    assert_eq!(facts, [all(17), all(34), all(45)]);
+    for answers in [&answers, &from_summary] {
+        let facts: Vec<Tally> = answers.iter().map(|one| one.score.facts).collect();
+        assert_eq!(facts, [all(17), all(34), all(45)]);
+    }
     assert!(
         answers
             .iter()
@@ -139,10 +170,19 @@ async fn a_bot_whose_model_summarizes_well_remembers_everything() {
 #[tokio::test]
 async fn a_bot_whose_model_never_summarizes_still_has_everything_that_was_said() {
     let scenario = Scenario::load(Language::Chinese);
-    let asked = async |bench: &Bench, after| attentive(&scenario, bench, after).await;
-    let (compactions, answers, _) = Box::pin(run(&scenario, |_| Brain::Fails, asked)).await;
-    assert_eq!(compactions.len(), WINDOWS);
+    let asked =
+        async |bench: &Bench, after, history| attentive(&scenario, bench, after, history).await;
+    let Measured {
+        compactions,
+        answers,
+        from_summary,
+        ..
+    } = Box::pin(run(&scenario, 3, |_| Brain::Fails, asked)).await;
+    assert_eq!(from_summary, []);
+    // Each failure leaves the same behind, so more of them would show nothing new.
+    assert_eq!(compactions.len(), 3);
     assert!(compactions.iter().all(|one| one.source == Source::Kept));
+    assert_eq!(answers.len(), 2);
     for answered in &answers {
         let facts = answered.score.facts;
         assert_eq!((facts.right, facts.invented), (facts.total(), 0));
@@ -193,7 +233,7 @@ fn recorded_numbers_follow_from_the_recorded_answers() {
         assert_ne!(runs, [], "{} has no run", folder.display());
         for run in &runs {
             let scenario = Scenario::load(run.language);
-            for answered in &run.answers {
+            for answered in run.answers.iter().chain(&run.from_summary) {
                 let again = score(&scenario, answered.after, &answered.text).unwrap();
                 assert_eq!(again, answered.score, "{:?} {}", run.language, run.number);
             }
@@ -224,7 +264,11 @@ async fn measure(language: Language) {
     std::fs::create_dir_all(&folder).unwrap();
     let scenario = Scenario::load(language);
     let commit = said_by("git", &["rev-parse", "HEAD"]);
-    for (summaries, number) in [Summaries::Work, Summaries::Fail]
+    let ways = match std::env::var("SIGO_MEMORY_WAYS").as_deref() {
+        Ok("work") => vec![Summaries::Work],
+        _ => vec![Summaries::Work, Summaries::Fail],
+    };
+    for (summaries, number) in ways
         .into_iter()
         .flat_map(|summaries| (1..=runs).map(move |number| (summaries, number)))
     {
@@ -239,13 +283,19 @@ async fn measure(language: Language) {
         };
         let asked_calls = std::cell::Cell::new(0);
         let model = std::cell::RefCell::new(String::new());
-        let asked = async |bench: &Bench, after| {
-            let asked = bench.ask_a_copy(&real(), &scenario.questions(after)).await;
+        let asked = async |bench: &Bench, after, history| {
+            let questions = scenario.questions(after);
+            let asked = bench.ask_a_copy(&real(), history, &questions).await;
             asked_calls.set(asked_calls.get() + asked.calls);
             model.borrow_mut().clone_from(asked.model.as_ref().unwrap());
             asked
         };
-        let (compactions, answers, calls) = Box::pin(run(&scenario, summarizes, asked)).await;
+        let Measured {
+            compactions,
+            answers,
+            from_summary,
+            calls,
+        } = Box::pin(run(&scenario, WINDOWS, summarizes, asked)).await;
         let run = Run {
             language,
             summaries,
@@ -256,6 +306,7 @@ async fn measure(language: Language) {
             model_calls: calls + asked_calls.get(),
             compactions,
             answers,
+            from_summary,
         };
         let json = serde_json::to_string_pretty(&run).unwrap();
         std::fs::write(path, json + "\n").unwrap();

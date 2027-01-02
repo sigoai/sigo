@@ -233,21 +233,17 @@ impl CliMcpBridge {
         Ok(())
     }
 
-    /// Whether a tool was called in the turn that is open.
-    pub(crate) fn ran_tool(&self) -> bool {
-        let turn = self.state.turn.lock_unpoisoned();
-        turn.as_ref()
-            .is_some_and(|turn| turn.ran.load(Ordering::SeqCst))
-    }
-
-    /// No tool starts from now on. One that runs gets a moment to end.
-    pub(crate) async fn end_turn(&self) {
+    /// No tool starts from now on. One that runs gets a moment to end. Returns whether any ran in the turn,
+    /// also one that the CLI called just before it was gone.
+    pub(crate) async fn end_turn(&self) -> bool {
         let turn = self.state.turn.lock_unpoisoned().take();
-        if let Some(turn) = turn {
-            turn.calls.close();
-            let _ = tokio::time::timeout(LAST_CALL_LIMIT, turn.calls.wait()).await;
-            turn.over.cancel();
-        }
+        let Some(turn) = turn else {
+            return false;
+        };
+        turn.calls.close();
+        let _ = tokio::time::timeout(LAST_CALL_LIMIT, turn.calls.wait()).await;
+        turn.over.cancel();
+        turn.ran.load(Ordering::SeqCst)
     }
 }
 

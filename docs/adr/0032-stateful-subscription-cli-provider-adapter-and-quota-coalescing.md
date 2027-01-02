@@ -76,6 +76,7 @@ A conversation with Claude Code keeps its process for the next turn ([ADR-0133](
 
 - **How long:** 10 minutes after its last turn. When the operating system reports that memory is short, the process that waited longest goes first and the last used one stays; when memory is critical, that one goes too. A waiting process keeps the Runtime awake, which would otherwise end after 7 idle minutes.
 - **What ends a session:** another model, system prompt or set of tools. The tools are now part of the cursor hash, because a CLI reads them once and its session holds their calls. Another effort needs another process, and the session goes on.
+- **Started ahead (SIGO-1586):** a new checkpoint ends the session of its conversation. When no answer is being written, Sigo ends the kept process then and starts the one of the next session, which waits for its first turn like any other. Codex gets the thread of the next session the same way. It costs no request to the model. It is not done when memory is short, or after a summary that the owner asked for. When this process is lost before its first turn, the turn starts another one.
 - **A change of the memory does not end a session** (SIGO-1587). The session keeps the system prompt that it began with. The cursor holds the `MEMORY.md` in that prompt, the one that the session knows after its updates, and the last row of `bot_memory_changes` that it was told. The next message brings the later rows along, once: what no longer holds, by its words, and what is new or corrected. This also works for a session that is resumed, and for a thread of Codex. A new session starts instead, with the newest memory, when the update would be longer than 8000 characters, when a known note now stands under another heading (no change tells of that), and when the file is gone. Because a turn consumes the cursor before it sends anything, a crash before the next cursor is saved leads to a new session as well, so no change is lost or taken for known.
 - **A lost process:** one that ended between two turns is replaced by one that resumes. One that ends with a turn in it, or whose sign-in is no longer valid, gives the turn to a new session built from the record, once, and only when no tool was called and the owner read no text of it. After either the turn fails, and what the owner read stays.
 - **A stop** is an `interrupt` request on stdin, not a signal. Claude Code ends the turn, keeps what it wrote until then in the session, and waits. The cursor is saved with the record of the stopped turn, unless a message joined the turn meanwhile. When the turn has not ended 3 s later, the process is ended and the next turn starts from the record.
@@ -194,16 +195,18 @@ The terms of use of a subscription behind another product are not judged here (S
 
 Measured on 2027-01-01 on macOS with the signed-in CLIs of one owner and the arguments of Sigo, 37 model calls in all. `app-server` had the same features turned off. The arguments of Codex were those before SIGO-1570, which changes only the tools it is offered. **Claude Code, Codex and Antigravity may each run several sessions of one account at the same time, in different conversations. Within one conversation the turns stay in order.** What happens when a sign-in is renewed meanwhile is verified only as far as the last table says.
 
-### What the lock of a Bot protects today
+### What the lock of a Bot protected
 
-`model_slots` in the turn engine gives a subscription CLI exclusive access for each step of a turn (SIGO-1339). It was a precaution: ADR-0105 could not test signed-in sessions.
+Until SIGO-1584, `model_slots` in the turn engine gave a subscription CLI exclusive access for each step of a turn (SIGO-1339). It was a precaution: ADR-0105 could not test signed-in sessions.
 
 - **It makes the conversations of one Bot take turns,** and it keeps a CLI and an API model apart while the model of the Bot changes. Nothing was found that needs either.
 - **It does not protect the sign-in or the limits of the account.** Another Bot, a Task conversation, an Attempt and the owner's own terminals use the same account without it.
 - **It does not protect a session file.** One turn at a time in each conversation does that, with the cursor, which has the conversation in its key and is consumed before a resume.
 - **It costs summaries.** A summary waits for the lock inside its limit of 30 s, so a long step of another conversation leads to the fallback.
 
-So SIGO-1584 can remove it for all three CLIs. It has to keep one turn at a time in each conversation, also for a kept process.
+So SIGO-1584 removed it for all three CLIs. A lock for each conversation stays: its session, also a kept process, has one user at a time. A turn keeps the model that it began with.
+
+**All threads of Codex end with their server.** Sigo ends it by force when one thread does what only a foreign tool can do, or does not close. A turn of another conversation then starts again by itself in a new server when none of its tools ran. When one ran, the turn fails and says that a problem in another conversation stopped Codex, and only the owner can try it again, so no tool runs twice by itself.
 
 ### What was seen
 

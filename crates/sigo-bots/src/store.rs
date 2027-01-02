@@ -57,8 +57,8 @@ pub(crate) fn sync_bot_task_counts_tx(conn: &Connection, bot_id: &BotId) -> Resu
     Ok(())
 }
 
-/// The turns of active Bots whose decision is settled. They run one after the other, and a
-/// Runtime that ends before has to start again for them.
+/// The turns of active Bots whose decision is settled. Those of one conversation run one after the
+/// other, and a Runtime that ends before has to start again for them.
 pub(crate) const CAN_GO_ON_SQL: &str = "FROM bot_turns t
     JOIN bot_decision_cards c ON c.id = t.parked_card_id AND c.conversation_id = t.conversation_id
     JOIN bot_bots b ON b.id = t.bot_id
@@ -338,13 +338,23 @@ impl BotStore {
             .await
     }
 
-    pub(crate) async fn list_conversation_items(
+    /// What was said after the item `seq`. What a checkpoint covers is not read for each turn again.
+    pub(crate) async fn items_after(
         &self,
         conversation: &ConversationId,
+        seq: u32,
     ) -> Result<Vec<BotConversationItem>, StoreError> {
         let conversation = conversation.clone();
         self.sqlite
-            .read_async(move |conn| query_items_by_conversation(conn, &conversation))
+            .read_async(move |conn| {
+                let mut stmt = conn.prepare_cached(&format!(
+                    "SELECT {} FROM bot_conversation_items
+                     WHERE conversation_id = ?1 AND seq > ?2 ORDER BY seq",
+                    item_columns()
+                ))?;
+                let rows = stmt.query_map(params![conversation.as_str(), seq], map_item_row)?;
+                Ok(rows.collect::<rusqlite::Result<_>>()?)
+            })
             .await
     }
 

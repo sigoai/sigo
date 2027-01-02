@@ -104,6 +104,11 @@ impl KeptSessions {
         });
     }
 
+    /// Whether the memory of this computer allows a process that nobody has asked for yet.
+    pub(crate) fn has_room(&self) -> bool {
+        (self.keep.memory)() == MemoryPressure::Normal
+    }
+
     fn has_any(&self) -> bool {
         let sessions = self.sessions.lock_unpoisoned();
         sessions.as_ref().is_some_and(|all| !all.is_empty()) || self.codex.any_runs()
@@ -127,6 +132,15 @@ impl KeptSessions {
             sessions.insert(conversation, kept);
         }
         self.added.notify_one();
+    }
+
+    /// The conversations whose process was started ahead and has no session yet.
+    pub(crate) fn without_session(&self) -> Vec<ConversationId> {
+        let sessions = self.sessions.lock_unpoisoned();
+        let all = sessions.iter().flatten();
+        all.filter(|(_, kept)| kept.in_use.is_empty())
+            .map(|(conversation, _)| conversation.clone())
+            .collect()
     }
 
     /// Ends the process that could still write to the file of `session`.

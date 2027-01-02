@@ -35,13 +35,14 @@ test("the messages that wait on the computer keep the order of the conversation 
       ],
     },
     [],
+    undefined,
     5_000,
   );
   expect(held).toEqual([
     { id: "op_1", text: "Message 1", for: limit, asks: { waited: 4_000 }, begun: true },
     { id: "item_2", text: "Message 2", for: limit, asks: { waited: 4_000 } },
   ]);
-  expect(heldMessages(undefined, [], 5_000)).toEqual([]);
+  expect(heldMessages(undefined, [], undefined, 5_000)).toEqual([]);
 });
 
 test("a message that comes next can change only while no model has it", () => {
@@ -53,10 +54,23 @@ test("a message that comes next can change only while no model has it", () => {
     next(3, { source: { kind: "chat_account", app: "telegram", name: "Ada" } }),
     next(4, { waits: undefined, steered: true }),
   ];
-  const held = heldMessages({ items, activeTurn: null }, [], 5_000);
+  const held = heldMessages({ items, activeTurn: null }, [], undefined, 5_000);
   expect(held).toEqual([
     { id: "item_1", text: "Message 1", for: { kind: "answer", newest: true } },
   ]);
+});
+
+test("a message whose conversation has no slot says what holds them, as long as the computer does", () => {
+  const items = [1, 2].map((seq) =>
+    Object.assign(said(seq), { waits: true, turnId: `turn_${seq}` }),
+  );
+  const busy = { busyOwnerConversations: 2, busyOutsideConversations: 1 };
+  const reasons = (turnWait?: { readonly turnId: string } & typeof busy) =>
+    heldMessages({ items, activeTurn: null }, [], turnWait).map((message) => message.for);
+  const next = { kind: "answer", newest: true };
+  expect(reasons({ turnId: "turn_2", ...busy })).toEqual([next, { kind: "turn", ...busy }]);
+  // While its words are changed it waits for that, and can still be changed.
+  expect(reasons()).toEqual([next, next]);
 });
 
 function place(ids: readonly string[], inTime = true) {

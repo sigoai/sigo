@@ -52,6 +52,7 @@ interface State {
 }
 
 const COMPUTER = { kind: "computer" } as const;
+const BUSY = { kind: "turn", busyOwnerConversations: 3, busyOutsideConversations: 0 } as const;
 const STATES: readonly State[] = [
   { title: "With the Bot", code: "state=sent", delivery: { state: "delivered" } },
   { title: "Taken into the work it is at", code: "state=seen", delivery: { state: "seen" } },
@@ -70,6 +71,11 @@ const STATES: readonly State[] = [
     title: "The Cloud computer is used up for today",
     code: "state=time",
     delivery: waits({ kind: "cloud_time" }),
+  },
+  {
+    title: "The Bot answers in as many other conversations as it can",
+    code: "state=turns",
+    delivery: waits(BUSY, { kept: "computer" }),
   },
   {
     title: "This device has no room for it",

@@ -365,8 +365,8 @@ pub struct TurnEngine {
     active_turns_token: CancellationToken,
     /// Last provider measurement per conversation. After restart use the local estimate.
     prompt_usage: Arc<Mutex<HashMap<sigo_types::id::ConversationId, (u32, provider::PromptUsage)>>>,
-    /// A CLI gets exclusive access to the Bot's model, including across model changes.
-    model_slots: Arc<Mutex<HashMap<BotId, std::sync::Weak<tokio::sync::RwLock<()>>>>>,
+    /// Held by whoever uses the CLI session of a conversation: its turn, or the preparation of the next one.
+    sessions: Arc<Mutex<HashMap<sigo_types::id::ConversationId, std::sync::Weak<AsyncMutex<()>>>>>,
     /// Serializes the final reply with new messages in its conversation.
     admissions:
         Arc<Mutex<HashMap<sigo_types::id::ConversationId, std::sync::Weak<AsyncMutex<()>>>>>,
@@ -376,6 +376,7 @@ pub struct TurnEngine {
     arrivals:
         Arc<Mutex<HashMap<sigo_types::id::ConversationId, std::sync::Weak<tokio::sync::Notify>>>>,
     overheard: Arc<reply::OverheardLines>,
+    summaries: Arc<state_machine::Summaries>,
     /// Held while the turns of a Bot are brought in line with what holds it back.
     settling: Arc<Mutex<HashMap<BotId, std::sync::Weak<AsyncMutex<()>>>>>,
     /// Something that Sigo looks after by itself may wait now.
@@ -413,10 +414,11 @@ impl TurnEngine {
             going_on: Arc::default(),
             arrivals: Arc::default(),
             overheard: Arc::default(),
+            summaries: Arc::default(),
             settling: Arc::default(),
             look: Arc::default(),
             admissions: Arc::default(),
-            model_slots: Arc::default(),
+            sessions: Arc::default(),
             prompt_usage: Arc::default(),
         };
         if let Ok(report) = engine.run_startup_reconciliation().await
@@ -445,7 +447,13 @@ impl TurnEngine {
     }
 
     pub(crate) fn shutdown(&self) {
+        self.summaries.give_up(|_, _| true);
         self.supervisor.shutdown();
+    }
+
+    /// The Bot moves or is gone, so its summaries are of no use.
+    pub(crate) fn give_up_summaries(&self, bot: &BotId) {
+        self.summaries.give_up(|of, _| of == bot);
     }
 
     pub async fn wait_for_active_turns(&self) {

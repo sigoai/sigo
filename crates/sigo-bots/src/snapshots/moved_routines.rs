@@ -60,9 +60,7 @@ impl Transcript {
         else {
             return Ok(None);
         };
-        let tainted = hit.tainted
-            || crate::turns::store::load_conversation_state_conn(conn, id, "")?
-                .is_some_and(|state| state.context_tainted());
+        let tainted = hit.tainted || crate::turns::store::context_tainted_conn(conn, id)?;
         let items = crate::store::query_items_by_conversation(conn, id)?;
         Ok(Some(Self {
             scope: crate::OwnerScope::Routine,

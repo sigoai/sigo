@@ -21,14 +21,13 @@ import {
 import type { LocalOwnerFetch } from "./local-environment.ts";
 import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
 
-// A message of the owner that waits for a slot of its Bot (ADR-0116, decision 0238). A Bot answers in its Main
+// A message of the owner that waits for a slot of its Bot (ADR-0116, decision 0272). A Bot answers in its Main
 // conversation and in three others at once. The browser talks to the Rust Host daemon over the Relay, and a scripted
 // model provider answers a turn only when the test says so, so a turn holds its slot until then.
 
 const API_KEY = "sk-ant-e2e-conversation-waits";
 const MODEL = { provider: "anthropic", modelId: "claude-haiku-4-5" } as const;
-const WAITS =
-  "Iris is busy in three other conversations. It answers here when one of them is done.";
+const WAITS = "Waits for its turn. Iris is busy in three other conversations.";
 
 let root: string;
 let core: Awaited<ReturnType<typeof startCore>>;
@@ -101,7 +100,7 @@ async function newBot() {
 }
 
 const field = (page: Page) => page.getByLabel("Message Iris");
-const line = (page: Page) => page.locator('[data-slot="bot-turn-waits"]');
+const line = (page: Page) => page.locator('[data-slot="bot-message-line"]');
 const mine = (page: Page) => page.locator('[data-slot="bot-user-message"]');
 const said = (page: Page) => page.locator('[data-slot="bot-assistant-message"]');
 const openId = (page: Page) => new URL(page.url()).searchParams.get("conversation");
@@ -170,16 +169,11 @@ test.describe("A Bot conversation that waits for its turn", () => {
     await expect.poll(() => openId(page)).toMatch(/^side_/);
     const sideId = openId(page)!;
 
-    // One line of plain text under the message. It is no button and no card, and the field stays usable.
-    await expect(line(page)).toHaveText(WAITS);
+    // One line under the message, which is not with the Bot yet, and the field stays usable.
+    await expect(line(page)).toContainText(WAITS);
     await expect(line(page)).toHaveRole("status");
-    await expect(line(page).locator("button, a")).toHaveCount(0);
-    expect(
-      await line(page).evaluate(
-        (node) =>
-          node.previousElementSibling?.querySelector('[data-slot="bot-user-message"]') != null,
-      ),
-    ).toBe(true);
+    await expect(line(page).getByRole("button")).toHaveText(["Edit", "Cancel"]);
+    await expect(mine(page)).toHaveAttribute("data-with-bot", "false");
     await expect(field(page)).toBeEditable();
     await expect(field(page)).toHaveValue("");
     // The computer says so, and counts what holds the slots. The turn was neither refused nor started.
@@ -199,9 +193,9 @@ test.describe("A Bot conversation that waits for its turn", () => {
       },
       theme: "light",
     });
-    await recordDesignShot(line(page), {
-      board: "BotBlocks",
-      state: { platform: "desk", block: "waitsTurn" },
+    await recordDesignShot(line(page).locator(".."), {
+      board: "BotMessage",
+      state: { platform: "desk", state: "turns", width: "wide" },
       theme: "light",
     });
 
@@ -214,12 +208,24 @@ test.describe("A Bot conversation that waits for its turn", () => {
     await expect(line(page)).toHaveCount(1);
     // The message shows before the computer has it, and the line follows once it has.
     await expect
-      .poll(() => line(page).evaluate((node) => node.previousElementSibling?.textContent))
+      .poll(() => line(page).evaluate((node) => node.parentElement?.textContent))
       .toContain("And one for partial refunds.");
 
     // The line is still there after a reload.
     await page.reload({ waitUntil: "domcontentloaded" });
-    await expect(line(page)).toHaveText(WAITS, { timeout: 20_000 });
+    await expect(line(page)).toContainText(WAITS, { timeout: 20_000 });
+
+    // Its words can still change, and it can be taken back.
+    await line(page).getByRole("button", { name: "Edit" }).click();
+    await expect(field(page)).toHaveValue("And one for partial refunds.");
+    await write(page, "And one for refunds in parts.");
+    await expect(mine(page).last()).toHaveText("And one for refunds in parts.");
+    await expect(line(page)).toContainText(WAITS);
+    await line(page).getByRole("button", { name: "Cancel" }).click();
+    await expect(mine(page)).toHaveText(["Write that down as a rule for refunds."]);
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(mine(page)).toHaveCount(2);
+    await expect(line(page)).toContainText(WAITS);
 
     // The Main conversation has a slot of its own and is answered at once.
     await bot.send(bot.main, "Main question");

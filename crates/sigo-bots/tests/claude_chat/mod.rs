@@ -187,7 +187,7 @@ pub(crate) fn message(bot: &str, text: &str, attachment_ids: Vec<String>) -> Sen
         conversation_id: bot.to_owned(),
         bot_id: bot.to_owned(),
         text: text.to_owned(),
-        operation_id: text.to_owned(),
+        operation_id: text.chars().take(64).collect(),
         attachment_ids,
         ..Default::default()
     }
@@ -196,3 +196,27 @@ pub(crate) fn message(bot: &str, text: &str, attachment_ids: Vec<String>) -> Sen
 pub(crate) async fn prompted(script: &Script) -> Turn {
     Turn(script.event("prompted").await)
 }
+
+/// Runs one test with both programs. The owner sees the same with each.
+macro_rules! on_both {
+    ($body:ident) => {
+        mod $body {
+            use super::*;
+
+            #[test]
+            fn claude() {
+                isolated(claude, async |bench| {
+                    super::$body(Agent::Claude, bench).await;
+                });
+            }
+
+            #[test]
+            fn codex() {
+                isolated(codex, async |bench| {
+                    super::$body(Agent::Codex, bench).await;
+                });
+            }
+        }
+    };
+}
+pub(crate) use on_both;

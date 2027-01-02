@@ -388,6 +388,7 @@ impl CliOutput {
                             self.say(resp_text);
                         }
                         self.usage.observe(res);
+                        self.usage.sums_requests = true;
                         if let Some(usage) = parse_usage_object(res.get("usage")) {
                             self.captured_usage = Some(usage);
                         }
@@ -429,8 +430,15 @@ impl CliOutput {
         is_claude: bool,
         allowed_tool_names: &HashSet<&str>,
     ) -> bool {
-        self.usage.observe(obj);
         let ev_type = obj.get("type").and_then(Value::as_str).unwrap_or("");
+        let last_request = self
+            .usage
+            .input
+            .filter(|_| is_claude && ev_type == "result");
+        self.usage.observe(obj);
+        // The messages of Claude tell what each request had, and its result the sum of them.
+        self.usage.sums_requests = !is_claude || ev_type == "result" && last_request.is_none();
+        self.usage.input = last_request.or(self.usage.input);
         if is_claude && ev_type == "system" {
             let denied = denied_at_start(obj, allowed_tool_names);
             self.refuse_denied(&denied);
@@ -616,13 +624,7 @@ pub(crate) async fn invoke_coding_plan_cli(
         executable_path: executable_path.to_owned(),
         model_id: model_id.clone(),
         effort: effort.map(ToOwned::to_owned),
-        // The other CLIs read it in the prompt. Their process goes on when it changes, as it does when
-        // the Bot saves a skill.
-        system_prompt: if adapter == "codex-app-server" {
-            req.system_prompt.clone()
-        } else {
-            String::new()
-        },
+        system_prompt: Launch::instructions(adapter, req.system_prompt.clone()),
         tools: req.tools.clone(),
         persists: req.sessions.is_some(),
         state_dir: req.state_dir.clone(),
@@ -717,9 +719,10 @@ pub(crate) async fn invoke_coding_plan_cli(
     outcome
 }
 
-/// Opens the thread that the next turn of a conversation with Codex needs, unless it is there. No
-/// model is asked. The turn does without it when this fails, and then says why it cannot run.
-pub(crate) async fn prepare_codex(
+/// Starts what the next turn of a conversation needs, unless it is there: a thread of Codex or a process
+/// of Claude Code. No model is asked. The turn does without it when this fails, and then says why it
+/// cannot run.
+pub(crate) async fn prepare_session(
     launch: Launch,
     resume: Option<&CliSessionId>,
     sessions: &SessionsOfTurn,
@@ -733,7 +736,7 @@ pub(crate) async fn prepare_codex(
         match session.prepare(resume).await {
             Ok(opened) => used.note(opened.as_ref()).await,
             Err(error) => {
-                tracing::debug!(%error, "Codex is not ready before the next message");
+                tracing::debug!(%error, "A CLI is not ready before the next message");
             }
         }
         session
@@ -750,6 +753,18 @@ fn agent_names(adapter: &str, executable_path: &str) -> (String, String) {
     (agent_display_name(adapter).to_owned(), label.to_owned())
 }
 
+/// What comes of a turn whose process is gone without an answer.
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum WhenLost {
+    #[default]
+    Fails,
+    /// No tool started in it and the owner read no text, and the process had a turn before it or ended
+    /// because of another conversation. So a new session can take the turn.
+    StartsAgain,
+    /// It did something, and Sigo ended the process because of another conversation that shared it.
+    EndedByAnother,
+}
+
 /// How a turn ended, beside what the CLI wrote.
 #[derive(Default)]
 struct CliExit {
@@ -758,9 +773,7 @@ struct CliExit {
     status: Option<ExitStatus>,
     timed_out: Option<(&'static str, String)>,
     stopped: bool,
-    /// The process had a turn before this one, and in this one no tool started and the owner read no
-    /// text. So a new session can take the turn when it turns out that the process was of no use.
-    can_start_again: bool,
+    when_lost: WhenLost,
     /// The next turn can go on in the session.
     session_stays: bool,
 }
@@ -774,7 +787,7 @@ impl CliOutput {
             status,
             timed_out,
             stopped,
-            can_start_again,
+            when_lost,
             session_stays,
         } = exit;
         let CliOutput {
@@ -813,7 +826,7 @@ impl CliOutput {
             None => !terminal_done && timed_out.is_none(),
             Some((code, ..)) => *code == "auth_failed",
         };
-        if can_start_again && is_stale {
+        if when_lost == WhenLost::StartsAgain && is_stale {
             let summary = format!("{agent_name} did not go on with its session.");
             return failed(SESSION_LOST, summary, false, None, output_tail);
         }
@@ -829,6 +842,14 @@ impl CliOutput {
                 output_tail
             };
             return failed(code, msg, is_quota, resets_at, output_tail);
+        }
+
+        if when_lost == WhenLost::EndedByAnother && !terminal_done {
+            let summary = format!(
+                "{agent_name} was stopped because of a problem in another conversation. Look at what was \
+                 done here before you try again."
+            );
+            return failed("process_exit", summary, false, None, Vec::new());
         }
 
         if !terminal_done && let Some(status) = status.filter(|status| !status.success()) {

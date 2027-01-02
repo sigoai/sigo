@@ -30,6 +30,7 @@ class Turn:
     def __init__(self, server, thread, given):
         self.server, self.thread, self.id, self.input = server, thread, str(uuid.uuid4()), given
         self.late, self.writing = [], None
+        self.usage = {"last": {"inputTokens": 1}, "modelContextWindow": None}
         self.stop, self.text = threading.Event(), "".join(one["text"] for one in given if one["type"] == "text")
 
     def emit(self, method, **params):
@@ -85,7 +86,7 @@ class Turn:
         status = "interrupted" if self.stop.is_set() else status
         if status == "completed":
             self.wrote()
-        self.emit("thread/tokenUsage/updated", tokenUsage={"last": {"inputTokens": 1}, "modelContextWindow": None})
+        self.emit("thread/tokenUsage/updated", tokenUsage=self.usage)
         self.thread.turn = None
         turn = {"id": self.id, "items": [], "status": status, "error": error}
         self.server.write(method="turn/completed", params={"threadId": self.thread.id, "turn": turn})
@@ -215,6 +216,9 @@ def run_program(turn):
         if note["method"] == "turn/completed":
             ended = note["params"]["turn"]
             break
+        if note["method"] == "thread/tokenUsage/updated":
+            turn.usage = note["params"]["tokenUsage"]
+            continue
         turn.emit(note["method"], **note["params"])
         if note["method"] == "item/completed":
             turn.takes_late()

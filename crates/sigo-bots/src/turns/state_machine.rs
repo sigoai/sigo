@@ -1,9 +1,11 @@
+mod background;
 mod parked;
 mod room;
 mod summary;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::attachments::PicturesSeen;
+pub(super) use background::Summaries;
 pub(super) use room::{CONTEXT_FULL, full_context_words};
 use sigo_types::sync::MutexExt;
 
@@ -243,6 +245,7 @@ impl TurnEngine {
             let bot = initial_turn.bot_id.clone();
             let conversation = initial_turn.conversation_id.clone();
             let turn = initial_turn.id.clone();
+            let ended = initial_turn.clone();
             Box::pin(self.run_turn(initial_turn, retry_item_id, preapproved_call_id)).await;
             if self
                 .turn_progress(&turn)
@@ -251,6 +254,7 @@ impl TurnEngine {
             {
                 self.overheard.forget(&turn);
             }
+            self.tidy_up_after(&ended).await;
             self.release_slot(&bot, &conversation).await;
             if let Ok(work) = &self.ports.local_tasks {
                 work.attempts.look_again();
@@ -322,6 +326,8 @@ impl TurnEngine {
             return;
         };
 
+        // Another model is for the next turn. This one ends with the model, and the key, that it began with.
+        let target = self.resolve_turn_target(&bot_id, kind).await;
         let mut step_index = 0usize;
         let mut final_reply = String::new();
 
@@ -350,14 +356,14 @@ impl TurnEngine {
 
             let pictures = self.core.attachments.pictures_seen();
             let prepared = async {
-                let target = self.resolve_turn_target(&bot_id, kind).await;
+                let target = target.as_ref();
                 let target =
                     target.map_err(|error| local_failure("model_access", error.to_string()))?;
                 let turn = self.turn_progress(&turn_id).await;
                 let turn = turn.map_err(TurnContextError::from)?;
                 let prompt = self
                     .prepare_turn_prompt(
-                        &target,
+                        target,
                         conversation,
                         kind,
                         &turn,
@@ -381,7 +387,7 @@ impl TurnEngine {
                 }
             };
 
-            let tools = self.step_tools(kind, &turn, &target).await;
+            let tools = self.step_tools(kind, &turn, target).await;
             let mut memory = system_prompt.memory();
             let run_parked = Arc::new(AsyncMutex::new(false));
             let mcp_executor: Option<Arc<dyn McpToolExecutor>> =
@@ -396,7 +402,7 @@ impl TurnEngine {
                     None
                 };
 
-            let joining = self.joining(&turn, kind, &target);
+            let joining = self.joining(&turn, kind, target);
             let step_outcome = self
                 .invoke_step(
                     ProviderInvokeRequest {
@@ -427,7 +433,7 @@ impl TurnEngine {
                 .await;
 
             let turn = TurnJoining::read_by(joining.as_deref(), turn);
-            let session = |id| finished_session(&target, id, (epoch, &memory), &pictures, &tools);
+            let session = |id| finished_session(target, id, (epoch, &memory), &pictures, &tools);
 
             if initial_turn.kind == "routine"
                 && matches!(step_outcome, ProviderStepOutcome::Completed { .. })
@@ -477,7 +483,7 @@ impl TurnEngine {
                     return;
                 }
                 ProviderStepOutcome::Failed(failure) => {
-                    self.report_model_failure(&bot_id, &target, &failure).await;
+                    self.report_model_failure(&bot_id, target, &failure).await;
                     let failure = self.name_full_context(conversation, failure).await;
                     self.finish_failed(
                         &bot_id,
@@ -504,7 +510,7 @@ impl TurnEngine {
                     if tool_calls.is_empty() {
                         let admission = self.admission(conversation).lock_owned().await;
                         let Some(answers) = self.answers_what_it_saw(&turn).await else {
-                            self.keep_overtaken_answer(&target, &bot_id, &turn_id).await;
+                            self.keep_overtaken_answer(target, &bot_id, &turn_id).await;
                             final_reply.clear();
                             continue;
                         };
@@ -720,8 +726,8 @@ impl TurnEngine {
         if let Some(stop) = stop
             && self
                 .make_room(
-                    conversation,
-                    turn_id,
+                    turn,
+                    target,
                     (&system_prompt.to_string(), &messages, epoch),
                     stop,
                 )
@@ -753,17 +759,22 @@ impl TurnEngine {
         let conversation = &turn.conversation_id;
         let bot_id = &request.bot_id;
         let target = &request.target;
-        let slots = super::shared_lock(&self.model_slots, bot_id);
+        // Turns of other conversations run beside this one, also with the same CLI and account (SIGO-1577,
+        // ADR-0032). Not verified: what happens when a CLI renews its sign-in while several sessions run.
+        // Claude Code has a lock between its processes for that, as its changelog says, and all threads of
+        // Codex are in one process, which renews once. Of Antigravity nothing is known.
+        //
+        // Two processes must not write to one session. A judgement has a session of its own.
+        let session = super::shared_lock(&self.sessions, conversation);
         let reserve = async {
-            match target {
-                // An agent or the owner waits for each of these, and neither waits for the other.
-                _ if kind == crate::ConversationKind::TASK => (None, None),
-                ResolvedBrainTarget::SubscriptionCli { .. } => (Some(slots.write().await), None),
-                ResolvedBrainTarget::HttpApi { .. } => (None, Some(slots.read().await)),
+            if is_in_conversation(turn, kind) {
+                Some(session.lock().await)
+            } else {
+                None
             }
         };
         let mut cancelled = cancel_rx.clone();
-        let _slot = tokio::select! {
+        let _session = tokio::select! {
             guard = reserve => guard,
             () = turn_token.cancelled() => return ProviderStepOutcome::Aborted { partial_text: String::new(), cli_session_id: None },
             _ = cancelled.wait_for(|stop| *stop) => return ProviderStepOutcome::Aborted { partial_text: String::new(), cli_session_id: None },

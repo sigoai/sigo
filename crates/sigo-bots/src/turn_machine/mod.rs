@@ -19,6 +19,7 @@ pub use apply::apply_effect;
 pub(crate) use connection_wait::CONNECTOR_CARD_KIND;
 pub(crate) use decide::decide_expire_card_effect;
 pub(crate) use helpers::card_payload_for_turn;
+pub use lifecycle::compaction_cut;
 pub(crate) use lifecycle::compaction_input;
 pub use reconcile::reconcile_on_startup;
 pub use types::*;

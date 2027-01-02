@@ -316,7 +316,7 @@ class Component extends DCLogic {
       seen: told(msg('sent', notes), { p: 'I have all 31 changes. Now I look at which of them people will notice.' }, msg('seen', 'Leave out what only changed in the tests.'), reply('thinking')),
       next: told(msg('sent', notes), reply('writing'), msg('next', 'And a shorter one for Telegram.')),
       stopped: told(msg('sent', notes), reply('stopped')), withdrawn: told(msg('sent', notes), reply('withdrawn')),
-      // limitBefore, offlineBefore: nothing waits yet. waitSeveral: three wait, one of them under the pointer. waitEdit: Edit was pressed. waitCanceled: Cancel was pressed. turnWaits: the model answers one conversation at a time. stillWanted: it waited longer than 6 hours and could go on now
+      // limitBefore, offlineBefore: nothing waits yet. waitSeveral: three wait, one of them under the pointer. waitEdit: Edit was pressed. waitCanceled: Cancel was pressed. turnWaits: the model answers one conversation at a time, which none does today (SIGO-1577). stillWanted: it waited longer than 6 hours and could go on now
       limitReached: told(msg('limit', notes)), limitBefore: before, signIn: told(msg('signIn', notes)), noModel: told(msg('model', notes)), notInstalled: told(msg('model', notes)), keyRejected: told(msg('model', notes)),
       paused: told(msg('paused', notes)), outOfTime: told(msg('time', notes)), turnWaits: told(msg('turn', notes)),
       waitSeveral: told(msg('earlierPointed', notes), msg('earlier', 'And a shorter one for Telegram.'), msg('limit', 'Leave out what only changed in the tests.')),

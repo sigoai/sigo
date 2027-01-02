@@ -138,13 +138,13 @@ pub(super) fn decide(
             turn_id,
             candidates,
             summary,
-            retain_tokens,
+            through,
         } => super::lifecycle::decide_compaction_commit(
             state,
             turn_id.as_ref(),
             &candidates,
             &summary,
-            retain_tokens,
+            through,
             now,
         ),
         TurnEvent::SummaryFailed => Ok(vec![TurnEffect::RecordSummaryFailure {

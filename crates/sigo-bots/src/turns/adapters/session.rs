@@ -31,7 +31,7 @@ use super::mcp_bridge::{CliMcpBridge, McpToolExecutor};
 use super::prompt::Prompt;
 use super::{
     CliExit, CliOutput, CliTurnDeadlines, MAX_CLAUDE_EVENT_BYTES, STDERR_TAIL_LINES,
-    UNEXPECTED_TOOL, build_cli_args, claude, codex, deadline_message, denied_message,
+    UNEXPECTED_TOOL, WhenLost, build_cli_args, claude, codex, deadline_message, denied_message,
     keep_no_session, kill_child_group, shows_text_as_written, signal_child, unexpected_tool,
 };
 use crate::turns::provider::{BrainToolSpec, ProviderStepOutcome, ProviderStreamEvent};
@@ -61,6 +61,16 @@ pub(crate) struct Launch {
 }
 
 impl Launch {
+    /// What a CLI is started with of the system prompt. The others than Codex read it in the prompt. Their
+    /// process goes on when it changes, as it does with each note in Memory.
+    pub(crate) fn instructions(adapter: &str, system_prompt: String) -> String {
+        if adapter == "codex-app-server" {
+            system_prompt
+        } else {
+            String::new()
+        }
+    }
+
     fn is_claude(&self) -> bool {
         self.adapter == "claude-agent-sdk"
     }
@@ -195,13 +205,16 @@ impl CliSession {
         self.running.as_mut().is_some_and(Running::is_ready)
     }
 
-    /// Gets ready for a turn that may come, without a model. Only for Codex. Returns the session that
-    /// Codex writes to from now on, which has no turn yet that could tell of it.
+    /// Gets ready for a turn that may come, without a model. Nothing happens for a CLI that has a
+    /// process for each turn. Returns the session that Codex writes to from now on, which has no turn
+    /// yet that could tell of it. Claude Code writes none before its first turn.
     pub(crate) async fn prepare(
         &mut self,
         resume: Option<&CliSessionId>,
     ) -> std::io::Result<Option<CliSessionId>> {
-        debug_assert!(self.launch.is_codex());
+        if !self.launch.is_codex() && !self.launch.streams_input() {
+            return Ok(None);
+        }
         let nothing = Prompt::nothing();
         let running = Running::start(&self.launch, &self.servers, resume, &nothing).await?;
         let opened = match &running {
@@ -256,7 +269,7 @@ impl CliSession {
                 self.turn.output.captured_session_id = Some(thread.id.clone());
                 self.turn.began = Some(thread.id.clone());
                 let begun = thread.start_turn(codex::turn_input(prompt)).await;
-                if goes_on && begun.is_err() {
+                if (goes_on || thread.server_was_killed()) && begun.is_err() {
                     self.turn.over = Some(Over::Broken);
                     return Ok(());
                 }
@@ -401,8 +414,7 @@ impl CliSession {
         if let Some(mut running) = self.running.take() {
             if let Some(bridge) = running.bridge() {
                 // A CLI that crashed may not have told of its call.
-                self.turn.saw_tool |= bridge.ran_tool();
-                bridge.end_turn().await;
+                self.turn.saw_tool |= bridge.end_turn().await;
             }
             if self.turn.can_go_on(&running, &self.launch) {
                 self.running = Some(running);
@@ -412,7 +424,14 @@ impl CliSession {
             }
         }
         let was_read = self.turn.said_something && shows_text_as_written(&self.launch.adapter);
-        exit.can_start_again = self.turn.goes_on && !self.turn.saw_tool && !was_read;
+        let did_nothing = !self.turn.saw_tool && !was_read;
+        exit.when_lost = match exit.when_lost {
+            // It says nothing about this turn, so that one starts again also when its session was new.
+            WhenLost::EndedByAnother if !did_nothing => WhenLost::EndedByAnother,
+            WhenLost::EndedByAnother => WhenLost::StartsAgain,
+            _ if self.turn.goes_on && did_nothing => WhenLost::StartsAgain,
+            _ => WhenLost::Fails,
+        };
         exit.timed_out = self.turn.timed_out.take();
         exit.stopped = self.turn.stopped_at.is_some();
         exit.session_stays = self.running.is_some();
@@ -542,12 +561,17 @@ impl Turn {
                 exit.status = process.end(grace).await;
                 exit.output_tail = process.errors.take().await;
             }
-            Running::Codex { thread, .. } => match &self.output.terminal_error {
-                Some((UNEXPECTED_TOOL, ..)) => thread.kill_server(),
-                Some(("auth_failed" | "limit_reached", ..)) => thread.retire_server(),
-                _ if exits => (exit.status, exit.output_tail) = thread.server_ended().await,
-                _ => {}
-            },
+            Running::Codex { thread, .. } => {
+                if thread.server_was_killed() {
+                    exit.when_lost = WhenLost::EndedByAnother;
+                }
+                match &self.output.terminal_error {
+                    Some((UNEXPECTED_TOOL, ..)) => thread.kill_server(),
+                    Some(("auth_failed" | "limit_reached", ..)) => thread.retire_server(),
+                    _ if exits => (exit.status, exit.output_tail) = thread.server_ended().await,
+                    _ => {}
+                }
+            }
         }
     }
 

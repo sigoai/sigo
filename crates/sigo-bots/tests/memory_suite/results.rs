@@ -64,6 +64,10 @@ pub(crate) struct Run {
     pub(crate) model_calls: usize,
     pub(crate) compactions: Vec<Compaction>,
     pub(crate) answers: Vec<Answered>,
+    /// The same questions to a Bot that finds nothing in its history, so they show what the summary kept.
+    /// Nothing in the runs before SIGO-1586.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) from_summary: Vec<Answered>,
 }
 
 impl Run {
@@ -87,19 +91,36 @@ pub(crate) fn load(folder: &Path) -> Vec<Run> {
     runs
 }
 
-/// One row for each way, language and number of compactions. A cell has one number for each run.
+/// What the Bot answered, and below it what it answered without its history, when that was asked.
 pub(crate) fn table(runs: &[Run]) -> String {
+    let all = rows(runs, |run| &run.answers);
+    let asked: Vec<Run> = runs
+        .iter()
+        .filter(|run| !run.from_summary.is_empty())
+        .cloned()
+        .collect();
+    if asked.is_empty() {
+        return all;
+    }
+    let from_summary = rows(&asked, |run| &run.from_summary);
+    format!(
+        "{all}\nFrom the summary alone, because the history has nothing to find:\n\n{from_summary}"
+    )
+}
+
+/// One row for each way, language and number of compactions. A cell has one number for each run.
+fn rows(runs: &[Run], answers: impl Fn(&Run) -> &Vec<Answered>) -> String {
     let mut table = "| Summaries | Language | Compactions | Runs | Questions | Right | Does not remember | Invented | Of the first window, right | Never said, invented | Tool calls | Written by the model |\n|---|---|---|---|---|---|---|---|---|---|---|---|\n".to_owned();
     for group in runs.chunk_by(|a, b| (a.summaries, a.language) == (b.summaries, b.language)) {
-        for (i, asked) in group[0].answers.iter().enumerate() {
+        for (i, asked) in answers(&group[0]).iter().enumerate() {
             let cell = |of: &dyn Fn(&Score) -> usize| {
                 let each = group
                     .iter()
-                    .map(|run| of(&run.answers[i].score).to_string());
+                    .map(|run| of(&answers(run)[i].score).to_string());
                 each.collect::<Vec<_>>().join(" / ")
             };
             let looked_up = group.iter().map(|run| {
-                let calls = run.answers[i].looked_up;
+                let calls = answers(run)[i].looked_up;
                 calls.map_or_else(|| "?".to_owned(), |calls| calls.to_string())
             });
             let of_model = group.iter().map(|run| {

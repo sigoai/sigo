@@ -52,7 +52,7 @@ impl SimDriver {
     }
 }
 
-/// Invariant 12. The process dies with one message at each point and another one behind it.
+/// Invariant 13. The process dies with one message at each point and another one behind it.
 #[tokio::test]
 async fn a_message_sent_into_a_turn_is_neither_lost_nor_sent_twice() {
     for came in [Came::Waits, Came::Sent, Came::Taken, Came::LeftOver] {

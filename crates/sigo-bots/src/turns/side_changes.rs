@@ -94,6 +94,7 @@ impl TurnEngine {
             }
             self.overheard.forget(turn);
         }
+        self.summaries.give_up(|_, one| one == conversation);
         drop(admission);
         // After their rows are gone: a crash between the two leaves files that nothing names, which
         // the next start deletes, and never a message without its file.
