@@ -356,10 +356,11 @@ test("compiled CLI replays offline writes, rebuilds an older replica, and keeps 
     await expect
       .poll(readOutcomes)
       .toMatchObject({ progress: { completed: 1, total: 2, ratio: 0.5 } });
+    let third: string | undefined;
     let pending: z.infer<typeof queuedWrite> | undefined;
     let lifecycleWrites: Array<{ type: string; mutationId: string }> = [];
     await service.restart(async () => {
-      const third = outcome("add", "The third goal", "--no-wait");
+      third = outcome("add", "The third goal", "--no-wait");
       outcome("delete", first, "--no-wait");
       outcome("edit", second, "The updated goal", "--no-wait");
       expect(readOutcomes()).toMatchObject({
@@ -417,7 +418,7 @@ test("compiled CLI replays offline writes, rebuilds an older replica, and keeps 
       daemon = undefined;
     });
 
-    if (!pending) throw new Error("Expected a persisted Project mutation.");
+    if (!pending || !third) throw new Error("Expected persisted Project mutations.");
     const projectId = pending.id;
     const createPayload = { id: projectId, name: "Offline Project" };
     expect((await mutate(CREATE_PROJECT_MUTATION, createPayload, pending.mutationId)).status).toBe(
@@ -437,6 +438,22 @@ test("compiled CLI replays offline writes, rebuilds an older replica, and keeps 
     await expect
       .poll(() => call(live, "view", "Offline Project").stdout, { timeout: 15_000 })
       .toContain('"status":"paused"');
+    await expect
+      .poll(
+        () => {
+          const reply = call(live, "view", projectIdForOutcomes);
+          if (reply.code !== 0) return;
+          return JSON.parse(reply.stdout) as unknown;
+        },
+        { timeout: 15_000 },
+      )
+      .toMatchObject({
+        outcomes: [
+          { id: third, sentence: "The third goal", metAt: null, metBy: null },
+          { id: second, sentence: "The updated goal", metAt: null, metBy: null },
+        ],
+        progress: { completed: 0, total: 2, ratio: 0 },
+      });
     const final = call(live, "list");
     expect(final.code, final.output).toBe(0);
     expect(JSON.parse(final.stdout)).toMatchObject({

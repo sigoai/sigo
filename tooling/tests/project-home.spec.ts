@@ -1,9 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { createEnvironment, link } from "../../apps/server/test/environments.ts";
+import { workspaceDocumentListItemSchema } from "../../contexts/documents/src/contract.ts";
+import { taskRowSchema } from "../../contexts/tasks/src/contract.ts";
 import {
   projectLinkReference,
   projectMutationResultSchema,
+  projectOutcomeSchema,
+  projectEvidenceSchema,
+  workspaceProjectSchema,
 } from "../../contexts/workspaces/src/contract.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import {
@@ -28,6 +33,28 @@ async function homeShot(page: Page, state: string, width = "wide") {
   await page.emulateMedia({ colorScheme: "light" });
 }
 
+async function smallHomeShot(page: Page, state: "byHand" | "unsorted") {
+  if (!process.env.SIGO_DESIGN_SHOTS) return;
+  const viewport = page.viewportSize();
+  if (!viewport) throw new Error("Expected a Project viewport.");
+  const about = page.getByRole("complementary", { name: "About this Project" });
+  await expect(about).toBeVisible();
+  // The default About panel follows the viewport. Opening a Task sets it explicitly.
+  if (state === "unsorted") {
+    await button(page, "Close About").click();
+    await expect(page.locator('[data-slot="task-toast"]')).toHaveCount(0, { timeout: 9_000 });
+  }
+  try {
+    await page.setViewportSize({ ...viewport, width: 720 });
+    await expect(about).toHaveCount(0);
+    await homeShot(page, state, "small");
+  } finally {
+    await page.setViewportSize(viewport);
+    if (state === "unsorted") await button(page, "About").click();
+    await expect(about).toBeVisible();
+  }
+}
+
 function button(page: Page, name: string) {
   return page.getByRole("button", { name, exact: true });
 }
@@ -47,6 +74,49 @@ async function moveTask(page: Page, title: string, outcome: string) {
   await button(page, `Task actions: ${title}`).click();
   await page.getByRole("menuitem", { name: "Move to..." }).hover();
   await page.getByRole("menuitem", { name: outcome, exact: true }).click();
+}
+
+async function readWrittenProject(
+  fixture: Awaited<ReturnType<typeof startProjectAcceptance>>,
+  name: string,
+) {
+  const snapshot = await fixture.client.pull({ sinceSeq: 0 });
+  if (snapshot.mode !== "snapshot") throw new Error("Expected a Workspace snapshot.");
+  const rows = (collection: string) =>
+    snapshot.collections.find((entry) => entry.collection === collection)?.items ?? [];
+  const project = rows("projects")
+    .map((row) => workspaceProjectSchema.parse(row))
+    .find((row) => row.name === name);
+  if (!project) return;
+  const outcomes = rows("project_outcomes")
+    .map((row) => projectOutcomeSchema.parse(row))
+    .filter((row) => row.projectId === project.id && row.deletedAt === null);
+  const tasks = rows("tasks")
+    .map((row) => taskRowSchema.parse(row))
+    .filter((row) => row.projectId === project.id && row.deletedAt === null);
+  const documents = rows("documents")
+    .map((row) => workspaceDocumentListItemSchema.parse(row))
+    .filter((row) => row.projectId === project.id && row.deletedAt === null);
+  const evidence = rows("project_evidence")
+    .map((row) => projectEvidenceSchema.parse(row))
+    .filter((row) => row.projectId === project.id);
+  return {
+    project,
+    outcomes: outcomes.map((row) => ({
+      sentence: row.sentence,
+      metBy: row.metBy,
+      metAt: row.metAt,
+      tasks: tasks.filter((task) => task.outcomeId === row.id).map((task) => task.title),
+      documents: evidence
+        .filter((item) => item.kind === "document" && item.outcomeId === row.id)
+        .map(
+          (item) =>
+            item.kind === "document" && documents.find((doc) => doc.id === item.documentId)?.title,
+        ),
+    })),
+    taskCount: tasks.length,
+    evidenceCount: evidence.length,
+  };
 }
 
 test("A Member writes a Project by hand from New Project to Finish Project", async ({
@@ -99,6 +169,29 @@ test("A Member writes a Project by hand from New Project to Finish Project", asy
     await expect(page.getByText("2 of 2 outcomes met")).toBeVisible();
     await button(page, "Finish Project").click();
     await expect(page.getByRole("heading", { name: "Project finished" })).toBeVisible();
+    await expect
+      .poll(() => readWrittenProject(fixture, name), { timeout: 15_000 })
+      .toMatchObject({
+        project: { status: "completed", summary: goal, leadAccountId: fixture.member.accountId },
+        outcomes: [
+          {
+            sentence: first,
+            metBy: fixture.member.accountId,
+            metAt: expect.any(Number),
+            tasks: ["Check receipt downloads"],
+            documents: [document],
+          },
+          {
+            sentence: second,
+            metBy: fixture.member.accountId,
+            metAt: expect.any(Number),
+            tasks: ["Verify refund references"],
+            documents: [],
+          },
+        ],
+        taskCount: 2,
+        evidenceCount: 1,
+      });
     await page.reload();
     await expect(page.getByRole("heading", { name: "Project finished" })).toBeVisible();
     await expect(evidence).toBeVisible();
@@ -249,6 +342,15 @@ test("A met outcome shows evidence and follows accepted deliveries when a Task m
       assignee: { kind: "member", accountId: fixture.member.accountId },
       statusId: "status_in_progress",
     });
+    for (const text of [
+      "Write to the ledger only through its client",
+      "Refunds and disputes stay on the old ledger for now",
+    ]) {
+      await send("projects.addDecision", { id: crypto.randomUUID(), projectId, text });
+    }
+    for (const title of ["Incident log", "Refund policy"]) {
+      await send("documents.create", { id: crypto.randomUUID(), projectId, title });
+    }
     const documentId = crypto.randomUUID();
     await send("documents.create", { id: documentId, projectId, title: "Checkout runbook" });
     await send("projects.updateOutcome", {
@@ -284,6 +386,16 @@ test("A met outcome shows evidence and follows accepted deliveries when a Task m
     await outcomeAction(page, sentence, "Mark as met");
     await expect(group).toContainText("Met");
     await expect(group).toContainText("12 tests passed");
+    await expect(page.getByRole("region", { name: "Decisions" })).toContainText(
+      "Write to the ledger only through its client",
+    );
+    await expect(page.getByRole("link", { name: "Incident log" })).toBeVisible();
+    const assignment = page.locator('[data-slot="waiting-mention"]');
+    await expect(assignment).toContainText("Safari checkout fixes");
+    await assignment.getByRole("button", { name: "Later" }).click();
+    await expect(assignment).toHaveCount(0);
+    await page.mouse.move(0, 0);
+    await expect(page.locator('[data-slot="task-toast"]')).toHaveCount(0, { timeout: 9_000 });
     await homeShot(page, "evidence");
     const guest = await fixture.openGuest();
     await guest.goto(fixture.workspaceUrl(guest.url(), projectLinkReference(project)));
@@ -391,6 +503,7 @@ test("Members write outcomes and Tasks where they stand and Guests see the same 
       .getByRole("textbox", { name: "Outcome", exact: true })
       .fill("A declined card says why, and can be tried again");
     await homeShot(page, "byHand");
+    await smallHomeShot(page, "byHand");
     await page.keyboard.press("Escape");
     const first = button(page, sentence);
     await expect(button(page, "Add outcome")).toBeFocused();
@@ -431,6 +544,7 @@ test("Members write outcomes and Tasks where they stand and Guests see the same 
       "Read a card on the iPhone",
     );
     await homeShot(page, "unsorted");
+    await smallHomeShot(page, "unsorted");
     await button(page, "Task actions: Read a card on the iPhone").click();
     await homeShot(page, "taskMenu");
     await page.keyboard.press("Escape");

@@ -19638,7 +19638,7 @@
           "state": {
             "state": "decisionNew|decisionMenu|decisionTaken"
           },
-          "what": "The page uses the Workspace sidebar, hand-written Project controls, status picker and Document actions. The bottom card offers New Bot.",
+          "what": "The page uses the Workspace sidebar, the Project actions menu and Document actions. The bottom card offers New Bot.",
           "reason": "The hand-written flow keeps the existing Web shell and Project controls. Bot planning and the conversation come later."
         }
       ]
