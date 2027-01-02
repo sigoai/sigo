@@ -134,6 +134,8 @@ struct Access {
     now: Mutex<ModelReadiness>,
     /// The owner chose another model. What a turn still meets with the one before says nothing of it.
     switched: AtomicBool,
+    /// The plans that were reported as used up.
+    used_up: Mutex<Vec<String>>,
     looks: AtomicUsize,
 }
 
@@ -178,10 +180,10 @@ impl ModelAccessPort for Access {
         _: &'a BotId,
     ) -> BoxFuture<'a, Result<ResolvedModelTarget, ModelTargetError>> {
         Box::pin(async {
-            let model = if self.switched.load(Ordering::SeqCst) {
-                "other"
+            let (model, plan) = if self.switched.load(Ordering::SeqCst) {
+                ("other", "other-plan")
             } else {
-                "default"
+                ("default", self.plan)
             };
             let adapter = match self.plan {
                 "codex" => "codex-app-server",
@@ -189,7 +191,7 @@ impl ModelAccessPort for Access {
             };
             Ok(ResolvedModelTarget::SubscriptionCli {
                 adapter: adapter.to_owned(),
-                cli_kind: self.plan.to_owned(),
+                cli_kind: plan.to_owned(),
                 executable_path: self.executable.to_string_lossy().into_owned(),
                 model_id: model.parse().unwrap(),
                 effort: None,
@@ -199,12 +201,13 @@ impl ModelAccessPort for Access {
     }
     fn report_cli_quota_exhausted<'a>(
         &'a self,
-        _: &'a str,
+        plan: &'a str,
         _: Option<&'a ModelId>,
         _: &'a str,
         resets_at: Option<UnixMs>,
         _: Vec<BotId>,
     ) -> BoxFuture<'a, ()> {
+        self.used_up.lock().unwrap().push(plan.to_owned());
         if !self.switched.load(Ordering::SeqCst) {
             self.set(limit(resets_at.map(|at| at.0)));
         }
@@ -300,6 +303,7 @@ impl Talk {
             executable,
             now: Mutex::new(ready()),
             switched: AtomicBool::new(false),
+            used_up: Mutex::default(),
             looks: AtomicUsize::new(0),
         });
         let (connectors, clock) = (Arc::new(FakeConnectors::default()), clock());
@@ -1351,6 +1355,11 @@ impl Talk {
     /// Two turns. After the second one the last request had `tokens` of 4,000, so a summary follows, which
     /// ends with `fail`.
     async fn summary_ends(&self, tokens: u32, fail: &str) {
+        self.summary_does(tokens, &json!([{ "fail": fail }])).await;
+        a_moment().await;
+    }
+
+    async fn summary_does(&self, tokens: u32, steps: &Value) {
         let long = |text: &str| format!("{text}{}", " and".repeat(600));
         self.say_long("First", &long("First")).await;
         eventually("the first answer", async || {
@@ -1358,11 +1367,10 @@ impl Talk {
         })
         .await;
         self.next_run(&json!([{ "fill": tokens }, { "say": "Noted." }]));
-        self.next_run(&json!([{ "fail": fail }]));
+        self.next_run(steps);
         self.say_long("Second", &long("Second")).await;
         let asked = self.prompted(3).await;
         assert!(asked.contains("Summarize conversation history"), "{asked}");
-        a_moment().await;
     }
 
     async fn say_long(&self, operation: &str, text: &str) {
@@ -1422,6 +1430,26 @@ async fn a_message_without_room_waits_for_what_its_summary_met() {
     })
     .await;
     assert!(talk.prompted(6).await.contains("They said First."));
+}
+
+/// The model of a summary is the one that the Bot had when it began.
+#[tokio::test]
+async fn a_limit_that_a_summary_meets_is_the_one_of_its_own_model() {
+    let talk = Talk::new().await;
+    let steps = json!([{ "wait": "go" }, { "fail": "You've hit your usage limit" }]);
+    talk.summary_does(3_999, &steps).await;
+    talk.access.switched.store(true, Ordering::SeqCst);
+    talk.say("Third").await;
+    talk.next_run(&json!([{ "say": "{\"summary\":\"They said First.\",\"constraints\":[]}" }]));
+    a_moment().await;
+    fs::write(talk.root.join("go"), "").unwrap();
+    eventually("the answer of the new model", async || {
+        (talk.reads().await.last().map(String::as_str) == Some("Done.")
+            && talk.reads().await.len() == 6)
+            .then_some(())
+    })
+    .await;
+    assert_eq!(*talk.access.used_up.lock().unwrap(), ["claude-code"]);
 }
 
 /// A program may have read what joined its turn, so nobody sends that again by itself. The owner reads in one
