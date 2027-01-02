@@ -494,9 +494,9 @@ fn the_owner_is_told_when_the_settings_of_claude_code_deny_sigos_tools() {
 }
 
 #[test]
-fn a_native_tool_discards_the_entire_cli_answer() {
+fn a_native_tool_takes_the_entire_cli_answer_back() {
     isolated(
-        a_native_tool_discards_the_entire_cli_answer,
+        a_native_tool_takes_the_entire_cli_answer_back,
         async |bench| {
             for (name, event) in [
                 (
@@ -587,10 +587,10 @@ echo '{{"type":"result","result":"discard this answer"}}'
                     (bot.decision_cards_json
                         .iter()
                         .any(|card| card.contains("stopped before answering"))
-                        || main
-                            .items
-                            .iter()
-                            .any(|item| item.payload_json.contains("discard this answer")))
+                        || main.items.iter().any(|item| {
+                            item.payload_json.contains("discard this answer")
+                                && !item.payload_json.contains(r#""kind":"withdrawn""#)
+                        }))
                     .then_some((bot, main))
                 })
                 .await;
@@ -611,10 +611,17 @@ echo '{{"type":"result","result":"discard this answer"}}'
                     !main
                         .items
                         .iter()
-                        .any(|item| item.payload_json.contains("discard this answer"))
+                        .any(|item| item.payload_json.contains("discard this answer")
+                            && !item.payload_json.contains(r#""kind":"withdrawn""#))
                 );
+                // Only Claude Code shows its text before the end, so only there is a text to withdraw.
+                let withdrawn = main
+                    .items
+                    .iter()
+                    .filter(|item| item.payload_json.contains(r#""kind":"withdrawn""#));
+                assert_eq!(withdrawn.count(), usize::from(name == "claude"));
                 while let Ok(event) = events.try_recv() {
-                    assert!(!event.event_json.contains("discard this answer"));
+                    assert!(name == "claude" || !event.event_json.contains("discard this answer"));
                 }
             }
         },

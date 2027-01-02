@@ -72,6 +72,9 @@ pub(crate) fn compaction_input(
                     .filter_map(|p| p.get("text").and_then(Value::as_str))
                     .collect::<Vec<_>>()
                     .join("\n");
+                if text.is_empty() {
+                    continue;
+                }
                 (None, format!("[Assistant]: {text}"))
             }
             _ => continue,

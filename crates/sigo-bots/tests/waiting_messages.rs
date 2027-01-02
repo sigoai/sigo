@@ -531,8 +531,8 @@ fn list_issues() -> Value {
     })
 }
 
-/// The tool ran, so it does not run again. The text of a CLI is not shown before its run ends, so the
-/// owner has not read it, and the model writes it anew (`sim_turn_crash` has a text that was shown).
+/// The tool ran, so it does not run again. The owner read the text while it was written, so it stays, and
+/// the model is told to go on after it.
 #[tokio::test]
 async fn a_turn_that_meets_the_limit_halfway_goes_on_from_there() {
     let talk = Talk::new().await;
@@ -549,7 +549,8 @@ async fn a_turn_that_meets_the_limit_halfway_goes_on_from_there() {
     assert_eq!(wait.resets_at, Some(resets_at));
     assert!(!wait.messages[0].can_edit, "the Bot acted on these words");
     assert!(!talk.change(&[&first], edit("Something else")).await.applied);
-    assert_eq!(talk.reads().await, ["> Look at the issues"]);
+    let shown = ["> Look at the issues", "I found three issues."];
+    assert_eq!(talk.reads().await, shown);
     // What is written now joins the wait, and can change.
     let later = talk.say("And the pull requests").await;
     let wait = &talk.waits().await[0];
@@ -561,12 +562,13 @@ async fn a_turn_that_meets_the_limit_halfway_goes_on_from_there() {
     for words in [
         "Look at the issues",
         "linear_list_issues finished",
+        "I found three issues.",
         "Do not repeat any of it.",
         "And the pull requests",
     ] {
         assert_eq!(prompt.matches(words).count(), 1, "{words}: {prompt}");
     }
-    talk.reads_at_last(&["> Look at the issues", "> And the pull requests", "Done."])
+    talk.reads_at_last(&[shown[0], shown[1], "> And the pull requests", "Done."])
         .await;
     assert_eq!(talk.connectors.executed().len(), 1);
 }
@@ -1030,8 +1032,15 @@ async fn a_message_behind_an_answer_can_change_and_waits_with_it() {
     assert_eq!(wait.messages.len(), 2);
     assert!(wait.messages[1].can_edit && wait.messages[1].can_cancel);
     talk.is_ready().await;
-    talk.reads_at_last(&["> First", "> Second, but shorter", "x Third", "Done."])
-        .await;
+    // What was written stays above the message that it does not answer.
+    let half = [
+        "> First",
+        "x Third",
+        "Half",
+        "> Second, but shorter",
+        "Done.",
+    ];
+    talk.reads_at_last(&half).await;
     let prompt = talk.prompted(2).await;
     assert_eq!(prompt.matches("Second, but shorter").count(), 1, "{prompt}");
     assert!(!prompt.contains("Third"));
@@ -1085,7 +1094,7 @@ async fn an_error_in_one_codex_conversation_holds_no_other_one_back() {
             (talk.cards().await.len() == times + 1).then_some(())
         })
         .await;
-        assert!(talk.waits().await.is_empty());
+        assert_eq!(talk.waits().await, []);
         assert_eq!(talk.access.now.lock().unwrap().state, "ready");
         talk.say_beside(&format!("Beside {times}"), times == 0)
             .await;
@@ -1153,6 +1162,6 @@ async fn what_holds_for_the_codex_account_holds_each_conversation_back() {
             .filter(|prompt| prompt.contains(&format!("Beside {reason}")))
             .count();
         assert_eq!(asked, 1, "a message that waited went to the model once");
-        assert!(talk.cards().await.is_empty());
+        assert_eq!(talk.cards().await, Vec::<Value>::new());
     }
 }

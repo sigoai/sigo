@@ -51,6 +51,10 @@ const SERVER_SETTINGS: [&str; 13] = [
     "thread_unload_delay_secs=0",
 ];
 
+/// What the model writes is kept in `CliOutput::unfinished` until its message is complete. Until that is
+/// said as it comes, the owner gets the text with the finished answer (SIGO-1585).
+pub(super) const SHOWS_TEXT_AS_WRITTEN: bool = false;
+
 /// Without a place to run commands Codex has nothing to read files with. It also watches no folder
 /// then: on a busy Mac each resumed thread waited 3 to 24 s until `fseventsd` took its watch.
 pub(super) const SERVER_ENVIRONMENT: [(&str, &str); 1] = [("CODEX_EXEC_SERVER_URL", "none")];

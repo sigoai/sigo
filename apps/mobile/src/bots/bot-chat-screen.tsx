@@ -5,6 +5,7 @@ import {
   asksInCard,
   decisionTarget,
   isTaskAsk,
+  useLiveReplyKept,
   type LocalTaskCard,
   type ReviewChangesRef,
   useTurnProgress,
@@ -113,6 +114,7 @@ export function BotChatScreen({
 
   const { liveConversation, localTasks, state } = conv;
   const { activeTurn, bot, decisionCards } = state;
+  const replyIsKept = useLiveReplyKept(liveConversation, activeTurn?.turnId);
   const progress = useTurnProgress(conv.liveConversation, activeTurn?.turnId);
   const tasks: typeof localTasks = {
     ...localTasks,
@@ -246,7 +248,7 @@ export function BotChatScreen({
             items={botTimelineItems(
               state.items,
               cardsById,
-              activeTurn,
+              replyIsKept ? undefined : activeTurn?.turnId,
               progress,
               aside ? [] : routines.reports,
               conv.outgoing.messages,

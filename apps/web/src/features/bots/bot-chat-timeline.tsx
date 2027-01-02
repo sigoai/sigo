@@ -2,8 +2,9 @@ import type { BotConversationStore } from "@sigo/bots/client";
 import {
   aroundAnswer,
   botReplyText,
-  isAnswered,
+  isStoppedReply,
   isToldByMessage,
+  withdrawnCard,
   lastPictureMessage,
   messageDelivery,
   messageKey,
@@ -19,6 +20,7 @@ import {
 } from "@sigo/bots/contract";
 import {
   messageAct,
+  useLiveReplyKept,
   type OutgoingConversation,
   type WaitingMessagesView,
   useTurnProgress,
@@ -80,6 +82,11 @@ interface BotChatTimelineProps {
 /** A settled card has nothing left to answer. */
 const NO_ANSWER = () => undefined;
 
+const itemBefore = (items: readonly BotConversationItem[], { seq }: BotConversationItem) =>
+  items.findLast((item) => item.seq < seq);
+const itemAfter = (items: readonly BotConversationItem[], { seq }: BotConversationItem) =>
+  items.find((item) => item.seq > seq);
+
 /** What was said and decided, what the Bot gave out, and the reply that is being written. */
 export function BotChatTimeline({
   timelineRef,
@@ -107,6 +114,7 @@ export function BotChatTimeline({
 }: BotChatTimelineProps) {
   const noRoom = messagesWithoutRoom(items, cardsById.values()).length > 0;
   const withPicture = lastPictureMessage(items);
+  const replyIsKept = useLiveReplyKept(conversation, activeTurn?.turnId);
   const said = withTimed(
     items,
     (routines?.conversations ?? []).flatMap((selection) =>
@@ -150,10 +158,11 @@ export function BotChatTimeline({
       );
     if (item.kind === "system_notice") {
       if (item.code === "stopped") {
+        if (isStoppedReply(itemBefore(items, item), item)) return null;
         return (
-          <p key={item.id} data-slot="bot-turn-stopped" className="m-0 text-label text-fg-subtle">
+          <BotReplyNote key={item.id} slot="bot-turn-stopped">
             {item.text}
-          </p>
+          </BotReplyNote>
         );
       }
       return (
@@ -220,13 +229,19 @@ export function BotChatTimeline({
     }
     if (item.kind === "task_result")
       return <TaskResultMessage key={item.id} item={item} onOpenTask={onOpenTask} />;
+    const words = botReplyText(item.parts);
+    const again = reach.online ? withdrawnCard(item, cardsById.values()) : undefined;
     return (
       <div key={item.id} data-slot="bot-assistant-message" className="group min-w-0">
-        <BotReplyBody item={item} botName={bot.name} reach={reach} />
-        {/* The session Chat's hover Copy, a check once copied (decision 0148). */}
-        <MessageActions
-          onCopy={() => copyText(botReplyText(item.parts), "Could not copy the message.")}
+        <BotReplyBody
+          item={item}
+          botName={bot.name}
+          reach={reach}
+          stopped={isStoppedReply(item, itemAfter(items, item))}
+          onTryAgain={again && (() => onRetryCard(again))}
         />
+        {/* The session Chat's hover Copy, a check once copied (decision 0148). */}
+        {words && <MessageActions onCopy={() => copyText(words, "Could not copy the message.")} />}
       </div>
     );
   };
@@ -273,10 +288,10 @@ export function BotChatTimeline({
         </BotReplyNote>
       )}
 
-      {activeTurn && !isAnswered(items, activeTurn) && (
+      {activeTurn && !replyIsKept && (
         <div key={activeTurn.turnId} className="flex min-w-0 flex-col gap-2.5">
-          <BotLiveActivity conversation={conversation} turnId={activeTurn.turnId} />
           <BotLiveReply conversation={conversation} turnId={activeTurn.turnId} />
+          <BotLiveActivity conversation={conversation} turnId={activeTurn.turnId} />
         </div>
       )}
       {below.map(row)}

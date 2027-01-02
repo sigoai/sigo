@@ -5,6 +5,7 @@
 mod common;
 mod test_bench;
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -207,6 +208,96 @@ fn main_answers_while_three_others_work_with_codex() {
     isolated(
         main_answers_while_three_others_work_with_codex,
         async |bench| main_answers_while_three_others_work(bench, Cli::Codex).await,
+    );
+}
+
+/// What the streams say of each conversation while both are answered: the text as it is written, and every
+/// other step of its turn.
+#[derive(Default)]
+struct Told {
+    text: HashMap<String, String>,
+    steps: HashMap<String, String>,
+}
+
+impl Told {
+    fn take(&mut self, event: &Value) {
+        let Some(conversation) = event["conversationId"].as_str() else {
+            return;
+        };
+        let conversation = conversation.to_owned();
+        if event["kind"] == "part_delta" {
+            let text = self.text.entry(conversation).or_default();
+            // Each delta says where it goes, and a client drops one that does not fit.
+            let at = usize::try_from(event["offset"].as_u64().unwrap()).unwrap();
+            assert_eq!(at, text.encode_utf16().count(), "{event}");
+            text.push_str(event["delta"].as_str().unwrap());
+        } else if event["kind"] == "part_completed" {
+            let steps = self.steps.entry(conversation).or_default();
+            steps.push_str(&event["part"].to_string());
+        }
+    }
+}
+
+#[test]
+fn what_is_written_and_done_is_told_in_its_own_conversation() {
+    isolated(
+        what_is_written_and_done_is_told_in_its_own_conversation,
+        async |bench| {
+            let chat = Chat::open(bench, Cli::Claude).await;
+            let mut events = chat.state.subscribe_events();
+            let mut finished = chat.state.turns.owner_messages().subscribe();
+            let rivers = chat.script("About rivers", |reply| {
+                reply.write("Rivers run").hang().say("Rivers run down.")
+            });
+            let tea = chat.script("About tea", |reply| {
+                let note = json!({ "entry": "Likes tea" });
+                let reply = reply.hang().call("bot_update_memory", note).write("Tea is");
+                reply.hang().say("Tea is hot.")
+            });
+            chat.send(None, "About rivers").await;
+            chat.send(Some("side_1"), "About tea").await;
+            prompted(&rivers).await;
+            prompted(&tea).await;
+            tea.wake();
+
+            // Both stand half written.
+            let mut told = Told::default();
+            let half = [
+                (chat.bot.clone(), "Rivers run".to_owned()),
+                ("side_1".to_owned(), "Tea is".to_owned()),
+            ];
+            while told.text != HashMap::from(half.clone()) {
+                let event = tokio::time::timeout(Duration::from_secs(30), events.recv()).await;
+                let event = event.expect(&format!("{:?}", told.text)).unwrap();
+                told.take(&serde_json::from_str(&event.event_json).unwrap());
+            }
+            let (main, side) = (&told.steps[&chat.bot], &told.steps["side_1"]);
+            assert!(side.contains("bot_update_memory"), "{side}");
+            assert!(!main.contains("bot_update_memory"), "{main}");
+
+            // So does a device that opens one of them now.
+            for (conversation, text) in &half {
+                let request = GetBotConversationRequest {
+                    bot_id: chat.bot.clone(),
+                    conversation_id: conversation.clone(),
+                };
+                let read = chat.state.get_bot_conversation(&request).await.unwrap();
+                let turn: Value = serde_json::from_str(&read.active_turn_json).unwrap();
+                assert_eq!(turn["conversationId"], conversation.as_str());
+                let parts = turn["parts"].as_array().unwrap();
+                let written = parts.iter().find(|part| part["kind"] == "text").unwrap();
+                assert_eq!(written["text"], text.as_str());
+            }
+
+            // The one that ends first takes nothing of the other with it.
+            tea.wake();
+            assert_eq!(answer(&mut finished).await, "Tea is hot.");
+            rivers.wake();
+            assert_eq!(answer(&mut finished).await, "Rivers run down.");
+            assert!(!chat.reads(None).await.contains("Tea"));
+            assert!(!chat.reads(Some("side_1")).await.contains("Rivers"));
+            chat.close().await;
+        },
     );
 }
 

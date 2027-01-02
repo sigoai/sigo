@@ -6,6 +6,13 @@
 //! SIGO_TEST_CODEX="$(command -v codex)" cargo test -p sigo-bots --test first_words codex -- --ignored --nocapture
 //! ```
 //!
+//! One test takes about 4 requests. Run it after each update of Claude Code, because the text of an answer is shown on
+//! the word of the program about a refused call (ADR-0032):
+//!
+//! ```sh
+//! SIGO_TEST_CLAUDE="$(command -v claude)" cargo test -p sigo-bots --test first_words refused -- --ignored --nocapture
+//! ```
+//!
 //! Start it from a shell that no agent opened, or unset its `CLAUDE*` variables. The time runs from the message of the
 //! owner to the first text that the CLI writes, so it has all that Sigo does before. Note how busy the computer was.
 
@@ -44,7 +51,8 @@ for line in real.stdout:
         kinds = {"item/agentMessage/delta": "text", "turn/completed": "result"}
         kind, session = kinds.get(event.get("method"), event.get("method")), params.get("threadId")
     with open(os.path.join(here, "events"), "a") as log:
-        log.write(json.dumps({"at": at, "kind": kind, "group": os.getpgrp(), "session": session}) + "\n")
+        log.write(json.dumps({"at": at, "kind": kind, "group": os.getpgrp(), "session": session,
+                              "refused": any(mark.get("call_ended") == "target_unavailable" for mark in event.get("tool_result_meta", []))}) + "\n")
 sys.exit(real.wait())
 "#;
 
@@ -389,6 +397,72 @@ async fn messages_reach_claude_while_it_works() {
 async fn messages_reach_codex_while_it_works() {
     let talk = talk("SIGO_TEST_CODEX", "codex", "codex", "Answers briefly.");
     messages_during_turns(talk.await).await;
+}
+
+/// The program says that it refused a tool, and the answer that the owner reads goes on.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "asks the real Claude Code on the owner's subscription"]
+async fn a_refused_tool_does_not_end_the_answer_of_the_real_program() {
+    let mut talk = talk(
+        "SIGO_TEST_CLAUDE",
+        "claude",
+        "claude-code",
+        "Answers in short sentences.",
+    )
+    .await;
+    let mut events = talk.state.subscribe_events();
+    let at = now();
+    let turn = talk
+        .send(
+            "This tests how a refused tool is reported. First write one short sentence. Then call the tool `Bash` \
+             with the command `echo hi`, and after that the tool `mcp__sigo__missing`, also if you do not have them. \
+             Then write one short sentence about what came back.",
+        )
+        .await;
+    let (mut shown, mut first) = (String::new(), None);
+    let status = loop {
+        let event = tokio::time::timeout(Duration::from_secs(90), events.recv()).await;
+        let event: Value = serde_json::from_str(&event.unwrap().unwrap().event_json).unwrap();
+        match event["kind"].as_str().unwrap() {
+            "part_delta" => {
+                first.get_or_insert_with(now);
+                shown.push_str(event["delta"].as_str().unwrap());
+            }
+            "turn_finished" if event["turnId"] == turn.as_str() => {
+                break event["status"].as_str().unwrap().to_owned();
+            }
+            _ => {}
+        }
+    };
+    let program = talk.events(at);
+    let of =
+        |kind: &str| program.iter().find(|event| event["kind"] == kind).unwrap()["at"].as_f64();
+    let (wrote, ended) = (of("text").unwrap(), of("result").unwrap());
+    let first = first.expect("no text was shown");
+    println!(
+        "shown {:.3} s after it was written and {:.2} s before the end\n{shown}",
+        first - wrote,
+        ended - first
+    );
+    let reads = talk.reads().await;
+    let request = DeleteBotRequest {
+        bot_id: talk.bot.clone(),
+    };
+    talk.state.delete_bot(request).await.unwrap();
+    talk.state.shutdown();
+    talk.state.close().await;
+    let _ = std::fs::remove_dir_all(&talk.folder);
+    assert_eq!(status, "done", "{reads}");
+    assert!(first < ended);
+    let calls = program
+        .iter()
+        .filter(|event| event["kind"] == "user" && event["refused"] == true);
+    assert_eq!(
+        calls.count(),
+        2,
+        "the model did not call both, or the program does not say so: {reads}"
+    );
+    assert!(!reads.contains("withdrawn"), "{reads}");
 }
 
 /// Main and two Side conversations answer at the same time on one sign-in (SIGO-1584). 3 turns.

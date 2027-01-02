@@ -1,5 +1,5 @@
 import { createBotConversationStore } from "@sigo/bots/client";
-import type { BotActivityEntry, BotDocument } from "@sigo/bots/contract";
+import type { BotActivityEntry, BotDocument, UnansweredCard } from "@sigo/bots/contract";
 import { noOutgoing } from "@sigo/bots/testing";
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { render, screen } from "@testing-library/react";
@@ -19,41 +19,20 @@ const receipt = {
   createdAt: 2,
 } as const;
 
-function timeline(
-  entries: readonly BotActivityEntry[],
-  over: Partial<TimelineMemory> = {},
-  props: Partial<ComponentProps<typeof BotChatTimeline>> = {},
-) {
-  const memory = {
-    documents: irisDocuments,
-    onOpen: vi.fn(),
-    onUndo: vi.fn(),
-    ...over,
-  };
-  render(
+const MEMORY = { documents: irisDocuments, onOpen: vi.fn(), onUndo: vi.fn() };
+
+function chat(over: Partial<ComponentProps<typeof BotChatTimeline>>) {
+  return (
     <BotChatTimeline
       outgoing={noOutgoing}
       waiting={fieldWith("")}
       onRetryCard={vi.fn()}
       onOpenTask={() => undefined}
       timelineRef={{ current: null }}
-      items={[
-        {
-          kind: "activity_summary",
-          id: "a",
-          botId: iris.id,
-          conversationId: iris.id,
-          seq: 1,
-          turnId: "t",
-          label: "Worked for 4s",
-          durationMs: 4_000,
-          entries,
-          createdAt: 1,
-        },
-      ]}
+      items={[]}
       bot={iris}
       cardsById={new Map()}
-      memory={memory}
+      memory={MEMORY}
       activeTurn={null}
       taskCards={null}
       conversation={createBotConversationStore(iris.id)}
@@ -68,9 +47,32 @@ function timeline(
         computerName: "Mac mini",
       }}
       onChangeModel={vi.fn()}
-      {...props}
-    />,
+      {...over}
+    />
   );
+}
+
+function timeline(
+  entries: readonly BotActivityEntry[],
+  over: Partial<TimelineMemory> = {},
+  props: Partial<ComponentProps<typeof BotChatTimeline>> = {},
+) {
+  const memory = { ...MEMORY, onOpen: vi.fn(), onUndo: vi.fn(), ...over };
+  const items = [
+    {
+      kind: "activity_summary",
+      id: "a",
+      botId: iris.id,
+      conversationId: iris.id,
+      seq: 1,
+      turnId: "t",
+      label: "Worked for 4s",
+      durationMs: 4_000,
+      entries,
+      createdAt: 1,
+    },
+  ] as const;
+  render(chat({ items, memory, ...props }));
   return memory;
 }
 
@@ -197,4 +199,72 @@ test("messages without room are outlined, and only the newest says what it waits
   expect(bubbles[2]?.parentElement?.nextElementSibling).toContainElement(lines[0]!);
   // The card at the bottom says the rest.
   expect(screen.queryByText(SUMMARY_FAILED)).toBeNull();
+});
+
+const SAID = { botId: iris.id, conversationId: iris.id, turnId: "t", createdAt: 1 };
+const card: UnansweredCard = {
+  id: "card",
+  botId: iris.id,
+  conversationId: iris.id,
+  kind: "error",
+  status: "pending",
+  version: 1,
+  createdAt: 1,
+  updatedAt: 1,
+  payload: {
+    title: "Claude Code stopped before answering",
+    summary: "The agent used a tool outside this turn.",
+    cause: "model",
+    turnId: "t",
+    retryItemId: "ask",
+  },
+};
+
+test("a withdrawn answer stays, struck through, says why and can be asked for again", async () => {
+  const onRetryCard = vi.fn();
+  const items = [
+    {
+      ...SAID,
+      kind: "assistant_message",
+      id: "reply",
+      seq: 1,
+      parts: [{ kind: "withdrawn", id: "reply", text: "I posted it in #eng." }],
+    },
+  ] as const;
+  const { rerender } = render(chat({ items, onRetryCard, cardsById: new Map([["card", card]]) }));
+  expect(screen.getByText("I posted it in #eng.").closest("del")).toBeVisible();
+  expect(
+    screen.getByText("Iris used something it is not allowed to use, so do not rely on this.", {
+      exact: false,
+    }),
+  ).toHaveTextContent(/^Withdrawn\. Iris used/);
+  expect(screen.queryByRole("button", { name: /copy/i })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(onRetryCard).toHaveBeenCalledExactlyOnceWith(card);
+  rerender(chat({ items, onRetryCard }));
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+});
+
+test("Stopped stands under the answer once, and by itself when nothing was written", () => {
+  const stopped = {
+    ...SAID,
+    kind: "system_notice",
+    id: "stop",
+    seq: 2,
+    code: "stopped",
+    text: "Stopped",
+  } as const;
+  const reply = {
+    ...SAID,
+    kind: "assistant_message",
+    id: "reply",
+    seq: 1,
+    parts: [{ kind: "text", id: "reply", text: "Once upon" }],
+  } as const;
+  const { rerender } = render(chat({ items: [reply, stopped] }));
+  const answer = document.querySelector('[data-slot="bot-assistant-message"]');
+  expect(answer).toHaveTextContent("Once uponStopped");
+  expect(screen.getAllByText("Stopped")).toHaveLength(1);
+  rerender(chat({ items: [stopped] }));
+  expect(screen.getAllByText("Stopped")).toHaveLength(1);
 });

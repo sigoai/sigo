@@ -173,9 +173,21 @@ export function isToldByMessage(card: BotDecisionCardView): boolean {
   );
 }
 
+/** The withdrawn answer says itself that it does not count, so the message above it does not say it again. */
+function hasWithdrawnAnswer({ payload }: UnansweredCard, items: readonly BotConversationItem[]) {
+  return items.some(
+    (item) =>
+      item.kind === "assistant_message" &&
+      item.turnId === payload.turnId &&
+      item.parts.some(({ kind }) => kind === "withdrawn"),
+  );
+}
+
 /** What the turn that runs says about the messages that came during it. */
 export interface TurnProgress {
-  /** Its answer is being written. What comes now is answered after it. */
+  /** A part of its answer stands there already. What is answered later comes below it. */
+  readonly answers: boolean;
+  /** It writes now. What comes meanwhile is answered after it, and while a tool runs it can still go into the work. */
   readonly writes: boolean;
   /** The messages that the model took in since it wrote last. */
   readonly seen: readonly string[];
@@ -185,8 +197,11 @@ const NONE: readonly string[] = [];
 
 export function turnProgress(turn: ActiveBotTurn | null | undefined): TurnProgress {
   const parts = turn?.parts ?? [];
+  const answers = parts.some((part) => part.kind === "text" && part.text !== "");
+  const status = parts.find((part) => part.kind === "status")?.status;
   return {
-    writes: parts.some((part) => part.kind === "text" && part.text !== ""),
+    answers,
+    writes: answers && status !== "tool",
     seen: parts.find((part) => part.kind === "seen")?.messageIds ?? NONE,
   };
 }
@@ -230,7 +245,9 @@ export function messageDelivery(
       card.status === "pending" &&
       unansweredMessage(card) === message.id
     )
-      return { state: "failed", failure: { kind: "no_answer", card } };
+      return hasWithdrawnAnswer(card, items)
+        ? { state: "delivered" }
+        : { state: "failed", failure: { kind: "no_answer", card } };
   const answered = items.some(
     ({ kind, seq, ...item }) =>
       kind === "assistant_message" &&

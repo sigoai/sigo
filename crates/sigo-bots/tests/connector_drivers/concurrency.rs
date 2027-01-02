@@ -278,7 +278,7 @@ async fn an_api_model_takes_messages_between_its_steps_and_keeps_every_answer() 
         .await;
         let bench = Bench::create(&root.0, Arc::new(HttpModelAccess { protocol, base_url })).await;
         let port = bench.state.turns.owner_messages();
-        let bot: sigo_types::id::BotId = bench.bot_id.parse().unwrap();
+        let bot: BotId = bench.bot_id.parse().unwrap();
         let mut finished = port.subscribe();
         let send = async |text: &str| {
             port.send(

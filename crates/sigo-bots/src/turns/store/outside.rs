@@ -88,6 +88,7 @@ pub(in crate::turns) fn outside_reply(
                 (SELECT json_extract(i.payload_json, '$.parts[0].text')
                    FROM bot_conversation_items i
                   WHERE i.turn_id = t.id AND i.kind = 'assistant_message'
+                                AND json_extract(i.payload_json, '$.parts[0].kind') = 'text'
                   ORDER BY i.seq DESC LIMIT 1),
                 EXISTS (SELECT 1 FROM bot_decision_cards c
                    JOIN bot_proposal_lines l ON l.card_id = c.id

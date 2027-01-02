@@ -853,6 +853,7 @@ impl TurnStore {
                 )?;
                 // One wait holds all that is said in the conversation, and it ends once.
                 let mut items = super::joining::take_along_waiting_tx(&tx, &turn, true, now)?;
+                super::shown_text::clear_tx(&tx, &turn)?;
                 let text = shown_text.trim();
                 if !text.is_empty() {
                     let payload = serde_json::json!({
@@ -878,6 +879,7 @@ impl TurnStore {
                         )
                     };
                     say("assistant", text)?;
+                    super::joining::place_unread_last_tx(&tx, &turn)?;
                 }
                 let has_news: bool = tx.query_row(
                     "SELECT COALESCE(MAX(CASE WHEN role <> 'user' THEN seq END), 0)
