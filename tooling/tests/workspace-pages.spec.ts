@@ -170,3 +170,44 @@ test("A Task replaces its old address in place and keeps the list in history", a
     await fixture.dispose();
   }
 });
+
+test("Every list opens by its address, survives a reload, and keeps its place in history", async ({
+  browser,
+}) => {
+  const fixture = await startProjectAcceptance(browser);
+  try {
+    const { web, service } = fixture.environment;
+    const suffix = "?service=" + encodeURIComponent(service);
+    const page = await fixture.openOwner();
+    const lists = [
+      { path: "/payments/tasks", title: "Tasks - Payments" },
+      { path: "/payments/projects", title: "Projects - Payments" },
+      { path: "/payments/documents", title: "Documents - Payments" },
+      { path: "/payments/explainers", title: "Explainers - Payments" },
+      { path: "/explainers", title: "Explainers - Sigo" },
+    ];
+    const shows = async ({ path, title }: (typeof lists)[number]) => {
+      await expect(page).toHaveURL(web + path + suffix);
+      await expect(page).toHaveTitle(title);
+    };
+    for (const list of lists) {
+      await page.goto(web + list.path + suffix, { waitUntil: "domcontentloaded" });
+      await shows(list);
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await shows(list);
+    }
+    for (const list of lists.toReversed().slice(1)) {
+      await page.goBack({ waitUntil: "domcontentloaded" });
+      await shows(list);
+    }
+    for (const list of lists.slice(1)) {
+      await page.goForward({ waitUntil: "domcontentloaded" });
+      await shows(list);
+    }
+    // The address of a Workspace alone leads to its Tasks.
+    await page.goto(web + "/payments" + suffix, { waitUntil: "domcontentloaded" });
+    await expect(page).toHaveURL(web + "/payments/tasks" + suffix);
+  } finally {
+    await fixture.dispose();
+  }
+});

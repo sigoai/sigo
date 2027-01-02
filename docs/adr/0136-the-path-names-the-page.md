@@ -39,17 +39,19 @@ A Task opens at `/?workspaces=01a2ccc6-5d76-7af1-99ca-d48214f7d7a4&task=EDG-1`. 
 - **A Task without a number yet** opens by its id, and the address bar changes to the number once the Service assigns it.
 - **`?service=` appears only for a Service other than the one of the site.**
 - **Every old spelling ends at one.** A former Workspace address, a former Task number, another case, or an old slug opens the page and replaces the URL with the current one.
+- **A query that is not ours changes nothing.** Chat and mail programs add `utm_source` and the like to a link, and the page still opens. Home is the exception, so that a former address stays unknown.
 - **The tab title names the page**: `EDG-1 Fix the login - edgeX`.
 - `sigo://` links to places carry the same paths.
 - **Desktop opens New Bot, a Local Task and a Connector in windows of its own.** Their paths are in the grammar and the browser has no route for them yet, so nothing makes a Web link to one.
 - **Mobile opens an Explainer and a terminal from a link that it receives.** The phone itself gives `https://` Explainer links to the browser. The app associates only the decisions of a Bot.
-- **One builder and one parser** in TypeScript, and one of each in Rust, held together by shared golden vectors. Nothing else writes or reads a route.
+- **One builder and one parser** in TypeScript, and one of each in Rust, held together by shared golden vectors. Nothing else writes or reads a path. The Bots context adds and reads the place on the page of a Bot (`?conversation=`, `?decision=`, `?task=`, `?message=`), and leaves out what it cannot read, so that a link in an old message still opens the Bot.
 
 ### Every Workspace has an address (P1, P2)
 
 - **The Workspace address is the first part of the path.** It stays unique on the Service, and a former address keeps leading to its Workspace and is never given to another ([ADR-0128](./0128-lark-verification-guards-a-workspace.md)). It is required from creation and no longer belongs to Lark. APIs, sync and stored references keep the Workspace id.
 - **The UI calls it `Workspace URL`.** The Owner changes it in the General page of Workspace settings.
 - **New Workspace fills it in.** It comes from the name, or from the Workspace key in lower case when the name has letters outside the Latin alphabet. When it is taken, a number is added: `edgex-2`. The field shows the whole URL, can be edited, and is checked while typing. The Service decides.
+- **A client that sends no address still makes a Workspace.** Desktop 0.1.43 is one. The Service takes the first free address for the name, or for the key.
 - An address has 2 to 63 characters instead of 3 to 63, so that a short key fits.
 - **The first part of every route and public page is reserved,** and a test compares the routes with the list. Names that a site of ours is likely to need, such as `pricing`, `docs` and `blog`, are reserved too.
 - **Lark sign-in asks for the Workspace URL, not the name.** With `edgex` and `edgex-2`, a name no longer leads to one Workspace. Connecting Lark uses the address that exists and makes none.

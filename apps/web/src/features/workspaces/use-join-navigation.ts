@@ -21,8 +21,17 @@ export function useJoinNavigation({
   readonly navigate: ReturnType<typeof useNavigate>;
 }) {
   async function openWorkspace(workspaceId: string) {
-    const workspace = await api.client.get({ id: workspaceId });
-    await navigate({ ...workspacesLink(workspace.address), replace: true });
+    let address: string | undefined;
+    try {
+      ({ address } = await api.client.get({ id: workspaceId }));
+    } catch {
+      // The Workspaces page opens it from the list, or says what is wrong and offers a retry.
+    }
+    await navigate({
+      ...workspacesLink(address),
+      replace: true,
+      ...(!address && { state: { workspaceId } }),
+    });
   }
 
   async function openPlanUpgrade() {

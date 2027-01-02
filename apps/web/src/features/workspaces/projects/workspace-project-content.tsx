@@ -1,8 +1,8 @@
 import { findLinkedProject, projectLinkReference } from "@sigo/workspaces/contract";
 import { useNavigate } from "@tanstack/react-router";
-import { use, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { TabInFrontContext } from "../../desktop-host/page-on-screen.ts";
+import { useCorrectsAddress } from "../../desktop-host/page-on-screen.ts";
 import { usePageLocation } from "../../shell/use-page-location.ts";
 import { TaskUndoToast } from "../../tasks/task-undo-toast.tsx";
 import {
@@ -88,12 +88,12 @@ function LoadedProjects({ reference, newOpen, closeNew, openNew }: WorkspaceProj
   const waitingForConnection = isFirstLoad && isOffline;
   const loading = isHydrating || (isFirstLoad && !waitingForConnection);
 
-  const inFront = use(TabInFrontContext);
+  const correctsAddress = useCorrectsAddress();
   useEffect(() => {
-    if (inFront && reference && canonical && canonical !== reference) {
+    if (correctsAddress && reference && canonical && canonical !== reference) {
       void navigate({ ...projectLink(workspace.address, canonical), replace: true, state: true });
     }
-  }, [canonical, inFront, navigate, reference, workspace.address]);
+  }, [canonical, correctsAddress, navigate, reference, workspace.address]);
 
   useLayoutEffect(() => {
     if (newOpen || !returnFocus.current) return;

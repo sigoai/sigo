@@ -168,8 +168,8 @@ export function workspaceShareUrl(currentHref: string, page: Page, options?: Sha
   const origin = browser
     ? current.origin
     : new URL(options?.webOrigin || shareableWebOriginForService(service)).origin;
-  const defaultService = officialApiOrigin(origin) ?? (origin === service ? origin : undefined);
-  return new URL(buildPageAddress({ ...page, service }, defaultService), origin).href;
+  // A self-hosted site does not know its own Service, so its links name it.
+  return new URL(buildPageAddress({ ...page, service }, officialApiOrigin(origin)), origin).href;
 }
 
 /** Writes text to the clipboard if available. */

@@ -1,12 +1,6 @@
-import { useLayoutEffect } from "react";
+import { usePageTitle } from "../shell/page-title.ts";
 
-/** Keep the browser title in step with the live workbench and give it back on leaving the page. */
-export function useWorkbenchTitle(name: string) {
-  useLayoutEffect(() => {
-    const previous = document.title;
-    document.title = `${name} - Sigo`;
-    return () => {
-      document.title = previous;
-    };
-  }, [name]);
+/** Keep the browser title in step with the live workbench. No name sets none. */
+export function useWorkbenchTitle(name: string | undefined) {
+  usePageTitle(name && `${name} - Sigo`);
 }

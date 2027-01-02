@@ -177,6 +177,16 @@ describe("task-detail-helpers", () => {
     ).toBe("http://127.0.0.1:4173/ws-pay/tasks/PAY-41?service=http%3A%2F%2F127.0.0.1%3A8787");
   });
 
+  it("names the Service of a self-hosted site on its own origin", () => {
+    expect(
+      buildTaskShareUrl(
+        "https://sigo.example/ws-pay/tasks?service=https%3A%2F%2Fsigo.example",
+        "ws-pay",
+        "PAY-41",
+      ),
+    ).toBe("https://sigo.example/ws-pay/tasks/PAY-41?service=https%3A%2F%2Fsigo.example");
+  });
+
   it("shares a Document reply from Desktop and clears it when sharing a Task", () => {
     const link = buildWorkspaceResourceShareUrl(
       "sigo-app://web/",

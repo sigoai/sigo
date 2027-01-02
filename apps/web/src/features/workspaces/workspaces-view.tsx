@@ -11,6 +11,7 @@ import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { LimitNotice } from "../../ui/index.ts";
+import { AddressSettledContext } from "../desktop-host/page-on-screen.ts";
 import { WorkspaceNewDocumentButton } from "../documents/index.ts";
 import { useExplainerAccess } from "../explainers/explainer-availability.ts";
 import { WorkspaceExplainerView } from "../explainers/workspace-explainer-view.tsx";
@@ -124,7 +125,7 @@ function SignedInWorkspacesView({
   const remember = useTaskListCapture(watchedId ?? "");
   const activeWorkspace = applyWorkspaceRoleOverride(baseWorkspace, liveRoleOverride);
   const pausedAccess = access?.status === "paused" ? access : undefined;
-  useWorkspaceLocation(page, removed || pausedAccess ? undefined : activeWorkspace);
+  const settled = useWorkspaceLocation(page, removed || pausedAccess ? undefined : activeWorkspace);
   // Without a requested Workspace the switcher stays, so that someone who cannot verify can still make or restore one.
   if (pausedAccess && requested) return <VerificationNotice access={pausedAccess} />;
   if (checkingAccess) return <WorkspacesLoading />;
@@ -367,27 +368,29 @@ function SignedInWorkspacesView({
   );
 
   return (
-    <WorkspacesTasksSyncGate
-      workspace={activeWorkspace}
-      members={members}
-      taskCreationEnabled={activeTab === "Tasks"}
-      viewLink={viewLink}
-      openTaskKey={resource?.kind === "task" ? resource.id : undefined}
-      api={api}
-      queryClient={queryClient}
-      onManageLabels={() => void navigate(workspaceSettingsLink("labels"))}
-      onRoleChanged={(nextRole) => {
-        if (!activeWorkspace) return;
-        setLiveRoleOverride({ workspaceId: activeWorkspace.id, role: nextRole });
-        void queryClient.invalidateQueries({ queryKey: workspacesQueryKeys.list(api.origin) });
-        void queryClient.invalidateQueries({
-          queryKey: workspacesQueryKeys.detail(api.origin, activeWorkspace.id),
-        });
-      }}
-    >
-      <RecoveryGate active={!!activeWorkspace} switcher={switcher}>
-        {content}
-      </RecoveryGate>
-    </WorkspacesTasksSyncGate>
+    <AddressSettledContext value={settled}>
+      <WorkspacesTasksSyncGate
+        workspace={activeWorkspace}
+        members={members}
+        taskCreationEnabled={activeTab === "Tasks"}
+        viewLink={viewLink}
+        openTaskKey={resource?.kind === "task" ? resource.id : undefined}
+        api={api}
+        queryClient={queryClient}
+        onManageLabels={() => void navigate(workspaceSettingsLink("labels"))}
+        onRoleChanged={(nextRole) => {
+          if (!activeWorkspace) return;
+          setLiveRoleOverride({ workspaceId: activeWorkspace.id, role: nextRole });
+          void queryClient.invalidateQueries({ queryKey: workspacesQueryKeys.list(api.origin) });
+          void queryClient.invalidateQueries({
+            queryKey: workspacesQueryKeys.detail(api.origin, activeWorkspace.id),
+          });
+        }}
+      >
+        <RecoveryGate active={!!activeWorkspace} switcher={switcher}>
+          {content}
+        </RecoveryGate>
+      </WorkspacesTasksSyncGate>
+    </AddressSettledContext>
   );
 }

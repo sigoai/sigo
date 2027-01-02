@@ -7,6 +7,7 @@ import { TabInFrontContext } from "../desktop-host/page-on-screen.ts";
 import { usePageLocation } from "../shell/use-page-location.ts";
 import { pageLink } from "./workspaces-links.ts";
 
+/** Puts the current address of the Workspace in the URL. Returns whether it is there. */
 export function useWorkspaceLocation(
   page: Extract<Page, { address: string } | { kind: "workspaces" }> | undefined,
   workspace: Workspace | undefined,
@@ -14,20 +15,16 @@ export function useWorkspaceLocation(
   const navigate = useNavigate();
   const address = workspace?.address;
   const inFront = use(TabInFrontContext);
+  const settled =
+    !page || ("address" in page && page.kind !== "workspace" && page.address === address);
   useEffect(() => {
-    if (
-      !inFront ||
-      !page ||
-      !address ||
-      ("address" in page && page.kind !== "workspace" && page.address === address)
-    )
-      return;
+    if (!inFront || !page || !address || settled) return;
     const destination =
       page.kind === "workspaces" || page.kind === "workspace"
         ? { ...page, kind: "tasks" as const, address }
         : { ...page, address };
     void navigate({ ...pageLink(destination), state: true, replace: true });
-  }, [address, inFront, page, navigate]);
+  }, [address, inFront, page, navigate, settled]);
   const listPage =
     page?.kind === "tasks"
       ? { kind: "tasks" as const, view: page.view, label: page.label, status: page.status }
@@ -47,5 +44,7 @@ export function useWorkspaceLocation(
     workspace && listPage
       ? { kind: "workspace", workspaceId: workspace.id, page: listPage }
       : undefined,
+    "section",
   );
+  return settled;
 }

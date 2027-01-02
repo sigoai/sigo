@@ -8,6 +8,18 @@ import { DESKTOP_SURFACE_VISIBILITY_EVENT, isDesktopSurfaceVisible } from "./sur
  */
 export const TabInFrontContext = createContext(true);
 
+/** Whether the address of the window already has the current address of the Workspace. */
+export const AddressSettledContext = createContext(true);
+
+/**
+ * Whether a page in a Workspace may correct its own part of the address. The Workspace part goes first: two
+ * corrections at once would each keep the old part of the other.
+ */
+export function useCorrectsAddress(): boolean {
+  const isInFront = use(TabInFrontContext);
+  return use(AddressSettledContext) && isInFront;
+}
+
 /**
  * Whether a person can see this page now: the document, the native surface that holds it and its own tab are
  * all shown. Layout does not tell, because a tab behind another keeps its size. Ask this before a page says

@@ -1,4 +1,4 @@
-import { WORKSPACE_ERROR_CODES } from "@sigo/workspaces/contract";
+import { WORKSPACE_ERROR_CODES, type Workspace } from "@sigo/workspaces/contract";
 import {
   workspaceErrorCode,
   useWorkspace,
@@ -7,7 +7,7 @@ import {
   type WorkspacesApi,
 } from "@sigo/workspaces/headless";
 import { useLocation } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
 import { useBrowserAccountSession } from "../account/account-session.ts";
 import { eraseWorkspaceTaskStorage } from "../security/access-scopes.ts";
@@ -24,7 +24,14 @@ export function useWorkspaceResolution(api: WorkspacesApi, requested: string | u
   // Tracks the Workspace currently open in this view so a sudden removal (`NOT_FOUND`) still knows its name,
   // while voluntary delete/leave clears it so the view moves smoothly to the next Workspace.
   const [tracked, setTracked] = useState<
-    { readonly id: string; readonly name: string; readonly address: string } | undefined
+    | {
+        readonly workspace: Workspace;
+        /** The address that led here, which the list may not know yet. */
+        readonly address: string;
+        /** The list had it. Only then does a list without it say that access is gone. */
+        readonly listed: boolean;
+      }
+    | undefined
   >(undefined);
   const { list, hasCachedList } = useKnownWorkspaces(api, workspaces);
 
@@ -32,18 +39,29 @@ export function useWorkspaceResolution(api: WorkspacesApi, requested: string | u
   const accountId = useBrowserAccountSession(new URL(api.origin)).data?.user.id;
   const landingId = useLocation({ select: ({ state }) => state.workspaceId });
   const recent = landingId ?? (accountId && readLastWorkspace({ origin: api.origin, accountId }));
+  const named = address
+    ? list.find((item) => item.address === address || item.formerAddresses?.includes(address))
+    : undefined;
+  const held =
+    address && !named && tracked?.address === address
+      ? list.find((item) => item.id === tracked.workspace.id)
+      : undefined;
   // A landing from an invitation or notification needs the current list before choosing a fallback.
   const known = address
-    ? list.find((item) => item.address === address || item.formerAddresses?.includes(address))
+    ? (named ?? held)
     : (list.find((workspace) => workspace.id === recent) ??
       (landingId && workspaces.isFetching ? undefined : list[0]));
   const watching =
-    tracked && (tracked.address === address || tracked.id === known?.id) ? tracked : undefined;
+    tracked && (tracked.address === address || tracked.workspace.id === known?.id)
+      ? tracked
+      : undefined;
   const { lookup, offline } = useAddressLookup(api, !known && !watching ? address : undefined);
   const current =
-    known ?? (lookup.data?.kind === "member" && !offline ? lookup.data.workspace : undefined);
+    known ??
+    (lookup.data?.kind === "member" && !offline ? lookup.data.workspace : undefined) ??
+    (watching?.listed ? undefined : watching?.workspace);
   const verification = useVerificationAccess();
-  const openId = current?.id ?? watching?.id;
+  const openId = current?.id ?? watching?.workspace.id;
   // The list leaves a paused Workspace out, so its address is known from here only. Someone who asked for no
   // Workspace and has no other one sees why theirs is away, not how to make the first.
   const access = verification.data?.find((item) => {
@@ -55,13 +73,18 @@ export function useWorkspaceResolution(api: WorkspacesApi, requested: string | u
   const watchedId = openId ?? access?.id;
   const pausedAccess = access?.status === "paused";
   const isForeignLink = !!address && !current && !watching;
-  if (
-    current &&
-    (tracked?.id !== current.id ||
-      tracked.name !== current.name ||
-      tracked.address !== current.address)
-  ) {
-    setTracked({ id: current.id, name: current.name, address: current.address });
+  if (current) {
+    const ledHere = address ?? current.address;
+    const listed = Boolean(known ?? (watching?.workspace.id === current.id && watching.listed));
+    if (
+      tracked?.workspace.id !== current.id ||
+      tracked.workspace.name !== current.name ||
+      tracked.workspace.address !== current.address ||
+      tracked.address !== ledHere ||
+      tracked.listed !== listed
+    ) {
+      setTracked({ workspace: current, address: ledHere, listed });
+    }
   }
 
   const detail = useWorkspace(api, watchedId ?? "", {
@@ -78,16 +101,27 @@ export function useWorkspaceResolution(api: WorkspacesApi, requested: string | u
     // TanStack Query v5 only listens to `visibilitychange`; desktop/web window focus also refetches (ADR-0052).
     const onFocus = () => {
       void detail.refetch();
+      void workspaces.refetch({ cancelRefetch: false });
     };
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [watchedId, detail, pausedAccess]);
+  }, [watchedId, detail, workspaces, pausedAccess]);
+
+  // The address of the page comes from the list, which finds it again. A change that the detail saw first waits for it.
+  const movedTo =
+    known && detail.data?.id === known.id && detail.data.address !== known.address
+      ? detail.data.address
+      : undefined;
+  const refreshList = useEffectEvent(() => void workspaces.refetch());
+  useEffect(() => {
+    if (movedTo) refreshList();
+  }, [movedTo]);
 
   const detailNotFound =
     detail.isError &&
     (workspaceErrorCode(detail.error) === WORKSPACE_ERROR_CODES.notFound ||
       workspaceErrorCode(detail.error) === WORKSPACE_ERROR_CODES.memberPaused);
-  const trackedVanished = watching !== undefined && workspaces.isSuccess && !current;
+  const trackedVanished = watching?.listed === true && workspaces.isSuccess && !current;
 
   useEffect(() => {
     if ((pausedAccess || detailNotFound || trackedVanished) && watchedId) {
@@ -106,7 +140,13 @@ export function useWorkspaceResolution(api: WorkspacesApi, requested: string | u
   else if (current && workspaces.isSuccess && detail.isSuccess) target = "there";
   useRestoredFallback(target);
 
-  const baseWorkspace = detail.data && detail.data.id === current?.id ? detail.data : current;
+  // The list does not know the address of `held` yet: stay at the one that led here until it does.
+  const pageAddress = held ? address : current?.address;
+  const fresh = detail.data && detail.data.id === current?.id ? detail.data : current;
+  const baseWorkspace =
+    fresh && pageAddress && fresh.address !== pageAddress
+      ? { ...fresh, address: pageAddress }
+      : fresh;
   return {
     access,
     baseWorkspace,
@@ -119,7 +159,7 @@ export function useWorkspaceResolution(api: WorkspacesApi, requested: string | u
     offline,
     checkingAccess,
     removed: detailNotFound || trackedVanished,
-    removedName: watching?.name ?? detail.data?.name ?? current?.name,
+    removedName: watching?.workspace.name ?? detail.data?.name ?? current?.name,
     clearTracked: () => setTracked(undefined),
     watchedId,
   };

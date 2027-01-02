@@ -660,7 +660,9 @@ describe("TaskDetailView", () => {
       buildTaskShareUrl("sigo-app://web/", "ws-pay", "PAY-41", {
         serviceOrigin: "https://sigo.selfhost.example",
       }),
-    ).toBe("https://sigo.selfhost.example/ws-pay/tasks/PAY-41");
+    ).toBe(
+      "https://sigo.selfhost.example/ws-pay/tasks/PAY-41?service=https%3A%2F%2Fsigo.selfhost.example",
+    );
 
     expect(
       buildTaskShareUrl("sigo-app://web/", "ws-pay", "PAY-41", {
