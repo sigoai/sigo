@@ -69,6 +69,17 @@ pub fn cli_sees_images(adapter: &str, version: Option<[u32; 3]>) -> bool {
         .is_some_and(|(installed, minimum)| installed >= minimum)
 }
 
+/// Whether the owner may read an answer before it is complete. Only when the program tells a call that it
+/// refused from one that ran, or any text could belong to an answer that has to be withdrawn.
+pub(crate) fn shows_text_as_written(adapter: &str) -> bool {
+    match adapter {
+        "claude-agent-sdk" => claude::SHOWS_TEXT_AS_WRITTEN,
+        "codex-app-server" => codex::SHOWS_TEXT_AS_WRITTEN,
+        "antigravity-acp" => antigravity::SHOWS_TEXT_AS_WRITTEN,
+        _ => false,
+    }
+}
+
 pub(crate) const UNEXPECTED_TOOL: &str = "unexpected_tool";
 /// The process that a session had from an earlier turn is gone, and nothing of this turn was done. The
 /// caller gives the turn to a new session, so no person reads this.
@@ -310,7 +321,10 @@ struct CliOutput {
 
 impl CliOutput {
     fn say(&mut self, text: &str) {
-        let text = format!("{}{text}", std::mem::take(&mut self.before_next_text));
+        // The decoder sets a later message of the model apart already.
+        let gap = std::mem::take(&mut self.before_next_text);
+        let gap = if text.starts_with('\n') { "" } else { gap };
+        let text = format!("{gap}{text}");
         self.accumulated_text.push_str(&text);
         let event = ProviderStreamEvent::TextDelta(text);
         self.events.push_back(event);
@@ -596,6 +610,7 @@ pub(crate) async fn invoke_coding_plan_cli(
         }
         prompt = Prompt::of(req, adapter != "codex-app-server") => prompt,
     };
+    let shows_text = shows_text_as_written(adapter);
     let launch = Launch {
         adapter: adapter.to_owned(),
         executable_path: executable_path.to_owned(),
@@ -689,9 +704,9 @@ pub(crate) async fn invoke_coding_plan_cli(
             }
             SessionEvent::Session(id) => sessions.note(Some(&id)).await,
             // `Open` makes the loop ask again what waits.
-            // A later tool event can invalidate the whole answer. Keep text private until finish_done
-            // publishes the verified reply. Other progress reaches the owner immediately.
-            SessionEvent::Open | SessionEvent::Progress(ProviderStreamEvent::TextDelta(_)) => {}
+            SessionEvent::Open => {}
+            // The owner gets this text with the finished answer.
+            SessionEvent::Progress(ProviderStreamEvent::TextDelta(_)) if !shows_text => {}
             SessionEvent::Progress(event) => {
                 let _ = event_tx.send(event).await;
             }
@@ -740,8 +755,8 @@ struct CliExit {
     status: Option<ExitStatus>,
     timed_out: Option<(&'static str, String)>,
     stopped: bool,
-    /// The process had a turn before this one, and no tool started in this one. So a new session can
-    /// take the turn when it turns out that the process was of no use.
+    /// The process had a turn before this one, and in this one no tool started and the owner read no
+    /// text. So a new session can take the turn when it turns out that the process was of no use.
     can_start_again: bool,
     /// The next turn can go on in the session.
     session_stays: bool,
@@ -866,7 +881,8 @@ fn unexpected_tool(adapter: &str, event: &Value, allowed: &HashSet<&str>) -> boo
         return !native_tool_ids(event).is_some_and(|(_, name)| allowed.contains(name));
     }
     match adapter {
-        "claude-agent-sdk" => claude::unexpected_tool(event, allowed),
+        // `ForeignCalls` follows these through the turn.
+        "claude-agent-sdk" => false,
         _ => antigravity::unexpected_tool(event),
     }
 }

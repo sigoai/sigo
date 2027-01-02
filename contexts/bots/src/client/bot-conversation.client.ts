@@ -1,6 +1,11 @@
 import { createStore, type StoreApi } from "@sigo/state";
 
-import type { BotConversationItem, BotReplyPart, BotStreamEvent } from "../contract.ts";
+import {
+  botReplyText,
+  type BotConversationItem,
+  type BotReplyPart,
+  type BotStreamEvent,
+} from "../contract.ts";
 import {
   mainConversationSummary,
   type BotConversationSummary,
@@ -186,6 +191,7 @@ export function createBotConversationStore(
       );
       if (!reply) continue;
       endedTurns.delete(turnId);
+      if (botReplyText(reply.parts) === "") continue;
       if (announcedReplies.has(reply.id)) continue;
       announcedReplies.add(reply.id);
       added[conversationId] = reply;

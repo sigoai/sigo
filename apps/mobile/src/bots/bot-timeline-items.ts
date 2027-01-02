@@ -1,13 +1,12 @@
 // The rows of a Bot's conversation on the phone.
 import {
   aroundAnswer,
-  isAnswered,
+  isStoppedReply,
   isToldByMessage,
   messageKey,
   toldActivity,
   withOutgoing,
   withTimed,
-  type ActiveBotTurn,
   type TurnProgress,
   type BotConversationItem,
   type BotDecisionCardView,
@@ -38,12 +37,15 @@ export function timelineKey(item: BotTimelineItem): string {
 export function botTimelineItems(
   items: readonly BotConversationItem[],
   cardsById: ReadonlyMap<string, BotDecisionCardView>,
-  turn: ActiveBotTurn | null | undefined,
+  /** The turn whose answer is being written and is not in `items` yet. */
+  liveTurnId: string | undefined,
   progress: TurnProgress,
   reports: readonly RoutineSelection[] = [],
   outgoing: readonly OutgoingMessage[] = [],
 ): readonly BotTimelineItem[] {
-  const visible = items.filter((item) => {
+  const visible = items.filter((item, index) => {
+    // It stands under the answer.
+    if (isStoppedReply(items[index - 1], item)) return false;
     if (item.kind === "activity_summary") {
       const { steps, remembered } = toldActivity(item.entries);
       return steps.length + remembered.length > 0;
@@ -74,7 +76,7 @@ export function botTimelineItems(
     ),
   );
   const { above, below } = aroundAnswer(withOutgoing(said, outgoing), progress);
-  if (!turn || isAnswered(items, turn)) return [...above, ...below];
-  const { turnId } = turn;
-  return [...above, { kind: "live_reply", id: `live:${turnId}`, turnId }, ...below];
+  return liveTurnId === undefined
+    ? [...above, ...below]
+    : [...above, { kind: "live_reply", id: `live:${liveTurnId}`, turnId: liveTurnId }, ...below];
 }

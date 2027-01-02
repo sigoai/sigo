@@ -517,6 +517,7 @@ async fn an_older_memory_is_taken_in_once_and_loses_nothing() {
          ALTER TABLE bot_cli_cursors DROP COLUMN memory_begun_with;
          ALTER TABLE bot_cli_cursors DROP COLUMN memory_known;
          ALTER TABLE bot_cli_cursors DROP COLUMN memory_told_through;
+         ALTER TABLE bot_turns DROP COLUMN shown_text;
          DROP TABLE bot_turn_waits;
          ALTER TABLE bot_turn_messages DROP COLUMN item_id;
          ALTER TABLE bot_turn_messages DROP COLUMN wanted_at;

@@ -502,6 +502,7 @@ pub(crate) enum Takes {
 pub(crate) struct Reply {
     when: String,
     steps: Vec<Value>,
+    offers: Vec<String>,
 }
 
 impl Reply {
@@ -511,6 +512,7 @@ impl Reply {
         Self {
             when: words.to_owned(),
             steps: Vec::new(),
+            offers: Vec::new(),
         }
     }
 
@@ -532,7 +534,21 @@ impl Reply {
         self
     }
 
-    /// The beginning of an answer, as a model streams it. Only for Claude Code.
+    /// Calls a tool that is not one of Sigo. `ends` is how the program says that the call ended, see `calls_foreign` in
+    /// `fakes.py`. Only for Claude Code.
+    pub(crate) fn call_foreign(mut self, tool: &str, ends: &str) -> Self {
+        self.steps
+            .push(json!({ "do": "foreign", "tool": tool, "ends": ends }));
+        self
+    }
+
+    /// The program itself offers this tool to the model. Only for Claude Code.
+    pub(crate) fn offer(mut self, tool: &str) -> Self {
+        self.offers.push(tool.to_owned());
+        self
+    }
+
+    /// More of an answer, as a model streams it. Only for Claude Code.
     pub(crate) fn write(mut self, text: &str) -> Self {
         self.steps.push(json!({ "do": "write", "text": text }));
         self
@@ -614,7 +630,7 @@ impl TestBench {
     pub(crate) fn brain_replies(&self, reply: &Reply) -> Script {
         self.script(
             "brain",
-            &json!({ "when": reply.when, "steps": reply.steps }),
+            &json!({ "when": reply.when, "steps": reply.steps, "offers": reply.offers }),
         )
     }
 

@@ -1475,3 +1475,16 @@ html[data-sigo-dialog]
   object-fit: fill;
   background: var(--surface-ground);
 }
+/* The newest words of an answer come out of the gray (BotReply board, decision 0272). `fresh-words.ts` moves them on. */
+::highlight(fresh-words-1) {
+  color: color-mix(in oklch, transparent, var(--fg) 32%);
+}
+::highlight(fresh-words-2) {
+  color: color-mix(in oklch, transparent, var(--fg) 51%);
+}
+::highlight(fresh-words-3) {
+  color: color-mix(in oklch, transparent, var(--fg) 71%);
+}
+::highlight(fresh-words-4) {
+  color: color-mix(in oklch, transparent, var(--fg) 90%);
+}

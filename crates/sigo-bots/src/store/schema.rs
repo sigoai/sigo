@@ -589,6 +589,11 @@ pub(crate) const BOTS_MIGRATIONS: &[Migration] = &[
     },
     Migration {
         version: 49,
+        name: "shown_text",
+        sql: "ALTER TABLE bot_turns ADD COLUMN shown_text TEXT NOT NULL DEFAULT '';",
+    },
+    Migration {
+        version: 50,
         name: "held_memory",
         // A session from before has a memory in its prompt that nobody kept, so its hash no longer
         // fits and the next turn begins a new one.

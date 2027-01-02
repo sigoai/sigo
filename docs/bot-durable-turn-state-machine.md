@@ -45,6 +45,7 @@ Authoritative lifecycle row for each Bot turn. Migration 34 adds `routine_interr
 | `prompt_text`     | `TEXT`                       | Sanitized/wrapped model input prompt needed to resume after a parked decision or retry.                                                                            |
 | `updated_at`      | `INTEGER NOT NULL`           | Epoch ms of last durable transition.                                                                                                                               |
 | `reply`           | `TEXT NOT NULL`              | `always`, `undecided`, `reply` or `silent`: whether an Outside turn answers (Section 3.2). Default `always`.                                                       |
+| `shown_text`      | `TEXT NOT NULL DEFAULT ''`   | Text that a device may have shown and that is not in the conversation yet, saved before a device gets it (Section 7).                                              |
 
 ### 2.2 `bot_tool_idempotency`
 
@@ -384,6 +385,8 @@ Every tool call `(conversation_id, tool_call_id)` obeys a strict write-ahead sta
 ## 7. Startup Crash Recovery Algorithm
 
 Whenever `sigo-runtime` boots and opens `bots.sqlite`, `reconcile_on_startup()` executes synchronously **before** accepting RPC traffic:
+
+0. Move the `shown_text` of every turn that has not ended into the conversation as an `assistant_message`, also for a turn that runs again. It does not stop an automatic retry, because text has no effect outside.
 
 1. Give each pending guardrail card without `fields` its whole text from `args_json` of its parked tool call, and increase its `version`, so an approval of the old text conflicts.
 1. Expire any `bot_decision_cards` where `status = 'pending' AND expires_at IS NOT NULL AND expires_at <= now_ms`.

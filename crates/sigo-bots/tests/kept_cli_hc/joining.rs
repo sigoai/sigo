@@ -1,7 +1,9 @@
 //! What the owner says while Claude Code works (SIGO-1580, decision 0272).
 
 use super::*;
+use serde_json::Value;
 use sigo_bots::FinishedTurn;
+use sigo_protocol::bots::v1::GetBotConversationRequest;
 use test_bench::Takes;
 use tokio::sync::broadcast::Receiver;
 
@@ -124,7 +126,7 @@ fn an_answer_that_is_being_written_stays_and_the_next_one_follows() {
             let chat = Chat::open(bench).await;
             let bot = chat.bot().await;
             let story = Reply::when("Tell me a story").write("Once upon").hang();
-            let script = chat.bench.brain_replies(&story.say(" a time."));
+            let script = chat.bench.brain_replies(&story.write(" a time."));
             let shorter = chat
                 .bench
                 .brain_replies(&Reply::when("Shorter").say("Once."));

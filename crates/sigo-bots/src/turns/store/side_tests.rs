@@ -221,7 +221,7 @@ async fn an_answer_is_unread_until_a_device_has_shown_it() {
     let bench = Bench::new().await;
     let unread = async |since| {
         let replies = bench.store.unread_replies(since).await.unwrap();
-        let named = |reply: super::UnreadReply| (reply.turn_id.to_string(), reply.title);
+        let named = |reply: UnreadReply| (reply.turn_id.to_string(), reply.title);
         replies.into_iter().map(named).collect::<Vec<_>>()
     };
     bench.talk("bot_1", "turn_main", false, 2_000).await;
@@ -237,7 +237,7 @@ async fn an_answer_is_unread_until_a_device_has_shown_it() {
     let main = ("turn_main".to_owned(), None);
     let side = ("turn_side".to_owned(), Some("About side_1".to_owned()));
     assert_eq!(unread(0).await, [main, side.clone()]);
-    assert_eq!(unread(2_500).await, [side.clone()]);
+    assert_eq!(unread(2_500).await, std::slice::from_ref(&side));
 
     bench
         .store

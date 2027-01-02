@@ -24,6 +24,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep_until, timeout};
 
+use super::claude::{ForeignCalls, ForeignTool};
 use super::codex_server::{CodexServers, CodexThread};
 use super::launch::{PrivateDirectory, provider_command};
 use super::mcp_bridge::{CliMcpBridge, McpToolExecutor};
@@ -31,7 +32,7 @@ use super::prompt::Prompt;
 use super::{
     CliExit, CliOutput, CliTurnDeadlines, MAX_CLAUDE_EVENT_BYTES, STDERR_TAIL_LINES,
     UNEXPECTED_TOOL, build_cli_args, claude, codex, deadline_message, denied_message,
-    keep_no_session, kill_child_group, signal_child, unexpected_tool,
+    keep_no_session, kill_child_group, shows_text_as_written, signal_child, unexpected_tool,
 };
 use crate::turns::provider::{BrainToolSpec, ProviderStepOutcome, ProviderStreamEvent};
 
@@ -330,6 +331,7 @@ impl CliSession {
             }
             if let Some(event) = self.turn.output.events.pop_front() {
                 self.turn.saw_tool |= matches!(event, ProviderStreamEvent::ToolStarted);
+                self.turn.said_something |= matches!(event, ProviderStreamEvent::TextDelta(_));
                 return SessionEvent::Progress(event);
             }
             if self.turn.over.is_some() {
@@ -385,6 +387,9 @@ impl CliSession {
 
     async fn end_turn(&mut self) -> ProviderStepOutcome {
         let mut exit = CliExit::default();
+        if self.turn.foreign.any_open() {
+            self.turn.breaks(UNEXPECTED_TOOL, UNEXPECTED_TOOL_WORDS);
+        }
         if let Some(mut running) = self.running.take() {
             if let Some(bridge) = running.bridge() {
                 // A CLI that crashed may not have told of its call.
@@ -398,7 +403,8 @@ impl CliSession {
                 running.close().await;
             }
         }
-        exit.can_start_again = self.turn.goes_on && !self.turn.saw_tool;
+        let was_read = self.turn.said_something && shows_text_as_written(&self.launch.adapter);
+        exit.can_start_again = self.turn.goes_on && !self.turn.saw_tool && !was_read;
         exit.timed_out = self.turn.timed_out.take();
         exit.stopped = self.turn.stopped_at.is_some();
         exit.session_stays = self.running.is_some();
@@ -435,6 +441,8 @@ struct Turn {
     /// The process had a turn before this one.
     goes_on: bool,
     saw_tool: bool,
+    said_something: bool,
+    foreign: Box<ForeignCalls>,
     began: Option<CliSessionId>,
     phase: Phase,
     heard_at: Instant,
@@ -457,6 +465,8 @@ impl Turn {
             },
             goes_on,
             saw_tool: false,
+            said_something: false,
+            foreign: Box::default(),
             began: None,
             phase: Phase::Sent,
             heard_at: Instant::now(),
@@ -611,8 +621,18 @@ impl Turn {
             self.output.captured_session_id = session;
         }
         let allowed = launch.tools.iter().map(|tool| tool.name.as_str()).collect();
-        if unexpected_tool(&launch.adapter, &event, &allowed) {
+        let foreign = if is_claude {
+            self.foreign.observe(&event, &allowed)
+        } else {
+            ForeignTool::Nothing
+        };
+        if foreign == ForeignTool::Ran || unexpected_tool(&launch.adapter, &event, &allowed) {
             self.breaks(UNEXPECTED_TOOL, UNEXPECTED_TOOL_WORDS);
+            return;
+        }
+        // The Bot does nothing with such a tool, so its name is no progress.
+        if foreign == ForeignTool::Wanted && claude_event == Some("stream_event") {
+            self.output.saw_first_content_event = true;
             return;
         }
         if self.output.accept_antigravity(&event) {

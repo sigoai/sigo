@@ -641,7 +641,9 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
                     let stdin = fs::read_to_string(trace_dir.join(format!("claude_{n}.stdin")));
                     let stdin = stdin.unwrap();
                     assert_eq!(stdin.lines().count(), 1, "{stdin}");
-                    let message: Value = serde_json::from_str(&stdin).unwrap();
+                    let mut message: Value = serde_json::from_str(&stdin).unwrap();
+                    // Claude Code names the message with it when it takes it up.
+                    assert!(message["uuid"].take().is_string());
                     let (_, prompt) = log.split_once("PROMPT:\n").unwrap();
                     let prompt = prompt.strip_suffix('\n').unwrap();
                     assert_eq!(message["type"], "user");
@@ -1297,12 +1299,12 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
                 .any(|c| c["kind"] == "guardrail" && c["status"] == "pending")
     })
     .await;
-    assert!(
-        !assistant_texts(&after_t1)
-            .iter()
-            .any(|t| t.contains("MCP bridge turn 1 complete.")),
-        "a turn waiting for approval must not post its answer"
-    );
+    // The owner read this while it was written, so it stays although the turn goes on later.
+    let said = assistant_texts(&after_t1);
+    let shown = said
+        .iter()
+        .filter(|t| t.contains("MCP bridge turn 1 complete."));
+    assert_eq!(shown.count(), 1, "{said:?}");
 
     assert_eq!(
         fs::read_to_string(trace_dir.join("bad_auth_1.txt"))
@@ -1699,7 +1701,12 @@ async fn no_kept_process_outlives_a_killed_runtime() {
 if [ "$1" = "--version" ]; then echo "claude 2.1.358"; exit 0; fi
 if [ "$1" = "auth" ]; then exit 0; fi
 while IFS= read -r line; do
-  case "$line" in *Hang*) echo $$ > "{trace}/busy"; sleep 600 ;; esac
+  case "$line" in *Hang*)
+    echo '{{"type":"system","subtype":"init","session_id":"sess_'$$'","tools":[]}}'
+    echo '{{"type":"stream_event","event":{{"type":"message_start","message":{{"id":"msg_1"}}}}}}'
+    echo '{{"type":"stream_event","event":{{"type":"content_block_delta","index":0,"delta":{{"type":"text_delta","text":"Half of it"}}}}}}'
+    echo $$ > "{trace}/busy"; sleep 600 ;;
+  esac
   echo $$ > "{trace}/idle"
   echo '{{"type":"system","subtype":"init","session_id":"sess_'$$'"}}'
   echo '{{"type":"result","session_id":"sess_'$$'","result":"Done."}}'
@@ -1721,6 +1728,7 @@ sleep 600
         )
         .await
         .unwrap();
+    let mut busy_bot = String::new();
     for (name, text) in [("Idle", "Hello"), ("Busy", "Hang")] {
         let request = CreateBotRequest {
             name: name.to_owned(),
@@ -1774,8 +1782,14 @@ sleep 600
                 assistant_texts(read).iter().any(|text| text == "Done.")
             })
             .await;
+        } else {
+            busy_bot = bot_id;
         }
     }
+    poll_bot(&state_dir, &busy_bot, |read| {
+        read.active_turn_json.contains("Half of it")
+    })
+    .await;
     let pid_of = async |name: &str| {
         let deadline = Instant::now() + Duration::from_secs(20);
         loop {
@@ -1798,6 +1812,14 @@ sleep 600
     for pid in pids {
         wait_for_runtime_exit(pid).await;
     }
+    // All that a device was shown is still there, once, above the card that asks what to do.
+    let read = poll_bot(&state_dir, &busy_bot, |read| {
+        read.active_turn_json.is_empty() && !parse_cards(read).is_empty()
+    })
+    .await;
+    let said = assistant_texts(&read);
+    assert_eq!(said.iter().filter(|text| *text == "Half of it").count(), 1);
+    assert_eq!(parse_cards(&read)[0]["payload"]["cause"], "interrupted");
     daemon.stop();
     let _ = fs::remove_dir_all(&root);
 }

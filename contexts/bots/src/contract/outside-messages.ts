@@ -2,7 +2,7 @@ import type { BotAttachment, SkippedAttachment } from "./attachments.ts";
 import { botNow } from "./bot-now.ts";
 import { botReplyText, type BotActivityEntry } from "./bot-summary-schemas.ts";
 import type { BotConversationTranscript } from "./bot-wire-schemas.ts";
-import { isAnswered } from "./message-rows.ts";
+import { isLiveReplyKept } from "./reply-view.ts";
 
 export type OutsideMessage =
   | { readonly id: string; readonly kind: "notice"; readonly text: string }
@@ -69,7 +69,7 @@ export function outsideMessages(
     }
   }
   const active = transcript.activeTurn;
-  if (active && !isAnswered(transcript.items, active)) {
+  if (active && !isLiveReplyKept(transcript.items, active)) {
     const reads = active.parts.flatMap((part) =>
       part.kind === "activity" ? activityLines(part.entries) : [],
     );

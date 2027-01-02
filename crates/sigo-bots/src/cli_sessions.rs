@@ -559,7 +559,7 @@ mod tests {
         assert!(kept.is_none());
         assert!(sessions.sweeper().await.sweep().await.unwrap().is_empty());
         assert!(file.exists());
-        used.end(CliSession::new(launch, &codex)).await;
+        Box::pin(used.end(CliSession::new(launch, &codex))).await;
         assert!(!file.exists());
         let rows = sqlite.read_async(|conn| {
             let count = "SELECT count(*) FROM bot_cli_sessions";
