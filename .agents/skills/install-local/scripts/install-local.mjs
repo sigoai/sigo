@@ -231,9 +231,16 @@ const isDesktopRunning = () =>
 
 async function quitDesktop() {
   if (!isDesktopRunning()) return;
-  spawnSync("osascript", ["-e", `tell application id "${APP_ID}" to quit`], { stdio: "inherit" });
+  // NSH answers every quit request with "cancel" and then ends the process itself, so osascript reports
+  // "User canceled (-128)" for a normal quit. Only the process tells whether Sigo quit.
+  const request = spawnSync("osascript", ["-e", `tell application id "${APP_ID}" to quit`], {
+    encoding: "utf8",
+  });
   if (!(await waitFor(() => !isDesktopRunning(), QUIT_TIMEOUT_MS))) {
-    throw new Error("Sigo did not quit. Quit it yourself, then run this again.");
+    const reason = request.error?.message ?? request.stderr.trim();
+    throw new Error(
+      `Sigo did not quit. Quit it yourself, then run this again.${reason ? `\n${reason}` : ""}`,
+    );
   }
 }
 
