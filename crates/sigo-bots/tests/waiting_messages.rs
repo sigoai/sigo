@@ -684,6 +684,48 @@ async fn a_memory_that_changes_while_a_message_waits_is_learned_once() {
     assert!(!fourth.contains("<system>") && !fourth.contains("memory_update"));
 }
 
+/// A recap keeps the words of a note that was taken out since. Nothing else tells the new session.
+#[tokio::test]
+async fn a_note_that_left_the_memory_does_not_come_back_with_a_recap() {
+    let talk = Talk::new().await;
+    let remembers = async |notes: &str| {
+        let saved = talk.state.save_document(SaveBotDocumentRequest {
+            bot_id: talk.bot.clone(),
+            kind: "memory".to_owned(),
+            content: format!("# Memory\n\n{notes}"),
+        });
+        saved.await.unwrap();
+    };
+    remembers("- Ken is away until January 12\n- Ada reviews\n").await;
+    talk.say("First").await;
+    talk.reads_at_last(&["> First", "Done."]).await;
+
+    let db = rusqlite::Connection::open(talk.root.join("state/bots.sqlite")).unwrap();
+    db.execute(
+        "INSERT OR REPLACE INTO bot_compaction_mirror (bot_id, conversation_id, compaction_epoch,
+            summary, constraints_json, compacted_through_seq, tainted, updated_at)
+         SELECT bot_id, conversation_id, 1,
+            'They talked about the team. Ken is away until January 12. Ada reviews.', '[]', MAX(seq), 0, 5
+         FROM bot_conversation_items WHERE conversation_id = ?1",
+        [&talk.bot],
+    )
+    .unwrap();
+    remembers("- Ada reviews\n").await;
+    talk.say("Second").await;
+    let second = talk.prompted(2).await;
+    assert!(second.contains("<system>") && second.contains("They talked about the team."));
+    let (_, told) = second.split_once("no longer hold").unwrap();
+    assert!(told.contains("- Ken is away until January 12\n"), "{told}");
+    assert!(!told.contains("- Ada reviews"), "{told}");
+    talk.reads_at_last(&["> First", "Done.", "> Second", "Done."])
+        .await;
+
+    // The session has read it.
+    talk.say("Third").await;
+    let third = talk.prompted(3).await;
+    assert!(!third.contains("<system>") && !third.contains("no longer hold"));
+}
+
 #[tokio::test]
 async fn stopping_half_done_work_keeps_it_and_the_message_after_it() {
     let talk = Talk::new().await;

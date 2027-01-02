@@ -790,10 +790,13 @@ impl TurnEngine {
             return ProviderStepOutcome::Failed(local_failure("model_error", error.to_string()));
         }
         let messages = request.messages.clone();
+        // A model that begins with the whole conversation has heard of no change of the memory.
+        let gone = system_prompt.no_longer_holds(&messages);
+        let all = || gone.iter().chain(&messages).cloned().collect::<Vec<_>>();
         // Resolve durable 4-tuple SQLite session cursor for Coding plan CLIs.
         let (mode_delta, resume_session_id, send_messages) = match target {
             ResolvedBrainTarget::SubscriptionCli { .. } if !is_in_conversation(turn, kind) => {
-                (false, None, messages.clone())
+                (false, None, all())
             }
             ResolvedBrainTarget::SubscriptionCli {
                 adapter, model_id, ..
@@ -829,11 +832,15 @@ impl TurnEngine {
                     let new = going_on.update.into_iter().chain(delta.iter().cloned());
                     (true, Some(cli_session_id), new.collect())
                 }
-                _ => (false, None, messages.clone()),
+                _ => (false, None, all()),
             },
             ResolvedBrainTarget::HttpApi { .. } => {
                 let store = &self.core.turn_store;
                 let calls = store.list_tool_calls_for_turn(bot_id, turn_id).await;
+                // Only the system prompt has a place for it there.
+                if let Some(gone) = &gone {
+                    request.system_prompt = format!("{}\n\n{}", request.system_prompt, gone.text);
+                }
                 let named = name_calls(messages.clone(), &calls.unwrap_or_default());
                 (false, None, named)
             }
@@ -904,7 +911,7 @@ impl TurnEngine {
                     .await;
                 request.mode_delta = false;
                 request.cli_session_id = None;
-                request.messages.clone_from(&messages);
+                request.messages = all();
                 request.system_prompt = system_prompt.to_string();
                 *memory = system_prompt.memory();
                 retried_after_resume_error = true;

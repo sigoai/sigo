@@ -8,6 +8,7 @@ use std::fmt::Write;
 use sigo_types::id::{ConversationId, MemoryNoteId};
 
 use super::MemoryChange;
+use super::log::gone_and_said;
 use super::notes;
 
 /// A longer update says so much that a new session is better.
@@ -57,6 +58,27 @@ impl MemoryNow {
                 .as_ref()
                 .and(self.changes.last().map(|change| change.id.clone())),
         }
+    }
+
+    /// What a model has to hear that reads `texts` of a conversation again, with the memory as it is now: a
+    /// recap or an old message can still say what was taken out.
+    pub(crate) fn no_longer_holds<'a>(
+        &'a self,
+        texts: impl Iterator<Item = &'a str>,
+    ) -> Option<String> {
+        let gone = gone_and_said(&self.changes, self.text(), texts);
+        if gone.is_empty() {
+            return None;
+        }
+        let mut told = "<memory_update>\nThese notes were taken out of MEMORY.md and no longer hold. \
+             Do not use them as true, wherever in this conversation or its recap they stand, unless the \
+             owner said so again later. The owner knows of it, so do not bring it up.\n"
+            .to_owned();
+        for words in gone {
+            let _ = writeln!(told, "- {words}");
+        }
+        told.push_str("</memory_update>");
+        Some(told)
     }
 
     /// What a session of `conversation` that knows `held` has to hear.

@@ -56,6 +56,15 @@ impl SystemPrompt {
         self.memory.held()
     }
 
+    /// What to tell a model that reads all of `messages`, before them. The last one is what it answers.
+    pub(super) fn no_longer_holds(&self, messages: &[BrainMessage]) -> Option<BrainMessage> {
+        let (_, before) = messages.split_last()?;
+        let said = before.iter().filter(|message| message.role != "toolResult");
+        let texts = said.map(|message| message.text.as_str());
+        let told = self.memory.no_longer_holds(texts)?;
+        Some(BrainMessage::new(MEMORY_UPDATE, told))
+    }
+
     /// `None` when only a new session can know the memory as it is now.
     pub(super) fn going_on(
         &self,
