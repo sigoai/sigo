@@ -480,7 +480,7 @@ async fn a_directory_answer_waits_for_the_owner_slot_and_for_resume() {
 /// An API whose owner can choose another model at any time.
 struct ChosenModel {
     api: HttpModelAccess,
-    model: std::sync::Mutex<&'static str>,
+    model: Mutex<&'static str>,
 }
 
 impl ModelAccessPort for ChosenModel {
@@ -561,7 +561,7 @@ async fn a_turn_ends_with_the_model_that_it_began_with() {
     .await;
     let brain = Arc::new(ChosenModel {
         api: HttpModelAccess { protocol, base_url },
-        model: std::sync::Mutex::new("before"),
+        model: Mutex::new("before"),
     });
     let bench = Bench::start(&root.0, Arc::<ChosenModel>::clone(&brain)).await;
     eventually("first model request", async || {
