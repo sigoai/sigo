@@ -14,7 +14,7 @@ import {
 import type { LocalOwnerFetch } from "./local-environment.ts";
 import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
 
-// What the owner says while the Bot works (SIGO-1580, decision 0272), with a real Host daemon behind the Relay and a
+// What the owner says while the Bot works (SIGO-1580, decision 0277), with a real Host daemon behind the Relay and a
 // model whose answers this spec writes word by word.
 
 const API_KEY = "sk-ant-e2e-message-during-turn";

@@ -1,11 +1,11 @@
 ---
-id: 0272
+id: 0277
 title: "Every message to a Bot has an outcome: nothing is said while all goes well, and one line under the message says what it waits for"
 group: Bots (decided 2027-01-01)
 date: 2027-01-01
 ---
 
-# 0272 Every message to a Bot has an outcome: nothing is said while all goes well, and one line under the message says what it waits for
+# 0277 Every message to a Bot has an outcome: nothing is said while all goes well, and one line under the message says what it waits for
 
 > 2027-01-01, for step 1 of [ADR-0133](../../adr/0133-a-bot-is-a-personal-agent-with-hands.md). The owner delegated these choices on 2027-01-01 and has not seen the pictures. All of it is built on Web, Desktop, iOS and Android (SIGO-1569), but for what `Not covered` names. Boards: [`BotMessage`](../BotMessage.dc.html), [`BotReply`](../BotReply.dc.html), [`DeskBotChat`](../DeskBotChat.dc.html) (Web and Desktop), [`IOSBotChat`](../IOSBotChat.dc.html) (iOS and Android). Amends [0225](./0225-a-calm-bot-chat-and-two-pages.md) (what stands in the card at the bottom), [0238](./0238-a-bot-has-more-conversations-with-its-owner.md) (the words of a message that waits), [0249](./0249-chat-on-the-phone-has-room-and-a-bot-talks-in-bubbles.md) (when `Seen` stands) and [0255](./0255-a-bot-says-who-it-is.md) (what is said about Memory).
 

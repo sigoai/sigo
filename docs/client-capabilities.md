@@ -77,7 +77,7 @@ The sidebar keeps one row for each Bot on every client. A link to a decision ope
 
 ### Messages while the computer is offline
 
-Every client takes words while the computer of the Bot, the Cloud computer or its own connection is away, and keeps them on the device ([decision 0272](./design/decisions/0272-every-message-to-a-bot-has-an-outcome.md)). They go in their order once the computer answers, each once. After six hours the owner is asked first. Images, files and answers to a card need the computer.
+Every client takes words while the computer of the Bot, the Cloud computer or its own connection is away, and keeps them on the device ([decision 0277](./design/decisions/0277-every-message-to-a-bot-has-an-outcome.md)). They go in their order once the computer answers, each once. After six hours the owner is asked first. Images, files and answers to a card need the computer.
 
 | What                                           | Web                               | Mobile                                   | Desktop                                   |
 | ---------------------------------------------- | --------------------------------- | ---------------------------------------- | ----------------------------------------- |
@@ -91,7 +91,7 @@ None of them wakes a Cloud computer that sleeps. Revoking a device deletes what 
 
 ### What a Bot remembers
 
-The computer keeps what a Bot changed in Memory and what can be undone, so Web, Mobile and the Web page in Desktop show the same lines under a turn: `Remembered:`, `Corrected:` or `Forgot:` with `Undo`, and `Undone:` after it ([decision 0272](./design/decisions/0272-every-message-to-a-bot-has-an-outcome.md)). `Undo` goes on every client when the note was changed again. While the computer is offline, nothing can be undone.
+The computer keeps what a Bot changed in Memory and what can be undone, so Web, Mobile and the Web page in Desktop show the same lines under a turn: `Remembered:`, `Corrected:` or `Forgot:` with `Undo`, and `Undone:` after it ([decision 0277](./design/decisions/0277-every-message-to-a-bot-has-an-outcome.md)). `Undo` goes on every client when the note was changed again. While the computer is offline, nothing can be undone.
 
 ### Images and files in a Bot conversation
 

@@ -60,7 +60,7 @@ export function waitingAsks(
 }
 
 /**
- * What stands in the card at the bottom. What a message says under itself stands there only (decision 0272). A message
+ * What stands in the card at the bottom. What a message says under itself stands there only (decision 0277). A message
  * about a Task stands on the page of the Task, so Main asks for it.
  */
 export function asksInCard(...waiting: Parameters<typeof waitingAsks>): readonly BotAsk[] {

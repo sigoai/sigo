@@ -1,4 +1,4 @@
-// A message of the owner in a Bot's chat: what came with it, its words, and what became of it (decision 0272).
+// A message of the owner in a Bot's chat: what came with it, its words, and what became of it (decision 0277).
 import {
   messageLook,
   type OwnerMessageItem,

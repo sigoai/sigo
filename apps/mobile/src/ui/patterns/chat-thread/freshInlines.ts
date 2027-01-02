@@ -1,4 +1,4 @@
-// The newest words of an answer come out of the gray (BotReply board, design decision 0272).
+// The newest words of an answer come out of the gray (BotReply board, design decision 0277).
 import type { ChatBlock } from "./chatMarkdown.ts";
 import type { ChatInline } from "./chatMarkdownInlines.ts";
 

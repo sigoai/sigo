@@ -1,4 +1,4 @@
-// The newest words of an answer come out of the gray (BotReply board, design decision 0272). The color is laid over the
+// The newest words of an answer come out of the gray (BotReply board, design decision 0277). The color is laid over the
 // text with the CSS Custom Highlight API, so no word is rendered again for it. A browser without it shows full color.
 
 /** From the newest words to the oldest of them. Each has its color in `styles.css`. */

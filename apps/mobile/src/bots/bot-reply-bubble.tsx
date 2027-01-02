@@ -23,13 +23,13 @@ export function BotReplyBubble({
   );
 }
 
-/** Under an answer that the owner stopped (BotReply board, decision 0272). */
+/** Under an answer that the owner stopped (BotReply board, decision 0277). */
 export function BotStoppedNote() {
   return <BotReplyNote testID="bot-turn-stopped" text="Stopped" />;
 }
 
 /**
- * An answer that does not count any more (BotReply board, decision 0272). It loses its ground and is struck through, as
+ * An answer that does not count any more (BotReply board, decision 0277). It loses its ground and is struck through, as
  * plain text: nobody follows a link in it.
  */
 export function BotWithdrawnReply({

@@ -1,4 +1,4 @@
-// Gallery: an answer that is not a plain finished text, and the line under it (BotReply board, decision 0272).
+// Gallery: an answer that is not a plain finished text, and the line under it (BotReply board, decision 0277).
 import { summaryFailedLine } from "@sigo/bots/contract";
 import { View } from "react-native";
 

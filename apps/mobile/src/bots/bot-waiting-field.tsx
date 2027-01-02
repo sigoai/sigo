@@ -1,4 +1,4 @@
-// What stands above the message field while old messages are asked about, or one that waits is changed (decision 0272).
+// What stands above the message field while old messages are asked about, or one that waits is changed (decision 0277).
 import type { WaitingQuestion } from "@sigo/bots/headless";
 import { Pressable, Text, View } from "react-native";
 

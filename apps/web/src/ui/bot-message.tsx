@@ -6,7 +6,7 @@ import { cn } from "./lib/utils.ts";
 const NO_ACTIONS: readonly MessageAction[] = [];
 
 /**
- * What the owner wrote to a Bot, and what became of it (BotMessage board, design decision 0272). A filled bubble is with
+ * What the owner wrote to a Bot, and what became of it (BotMessage board, design decision 0277). A filled bubble is with
  * the Bot and an outlined one is not yet. One line under it says what is in the way, and nothing while all goes well.
  */
 export function BotMessage({

@@ -108,7 +108,7 @@ export function limitedPlan({
   return codingPlan ? `your ${CODING_PLAN_NAMES[codingPlan]} plan` : "the provider of its model";
 }
 
-/** The line under messages that wait on the computer of the Bot (design decision 0272). */
+/** The line under messages that wait on the computer of the Bot (design decision 0277). */
 export function waitReasonWords(reason: WaitReason, botName: string, now: number): string {
   switch (reason.kind) {
     case "limit": {

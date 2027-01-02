@@ -21,7 +21,7 @@ import {
 import type { LocalOwnerFetch } from "./local-environment.ts";
 import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
 
-// A message of the owner that waits for a slot of its Bot (ADR-0116, decision 0272). A Bot answers in its Main
+// A message of the owner that waits for a slot of its Bot (ADR-0116, decision 0277). A Bot answers in its Main
 // conversation and in three others at once. The browser talks to the Rust Host daemon over the Relay, and a scripted
 // model provider answers a turn only when the test says so, so a turn holds its slot until then.
 

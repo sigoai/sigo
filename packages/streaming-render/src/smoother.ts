@@ -2,7 +2,7 @@ import { graphemeSegments } from "unicode-segmenter/grapheme";
 
 const GRAPHEME_INTERVAL_MS = 20;
 const MAX_REVEAL_DELAY_MS = 300;
-/** How long new text takes to reach its full color (BotReply board, design decision 0272). */
+/** How long new text takes to reach its full color (BotReply board, design decision 0277). */
 const FRESH_MS = 300;
 
 interface RevealPoint {

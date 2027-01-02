@@ -1,5 +1,5 @@
 //! How the older messages of a conversation are summed up beside its answers, and what becomes of it when
-//! they cannot be (decision 0272).
+//! they cannot be (decision 0277).
 
 use super::*;
 use sigo_protocol::bots::v1::{

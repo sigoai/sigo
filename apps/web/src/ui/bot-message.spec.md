@@ -5,7 +5,7 @@ component: apps/web/src/ui/bot-message.tsx#BotMessage
 
 # BotMessage
 
-What the owner wrote to a Bot, and what became of it. Board [BotMessage](../../../../docs/design/BotMessage.dc.html), [decision 0272](../../../../docs/design/decisions/0272-every-message-to-a-bot-has-an-outcome.md); every word is in the [rules](../../../../docs/design/rules/words-and-marks.md#messages-to-a-bot). The states and the words come from `messageLook` in `@sigo/bots/contract`, the same for every client. `BotUserMessage` puts the attachments and the source around it. Desktop shows this component in its Web surface.
+What the owner wrote to a Bot, and what became of it. Board [BotMessage](../../../../docs/design/BotMessage.dc.html), [decision 0277](../../../../docs/design/decisions/0277-every-message-to-a-bot-has-an-outcome.md); every word is in the [rules](../../../../docs/design/rules/words-and-marks.md#messages-to-a-bot). The states and the words come from `messageLook` in `@sigo/bots/contract`, the same for every client. `BotUserMessage` puts the attachments and the source around it. Desktop shows this component in its Web surface.
 
 ## Structure
 
@@ -37,7 +37,7 @@ What the owner wrote to a Bot, and what became of it. Board [BotMessage](../../.
 - `state`: sent / seen / next / limit / signIn / model / paused / offline / noConnection / time / turn / turns / room / earlier / earlierPointed / editing / canceled / notSent / noAnswer
 - `width`: wide / narrow
 
-In code: all but `turn`, which does not happen (decision 0272, Not covered). A message that got no reply waits without `Edit` and `Cancel` until the computer was read and does not have it: it may have arrived.
+In code: all but `turn`, which does not happen (decision 0277, Not covered). A message that got no reply waits without `Edit` and `Cancel` until the computer was read and does not have it: it may have arrived.
 
 `earlier` is one of several that wait: only the newest has the line. `earlierPointed` has `Edit` and `Cancel` at its side, under the pointer and with the focus; the phone has a menu instead.
 

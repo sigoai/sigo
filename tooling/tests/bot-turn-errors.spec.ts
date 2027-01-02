@@ -7,7 +7,7 @@ import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browse
 import { startCore } from "./core-fixture.ts";
 import { installFakeCodex, says } from "./fake-codex.ts";
 
-// SIGO-635 (ADR-0057, decision 0272): a Bot turn whose coding plan fails ends without an assistant message. The line
+// SIGO-635 (ADR-0057, decision 0277): a Bot turn whose coding plan fails ends without an assistant message. The line
 // under the message of the owner says so, and `Try again` asks about the same message once more.
 // A fake `codex`, put on PATH by the login shell profiles in the test HOME (host runtime discovery,
 // SIGO-634), ends in the middle of each turn until the test repairs it.

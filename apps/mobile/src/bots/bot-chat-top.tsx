@@ -1,6 +1,6 @@
 // What stands above the message field of a Bot (IOSBotChat board, decision 0225), one thing at a time: what the Bot or
 // one of its agents asks, then which terminal to lend, then whether old messages are still wanted, else what keeps the Bot
-// from working, else the model it needs. An offline computer comes back by itself, so it is a line and no card (0272).
+// from working, else the model it needs. An offline computer comes back by itself, so it is a line and no card (0277).
 import {
   agentOf,
   failureWords,

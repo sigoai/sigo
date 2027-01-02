@@ -1,4 +1,4 @@
-// Gallery: what the owner wrote to a Bot, and what became of it (BotMessage board, decision 0272).
+// Gallery: what the owner wrote to a Bot, and what became of it (BotMessage board, decision 0277).
 import {
   messageLook,
   type BotMessageDelivery,

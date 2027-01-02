@@ -7,7 +7,7 @@ date: 2026-12-28
 
 # 0225 A Bot chats like any agent, and shows its Tasks and the other Bots: one plain sentence for each, one card at the bottom, and Tasks and Settings beside it
 
-> Amended by [0272](./0272-every-message-to-a-bot-has-an-outcome.md) (2027-01-01): what ends by itself, such as a limit or an offline computer, and a failed answer are a line under the message, not the card at the bottom.
+> Amended by [0277](./0277-every-message-to-a-bot-has-an-outcome.md) (2027-01-01): what ends by itself, such as a limit or an offline computer, and a failed answer are a line under the message, not the card at the bottom.
 
 > Amended by [0238](./0238-a-bot-has-more-conversations-with-its-owner.md) (2026-12-29): the title row has three words, `Conversations`, `Tasks` and `Settings`, and on the phone the bar of the Main conversation has a second button, for the conversations.
 

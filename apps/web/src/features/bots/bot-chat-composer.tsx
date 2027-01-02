@@ -105,7 +105,7 @@ export function BotChatComposer({
   // Words wait on this device while the computer is away. An answer and a file need it. Without a model, or while the
   // Bot is paused, a message waits on the computer.
   const held = !editing && (away ? answers || images.some : top.answerPending);
-  // A limit ends by itself, so it is a line and no card (0272).
+  // A limit ends by itself, so it is a line and no card (0277).
   const limit = away ? undefined : limitBeforeItWaits(modelReadiness);
   const shown = { ...top, ask, question, ...(limit && { modelReadiness: undefined }) };
   // Once something waits, the line under it says so, and the time of the Cloud computer has a card.

@@ -1,4 +1,4 @@
-// What became of an answer that was shown while it was written (BotReply board, design decision 0272). Web and Mobile
+// What became of an answer that was shown while it was written (BotReply board, design decision 0277). Web and Mobile
 // read the same states and the same words.
 import { botReplyText } from "./bot-summary-schemas.ts";
 import type { ActiveBotTurn, BotConversationItem } from "./conversation-schemas.ts";

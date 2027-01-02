@@ -12,7 +12,7 @@ export interface TimelineMemory {
   readonly undoing?: string | undefined;
 }
 
-/** What one turn changed in Memory, where it happened (BotReply board, decision 0272). The words open Memory. */
+/** What one turn changed in Memory, where it happened (BotReply board, decision 0277). The words open Memory. */
 export function BotMemoryLines({
   receipts,
   memory: { documents, onOpen, onUndo, undoing },

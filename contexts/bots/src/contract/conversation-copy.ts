@@ -58,7 +58,7 @@ export function changedConversationName(
   return title && title !== name ? title : undefined;
 }
 
-/** Under the last message when the older ones could not be summed up, as long as everything still fits (0272). */
+/** Under the last message when the older ones could not be summed up, as long as everything still fits (0277). */
 export function summaryFailedLine(botName: string): string {
   return `${botName} could not sum up the older messages. Nothing is lost, but its answers are slower until it can.`;
 }

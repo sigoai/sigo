@@ -7,7 +7,7 @@ date: 2026-12-29
 
 # 0238 A Bot has more conversations with its owner, listed in Bot home
 
-> Amended by [0272](./0272-every-message-to-a-bot-has-an-outcome.md) (2027-01-01): a message that waits for its turn is outlined, and its line is `Waits for its turn. Iris is busy in three other conversations.` with `Edit` and `Cancel`.
+> Amended by [0277](./0277-every-message-to-a-bot-has-an-outcome.md) (2027-01-01): a message that waits for its turn is outlined, and its line is `Waits for its turn. Iris is busy in three other conversations.` with `Edit` and `Cancel`.
 
 > 2026-12-29, for SIGO-1476, from the spec in SIGO-1474 and [ADR-0116](../../adr/0116-work-on-a-task-is-answered-on-the-task.md). Decided by an agent; the owner has not reviewed it yet. Amends [0049](./0049-bot-model.md) (a Bot had one conversation), [0050](./0050-bot-chat-and-cards.md) (everything happened in that one), [0051](./0051-bot-home-and-sidebar.md) (what Bot home holds), [0203](./0203-bot-page-owns-its-two-cards.md) and [0225](./0225-a-calm-bot-chat-and-two-pages.md) (the words of the title row, and the one button of the phone's bar), and [0009](./0009-unread-bold-no-dot.md) (how a row says that it was not read). Boards: [`DeskBotChat`](../DeskBotChat.dc.html), [`IOSBotChat`](../IOSBotChat.dc.html), [`BotBlocks`](../BotBlocks.dc.html).
 

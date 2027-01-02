@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 /**
  * One line under what a Bot said: what happened, and the one thing to do about it right after the last word (BotReply
- * board, design decision 0272).
+ * board, design decision 0277).
  */
 export function BotReplyNote({
   slot,

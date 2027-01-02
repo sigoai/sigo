@@ -69,7 +69,7 @@ export function workOfConversation<Card extends { readonly task: { readonly aske
   };
 }
 
-/** The messages of a full conversation that wait for room in it, the newest last (design decision 0272). */
+/** The messages of a full conversation that wait for room in it, the newest last (design decision 0277). */
 export function messagesWithoutRoom(
   items: readonly BotConversationItem[],
   cards: Iterable<BotDecisionCardView>,

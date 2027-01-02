@@ -52,7 +52,7 @@ const TOO_LATE = "This message is on its way already, or open in another window.
 const IN_THE_FIELD = "Your new words are in the field.";
 
 /**
- * Changing, canceling and asking about messages that wait (decision 0272), the same on every client and wherever the
+ * Changing, canceling and asking about messages that wait (decision 0277), the same on every client and wherever the
  * messages are kept. The draft of the conversation stays untouched while a message is changed in the field.
  */
 export function useWaitingMessages(

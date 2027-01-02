@@ -4,7 +4,7 @@ import type { BotDocument } from "./conversation-schemas.ts";
 /** One change of a note in Memory: new without `before`, gone without `after`. */
 export type MemoryReceipt = Extract<BotActivityEntry, { kind: "memory_receipt" }>;
 
-/** What the line of a receipt says (BotReply board, decision 0272). */
+/** What the line of a receipt says (BotReply board, decision 0277). */
 export interface MemoryLine {
   readonly receipt: MemoryReceipt;
   readonly lead: "Remembered:" | "Corrected:" | "Forgot:" | "Undone:";

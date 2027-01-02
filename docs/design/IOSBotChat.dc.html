@@ -23,7 +23,7 @@ body{margin:0}
   <sc-if value="{{thread}}" hint-placeholder-val="{{ true }}">
       <sc-for list="{{thread}}" as="m" hint-placeholder-count="2">
         <sc-if value="{{m.mine}}" hint-placeholder-val="{{ false }}"><p style="align-self: flex-end; max-width: 80%; box-sizing: border-box; margin: 0; padding: 10px 16px; border-radius: 22px; background: var(--fill-primary); color: var(--fg-on-primary); text-wrap: pretty">{{m.mine}}</p></sc-if>
-        <!-- A message with what became of it, and what the Bot does, writes or keeps in mind (boards BotMessage and BotReply, decision 0272) -->
+        <!-- A message with what became of it, and what the Bot does, writes or keeps in mind (boards BotMessage and BotReply, decision 0277) -->
         <sc-if value="{{m.msg}}" hint-placeholder-val="{{ false }}"><div style="{{m.lift}}"><dc-import name="BotMessage" theme="{{theme}}" platform="{{platform}}" bare="{{ true }}" state="{{m.msg}}" words="{{m.words}}" hint-size="350px,110px"></dc-import></div></sc-if>
         <sc-if value="{{m.reply}}" hint-placeholder-val="{{ false }}"><div><dc-import name="BotReply" theme="{{theme}}" platform="{{platform}}" bare="{{ true }}" state="{{m.reply}}" hint-size="350px,20px"></dc-import></div></sc-if>
         <sc-if value="{{m.time}}" hint-placeholder-val="{{ false }}"><time style="align-self: center; font-size: 13px; line-height: 18px; color: var(--fg-muted)">{{m.time}}</time></sc-if>
@@ -74,7 +74,7 @@ body{margin:0}
       <sc-if value="{{about}}" hint-placeholder-val="{{ false }}"><div style="display: flex; align-items: center; padding: 0 2px 0 18px; font-size: 15px; line-height: 20px; color: var(--fg-muted)"><span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{about}}</span><button type="button" aria-label="{{aboutCross}}" style="{{s.target}}"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button></div></sc-if>
       <!-- An archived conversation is read like any other, and the next message brings it back to the list. Plain words above the field say so (decision 0238) -->
       <sc-if value="{{note}}" hint-placeholder-val="{{ false }}"><p style="margin: 0; padding: 14px 18px 0; font-size: 15px; line-height: 20px; color: var(--fg-muted); text-wrap: pretty">{{note}}</p></sc-if>
-      <!-- What ends by itself and keeps the next message waiting, before anything is written. Once a message waits, it stands under that message and not here (decision 0272) -->
+      <!-- What ends by itself and keeps the next message waiting, before anything is written. Once a message waits, it stands under that message and not here (decision 0277) -->
       <sc-if value="{{ahead}}" hint-placeholder-val="{{ false }}"><div role="status" style="padding: 14px 18px 0; font-size: 15px; line-height: 20px; color: var(--fg-muted); text-wrap: pretty">{{ahead.text}}<sc-if value="{{ahead.way}}" hint-placeholder-val="{{ true }}"><button type="button" style="display: block; min-height: 44px; margin: -4px 0 -10px; padding: 0; border: 0; background: transparent; color: var(--fg); font: inherit; font-weight: {{strong}}">{{ahead.way}}</button></sc-if></div></sc-if>
       <sc-if value="{{line}}" hint-placeholder-val="{{ true }}"><div aria-hidden="true" style="height: .5px; margin: 0 18px; background: var(--line-hair)"></div></sc-if>
       <sc-if value="{{tray}}" hint-placeholder-val="{{ false }}"><dc-import name="BotAttachments" theme="{{theme}}" platform="{{platform}}" bare="{{ true }}" state="{{tray}}" computer="{{attComputer}}" hint-size="100%,84px"></dc-import></sc-if>
@@ -302,7 +302,7 @@ class Component extends DCLogic {
       ...Object.fromEntries(['fresh', 'freshStarting', 'freshOffline', 'freshOutdated', 'freshUnconfirmed', 'freshDone'].map((name) => [name, [...slow, card('guardrail', 'resolved')]])),
       freshAnswering: [...slow, card('guardrail', 'resolved'), working('Adding the index')], freshDeciding: [...slow, card('guardrail', 'outsideText')]
     };
-    // What becomes of a message (decision 0272), the same states and words as on the desk (DeskBotChat). offline: the phone has no connection. asleep: the computer of the Bot has none; asleepBefore: the same while nothing waits. waitMenu: a tap on one of several that wait
+    // What becomes of a message (decision 0277), the same states and words as on the desk (DeskBotChat). offline: the phone has no connection. asleep: the computer of the Bot has none; asleepBefore: the same while nothing waits. waitMenu: a tap on one of several that wait
     const msg = (st, words) => ({ msg: st, words }), reply = (st) => ({ reply: st }), ask = 'Write the release notes for 0.2.0 from what was merged.', told = (...more) => [...slow, ...more], short = 'And a shorter one for Telegram.', tests = 'Leave out what only changed in the tests.';
     Object.assign(threads, {
       sent: told(msg('sent', ask)), thinking: told(msg('sent', ask), reply('thinking')), progress: told(msg('sent', ask), reply('step')), writing: told(msg('sent', ask), reply('writing')), next: told(msg('sent', ask), reply('writing'), msg('next', short)),

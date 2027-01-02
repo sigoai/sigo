@@ -1,4 +1,4 @@
-//! The summary of a conversation, which is made beside its answers (decision 0272, ADR-0133).
+//! The summary of a conversation, which is made beside its answers (decision 0277, ADR-0133).
 //!
 //! It begins behind a turn that left the context more than half full. A conversation has at most one at
 //! a time, and whoever needs one waits for that one. While an answer is being written the finished

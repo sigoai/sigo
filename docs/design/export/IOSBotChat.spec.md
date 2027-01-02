@@ -3,7 +3,7 @@
 # iOS · Bot session (IOSBotChat)
 
 - Source: [IOSBotChat.dc.html](../IOSBotChat.dc.html)
-- Source hash: `sha256:5c0e0bce50ca02c6`
+- Source hash: `sha256:e36024162d683fc3`
 - Page title: iOS · Bot chat
 - Group: iOS
 - Preview size: 390 × 844

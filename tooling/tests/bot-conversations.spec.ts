@@ -545,7 +545,7 @@ test.describe("Bot conversations", () => {
     // The list stands beside a conversation that a link opened, with that one marked.
     await expect(botHomeToggle(page)).toHaveAttribute("aria-expanded", "true");
     await expect(waiting).toHaveAttribute("aria-current", "page");
-    // A message without an answer says so itself, and no card does (decision 0272).
+    // A message without an answer says so itself, and no card does (decision 0277).
     const shown = spoken(page).locator('[data-slot="bot-message-line"]');
     await expect(shown).toContainText("No answer.");
     await expect(page.locator('[data-slot="bot-decision-card"]')).toHaveCount(0);

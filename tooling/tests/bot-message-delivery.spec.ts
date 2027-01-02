@@ -10,7 +10,7 @@ import { startFakeModelProvider, type FakeModelProvider } from "./fake-model-pro
 import type { LocalOwnerFetch } from "./local-environment.ts";
 import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
 
-// What becomes of a message to a Bot (SIGO-1578, decision 0272), with a real Host daemon behind the Relay. The browser
+// What becomes of a message to a Bot (SIGO-1578, decision 0277), with a real Host daemon behind the Relay. The browser
 // can lose the answers of the computer while the computer still gets what was sent.
 
 const API_KEY = "sk-ant-e2e-message-delivery";

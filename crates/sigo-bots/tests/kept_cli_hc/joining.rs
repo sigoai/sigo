@@ -1,4 +1,4 @@
-//! What the owner says while Claude Code works (SIGO-1580, decision 0272).
+//! What the owner says while Claude Code works (SIGO-1580, decision 0277).
 
 use super::*;
 use serde_json::Value;
