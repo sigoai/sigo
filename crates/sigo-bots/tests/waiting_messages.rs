@@ -573,6 +573,37 @@ async fn a_turn_that_meets_the_limit_halfway_goes_on_from_there() {
     assert_eq!(talk.connectors.executed().len(), 1);
 }
 
+/// The line about now ends with the turn that meets its limit, and comes back when it goes on.
+#[tokio::test]
+async fn nothing_is_said_about_now_while_a_turn_waits() {
+    let talk = Talk::new().await;
+    let mut events = talk.state.subscribe_events();
+    talk.next_run(&json!([list_issues(), { "fail": "usage limit" }]));
+    let asked = talk.say("Look at the issues").await;
+    talk.wait_is("the limit", |wait| wait.reason == "limit")
+        .await;
+    assert_eq!(
+        common::said_steps(&mut events),
+        ["Reading Linear", "Thinking"]
+    );
+    let at_work = async || {
+        let request = GetBotConversationRequest {
+            bot_id: talk.bot.clone(),
+            conversation_id: talk.bot.clone(),
+        };
+        let read = talk.state.get_bot_conversation(&request).await.unwrap();
+        !read.active_turn_json.is_empty()
+    };
+    assert!(!at_work().await);
+    assert_eq!(talk.state.unread_replies(0).await.unwrap(), []);
+
+    talk.is_ready().await;
+    talk.reads_at_last(&["> Look at the issues", "Done."]).await;
+    let replies = talk.state.unread_replies(0).await.unwrap();
+    assert_eq!(replies.len(), 1);
+    assert_eq!(replies[0].turn_id.as_str(), asked.turn_id);
+}
+
 #[tokio::test]
 async fn stopping_half_done_work_keeps_it_and_the_message_after_it() {
     let talk = Talk::new().await;
@@ -1063,7 +1094,7 @@ async fn an_error_in_one_codex_conversation_holds_no_other_one_back() {
             (talk.cards().await.len() == times + 1).then_some(())
         })
         .await;
-        assert!(talk.waits().await.is_empty());
+        assert_eq!(talk.waits().await, []);
         assert_eq!(talk.access.now.lock().unwrap().state, "ready");
         talk.say_beside(&format!("Beside {times}"), times == 0)
             .await;
@@ -1131,6 +1162,6 @@ async fn what_holds_for_the_codex_account_holds_each_conversation_back() {
             .filter(|prompt| prompt.contains(&format!("Beside {reason}")))
             .count();
         assert_eq!(asked, 1, "a message that waited went to the model once");
-        assert!(talk.cards().await.is_empty());
+        assert_eq!(talk.cards().await, Vec::<Value>::new());
     }
 }

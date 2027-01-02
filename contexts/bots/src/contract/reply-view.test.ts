@@ -68,6 +68,7 @@ test("an answer is shown once, and a turn that goes on after one shows the next"
   const kept = reply("text", "I will post it.");
   expect(isLiveReplyKept([ask], turn("I will post it."))).toBe(false);
   expect(isLiveReplyKept([ask, kept], turn("I will post it.\n"))).toBe(true);
+  // Also when it goes on after a limit, and has written nothing yet.
   expect(isLiveReplyKept([ask, kept], turn(""))).toBe(false);
   expect(isLiveReplyKept([ask, kept], turn("It is posted."))).toBe(false);
   expect(isLiveReplyKept([ask, reply("withdrawn", "I did it.")], turn("I did it."))).toBe(true);

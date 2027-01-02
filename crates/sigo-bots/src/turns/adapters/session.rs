@@ -330,7 +330,7 @@ impl CliSession {
                 return SessionEvent::Taken(from);
             }
             if let Some(event) = self.turn.output.events.pop_front() {
-                self.turn.saw_tool |= matches!(event, ProviderStreamEvent::ToolStarted { .. });
+                self.turn.saw_tool |= matches!(event, ProviderStreamEvent::ToolStarted);
                 self.turn.said_something |= matches!(event, ProviderStreamEvent::TextDelta(_));
                 return SessionEvent::Progress(event);
             }

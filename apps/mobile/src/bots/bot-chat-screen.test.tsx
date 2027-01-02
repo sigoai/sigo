@@ -291,35 +291,26 @@ describe("BotChatScreen (IOSBotChat), the conversation", () => {
     const said = () => textOf(byTestID(root, "bot-chat-streaming"));
     expect(said()).toContain("Streaming reply");
 
-    const toggle = () => byTestID(root, "bot-activity-toggle-t1");
-    expect(toggle().props.accessibilityLabel).toBe("Thinking\u2026");
-    expect(toggle().props.accessibilityState).toEqual({ expanded: false });
-    act(() => toggle().props.onPress());
-    expect(toggle().props.accessibilityState).toEqual({ expanded: true });
-    expect(shows(root, "bot-activity-entries-t1")).toBe(false);
+    const line = () => byTestID(root, "bot-now");
+    expect(line().props.accessibilityLabel).toBe("Thinking");
     act(() =>
       live.apply({
-        kind: "part_started",
+        kind: "part_completed",
         revision: 2,
         botId: "iris",
         conversationId: "iris",
         turnId: "t1",
-        startedAt: 2000,
         part: {
-          kind: "activity",
-          id: "receipt",
-          entries: [
-            {
-              kind: "memory_receipt",
-              id: "receipt",
-              after: "Review the source.",
-              createdAt: 1,
-            },
-          ],
+          kind: "status",
+          id: "status",
+          status: "tool",
+          step: "Waiting for Linear",
+          since: Date.now() - 80_500,
         },
       }),
     );
-    expect(textOf(byTestID(root, "bot-activity-entries-t1"))).toContain("Review the source.");
+    expect(line().props.accessibilityLabel).toBe("Waiting for Linear");
+    expect(textOf(line())).toContain("1m 20s");
 
     const reply = { botId: "iris", conversationId: "iris", turnId: "t1", partId: "reply" } as const;
     act(() => {

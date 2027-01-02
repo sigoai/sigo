@@ -48,6 +48,7 @@ import { EditingMessage, INSTEAD_OF_OLD, StillWantedNote } from "./bot-waiting-f
 import { keepingDevice } from "./keeping-device.ts";
 import { ATTACHMENTS_GONE } from "./use-bot-chat-handlers.ts";
 import { useBotPictures } from "./use-bot-pictures.ts";
+import { useForeground } from "./use-foreground.ts";
 
 export interface RoutineSelection {
   readonly hit: RoutineHit;
@@ -97,7 +98,7 @@ export function BotRoutineConversation({
     bot.id,
     conversation,
     { id: conversationId, source: "own" },
-    { online, waitsFor, newOperationId: randomUUID },
+    { online, waitsFor, newOperationId: randomUUID, reading: useForeground() },
   );
   const place = { ...draftTarget, conversationId, ofRoutine: true };
   const [draft, setDraft] = useBotDraft(place);

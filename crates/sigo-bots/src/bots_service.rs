@@ -233,6 +233,11 @@ impl BotsServiceState {
         self.core.turn_store.list_push_decision_cards().await
     }
 
+    /// The answers that came after `since` and that no device of the owner has shown yet.
+    pub async fn unread_replies(&self, since: i64) -> Result<Vec<crate::UnreadReply>, StoreError> {
+        self.core.turn_store.unread_replies(since).await
+    }
+
     /// The Side conversations of every Bot, which a push about a card in one of them names.
     pub async fn side_conversations(&self) -> Result<HashSet<ConversationId>, StoreError> {
         self.core.turn_store.side_conversations().await

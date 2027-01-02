@@ -24,7 +24,7 @@ const ANSWER_NEXT: &str = "The owner reads all that you write in this turn. If y
     answered yet, write the whole answer now, with every source and link that belongs to it. If \
     you have, end your turn and repeat nothing.";
 
-fn name_tool() -> BrainToolSpec {
+pub(super) fn name_tool() -> BrainToolSpec {
     BrainToolSpec {
         name: NAME_CONVERSATION.to_owned(),
         description: format!(

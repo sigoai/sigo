@@ -133,8 +133,8 @@ export function BotChatTimeline({
       const liveTurn = { turnId: item.turnId, conversation: conversation.liveConversation };
       return (
         <View className="gap-3">
-          <BotLiveActivity {...liveTurn} />
           <BotLiveReply {...liveTurn} active={active} />
+          <BotLiveActivity {...liveTurn} />
         </View>
       );
     }

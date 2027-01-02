@@ -299,8 +299,8 @@ export function BotChatTimeline({
 
       {activeTurn && !replyIsKept && (
         <div key={activeTurn.turnId} className="flex min-w-0 flex-col gap-2.5">
-          <BotLiveActivity conversation={conversation} turnId={activeTurn.turnId} />
           <BotLiveReply conversation={conversation} turnId={activeTurn.turnId} />
+          <BotLiveActivity conversation={conversation} turnId={activeTurn.turnId} />
         </div>
       )}
       {below.map(row)}

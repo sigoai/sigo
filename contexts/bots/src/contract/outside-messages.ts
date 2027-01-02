@@ -1,4 +1,5 @@
 import type { BotAttachment, SkippedAttachment } from "./attachments.ts";
+import { botNow } from "./bot-now.ts";
 import { botReplyText, type BotActivityEntry } from "./bot-summary-schemas.ts";
 import type { BotConversationTranscript } from "./bot-wire-schemas.ts";
 import { isLiveReplyKept } from "./reply-view.ts";
@@ -69,7 +70,6 @@ export function outsideMessages(
   }
   const active = transcript.activeTurn;
   if (active && !isLiveReplyKept(transcript.items, active)) {
-    const status = active.parts.find((part) => part.kind === "status");
     const reads = active.parts.flatMap((part) =>
       part.kind === "activity" ? activityLines(part.entries) : [],
     );
@@ -83,12 +83,7 @@ export function outsideMessages(
       attachments: [],
       skippedAttachments: [],
       activity: reads,
-      working:
-        status?.status === "tool" && status.toolName
-          ? status.toolName
-          : status?.status === "writing"
-            ? "Writing…"
-            : "Thinking…",
+      working: botNow(active.parts)?.words ?? "Writing",
     });
   }
   return rows;

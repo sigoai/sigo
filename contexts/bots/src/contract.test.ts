@@ -4,6 +4,9 @@ import {
   botActivityEntrySchema,
   botConversationItemSchema,
   botDecisionCardViewSchema,
+  botNow,
+  botReplyPartSchema,
+  botStepTime,
   buildNewBotCreateRequest,
   buildOpeningAssistantMessage,
   botPurpose,
@@ -230,6 +233,25 @@ test("finished work tells what it changed in Memory by itself, and other steps o
     steps: [read, answered],
     remembered: [kept],
   });
+});
+
+test("the line about now says the words of the computer and never the name of a tool", () => {
+  const now = (status: object) =>
+    botNow([botReplyPartSchema.parse({ kind: "status", id: "status", ...status })]);
+  expect(now({ status: "tool", step: "Looking at its Tasks", since: 7 })).toEqual({
+    words: "Looking at its Tasks",
+    since: 7,
+  });
+  expect(now({ status: "thinking", since: 9 })).toEqual({ words: "Thinking", since: 9 });
+  // A computer from before says only how the tool is called.
+  expect(now({ status: "tool", toolName: "bot_read_tasks" })?.words).toBe("Thinking");
+  // The answer itself stands there.
+  expect(now({ status: "writing" })).toBeUndefined();
+});
+
+test("the time of a step is there from the fifth second", () => {
+  const times = [4_999, 5_000, 80_500, 3_780_000].map(botStepTime);
+  expect(times).toEqual([undefined, "5s", "1m 20s", "1h 3m"]);
 });
 
 test("the default guardrails are enabled and cannot be delegated", () => {

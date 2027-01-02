@@ -1,6 +1,12 @@
 import type { BotConversationStore } from "@sigo/bots/client";
-import { memoryReceiptText, type BotActivityEntry } from "@sigo/bots/contract";
-import { useBotLiveActivity } from "@sigo/bots/headless";
+import {
+  botStepTime,
+  memoryReceiptText,
+  type BotActivityEntry,
+  type BotNow,
+} from "@sigo/bots/contract";
+import { useBotNow } from "@sigo/bots/headless";
+import { useElapsed } from "@sigo/conversations/headless";
 import {
   ArrowRightLeft,
   BookMarked,
@@ -42,6 +48,7 @@ function DelegatedAnswerEntryRow({
   );
 }
 
+/** What the Bot does now (BotReply `state=thinking|step|stepLong`). Nothing of it is left behind. */
 export function BotLiveActivity({
   conversation,
   turnId,
@@ -49,26 +56,43 @@ export function BotLiveActivity({
   readonly conversation: BotConversationStore;
   readonly turnId: string;
 }) {
-  const { visible, label, entries } = useBotLiveActivity(conversation, turnId);
-  return visible ? <ActivitySummaryRow label={label} entries={entries} live /> : null;
+  const now = useBotNow(conversation, turnId);
+  return now ? <BotNowLine {...now} /> : null;
+}
+
+export function BotNowLine({ words, since }: BotNow) {
+  return (
+    <div data-slot="bot-now" className="flex min-w-0 items-center gap-2 text-body-lg text-fg-muted">
+      <p role="status" className="chat-light m-0 min-w-0 truncate">
+        {words}
+      </p>
+      {since !== undefined && <BotStepTime since={since} />}
+    </div>
+  );
+}
+
+function BotStepTime({ since }: { readonly since: number }) {
+  const time = botStepTime(useElapsed(since, 0));
+  return (
+    time && (
+      <span aria-hidden="true" className="flex-none tabular-nums">
+        {time}
+      </span>
+    )
+  );
 }
 
 export function ActivitySummaryRow({
   label,
   entries,
-  live = false,
 }: {
   readonly label: string;
   readonly entries: readonly BotActivityEntry[];
-  readonly live?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
 
   return (
-    <div
-      data-slot={live ? "bot-live-activity" : "bot-activity-summary"}
-      className="flex flex-col items-start gap-2"
-    >
+    <div data-slot="bot-activity-summary" className="flex flex-col items-start gap-2">
       <button
         type="button"
         aria-expanded={expanded}
@@ -76,7 +100,7 @@ export function ActivitySummaryRow({
         // A quiet text line like the session Chat's `Worked for` fold (DeskBotChat board).
         className="inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-row border-0 bg-transparent p-0 text-body text-fg-subtle transition-colors outline-none hover:text-fg-muted focus-visible:ring-2 focus-visible:ring-line-focus"
       >
-        <span className={cn(live && "chat-light")}>{label}</span>
+        <span>{label}</span>
         <ChevronRight
           aria-hidden="true"
           className={cn("size-3 transition-transform", expanded && "rotate-90")}

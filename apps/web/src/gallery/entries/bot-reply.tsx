@@ -1,6 +1,7 @@
 import type { BotDocument, MemoryReceipt } from "@sigo/bots/contract";
 import { useLayoutEffect, useRef } from "react";
 
+import { BotNowLine } from "../../features/bots/bot-activity-row.tsx";
 import { BotMemoryLines } from "../../features/bots/bot-memory-lines.tsx";
 import type { AttachmentReach } from "../../features/bots/bot-message-attachments.tsx";
 import { BotReplyBody } from "../../features/bots/bot-reply-body.tsx";
@@ -8,6 +9,7 @@ import { ReplyMarkdown } from "../../ui/code/reply-markdown.tsx";
 import { BotReplyNote } from "../../ui/index.ts";
 import { createFreshWords } from "../../ui/lib/fresh-words.ts";
 import type { GalleryGroup } from "../entry.ts";
+import { GALLERY_NOW } from "../fixtures-shell.ts";
 import { GalleryState } from "../gallery-frame.tsx";
 
 const noop = () => undefined;
@@ -27,6 +29,13 @@ const STATES: Readonly<Record<string, readonly MemoryReceipt[]>> = {
   forgot: [receipt("forgot", { before: "Ken is away until January 12" })],
   undone: [receipt("undone", { after: "Use pnpm, never npm" })],
   rememberedMany: ["1", "2", "3", "4", "5"].map((id) => receipt(id, { after: id })),
+};
+
+/** What it does now, with the seconds since it began. */
+const STEPS: Readonly<Record<string, readonly [string, number]>> = {
+  thinking: ["Thinking", 1],
+  step: ["Reading what was merged", 8],
+  stepLong: ["Waiting for Linear", 80],
 };
 
 const MEMORY: BotDocument = {
@@ -71,11 +80,18 @@ function WritingReply() {
   );
 }
 
-/** An answer that is not a plain finished text, and what a Bot did with its memory (BotReply board, decision 0272). */
+/** What a Bot does now, an answer that is not a plain finished text, and what it did with its memory (BotReply board, decision 0272). */
 export const botReplyEntries = {
   "bot-reply": {
     covers: [BotReplyNote],
     render: () => [
+      ...Object.entries(STEPS).map(([state, [words, seconds]]) => (
+        <GalleryState key={state} title={state} code={`state=${state}`}>
+          <div className="box-border w-full max-w-170 bg-surface-pane p-5">
+            <BotNowLine words={words} since={GALLERY_NOW.getTime() - seconds * 1000} />
+          </div>
+        </GalleryState>
+      )),
       <GalleryState key="writing" title="writing" code="state=writing">
         <div className="box-border w-full max-w-170 bg-surface-pane p-5">
           <WritingReply />

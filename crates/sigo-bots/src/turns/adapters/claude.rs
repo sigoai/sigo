@@ -361,11 +361,10 @@ impl ClaudeStreamDecoder {
             let block_type = block.get("type").and_then(Value::as_str)?;
             if block_type == "tool_use" {
                 let id = block.get("id").and_then(Value::as_str)?.parse().ok()?;
-                let name = block.get("name").and_then(Value::as_str)?.to_owned();
                 if !self.open_tools.insert(id) {
                     return None;
                 }
-                return Some(ProviderStreamEvent::ToolStarted { name });
+                return Some(ProviderStreamEvent::ToolStarted);
             }
             if block_type == "thinking" {
                 return Some(ProviderStreamEvent::Thinking);

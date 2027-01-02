@@ -1,3 +1,4 @@
+export * from "./contract/bot-now.ts";
 export * from "./contract/decision-link.ts";
 export * from "./contract/message-delivery.ts";
 export * from "./contract/reply-view.ts";
@@ -5,13 +6,7 @@ export * from "./contract/message-waits.ts";
 export * from "./contract/still-wanted.ts";
 export * from "./contract/message-rows.ts";
 export type { WaitingMessage, WaitingMessages } from "./contract/waiting-messages.ts";
-export {
-  openLivePreviewRequestSchema,
-  openLivePreviewResponseSchema,
-  type LivePreviewState,
-  type OpenLivePreviewRequest,
-  type OpenLivePreviewResponse,
-} from "./contract/live-preview.ts";
+export * from "./contract/live-preview.ts";
 export {
   agentLabel,
   agentOf,

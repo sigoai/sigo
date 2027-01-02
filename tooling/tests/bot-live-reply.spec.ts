@@ -32,7 +32,7 @@ const botName = "Iris";
 const live = (page: Page) => page.locator('[data-slot="bot-streaming-reply"]');
 const settled = (page: Page) => page.locator('[data-slot="bot-assistant-message"]').last();
 const stop = (page: Page) => page.getByRole("button", { name: `Stop ${botName}`, exact: true });
-const activity = (page: Page) => page.locator('[data-slot="bot-live-activity"]');
+const activity = (page: Page) => page.locator('[data-slot="bot-now"]');
 
 async function disposeRuntime(cleanup: readonly (() => void | Promise<void>)[]) {
   const errors: unknown[] = [];
@@ -147,7 +147,7 @@ test.describe("Bot Live reply through Companion (SIGO-675)", () => {
     const gap = () => scroll.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop);
 
     await bot.send("Summarize the browser checks");
-    await expect(activity(page).getByRole("button", { name: /^Thinking/ })).toBeVisible();
+    await expect(activity(page).getByText("Thinking", { exact: true })).toBeVisible();
     bot.model.send("# Browser checks\n\n**Safari");
     await expect(reply.getByRole("heading", { name: "Browser checks" })).toBeVisible();
     await expect(reply.locator("strong")).toHaveText("Safari");

@@ -1,7 +1,7 @@
 //! Port adapters wiring `sigo-bots` and the four capability crates to the Runtime shell.
 use sigo_types::id::{
-    BotId, CredentialId, DecisionCardId, EnvironmentId, ModelId, RoutineId, RoutineProposalId,
-    TurnId,
+    BotId, ConnectionId, CredentialId, DecisionCardId, EnvironmentId, ModelId, RoutineId,
+    RoutineProposalId, TurnId,
 };
 
 use std::sync::Arc;
@@ -11,7 +11,7 @@ use sigo_bots::{
     ModelAccessPort, ProposalCardOpener, RoutinesPort, SkillsPort,
 };
 use sigo_connectors::{
-    AccessStanding, ConnectorToolInput, ConnectorToolResult, ConnectorsError,
+    AccessStanding, CalledService, ConnectorToolInput, ConnectorToolResult, ConnectorsError,
     ConnectorsServiceState, ConversationKind, MissingAccess, ProposalGrant, ProposalRequest,
     ToolSearch, WantedAccess,
 };
@@ -261,6 +261,14 @@ impl ConnectorsAdapter {
 }
 
 impl ConnectorsPort for ConnectorsAdapter {
+    fn called_service<'a>(
+        &'a self,
+        connection: &'a ConnectionId,
+        tool: &'a str,
+    ) -> BoxFuture<'a, Option<CalledService>> {
+        Box::pin(self.state.called_service(connection, tool))
+    }
+
     fn describe_connections<'a>(
         &'a self,
         bot_id: &'a BotId,
