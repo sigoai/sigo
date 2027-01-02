@@ -10,7 +10,7 @@ import {
   type DocumentSlashMenuProps,
 } from "../documents/document-slash-menu.tsx";
 
-// `/` Slash block insert menu shared by Task descriptions, Project briefs, and New Task/Project inputs
+// `/` Slash block insert menu shared by Task descriptions and New Task inputs
 // (Decision 0077, 0124, ADR-0069, SIGO-787 US #70). Delegates to the full 14-item M1 `DocumentSlashMenu`.
 
 export type SlashBlockId = DocumentSlashBlockId;

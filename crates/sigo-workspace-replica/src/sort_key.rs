@@ -1,5 +1,5 @@
 use crate::short_id::DocumentShortId;
-use sigo_types::id::{DocumentId, ProjectId, TaskId};
+use sigo_types::id::{DocumentId, ProjectId, ProjectOutcomeId, TaskId};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
@@ -90,6 +90,22 @@ pub fn generate_sort_key_between(
     before: Option<&str>,
     after: Option<&str>,
 ) -> Result<String, SortKeyBoundsError> {
+    let base = preview_sort_key_between(before, after)?;
+    let lo = before.unwrap_or("");
+    let hi = after.unwrap_or("");
+    // Append 2 base-62 jitter characters so concurrent sibling inserts rarely collide.
+    let jittered = format!("{base}{}", random_base62(2));
+    if (lo.is_empty() || lo < jittered.as_str()) && (hi.is_empty() || jittered.as_str() < hi) {
+        return Ok(jittered);
+    }
+    Ok(base)
+}
+
+/// A stable position for a pending write. The Service assigns the authoritative key.
+pub(crate) fn preview_sort_key_between(
+    before: Option<&str>,
+    after: Option<&str>,
+) -> Result<String, SortKeyBoundsError> {
     let lo = before.unwrap_or("");
     let hi = after.unwrap_or("");
     if !lo.is_empty() && !hi.is_empty() && lo >= hi {
@@ -134,11 +150,6 @@ pub fn generate_sort_key_between(
         midpoint_between(lo, hi)
     };
 
-    // Append 2 base-62 jitter characters so concurrent sibling inserts rarely collide.
-    let jittered = format!("{base}{}", random_base62(2));
-    if (lo.is_empty() || lo < jittered.as_str()) && (hi.is_empty() || jittered.as_str() < hi) {
-        return Ok(jittered);
-    }
     Ok(base)
 }
 
@@ -333,6 +344,7 @@ pub struct TaskMovePatch {
     pub parent_task_id: Option<Option<TaskId>>,
     pub sub_task_order_key: Option<Option<String>>,
     pub project_id: Option<Option<ProjectId>>,
+    pub outcome_id: Option<Option<ProjectOutcomeId>>,
     pub updated_at: Option<i64>,
 }
 
@@ -419,6 +431,7 @@ pub fn preview_task_move(
         if task.deleted_at.is_some() {
             return HashMap::new();
         }
+        let outcome_id = parent.unwrap_or(task).outcome_id.clone();
         let project_id = match parent {
             None => task.project_id.clone(),
             Some(p) => p.project_id.clone(),
@@ -429,6 +442,7 @@ pub fn preview_task_move(
                 parent_task_id: Some(mv.parent_task_id.clone()),
                 sub_task_order_key: Some(keys.as_ref().and_then(|k| k.get(index)).cloned()),
                 project_id: Some(project_id.clone()),
+                outcome_id: Some(outcome_id.clone()),
                 updated_at: Some(now),
             },
         );
@@ -443,6 +457,7 @@ pub fn preview_task_move(
                     parent_task_id: None,
                     sub_task_order_key: None,
                     project_id: Some(project_id.clone()),
+                    outcome_id: Some(outcome_id.clone()),
                     updated_at: None,
                 },
             );

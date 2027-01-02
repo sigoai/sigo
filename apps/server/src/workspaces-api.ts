@@ -18,6 +18,7 @@ import {
 import {
   WORKSPACE_RECOVERY_HEADER,
   PROJECTS_RESOLVE_PATH,
+  PROJECT_PINS_PATH,
   readWorkspaceSyncRoute,
 } from "@sigo/workspaces/contract";
 import { handleWorkspacesRequest, type WorkspaceEntitlement } from "@sigo/workspaces/server";
@@ -33,7 +34,7 @@ import { handleWorkspaceAttachmentApi } from "./workspaces-api-attachments.ts";
 import { handleCollabRoomApi } from "./workspaces-api-collab.ts";
 import { handleSearchDocumentsApi } from "./workspaces-api-documents.ts";
 import { larkSettings } from "./workspaces-api-lark-settings.ts";
-import { handleResolveProjectApi } from "./workspaces-api-projects.ts";
+import { handleProjectLookupApi } from "./workspaces-api-projects.ts";
 import {
   invitationEmailSender,
   invitationJoinUrl,
@@ -105,8 +106,8 @@ export async function handleWorkspacesApi(
     );
   }
 
-  if (pathname === PROJECTS_RESOLVE_PATH) {
-    return handleResolveProjectApi(
+  if (pathname === PROJECTS_RESOLVE_PATH || pathname === PROJECT_PINS_PATH) {
+    return handleProjectLookupApi(
       request,
       { db, accounts, workspaceStore, grants: deps.grants },
       cors,

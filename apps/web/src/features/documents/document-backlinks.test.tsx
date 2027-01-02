@@ -218,6 +218,7 @@ describe("DocumentBacklinks query key scoping and sessionSeq refetch", () => {
       descriptionMarkdown: "",
       descriptionSource: "client",
       projectId: null,
+      outcomeId: null,
       parentTaskId: null,
       subTaskOrderKey: null,
       manualOrderKey: "aV",

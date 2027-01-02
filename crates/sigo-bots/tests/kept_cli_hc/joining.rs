@@ -3,7 +3,8 @@
 use super::*;
 use serde_json::Value;
 use sigo_bots::FinishedTurn;
-use sigo_protocol::bots::v1::GetBotConversationRequest;
+use sigo_protocol::bots::v1::change_waiting_messages_request::{Cancel, Change, UndoCancel};
+use sigo_protocol::bots::v1::{ChangeWaitingMessagesRequest, GetBotConversationRequest};
 use test_bench::Takes;
 use tokio::sync::broadcast::Receiver;
 
@@ -27,6 +28,19 @@ impl Chat {
                 read
             })
             .collect()
+    }
+
+    async fn change(&self, bot: &str, item: &Value, change: Change) {
+        let request = ChangeWaitingMessagesRequest {
+            bot_id: bot.to_owned(),
+            conversation_id: bot.to_owned(),
+            item_ids: vec![item.as_str().unwrap().to_owned()],
+            change: Some(change),
+        };
+        let changed = self
+            .bots
+            .change_waiting_messages(&request, RpcCallOptions::default());
+        assert!(changed.await.unwrap().applied);
     }
 
     /// Every message and every answer, in the order of the conversation.
@@ -116,6 +130,49 @@ fn messages_reach_the_model_while_a_tool_runs() {
         );
         chat.close().await;
     });
+}
+
+#[test]
+fn a_message_taken_back_before_the_others_join_leaves_one_answer() {
+    isolated(
+        a_message_taken_back_before_the_others_join_leaves_one_answer,
+        async |bench| {
+            let chat = Chat::open(bench).await;
+            let bot = chat.bot().await;
+            let mut finished = chat.state.turns.owner_messages().subscribe();
+            for (number, is_undone) in [(1, false), (2, true)] {
+                let asks = format!("I like tea {number}");
+                let works = Reply::when(&asks)
+                    .hang()
+                    .work("bot_update_memory", remember(), 1, Takes::Now)
+                    .say("Tea it is.");
+                let script = chat.bench.brain_replies(&works);
+                let (_, turn) = chat.send(message(&bot, &asks, Vec::new())).await;
+                let works_in = prompted(&script).await.pid();
+                let (stays, goes) = (format!("In a cup {number}"), format!("In a pot {number}"));
+                chat.send(message(&bot, &stays, Vec::new())).await;
+                chat.send(message(&bot, &goes, Vec::new())).await;
+                let id = chat.items(&bot).await.last().unwrap()["id"].clone();
+                chat.change(&bot, &id, Change::Cancel(Cancel {})).await;
+                if is_undone {
+                    chat.change(&bot, &id, Change::UndoCancel(UndoCancel {}))
+                        .await;
+                }
+                script.wake();
+                script.event("joined").await;
+                let answered = answer(&mut finished).await;
+                assert_eq!(answered.turn_id.as_str(), turn);
+                assert_eq!(answered.reply, "Tea it is.");
+
+                // The session goes on, so nothing was asked a second time.
+                let next = chat.say(&bot, &format!("Go on {number}")).await;
+                answer(&mut finished).await;
+                assert_eq!(next.pid(), works_in);
+                assert!(!next.prompt().contains("In a"), "{}", next.prompt());
+            }
+            chat.close().await;
+        },
+    );
 }
 
 #[test]

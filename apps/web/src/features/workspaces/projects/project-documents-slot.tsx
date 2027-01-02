@@ -202,8 +202,8 @@ export function ProjectDocumentsSlot({
   } = props;
   return (
     <div className="min-w-0">
-      <div className="flex min-h-11 flex-wrap items-center gap-x-1.5 gap-y-1">
-        <span className="flex-1 text-label text-fg-subtle">Documents in this Project</span>
+      <div className="mt-5 flex min-h-9 flex-wrap items-center gap-x-1.5 gap-y-1">
+        <h2 className="m-0 flex-1 text-body font-semibold">Documents</h2>
         {canMutate && (
           <>
             <AddExistingDocumentDialog {...props} items={items} />

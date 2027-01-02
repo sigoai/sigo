@@ -15,6 +15,7 @@ import {
 } from "./workspace-sync-client.ts";
 
 const workspaceId = "ws-1";
+const newerVersion = WORKSPACE_SYNC_CONTRACT_VERSION + 1;
 
 /** Refuses the handshake as the Service does, optionally losing the frame before the close code. */
 function refusingConnector(sendFrame: boolean) {
@@ -24,7 +25,8 @@ function refusingConnector(sendFrame: boolean) {
     const { client, server } = createInMemorySocketPair();
     setTimeout(() => {
       if (server.readyState !== 1) return;
-      if (sendFrame) server.send(JSON.stringify({ type: "upgrade_required", requiredVersion: 9 }));
+      if (sendFrame)
+        server.send(JSON.stringify({ type: "upgrade_required", requiredVersion: newerVersion }));
       setTimeout(() => server.close(4426, "sync_contract_mismatch"), 5);
     }, 0);
     return client;
@@ -81,7 +83,7 @@ it.each([
   try {
     await expect(session.ready).rejects.toMatchObject({
       name: "SyncUpgradeRequiredError",
-      requiredVersion: sendFrame ? 9 : null,
+      requiredVersion: sendFrame ? newerVersion : null,
     });
     expect(session.getStatus()).toBe("upgrade-required");
     expect(attempts[0]?.[0]).toBe(
@@ -136,12 +138,12 @@ it("recognizes a refused RPC call", async () => {
     broadcastChannel: null,
     connectWebSocket: () => new Promise(() => undefined),
     fetch: async () =>
-      Response.json({ type: "upgrade_required", requiredVersion: 9 }, { status: 426 }),
+      Response.json({ type: "upgrade_required", requiredVersion: newerVersion }, { status: 426 }),
   });
   try {
     await session.localReady;
     await expect(session.query({ type: "items.any", payload: null })).rejects.toMatchObject({
-      requiredVersion: 9,
+      requiredVersion: newerVersion,
     });
     expect(session.getStatus()).toBe("upgrade-required");
   } finally {

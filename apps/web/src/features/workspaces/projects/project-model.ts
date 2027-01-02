@@ -1,23 +1,17 @@
-import {
-  PROJECT_STATUS_LABELS,
-  type ProjectStatus,
-  type WorkspaceProject,
-} from "@sigo/workspaces/contract";
+import type { ProjectProgress, ProjectStatus, WorkspaceProject } from "@sigo/workspaces/contract";
 
-export const projectGroups = ["in_progress", "planned", "backlog", "paused", "closed"] as const;
-export type ProjectGroup = (typeof projectGroups)[number];
+export const projectGroups = ["in_progress", "planned", "paused", "completed", "canceled"] as const;
 
-export const projectGroupLabels: Readonly<Record<ProjectGroup, string>> = {
-  ...PROJECT_STATUS_LABELS,
-  closed: "Closed",
-};
+export function projectProgressLabel({ completed, total }: ProjectProgress) {
+  return total ? `${String(completed)} of ${String(total)} outcomes met` : "No outcomes yet";
+}
 
 export function isClosedProject(status: ProjectStatus): status is "completed" | "canceled" {
   return status === "completed" || status === "canceled";
 }
 
 export function groupProjects(projects: readonly WorkspaceProject[]) {
-  const groups = new Map<ProjectGroup, WorkspaceProject[]>();
+  const groups = new Map<ProjectStatus, WorkspaceProject[]>();
   const sorted = [...projects].sort(
     (a, b) =>
       (a.targetDate ?? "9999-99-99").localeCompare(b.targetDate ?? "9999-99-99") ||
@@ -25,10 +19,9 @@ export function groupProjects(projects: readonly WorkspaceProject[]) {
       a.id.localeCompare(b.id),
   );
   for (const project of sorted) {
-    const group = isClosedProject(project.status) ? "closed" : project.status;
-    const existing = groups.get(group);
+    const existing = groups.get(project.status);
     if (existing) existing.push(project);
-    else groups.set(group, [project]);
+    else groups.set(project.status, [project]);
   }
   return groups;
 }

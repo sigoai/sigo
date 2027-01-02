@@ -182,6 +182,26 @@ it("replaces affected recovery slices after Account deletion and verifies the su
         })
       ).status,
     ).toBe(200);
+    const projectId = crypto.randomUUID();
+    const mutate = async (token: string, type: string, payload: object) => {
+      const response = await svc.fetch(workspaceSyncRpcBasePath(id) + "/mutate", {
+        method: "POST",
+        headers: {
+          ...headers,
+          Authorization: "Bearer " + token,
+          "x-sigo-recovery-generation": "1",
+          [WORKSPACE_SYNC_CONTRACT_HEADER]: String(WORKSPACE_SYNC_CONTRACT_VERSION),
+        },
+        body: JSON.stringify({
+          json: { recoveryGeneration: 1, mutationId: crypto.randomUUID(), type, payload },
+        }),
+      });
+      expect(response.status).toBe(200);
+    };
+    await mutate(owner.sessionToken, "projects.create", { id: projectId, name: "Shared" });
+    for (const account of [owner, member]) {
+      await mutate(account.sessionToken, "projects.setPinned", { projectId, pinned: true });
+    }
     for (const visibility of ["private", "workspace"]) {
       const name = visibility + "-canary";
       const result = await svc.fetch(workspaceSyncRpcBasePath(id) + "/mutate", {
@@ -233,6 +253,17 @@ it("replaces affected recovery slices after Account deletion and verifies the su
     const old = await latest();
     expect(await contents()).toContain("private-canary");
     expect(old.payload).toContain(member.accountId);
+    const pins = async () => {
+      const capture = z
+        .object({ pointId: z.uuid() })
+        .parse(JSON.parse(await grantRpc(db, id, "capture")));
+      return JSON.parse(
+        await grantRpc(db, id, "slice", {
+          subject: JSON.stringify({ pointId: capture.pointId, table: "project_pins" }),
+        }),
+      ) as unknown;
+    };
+    expect(await pins()).toHaveLength(2);
     expect(
       (
         await svc.fetch("/api/auth/delete-user", {
@@ -246,6 +277,7 @@ it("replaces affected recovery slices after Account deletion and verifies the su
     const current = await latest();
     expect(await contents()).not.toContain("private-canary");
     expect(await contents()).toContain("workspace-canary");
+    expect(await pins()).toMatchObject([{ account_id: owner.accountId, project_id: projectId }]);
     expect(current.payload).toContain(owner.accountId);
     expect(current.payload).not.toContain(member.accountId);
     expect(Boolean(await points.head(old.key))).toBe(false);
@@ -258,6 +290,7 @@ it("replaces affected recovery slices after Account deletion and verifies the su
     expect(payload).not.toContain(member.accountId);
     expect(JSON.parse(payload)).toMatchObject({
       capturedAt: prior.capturedAt,
+      tables: expect.arrayContaining([{ name: "project_pins", rows: 1 }]),
       grants: { owner: owner.accountId },
     });
     expect(await grantRpc(db, id, "current")).toBe("true");

@@ -38,6 +38,7 @@ const VALUE_OPTIONS: &[&str] = &[
     "--add-label",
     "--remove-label",
     "--project",
+    "--outcome",
     "--parent",
     "--title",
     "--text",

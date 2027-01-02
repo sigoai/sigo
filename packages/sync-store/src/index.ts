@@ -35,7 +35,7 @@ import { syncStoreMigrations, syncStoreTables, type SyncStoreTables } from "./sc
 
 export { syncStoreSchemaSql } from "./schema.ts";
 export type { SyncAlarm, SyncAlarmScheduler } from "./alarms.ts";
-export { syncChangeFor } from "./changes.ts";
+export { appendChange, syncChangeFor } from "./changes.ts";
 export type {
   SyncChangeInput,
   SyncChangeRecord,

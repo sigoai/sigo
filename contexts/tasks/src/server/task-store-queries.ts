@@ -22,7 +22,7 @@ import {
   type TaskEvent,
 } from "../contract.ts";
 import { readTaskMentionEvents } from "./task-mention-events.ts";
-import { buildDeletedTaskInfo, projectForTask } from "./task-store-records.ts";
+import { buildDeletedTaskInfo, placementForTask } from "./task-store-records.ts";
 import {
   TASK_SELECT_COLUMNS,
   parseStoredTaskRow,
@@ -144,10 +144,11 @@ export function handleGetTaskContextQuery(
   if (!row) return null;
   const record = parseStoredTaskRow(row);
   if (record.deleted_at !== null) return null;
-  const projectId = projectForTask(ctx.store, record);
+  const placement = placementForTask(ctx.store, record);
+  const { projectId } = placement;
   return {
     unread: readSubjectUnread(ctx.store, ctx.actorAccountId, { kind: "task", id: record.id }),
-    task: toTaskRow(record, ctx.workspaceKey, projectId),
+    task: toTaskRow(record, ctx.workspaceKey, placement),
     status: readStatusById(ctx.store, record.status_id),
     commentThreads: readDiscussion(ctx.store, { kind: "task", id: record.id }),
     project: taskProjectContext(
@@ -224,7 +225,7 @@ export function handleResolveByNumberQuery(
       number: row.number,
       identifier,
       status: "active",
-      task: toTaskRow(row, ctx.workspaceKey, projectForTask(ctx.store, row)),
+      task: toTaskRow(row, ctx.workspaceKey, placementForTask(ctx.store, row)),
       deletedInfo: null,
     },
   };

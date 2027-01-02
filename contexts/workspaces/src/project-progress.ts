@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import type { ProjectOutcome } from "./project-outcome-contract.ts";
+
 export interface ProjectProgress {
   readonly completed: number;
   readonly total: number;
@@ -12,14 +14,16 @@ export const projectProgressSchema: z.ZodType<ProjectProgress> = z.strictObject(
   ratio: z.number().min(0).max(1).nullable(),
 });
 
-/** Counts Tasks by status category. An empty or all-canceled Project has no progress ratio. */
-export function calculateProjectProgress(categories: Iterable<string>): ProjectProgress {
+/** A Project with no active outcomes has no progress ratio. */
+export function calculateProjectProgress(
+  outcomes: Iterable<Pick<ProjectOutcome, "deletedAt" | "metAt">>,
+): ProjectProgress {
   let completed = 0;
   let total = 0;
-  for (const category of categories) {
-    if (category === "canceled") continue;
+  for (const outcome of outcomes) {
+    if (outcome.deletedAt !== null) continue;
     total += 1;
-    if (category === "completed") completed += 1;
+    if (outcome.metAt !== null) completed += 1;
   }
   return { completed, total, ratio: total === 0 ? null : completed / total };
 }

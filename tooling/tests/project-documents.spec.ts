@@ -20,7 +20,6 @@ import {
 import { signInAs, startLocalService } from "./account-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { startLocalEnvironment } from "./local-environment.ts";
-import { captureProjectDesign } from "./project-design-shots.ts";
 
 test.use({
   viewport: { width: 1440, height: 900 },
@@ -28,10 +27,10 @@ test.use({
 });
 
 async function openDocuments(page: Page) {
-  await page
-    .getByRole("tablist", { name: "Project tabs" })
-    .getByRole("tab", { name: /^Documents/ })
-    .click();
+  const about = page.getByRole("button", { name: "About", exact: true });
+  await expect(about).toBeVisible();
+  if ((await about.getAttribute("aria-expanded")) === "false") await about.click();
+  await expect(page.getByRole("heading", { name: "Documents", exact: true })).toBeVisible();
 }
 
 async function newDocument(page: Page, title: string) {
@@ -50,13 +49,6 @@ async function addExisting(page: Page, title: string, source?: string) {
   await picker.selectOption({ label: source ? `${title} (${source})` : title });
   await dialog.getByRole("button", { name: "Add Document" }).click();
   await expect(page.getByRole("link", { name: new RegExp(title) })).toBeVisible();
-}
-
-function capture(page: Page, platform: "web") {
-  return captureProjectDesign(page, platform, "DeskProjectDetail", { state: "documents" }, [
-    "wide",
-    "narrow",
-  ]);
 }
 
 test("Project Documents can be created, moved with descendants, and opened", async ({
@@ -136,7 +128,6 @@ test("Project Documents can be created, moved with descendants, and opened", asy
     await addExisting(page, "Rollout plan");
     const links = page.getByRole("list", { name: "Documents in Payments v2" }).getByRole("link");
     await expect(links).toHaveText([/3DS2 challenge flow/, /Ledger posting rules/, /Rollout plan/]);
-    await capture(page, "web");
 
     await newDocument(page, "Release checklist");
     await expect(links.first()).toContainText("Release checklist");

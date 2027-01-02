@@ -42,6 +42,7 @@ const storedTaskRowSchema = z.object({
   description_markdown: z.string(),
   description_source: taskDescriptionSourceSchema,
   project_id: z.string().nullable(),
+  outcome_id: z.string().nullable(),
   parent_task_id: z.string().nullable(),
   sub_task_order_key: z.string().nullable(),
   manual_order_key: z.string(),
@@ -69,6 +70,7 @@ export interface StoredTaskRow {
   readonly description_markdown: string;
   readonly description_source: TaskRow["descriptionSource"];
   readonly project_id: string | null;
+  readonly outcome_id: string | null;
   readonly parent_task_id: string | null;
   readonly sub_task_order_key: string | null;
   readonly manual_order_key: string;
@@ -112,7 +114,7 @@ export function taskDeliverySql(taskIdColumn: "tasks.id" | "t.id"): string {
 
 export const TASK_SELECT_COLUMNS: string = `
   id, number, title, status_id, priority, assignee, work_json, ${taskDeliverySql("tasks.id")}, due_date,
-  description_markdown, description_source, project_id, parent_task_id,
+  description_markdown, description_source, project_id, outcome_id, parent_task_id,
   sub_task_order_key, manual_order_key, delete_root_id, position_operation_id, ${taskLabelIdsSql("tasks.id")},
   created_by, created_at, updated_at, deleted_at, deleted_by, deleted_by_name
 `;
@@ -140,6 +142,7 @@ export function parseStoredTaskRowFast(raw: Record<string, unknown>): StoredTask
   const descriptionMarkdown = raw["description_markdown"];
   const descriptionSource = raw["description_source"];
   const projectId = raw["project_id"];
+  const outcomeId = raw["outcome_id"];
   const parentTaskId = raw["parent_task_id"];
   const subTaskOrderKey = raw["sub_task_order_key"];
   const manualOrderKey = raw["manual_order_key"];
@@ -167,6 +170,7 @@ export function parseStoredTaskRowFast(raw: Record<string, unknown>): StoredTask
     (dueDate === null || typeof dueDate === "string") &&
     typeof descriptionMarkdown === "string" &&
     (descriptionSource === "client" || descriptionSource === "markdown") &&
+    (outcomeId === null || typeof outcomeId === "string") &&
     (projectId === null || typeof projectId === "string") &&
     (parentTaskId === null || typeof parentTaskId === "string") &&
     (subTaskOrderKey === null || typeof subTaskOrderKey === "string") &&
@@ -194,6 +198,7 @@ export function parseStoredTaskRowFast(raw: Record<string, unknown>): StoredTask
       description_markdown: descriptionMarkdown,
       description_source: descriptionSource,
       project_id: projectId,
+      outcome_id: outcomeId,
       parent_task_id: parentTaskId,
       sub_task_order_key: subTaskOrderKey,
       manual_order_key: manualOrderKey,
@@ -231,10 +236,12 @@ export function parseDelivery(delivery: string | null): TaskDeliverySummary | un
   return delivery === null ? undefined : taskDeliverySummarySchema.parse(JSON.parse(delivery));
 }
 
+export type TaskPlacement = Pick<TaskRow, "projectId" | "outcomeId">;
+
 export function toTaskRow(
   row: StoredTaskRow,
   workspaceKey: string,
-  projectId: string | null,
+  placement: TaskPlacement,
 ): TaskRow {
   return {
     id: row.id,
@@ -249,7 +256,7 @@ export function toTaskRow(
     dueDate: row.due_date,
     descriptionMarkdown: row.description_markdown,
     descriptionSource: row.description_source,
-    projectId,
+    ...placement,
     parentTaskId: row.parent_task_id,
     subTaskOrderKey: row.sub_task_order_key,
     manualOrderKey: row.manual_order_key,

@@ -24,22 +24,22 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=overview, width=wide / narrow, platform=desktop | desktop | partial | 0 |
-| state=guest, width=wide / narrow, platform=desktop | desktop | partial | 0 |
-| state=all-done / all-done-member, width=wide / narrow, platform=desktop | desktop | partial | 0 |
-| state=deleted, width=wide / narrow, platform=desktop | desktop | partial | 0 |
-| state=overview, width=wide / narrow, platform=web | web | partial | 0 |
-| state=guest, width=wide / narrow, platform=web | web | partial | 0 |
-| state=all-done / all-done-member, width=wide / narrow, platform=web | web | partial | 0 |
-| state=deleted, width=wide / narrow, platform=web | web | partial | 0 |
+| state=overview, width=wide / narrow, platform=desktop | desktop | not-started | 0 |
+| state=guest, width=wide / narrow, platform=desktop | desktop | not-started | 0 |
+| state=all-done / all-done-member, width=wide / narrow, platform=desktop | desktop | not-started | 0 |
+| state=deleted, width=wide / narrow, platform=desktop | desktop | not-started | 0 |
+| state=overview, width=wide / narrow, platform=web | web | not-started | 0 |
+| state=guest, width=wide / narrow, platform=web | web | not-started | 0 |
+| state=all-done / all-done-member, width=wide / narrow, platform=web | web | not-started | 0 |
+| state=deleted, width=wide / narrow, platform=web | web | not-started | 0 |
 | state=empty / document-menu, platform=desktop, width=wide | desktop | not-started | 0 |
 | state=empty / document-menu, platform=web, width=wide | web | not-started | 0 |
 | state=overview, platform=desktop, width=small | desktop | not-started | 0 |
 | state=overview, platform=web, width=small | web | not-started | 0 |
-| state=menu / history-open / history, platform=desktop, width=wide | desktop | implemented | 1 |
-| state=history / history-open, platform=desktop, width=small | desktop | partial | 0 |
-| state=menu / history-open / history, platform=web, width=wide | web | implemented | 1 |
-| state=history / history-open, platform=web, width=small | web | implemented | 0 |
+| state=menu / history-open / history, platform=desktop, width=wide | desktop | not-started | 0 |
+| state=history / history-open, platform=desktop, width=small | desktop | not-started | 0 |
+| state=menu / history-open / history, platform=web, width=wide | web | not-started | 0 |
+| state=history / history-open, platform=web, width=small | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskProjectDetail` into `docs/design/export/DeskProjectDetail/`, 2×, not committed):
 

@@ -57,6 +57,32 @@ fn is_opaque(value: &str) -> bool {
     !value.chars().any(char::is_control)
 }
 
+/// Match the Workspace UUID contract, including nil and max UUIDs.
+pub fn is_strict_uuid(value: &str) -> bool {
+    let b = value.as_bytes();
+    if b.len() != 36 || [8, 13, 18, 23].iter().any(|&idx| b.get(idx) != Some(&b'-')) {
+        return false;
+    }
+    for (idx, &ch) in b.iter().enumerate() {
+        if matches!(idx, 8 | 13 | 18 | 23) {
+            continue;
+        }
+        if !ch.is_ascii_hexdigit() {
+            return false;
+        }
+    }
+    if value.eq_ignore_ascii_case("00000000-0000-0000-0000-000000000000")
+        || value.eq_ignore_ascii_case("ffffffff-ffff-ffff-ffff-ffffffffffff")
+    {
+        return true;
+    }
+    let (Some(&version), Some(&variant)) = (b.get(14), b.get(19)) else {
+        return false;
+    };
+    (b'1'..=b'8').contains(&version)
+        && matches!(variant.to_ascii_lowercase(), b'8' | b'9' | b'a' | b'b')
+}
+
 // Workspace contracts limit string lengths in UTF-16 units.
 fn is_workspace_bot_id(value: &str) -> bool {
     value.encode_utf16().count() <= 128
@@ -223,6 +249,8 @@ define_ids! {
     TaskCommentId: 128, is_opaque;
     /// A **Project**.
     ProjectId: 128, is_opaque;
+    /// An outcome in a **Project**.
+    ProjectOutcomeId: 36, is_strict_uuid;
     /// A **Routine**.
     RoutineId: 64, is_slug;
     /// A connector **Connection**.

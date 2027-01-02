@@ -453,5 +453,9 @@ pub(super) async fn resolve_task_fields(
         };
         map.insert("projectId".to_owned(), project);
     }
+    if let Some(id) = options.outcome.as_deref() {
+        let outcome = if id == "none" { Value::Null } else { json!(id) };
+        map.insert("outcomeId".to_owned(), outcome);
+    }
     Ok(map)
 }

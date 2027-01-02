@@ -25,7 +25,8 @@ import {
   assertValidAssignee,
   emitTask,
   emitTaskCompletion,
-  projectFromParent,
+  placementFromParent,
+  assertActiveOutcome,
   recordParentChange,
   recordTaskEvent,
 } from "./task-store-records.ts";
@@ -102,12 +103,20 @@ export function createTask(
   const statusId = status.id;
 
   const dueDate = input.dueDate ?? null;
-  const projectId = recovery
-    ? recovery.projectId
-    : parentTaskId === null
-      ? (input.projectId ?? null)
-      : projectFromParent(ctx.tx, input.id, parentTaskId, input.projectId);
-  if (parentTaskId === null && !recovery) assertActiveProject(ctx.tx, projectId);
+  if (requestedParent !== null && input.outcomeId !== undefined) {
+    throw new WorkspaceStoreError("INVALID_MUTATION", "A Sub-task follows its parent's outcome.");
+  }
+  const { projectId, outcomeId } =
+    parentTaskId === null
+      ? {
+          projectId: recovery ? recovery.projectId : (input.projectId ?? null),
+          outcomeId: input.outcomeId ?? null,
+        }
+      : placementFromParent(ctx.tx, input.id, parentTaskId, input.projectId);
+  if (parentTaskId === null && !recovery) {
+    assertActiveProject(ctx.tx, projectId);
+    assertActiveOutcome(ctx.tx, projectId, outcomeId);
+  }
   const parent =
     parentTaskId !== null && (input.priority === undefined || input.assignee === undefined)
       ? readStoredTask(ctx.tx, parentTaskId)
@@ -133,9 +142,9 @@ export function createTask(
   ctx.tx.run(
     `INSERT INTO tasks (
        id, number, title, status_id, priority, assignee, due_date,
-       description_markdown, description_source, project_id, parent_task_id, sub_task_order_key, manual_order_key,
+       description_markdown, description_source, project_id, outcome_id, parent_task_id, sub_task_order_key, manual_order_key,
        created_by, created_at, updated_at, deleted_at, deleted_by, deleted_by_name
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL)`,
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL)`,
     input.id,
     number,
     input.title,
@@ -146,6 +155,7 @@ export function createTask(
     descriptionMarkdown,
     descriptionSource,
     parentTaskId === null ? projectId : null,
+    parentTaskId === null ? outcomeId : null,
     parentTaskId,
     subTaskOrderKey,
     manualOrderKey,
@@ -203,6 +213,7 @@ export function createTask(
     descriptionMarkdown,
     descriptionSource,
     projectId,
+    outcomeId,
     parentTaskId,
     subTaskOrderKey,
     manualOrderKey,

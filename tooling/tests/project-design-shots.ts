@@ -8,7 +8,7 @@ export async function captureProjectDesign(
   platform: ProjectPlatform,
   board: string,
   state: Record<string, string>,
-  widths?: readonly ("wide" | "narrow")[],
+  widths?: readonly ("wide" | "narrow" | "small")[],
   { includeTaskToast = false } = {},
 ) {
   if (!process.env.SIGO_DESIGN_SHOTS) return;
@@ -22,14 +22,15 @@ export async function captureProjectDesign(
       const size =
         width === undefined
           ? viewport
-          : { ...projectViewport, width: width === "wide" ? 1440 : 1100 };
+          : { ...projectViewport, width: { wide: 1440, narrow: 1100, small: 720 }[width] };
       if (width) await page.setViewportSize(size);
       for (const theme of ["light", "dark"] as const) {
         await page.emulateMedia({ colorScheme: theme });
         await expect(page.locator("html")).toHaveClass(
           theme === "dark" ? /(?:^| )dark(?: |$)/ : /^(?!.*\bdark\b)/,
         );
-        const shot = { board, state: { ...state, platform, ...(width && { width }) }, theme };
+        const axes = board === "DeskProjectHome" ? state : { ...state, platform };
+        const shot = { board, state: { ...axes, ...(width && { width }) }, theme };
         await recordDesignShot(target, shot);
       }
     }

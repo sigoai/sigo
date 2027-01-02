@@ -31,11 +31,8 @@ pub(super) struct CardReply {
 }
 
 impl TurnEngine {
-    /// Runs the turn of an error card again, when the card offers it.
+    /// Runs the turn of an error card again, when the card offers it. The turn of a paused Bot waits.
     async fn start_retry_turn_from_card(&self, bot: &BotSummary, card: &DecisionCardView) {
-        if bot.status != "active" {
-            return;
-        }
         let field = |name: &str| card.payload.get(name).and_then(Value::as_str);
         let item_id = field("retryItemId").and_then(|id| id.parse().ok());
         let turn_id = field("retryTurnId").and_then(|id| id.parse().ok());

@@ -20,6 +20,7 @@ const SAMPLE_TASK: TaskRow = {
     "The pay button does not respond in Safari.\n\n- [ ] Reproduce in Safari 17\n- [x] Verify Chrome",
   descriptionSource: "markdown",
   projectId: null,
+  outcomeId: null,
   parentTaskId: null,
   subTaskOrderKey: null,
   manualOrderKey: "aV",

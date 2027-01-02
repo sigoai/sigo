@@ -280,7 +280,8 @@ pub const METHOD_TERMINAL_RECORDS: &str = "/sigo.terminals.v1.TerminalService/Re
 /// - 10: Routines share their Bot model and have no model selection of their own (ADR-0122).
 /// - 11: typed new_bot proposals and answers (decision 0241).
 /// - 12: messages in Bot conversations carry Attachments (ADR-0124).
-pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[12];
+/// - 13: Workspace Project and Task context no longer carry the Project brief (ADR-0131).
+pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[13];
 
 /// Live Bot conversations and sealed read snapshots (contexts/bots/src/contract/core-schemas.ts).
 /// - 7: a message carries Attachments, and an Attachment is put, read and removed (ADR-0124).
@@ -456,7 +457,7 @@ mod tests {
     fn peers_on_an_older_protocol_are_told_to_update() {
         // Desktop up to 0.1.29 speaks Environment protocol 1 (terminal records 8), 0.1.30 speaks 2
         // (terminal records 9), 0.1.32 speaks 3 (Bots before Local Tasks, `sigo.connectors.v1`).
-        for older in 1..=11 {
+        for older in 1..=12 {
             assert_eq!(
                 negotiate_hello(&[older], &[], SUPPORTED_PROTOCOL_VERSIONS, &[]),
                 Err(codes::UPDATE_CLIENT)

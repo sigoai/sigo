@@ -15,7 +15,10 @@ import {
   WORKSPACE_SYNC_CONTRACT_HEADER,
   WORKSPACE_SYNC_CONTRACT_VERSION,
 } from "@sigo/workspaces/contract";
-import { WORKSPACE_STORE_KERNEL_MIGRATIONS } from "@sigo/workspaces/server";
+import {
+  createProjectsWorkspaceModule,
+  WORKSPACE_STORE_KERNEL_MIGRATIONS,
+} from "@sigo/workspaces/server";
 import { afterEach, expect, test } from "vitest";
 import { z } from "zod";
 
@@ -70,8 +73,10 @@ async function setup() {
 }
 
 /** What the migrations after these versions added, so that a new one does not change this test. */
-function addedSince(versions: Readonly<Record<string, number>>) {
-  const sets = [WORKSPACE_STORE_KERNEL_MIGRATIONS, TASKS_DO_MIGRATIONS];
+function addedSince(
+  versions: Readonly<Record<string, number>>,
+  sets = [WORKSPACE_STORE_KERNEL_MIGRATIONS, TASKS_DO_MIGRATIONS],
+) {
   const isLater = (namespace: string, version: number) => version > (versions[namespace] ?? 0);
   const columnsOf = (migrations: typeof sets) => {
     const store = openNodeSqliteStore(":memory:");
@@ -213,7 +218,7 @@ async function prepare(
   const frozen = await rpc("recovery", command);
   expect(frozen).toMatchObject({ phase: "frozen" });
   /** Rebuilds the candidate and puts it in the place of the frozen Workspace. */
-  const recover = async (older?: ReturnType<typeof addedSince>) => {
+  const recover = async (older?: ReturnType<typeof addedSince> & { retiredProject?: string }) => {
     const { bindingId } = z
       .object({ bindingId: z.string() })
       .parse(await rpc("rebuild", { point, frozen, older }));
@@ -365,4 +370,66 @@ test("restores a point from before the latest migrations and brings it up to dat
   // Loading rows is not an edit, so the batch can still be undone.
   await mutate("undo", "tasks.createMany", { undoOperationId: "batch" }, 2);
   expect(await items("tasks")).toMatchObject([{ id: "first" }]);
+});
+
+test("recovers the pinned Project body and seeds its root Document on first open", async () => {
+  const projectId = crypto.randomUUID();
+  const { id, owner, svc, recover, items } = await prepare(true, false, ({ mutate }) =>
+    mutate("project", "projects.create", { id: projectId, name: "Launch" }),
+  );
+  // The fixture restores brief_markdown itself. Compare the remaining Project migrations
+  // on empty stores so future tables and columns are also removed from the old point.
+  const projects = [createProjectsWorkspaceModule().migrations].flatMap((sets) => sets ?? []);
+  const sets = [WORKSPACE_STORE_KERNEL_MIGRATIONS];
+  for (const set of projects) {
+    sets.push({
+      ...set,
+      migrations: set.migrations.filter(({ version }) => version !== 10),
+    });
+  }
+  const older = addedSince({ projects: 9, "workspace-store": Infinity }, sets);
+  await recover({
+    ...older,
+    migrations: ["projects/10", ...older.migrations],
+    retiredProject: projectId,
+  });
+  const documents = z
+    .array(
+      z.object({
+        id: z.uuid(),
+        projectId: z.uuid().nullable(),
+        parentId: z.string().nullable(),
+        title: z.string(),
+      }),
+    )
+    .parse(await items("documents"));
+  const document = documents.find((row) => row.projectId === projectId);
+  if (!document) throw new Error("Missing recovered Document.");
+  expect(document).toMatchObject({ projectId, parentId: null, title: "Launch" });
+  const auth = { ...headers(owner.sessionToken), "x-sigo-recovery-generation": "2" };
+  const read = async () => {
+    const response = await svc.fetch(workspaceSyncRpcBasePath(id) + "/query", {
+      method: "POST",
+      headers: {
+        ...auth,
+        [WORKSPACE_SYNC_CONTRACT_HEADER]: String(WORKSPACE_SYNC_CONTRACT_VERSION),
+      },
+      body: JSON.stringify({
+        json: { type: "documents.get", payload: document.id, recoveryGeneration: 2 },
+      }),
+    });
+    expect(await response.json()).toMatchObject({
+      json: { result: { markdown: "Original description" } },
+    });
+  };
+  await read();
+  const room = await svc.fetch(collabRoomSyncPath(id, formatDocumentBodyRoomId(document.id)), {
+    method: "POST",
+    headers: { ...auth, [COLLAB_CONTRACT_HEADER]: String(COLLAB_CONTRACT_VERSION) },
+    body: JSON.stringify({ generation: 1 }),
+  });
+  expect(room.status).toBe(200);
+  const { update } = z.object({ update: z.string() }).parse(await room.json());
+  expect(yjsStateToMarkdown(Buffer.from(update, "base64"))).toBe("Original description");
+  await read();
 });

@@ -36,6 +36,24 @@ import {
 // Collab room routes: hibernating WebSocket admission for the editor, plus HTTP document edit reads/writes
 // and revision list/restore. Membership is checked in D1 before any `CollabRoom` DO is instantiated.
 
+// Recognize the retired address only to reject an installed editor at the WebSocket boundary.
+const retiredRoomAddress = z.templateLiteral(["project-brief:", z.uuid()]);
+
+function closeRetiredRoom(request: Request): Response {
+  const { 0: client, 1: server } = new WebSocketPair();
+  server.accept();
+  server.close(
+    4404,
+    "This text can no longer sync. Copy your draft first. Update Sigo, then save it as a Document.",
+  );
+  const offered = request.headers.get("Sec-WebSocket-Protocol")?.split(",");
+  const headers = new Headers();
+  if (offered?.some((protocol) => protocol.trim() === COLLAB_ROOM_PROTOCOL)) {
+    headers.set("Sec-WebSocket-Protocol", COLLAB_ROOM_PROTOCOL);
+  }
+  return new Response(null, { status: 101, webSocket: client, headers });
+}
+
 const revisionCursor = z
   .string()
   .regex(/^[1-9]\d*$/)
@@ -75,13 +93,10 @@ export async function handleCollabRoomApi(
 ): Promise<Response> {
   const { db, accounts, config, workspaceStore, collabRooms } = deps;
   const parsedRoom = parseCollabRoomId(route.roomId);
-  if (!parsedRoom) {
-    return route.mode === "ws"
-      ? new Response(null, { status: 404 })
-      : cors.apply(request, new Response(null, { status: 404 }));
-  }
-
   if (route.mode === "ws") {
+    if (!parsedRoom && !retiredRoomAddress.safeParse(route.roomId).success) {
+      return new Response(null, { status: 404 });
+    }
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
       return new Response(null, { status: 426 });
     }
@@ -109,12 +124,22 @@ export async function handleCollabRoomApi(
       return new Response(null, { status: 403 });
     const incompatible = checkContract(request, true);
     if (incompatible) return incompatible;
-    // ADR-0060: CollabRoom still verifies the Account session itself and asks WorkspaceStore for role & body state.
-    return withWorkspaceRequest(deps.grants, request, cors, route.workspaceId, async (bindingId) =>
-      collabRooms.getByName(formatCollabRoomObjectName(bindingId, route.roomId)).fetch(request),
+    return withWorkspaceRequest(
+      deps.grants,
+      request,
+      cors,
+      route.workspaceId,
+      async (bindingId) => {
+        if (!parsedRoom) return closeRetiredRoom(request);
+        // ADR-0060: CollabRoom still verifies the Account session and asks WorkspaceStore for role & body state.
+        return collabRooms
+          .getByName(formatCollabRoomObjectName(bindingId, route.roomId))
+          .fetch(request);
+      },
     );
   }
 
+  if (!parsedRoom) return cors.apply(request, new Response(null, { status: 404 }));
   if (!(await accounts.consumeRateLimit(request, WORKSPACES_RATE_LIMIT))) {
     return rateLimitedResponse(cors, request);
   }

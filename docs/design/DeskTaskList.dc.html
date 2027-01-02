@@ -399,7 +399,7 @@ class Component extends DCLogic {
     const SELECTED = [41, 40, 39, 46, 45, 44, 42, 48];
     // A number is never broken: the column is as wide as the longest number of the Workspace, so the titles stay in line (decision 0264)
     const long = state === 'long-numbers', keyOf = (n) => long ? 'SIGO-' + (n === '…' || n < 45 ? n : n + 1490) : 'PAY-' + n;
-    // key, status, title, Assignee, then what else is known. DeskTaskDetail and DeskProjectDetail show the same Tasks
+    // key, status, title, Assignee, then what else is known. DeskTaskDetail and DeskProjectHome show the same Tasks
     const task = (n, st, title, who, o) => { o = o || {};
       const names = inOrder([...(o.labels ?? []), ...(state === 'bulk-labels' && SELECTED.includes(n) ? ['Tech debt'] : []), ...(state === 'label-picker' && n === 41 ? ['Checkout'] : [])]);
       if (guest && (who === 'You' || BOTS[who])) who = 'Leen';

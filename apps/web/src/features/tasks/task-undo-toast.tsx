@@ -11,9 +11,11 @@ export function TaskUndoToast({
   onUndo,
   onDismiss,
   aboveSelection = false,
+  inFlow = false,
 }: {
   readonly notice: TaskToastNotice;
   readonly aboveSelection?: boolean;
+  readonly inFlow?: boolean;
   readonly onUndo: () => void;
   readonly onDismiss: () => void;
 }) {
@@ -26,10 +28,12 @@ export function TaskUndoToast({
       detail={notice.detail}
       onClose={onDismiss}
       className={cn(
-        "pointer-events-auto absolute left-1/2 z-(--z-overlay) -translate-x-1/2",
-        aboveSelection
-          ? "bottom-[calc(--spacing(19)+var(--waiting-card,0rem))]"
-          : "bottom-[calc(--spacing(6)+var(--waiting-card,0rem))]",
+        "pointer-events-auto z-(--z-overlay)",
+        inFlow ? "my-2 self-center" : "absolute left-1/2 -translate-x-1/2",
+        !inFlow &&
+          (aboveSelection
+            ? "bottom-[calc(--spacing(19)+var(--waiting-card,0rem))]"
+            : "bottom-[calc(--spacing(6)+var(--waiting-card,0rem))]"),
       )}
     >
       {notice.action && (

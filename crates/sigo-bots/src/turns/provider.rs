@@ -110,6 +110,8 @@ pub(crate) struct ProviderFailure {
     /// The quota is the one of the model, and the plan goes on with others.
     pub limit_is_of_model: bool,
     pub resets_at: Option<i64>,
+    /// The model that failed. The Bot can have another one by now. `None` when none was asked.
+    pub target: Option<Box<ResolvedBrainTarget>>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -204,6 +206,35 @@ impl ResolvedBrainTarget {
             Self::HttpApi { sees_images, .. } | Self::SubscriptionCli { sees_images, .. } => {
                 *sees_images
             }
+        }
+    }
+
+    /// Whether a limit or a refusal that one of them met holds for the other.
+    pub(super) fn is_same_model(&self, other: &Self) -> bool {
+        match (self, other) {
+            (
+                Self::SubscriptionCli {
+                    cli_kind, model_id, ..
+                },
+                Self::SubscriptionCli {
+                    cli_kind: other_cli,
+                    model_id: other_model,
+                    ..
+                },
+            ) => (cli_kind, model_id) == (other_cli, other_model),
+            (
+                Self::HttpApi {
+                    credential_id,
+                    model_id,
+                    ..
+                },
+                Self::HttpApi {
+                    credential_id: other_credential,
+                    model_id: other_model,
+                    ..
+                },
+            ) => (credential_id, model_id) == (other_credential, other_model),
+            _ => false,
         }
     }
 
@@ -350,6 +381,7 @@ async fn invoke_http_provider(
                 is_quota_exhausted: false,
                 limit_is_of_model: false,
                 resets_at: None,
+                target: None,
             });
         }
     };
@@ -452,6 +484,7 @@ async fn invoke_http_provider(
                         is_quota_exhausted: false,
                         limit_is_of_model: false,
                         resets_at: None,
+                        target: None,
                     });
                 }
             }
@@ -471,6 +504,7 @@ async fn invoke_http_provider(
                 is_quota_exhausted: false,
                 limit_is_of_model: false,
                 resets_at: None,
+                target: None,
             });
         }
         if status.is_success() {
@@ -541,6 +575,7 @@ async fn invoke_http_provider(
                 .0
                 .saturating_add(seconds.saturating_mul(1000))
         }),
+        target: None,
     })
 }
 
@@ -556,6 +591,7 @@ fn model_error(provider: &str, summary: &str) -> ProviderStepOutcome {
         is_quota_exhausted: false,
         limit_is_of_model: false,
         resets_at: None,
+        target: None,
     })
 }
 

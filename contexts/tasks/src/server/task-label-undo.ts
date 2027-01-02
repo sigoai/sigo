@@ -11,7 +11,7 @@ import {
   planTaskLabelUndo,
   readTaskLabelUndoTargets,
 } from "./task-label-writes.ts";
-import { emitTask, projectForTask } from "./task-store-records.ts";
+import { emitTask, placementForTask } from "./task-store-records.ts";
 import { readStoredTask, toTaskRow } from "./task-store-schema.ts";
 
 export function handleUndoTaskLabels(
@@ -29,7 +29,7 @@ export function handleUndoTaskLabels(
     if (!row || row.deleted_at !== null) {
       throw new WorkspaceStoreError("CONFLICT", "A Task is unavailable. Nothing was changed.");
     }
-    const task = toTaskRow(row, ctx.workspaceKey, projectForTask(ctx.tx, row));
+    const task = toTaskRow(row, ctx.workspaceKey, placementForTask(ctx.tx, row));
     const labelIds = planTaskLabelUndo(ctx, task, scopes, labels);
     if (resolveTaskLabels(labelIds, labels).length > TASK_LABEL_LIMIT) {
       throw new WorkspaceStoreError(

@@ -28,9 +28,10 @@ export function scrubGrants<T extends z.infer<typeof beforeSchema>>(
 }
 
 // Keep Workspace contributions and former-member attribution. Private Views,
-// their sync receipts, and the personal notification inbox belong to the Account.
+// Project pins, their sync receipts, and the notification inbox belong to the Account.
 export const personalColumns = new Map([
   ["task_views", "created_by"],
+  ["project_pins", "account_id"],
   ["ws_roster", "account_id"],
   ["ws_changes", "audience_account_id"],
   ["ws_mutations", "actor_account_id"],

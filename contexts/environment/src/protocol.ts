@@ -88,7 +88,7 @@ export type EnvironmentHelloReply = z.infer<typeof environmentHelloReplySchema>;
  * to `SUPPORTED_PROTOCOL_VERSIONS` in `crates/sigo-protocol`, which says what each one changed (ADR-0108).
  */
 export function environmentHello(appVersion: string): EnvironmentHello {
-  return { appVersion, protocolVersion: [12], features: [] };
+  return { appVersion, protocolVersion: [13], features: [] };
 }
 
 export function negotiateEnvironmentProtocol(

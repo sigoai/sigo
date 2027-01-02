@@ -17,8 +17,9 @@ import {
   buildDeletedTaskConflictError,
   emitTask,
   emitTaskDescendants,
-  projectForTask,
-  projectFromParent,
+  placementForTask,
+  assertActiveOutcome,
+  placementFromParent,
   recordParentChange,
 } from "./task-store-records.ts";
 import { readStoredTask, toTaskRow, type StoredTaskRow } from "./task-store-schema.ts";
@@ -27,6 +28,7 @@ const positionSchema = z.object({
   parentTaskId: z.string().nullable(),
   subTaskOrderKey: z.string().nullable(),
   projectId: z.string().nullable(),
+  outcomeId: z.string().nullable().default(null),
 });
 
 const positionChangeSchema = z.object({
@@ -73,7 +75,7 @@ function readPosition(ctx: WorkspaceMutationContext, row: StoredTaskRow): Positi
   return {
     parentTaskId: row.parent_task_id,
     subTaskOrderKey: row.sub_task_order_key,
-    projectId: projectForTask(ctx.tx, row),
+    ...placementForTask(ctx.tx, row),
   };
 }
 
@@ -101,10 +103,9 @@ function planMove(ctx: WorkspaceMutationContext, input: MoveTaskPositionInput): 
     next: {
       parentTaskId,
       subTaskOrderKey: keys[index] ?? null,
-      projectId:
-        parentTaskId === null
-          ? previous.projectId
-          : projectFromParent(ctx.tx, id, parentTaskId, undefined),
+      ...(parentTaskId === null
+        ? { projectId: previous.projectId, outcomeId: previous.outcomeId }
+        : placementFromParent(ctx.tx, id, parentTaskId, undefined)),
     },
   }));
 }
@@ -122,9 +123,11 @@ function undoMove(ctx: WorkspaceMutationContext, operationId: string): MoveTaskR
   const positions = z.array(positionChangeSchema).parse(JSON.parse(receipt.positions_json));
   const inverse = positions.map(({ id, previous, next }) => {
     const row = readLiveTask(ctx, id);
+    const placement = placementForTask(ctx.tx, row);
     if (
       row.position_operation_id !== operationId ||
-      projectForTask(ctx.tx, row) !== next.projectId
+      placement.projectId !== next.projectId ||
+      placement.outcomeId !== next.outcomeId
     ) {
       throw new WorkspaceStoreError(
         "CONFLICT",
@@ -158,11 +161,13 @@ function validatePositions(ctx: WorkspaceMutationContext, changes: readonly Posi
           parentTaskId: parent.parent_task_id,
           subTaskOrderKey: parent.sub_task_order_key,
           projectId: parent.project_id,
+          outcomeId: parent.outcome_id,
         };
       }
     }
     if (
       current.projectId !== next.projectId ||
+      current.outcomeId !== next.outcomeId ||
       (next.parentTaskId === null &&
         next.projectId !== null &&
         !readProject(ctx.tx, next.projectId))
@@ -178,12 +183,14 @@ function applyPositions(
 ): MoveTaskResult {
   validatePositions(ctx, positions);
   for (const { id, previous, next } of positions) {
+    if (next.parentTaskId === null) assertActiveOutcome(ctx.tx, next.projectId, next.outcomeId);
     ctx.tx.run(
-      `UPDATE tasks SET parent_task_id = ?, sub_task_order_key = ?, project_id = ?,
+      `UPDATE tasks SET parent_task_id = ?, sub_task_order_key = ?, project_id = ?, outcome_id = ?,
          position_operation_id = ?, updated_at = ? WHERE id = ?`,
       next.parentTaskId,
       next.subTaskOrderKey,
       next.parentTaskId === null ? next.projectId : null,
+      next.parentTaskId === null ? next.outcomeId : null,
       ctx.mutationId,
       ctx.now,
       id,
@@ -192,9 +199,11 @@ function applyPositions(
   }
   for (const { id } of positions) assertNoRelationInTree(ctx, id);
   const tasks = positions.map(({ id, previous, next }) => {
-    const task = toTaskRow(readLiveTask(ctx, id), ctx.workspaceKey, next.projectId);
+    const placement = { projectId: next.projectId, outcomeId: next.outcomeId };
+    const task = toTaskRow(readLiveTask(ctx, id), ctx.workspaceKey, placement);
     emitTask(ctx, task);
-    if (previous.projectId !== next.projectId) emitTaskDescendants(ctx, id, next.projectId);
+    if (previous.projectId !== next.projectId || previous.outcomeId !== next.outcomeId)
+      emitTaskDescendants(ctx, id, placement);
     return task;
   });
   // Another Task above can be reviewed in their place now, or none.

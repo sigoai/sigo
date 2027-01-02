@@ -67,7 +67,13 @@ function upgrade(target: TestService, workspaceId: string, protocols: string, be
   });
 }
 
-function pull(target: TestService, workspaceId: string, token: string, version?: string) {
+function pull(
+  target: TestService,
+  workspaceId: string,
+  token: string,
+  version?: string,
+  sinceSeq = 0,
+) {
   return target.fetch(`${workspaceSyncRpcBasePath(workspaceId)}/pull`, {
     method: "POST",
     headers: {
@@ -76,7 +82,7 @@ function pull(target: TestService, workspaceId: string, token: string, version?:
       "x-sigo-recovery-generation": "1",
       ...(version !== undefined && { [WORKSPACE_SYNC_CONTRACT_HEADER]: version }),
     },
-    body: JSON.stringify({ json: { sinceSeq: 0, recoveryGeneration: 1 } }),
+    body: JSON.stringify({ json: { sinceSeq, recoveryGeneration: 1 } }),
   });
 }
 
@@ -134,6 +140,278 @@ describe("Workspace sync contract version", () => {
     });
     expect((await pull(target, workspaceId, token)).status).toBe(426);
     expect((await pull(target, workspaceId, token, String(CURRENT))).status).toBe(200);
+  });
+
+  it("keeps v8 Project Activity readable after a v9 outcome write", async () => {
+    const { service: target, owner, workspaceId } = await setup();
+    const token = owner.sessionToken;
+    const projectId = crypto.randomUUID();
+    const send = (version: number, type: string, payload: object, workspace = workspaceId) =>
+      target.fetch(`${workspaceSyncRpcBasePath(workspace)}/mutate`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+          "x-sigo-recovery-generation": "1",
+          [WORKSPACE_SYNC_CONTRACT_HEADER]: String(version),
+        },
+        body: JSON.stringify({
+          json: { mutationId: crypto.randomUUID(), type, payload, recoveryGeneration: 1 },
+        }),
+      });
+    const mutate = async (version: number, type: string, payload: object) => {
+      const response = await send(version, type, payload);
+      expect(response.status).toBe(200);
+      const json = z
+        .object({ json: z.object({ seq: z.number(), result: z.unknown() }) })
+        .parse(await response.json()).json;
+      return json;
+    };
+    const legacy = await target.fetch(`${workspaceSyncRpcBasePath(workspaceId)}/mutate`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        "x-sigo-recovery-generation": "1",
+        [WORKSPACE_SYNC_CONTRACT_HEADER]: "8",
+      },
+      body: JSON.stringify({
+        json: {
+          mutationId: crypto.randomUUID(),
+          type: "projects.create",
+          payload: { id: projectId, name: "Payments", briefMarkdown: "Retain these notes" },
+          recoveryGeneration: 1,
+        },
+      }),
+    });
+    expect(legacy.status).toBe(400);
+    expect(await legacy.text()).toContain("Update Sigo");
+    const legacyGoal = "First. Second. Third.";
+    expect(
+      (
+        await send(CURRENT, "projects.create", {
+          id: projectId,
+          name: "Payments",
+          summary: legacyGoal,
+        })
+      ).status,
+    ).toBe(400);
+    const created = await mutate(8, "projects.create", {
+      summary: legacyGoal,
+      briefMarkdown: "",
+      id: projectId,
+      name: "Payments",
+      status: "backlog",
+    });
+    expect(created.result).toMatchObject({
+      project: { id: projectId, status: "planned", briefMarkdown: "" },
+    });
+    const renamed = await mutate(CURRENT, "projects.update", { id: projectId, name: "Checkout" });
+    expect(renamed.result).toMatchObject({ project: { name: "Checkout", summary: legacyGoal } });
+    expect(
+      (await send(CURRENT, "projects.update", { id: projectId, summary: "一。二。三。" })).status,
+    ).toBe(400);
+    const olderGoal = await mutate(8, "projects.update", {
+      id: projectId,
+      summary: "一。二。三。",
+    });
+    expect(olderGoal.result).toMatchObject({ project: { summary: "一。二。三。" } });
+    for (const version of ["8", String(CURRENT)]) {
+      const snapshot = await pull(target, workspaceId, token, version);
+      expect(await snapshot.json()).toMatchObject({
+        json: {
+          collections: expect.arrayContaining([
+            {
+              collection: "projects",
+              items: [expect.objectContaining({ id: projectId, summary: "一。二。三。" })],
+            },
+          ]),
+        },
+      });
+    }
+    await mutate(8, "projects.update", { id: projectId, status: "in_progress" });
+    const updated = await mutate(8, "projects.update", { id: projectId, status: "backlog" });
+    expect(updated.result).toMatchObject({
+      project: { id: projectId, status: "planned", briefMarkdown: "" },
+    });
+    const planned = await pull(target, workspaceId, token, "8", created.seq);
+    expect(await planned.json()).toMatchObject({
+      json: {
+        changes: expect.arrayContaining([
+          expect.objectContaining({
+            collection: "projects",
+            payload: expect.objectContaining({ status: "planned", briefMarkdown: "" }),
+          }),
+        ]),
+      },
+    });
+    const noLead = await mutate(CURRENT, "projects.update", { id: projectId, leadAccountId: null });
+    const lead = await mutate(CURRENT, "projects.update", {
+      id: projectId,
+      leadAccountId: owner.accountId,
+    });
+    const leadChange = { kind: "lead", fromValue: null, toValue: owner.accountId };
+    const latest = await pull(target, workspaceId, token, String(CURRENT), noLead.seq);
+    expect(await latest.json()).toMatchObject({
+      json: {
+        changes: [
+          { collection: "projects" },
+          {
+            collection: "project_events",
+            payload: { ...leadChange, details: { kind: "lead", toName: owner.name } },
+          },
+        ],
+      },
+    });
+    const old = await pull(target, workspaceId, token, "8", noLead.seq);
+    const oldDelta = await old.json();
+    expect(oldDelta).toMatchObject({
+      json: {
+        changes: [
+          { collection: "projects" },
+          { collection: "project_events", payload: leadChange },
+        ],
+      },
+    });
+    expect(JSON.stringify(oldDelta)).not.toContain("details");
+    expect(lead.seq).toBeGreaterThan(noLead.seq);
+    const outcomeId = crypto.randomUUID();
+    await mutate(CURRENT, "projects.addOutcome", {
+      projectId,
+      id: outcomeId,
+      sentence: "Receipt sent",
+    });
+    const evidence = {
+      id: crypto.randomUUID(),
+      projectId,
+      outcomeId,
+      kind: "link",
+      url: "https://example.org/receipt",
+    };
+    const documentId = crypto.randomUUID();
+    const document = {
+      id: crypto.randomUUID(),
+      projectId,
+      outcomeId,
+      kind: "document",
+      documentId,
+    };
+    const attach = (payload: object) => send(CURRENT, "projects.addEvidence", payload);
+    const foreign = await target.fetch("/v1/workspaces", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "Reports", key: "REP", color: "tile-1" }),
+    });
+    expect(foreign.status).toBe(201);
+    const foreignId = z.object({ id: z.string() }).parse(await foreign.json()).id;
+    expect(
+      (await send(CURRENT, "documents.create", { id: documentId, title: "Private" }, foreignId))
+        .status,
+    ).toBe(200);
+    expect((await attach(document)).status).toBe(404);
+    expect((await attach({ ...evidence, url: "javascript:alert(1)" })).status).toBe(400);
+    await mutate(CURRENT, "projects.addEvidence", evidence);
+    const decisionId = crypto.randomUUID();
+    const decision = await mutate(CURRENT, "projects.addDecision", {
+      projectId,
+      id: decisionId,
+      text: "Pay daily",
+    });
+    const changedGoal = await mutate(CURRENT, "projects.update", {
+      id: projectId,
+      summary: "No duplicate charges",
+    });
+    const snapshot = await pull(target, workspaceId, token, "8");
+    const olderSnapshot = await snapshot.json();
+    expect(JSON.stringify(olderSnapshot)).not.toContain("details");
+    expect(JSON.stringify(olderSnapshot)).not.toContain("evidence_added");
+    // v8 ignores collections it does not subscribe to. Its Activity must contain only v8 kinds.
+    expect(JSON.stringify(olderSnapshot)).not.toContain("evidence_removed");
+    expect(JSON.stringify(olderSnapshot)).not.toContain("decision_added");
+    expect(JSON.stringify(olderSnapshot)).not.toContain('"kind":"goal"');
+    expect(olderSnapshot).toMatchObject({
+      json: {
+        collections: expect.arrayContaining([
+          {
+            collection: "projects",
+            items: [
+              expect.objectContaining({ id: projectId, status: "planned", briefMarkdown: "" }),
+            ],
+          },
+          {
+            collection: "project_events",
+            items: expect.arrayContaining([expect.objectContaining({ kind: "name" })]),
+          },
+        ]),
+      },
+    });
+    const delta = await pull(target, workspaceId, token, "8", lead.seq);
+    expect(await delta.json()).toMatchObject({
+      json: {
+        changes: [
+          { collection: "project_outcomes", seq: lead.seq + 1 },
+          { collection: "project_events", op: "delete", payload: null, seq: lead.seq + 2 },
+          { collection: "project_evidence", op: "upsert", seq: lead.seq + 3 },
+          { collection: "project_events", op: "delete", payload: null, seq: lead.seq + 4 },
+          { collection: "project_decisions", seq: decision.seq - 1 },
+          { collection: "project_events", op: "delete", payload: null, seq: decision.seq },
+          {
+            collection: "projects",
+            op: "upsert",
+            payload: { summary: "No duplicate charges" },
+            seq: changedGoal.seq - 1,
+          },
+          { collection: "project_events", op: "delete", payload: null, seq: changedGoal.seq },
+        ],
+      },
+    });
+    const localId = crypto.randomUUID();
+    await mutate(CURRENT, "documents.create", { id: localId, title: "Runbook" });
+    expect((await attach({ ...document, documentId: localId })).status).toBe(200);
+    await mutate(CURRENT, "documents.delete", { id: localId });
+    expect(
+      (await attach({ ...document, documentId: localId, id: crypto.randomUUID() })).status,
+    ).toBe(404);
+    const id = crypto.randomUUID();
+    const before = await mutate(CURRENT, "tasks.create", {
+      id,
+      title: "Check",
+      projectId,
+      outcomeId,
+    });
+    await mutate(8, "tasks.update", { id, title: "Verify" });
+    const older = await pull(target, workspaceId, token, "8", before.seq);
+    const current = await pull(target, workspaceId, token, String(CURRENT), before.seq);
+    const data = z.object({
+      json: z.object({
+        changes: z.array(z.object({ collection: z.string(), payload: z.unknown() })),
+      }),
+    });
+    const task = async (response: Response) =>
+      data.parse(await response.json()).json.changes.find((change) => change.collection === "tasks")
+        ?.payload;
+    expect(await task(older)).toEqual(expect.not.objectContaining({ outcomeId }));
+    expect(await task(current)).toMatchObject({ id, title: "Verify", projectId, outcomeId });
+    const query = async (version: number) => {
+      const response = await target.fetch(`${workspaceSyncRpcBasePath(workspaceId)}/query`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+          "x-sigo-recovery-generation": "1",
+          [WORKSPACE_SYNC_CONTRACT_HEADER]: String(version),
+        },
+        body: JSON.stringify({
+          json: { type: "tasks.getContext", payload: { taskId: id }, recoveryGeneration: 1 },
+        }),
+      });
+      expect(response.status).toBe(200);
+      return z
+        .object({ json: z.object({ result: z.object({ project: z.unknown() }) }) })
+        .parse(await response.json()).json.result.project;
+    };
+    expect(await query(8)).toEqual({ id: projectId, defaultRepository: null, briefMarkdown: "" });
+    expect(await query(CURRENT)).toEqual({ id: projectId, defaultRepository: null });
   });
 
   it("lets browsers send the version header across origins", async () => {

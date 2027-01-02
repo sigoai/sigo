@@ -388,6 +388,7 @@ export class WorkspaceStoreKernel {
     readonly type: string;
     readonly payload: unknown;
     readonly internal?: boolean;
+    readonly contractVersion?: number;
     readonly excludeSocketId?: string | undefined;
   }): Promise<WorkspaceMutateOutput> {
     return executeWorkspaceMutation(this.runtime, input);

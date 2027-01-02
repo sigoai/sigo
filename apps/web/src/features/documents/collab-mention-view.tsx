@@ -19,7 +19,7 @@ import { DocumentIcon } from "./document-icons.tsx";
 import { displayDocumentTitle } from "./document-tree-model.ts";
 import { ExplainerMentionChip } from "./explainer-mention-chip.tsx";
 
-// Shared live React NodeView for `mentionChip` across Documents, Task descriptions, and Project briefs
+// Shared live React NodeView for `mentionChip` across Documents and Task descriptions
 // (Decision 0077, ADR-0069, SIGO-799).
 // Live title and status subscribe to the Workspace sync replica; deleted targets render cleanly as a
 // muted deleted pill instead of a broken link and return live automatically when restored.

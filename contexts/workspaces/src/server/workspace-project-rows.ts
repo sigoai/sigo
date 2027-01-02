@@ -19,7 +19,7 @@ import {
 // Project row reads and change/event emission shared by the Project mutations and lifecycle hooks.
 
 export const projectColumns = `
-  id, short_id AS shortId, name, summary, icon, color, brief_markdown AS briefMarkdown,
+  id, short_id AS shortId, name, summary, icon, color,
   status, lead_account_id AS leadAccountId, target_date AS targetDate, repositories,
   created_by AS createdBy, created_at AS createdAt, updated_at AS updatedAt,
   started_at AS startedAt, closed_at AS closedAt, deleted_at AS deletedAt,
@@ -43,18 +43,22 @@ export function readActiveProject(tx: SqliteExecutor, id: string): WorkspaceProj
   return project?.deletedAt === null ? project : null;
 }
 
-export type ProjectWriteContext = Pick<WorkspaceSystemTxContext, "tx" | "now" | "emitChange">;
+export type ProjectWriteContext = Pick<
+  WorkspaceSystemTxContext,
+  "tx" | "now" | "emitChange" | "nextCounter"
+>;
 
 /** Inserts a Project event and its replica change in the caller's transaction. */
 export function writeProjectEvent(
   ctx: ProjectWriteContext,
-  input: Omit<ProjectEvent, "id" | "createdAt">,
+  input: Omit<ProjectEvent, "id" | "createdAt" | "ordinal">,
 ): void {
-  const event: ProjectEvent = { ...input, id: uuidv7(ctx.now), createdAt: ctx.now };
+  const ordinal = ctx.nextCounter("project_event");
+  const event: ProjectEvent = { ...input, id: uuidv7(ctx.now), createdAt: ctx.now, ordinal };
   ctx.tx.run(
     `INSERT INTO project_events (
-      id, project_id, kind, actor_account_id, actor_name, from_value, to_value, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      id, project_id, kind, actor_account_id, actor_name, from_value, to_value, created_at, ordinal, details
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     event.id,
     event.projectId,
     event.kind,
@@ -63,6 +67,8 @@ export function writeProjectEvent(
     event.fromValue,
     event.toValue,
     event.createdAt,
+    ordinal,
+    event.details ? JSON.stringify(event.details) : null,
   );
   ctx.emitChange({
     collection: PROJECT_EVENTS_COLLECTION,
@@ -82,6 +88,7 @@ export function writeProjectPropertyEvents(
     ["lead", previous?.leadAccountId ?? null, project.leadAccountId],
     ["target_date", previous?.targetDate ?? null, project.targetDate],
     ["name", previous?.name ?? null, project.name],
+    ["goal", previous?.summary ?? null, previous || project.summary ? project.summary : null],
     [
       "repositories",
       previous && JSON.stringify(previous.repositories),
@@ -95,6 +102,13 @@ export function writeProjectPropertyEvents(
       kind,
       actorAccountId: ctx.actorAccountId,
       actorName: ctx.actorName,
+      ...(kind === "lead" && {
+        details: {
+          kind: "lead",
+          fromName: fromValue ? (ctx.getMember(fromValue)?.name ?? null) : null,
+          toName: toValue ? (ctx.getMember(toValue)?.name ?? null) : null,
+        },
+      }),
       fromValue,
       toValue,
     });
@@ -130,7 +144,12 @@ export function readProjects(tx: SqliteExecutor): WorkspaceProject[] {
 export function readProjectEvents(tx: SqliteExecutor): ProjectEvent[] {
   return tx
     .all(`SELECT id, project_id AS projectId, kind, actor_account_id AS actorAccountId,
-      actor_name AS actorName, from_value AS fromValue, to_value AS toValue, created_at AS createdAt
-      FROM project_events ORDER BY project_id, created_at DESC, id DESC`)
-    .map((row) => projectEventSchema.parse(row));
+      actor_name AS actorName, from_value AS fromValue, to_value AS toValue, created_at AS createdAt, ordinal, details
+      FROM project_events ORDER BY project_id, created_at DESC, ordinal DESC, id DESC`)
+    .map(({ details, ...row }) =>
+      projectEventSchema.parse({
+        ...row,
+        ...(typeof details === "string" && { details: JSON.parse(details) }),
+      }),
+    );
 }

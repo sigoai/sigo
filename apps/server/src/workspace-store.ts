@@ -30,6 +30,7 @@ import {
 import {
   createCollabAttachmentRefStore,
   createCollabRevisionStore,
+  settleRetiringRooms,
 } from "./collab-rooms-module.ts";
 import { openDatabase } from "./database.ts";
 import { SyncSocketTransport } from "./sync-socket-transport.ts";
@@ -162,6 +163,7 @@ export class WorkspaceStore extends WorkspaceStoreWithBodies {
       if (!forPurge && (this.permanentlyDeleted || (id && (await this.hasPermanentPurge(id)))))
         throw new Error("Workspace permanently deleted");
       if (this.migratedInInstance) return;
+      if (!forPurge) await settleRetiringRooms(this.store, this.env.COLLAB_ROOM, this.ctx.id.name);
       await this.kernel.migrateAndSyncAlarms();
       // Migration can leave R2 cleanup work even when no new edit ever arrives.
       if (this.env.COLLAB_ROOM) await ensureRevisionSweep(this.kernel, this.revisions, this.now());

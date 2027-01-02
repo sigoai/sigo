@@ -18,6 +18,7 @@ function task(statusId: string): TaskRow {
     descriptionMarkdown: "",
     descriptionSource: "client",
     projectId: null,
+    outcomeId: null,
     parentTaskId: null,
     subTaskOrderKey: null,
     manualOrderKey: "aV",

@@ -32,7 +32,7 @@ fn task(part: &Value) -> Value {
     let mut row = json!({
         "id": "", "number": null, "title": "Task", "statusId": "status_planned", "priority": "none",
         "assignee": null, "dueDate": null, "descriptionMarkdown": "", "descriptionSource": "client",
-        "projectId": null, "parentTaskId": null, "subTaskOrderKey": null, "manualOrderKey": "aV",
+        "projectId": null, "outcomeId": null, "parentTaskId": null, "subTaskOrderKey": null, "manualOrderKey": "aV",
         "labelIds": [], "createdBy": "acct-1", "createdAt": 1, "updatedAt": 1, "deletedAt": null,
         "deletedBy": null
     });

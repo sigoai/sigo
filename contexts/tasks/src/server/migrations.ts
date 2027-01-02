@@ -13,6 +13,7 @@ import {
   taskLabelRestoreUndoSql,
 } from "./task-label-migration.ts";
 import { migrateTaskManualOrder, normalizeManualOrderKeys } from "./task-manual-order-migration.ts";
+import { taskOutcomeMigrations } from "./task-outcome-migration.ts";
 import { taskRelationsSql } from "./task-relation-migration.ts";
 import { migrateTaskStatuses } from "./task-status-migration.ts";
 import { renameDefaultTaskStatuses } from "./task-status-rename-migration.ts";
@@ -403,5 +404,6 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
     { version: 42, name: "rename_default_task_statuses", sql: renameDefaultTaskStatuses },
     { version: 43, name: "task_relations", sql: taskRelationsSql },
     { version: 44, name: "task_deliveries", sql: taskDeliveriesSql },
+    ...taskOutcomeMigrations,
   ],
 };

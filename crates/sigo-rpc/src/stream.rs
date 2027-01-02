@@ -74,7 +74,7 @@ impl<Res: Message> ResponseSink<Res> {
 
     pub async fn send(&self, response: &Res) -> Result<(), Trailer> {
         self.responses
-            .send_bytes(&response.encode_to_vec())
+            .send_bytes(&crate::generated::encode_message(response))
             .await
             .map_err(|err| internal_trailer(&err))
     }
@@ -196,7 +196,7 @@ pub struct BidiSender<Req> {
 impl<Req: Message> BidiSender<Req> {
     pub async fn send(&self, request: &Req) -> Result<(), RpcError> {
         self.stream
-            .send(request.encode_to_vec())
+            .send(crate::generated::encode_message(request))
             .await
             .map_err(RpcError::Mux)
     }

@@ -43,7 +43,7 @@ export {
 };
 
 // Shared `@` mention picker matching DeskWorkspaceDocuments (`mention` state; Decision 0077, ADR-0069).
-// Works across Documents, Task descriptions, and Project briefs via `WorkspaceMentionPickerBridge`.
+// Works across Documents and Task descriptions via `WorkspaceMentionPickerBridge`.
 
 export interface DocumentMentionMenuProps {
   readonly items: readonly MentionPickerItem[];
@@ -195,7 +195,7 @@ export interface WorkspaceMentionPickerBridgeProps {
 }
 
 /**
- * Reusable `@` mention picker bridge shared by Documents, Task descriptions, and Project briefs.
+ * Reusable `@` mention picker bridge shared by Documents and Task descriptions.
  * Renders nothing outside `WorkspaceTasksSyncProvider` (for standalone unit tests).
  */
 export function WorkspaceMentionPickerBridge(props: WorkspaceMentionPickerBridgeProps) {

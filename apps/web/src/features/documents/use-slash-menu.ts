@@ -10,7 +10,7 @@ import {
 } from "./document-slash-menu.tsx";
 import { useEditorMenu, type EditorMenu } from "./use-editor-menu.ts";
 
-// The `/` menu of every rich-text editor: Documents, Task descriptions, Project briefs, and comments.
+// The `/` menu of every rich-text editor: Documents, Task descriptions, and comments.
 
 export interface SlashMenuOptions {
   /** The positioned element that the menu is placed in. */

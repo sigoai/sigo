@@ -8,7 +8,9 @@ use crate::sort_key::{document_short_id_from_id, generate_trailing_sort_key};
 use serde::{Deserialize, Serialize};
 use sigo_types::id::AccountId;
 use sigo_types::id::ReceiptId;
-use sigo_types::id::{DocumentId, ProjectId, TaskId, TaskLabelId, TaskStatusId, WorkspaceBotId};
+use sigo_types::id::{
+    DocumentId, ProjectId, ProjectOutcomeId, TaskId, TaskLabelId, TaskStatusId, WorkspaceBotId,
+};
 use unicode_normalization::UnicodeNormalization;
 
 pub const REPLICA_DATABASE_FILE: &str = "workspace-replica.sqlite";
@@ -18,6 +20,10 @@ pub const TASK_LABELS_COLLECTION: &str = "task_labels";
 pub const TASK_STATUSES_COLLECTION: &str = "task_statuses";
 pub const DOCUMENTS_COLLECTION: &str = "documents";
 pub const PROJECTS_COLLECTION: &str = "projects";
+pub const PROJECT_EVIDENCE_COLLECTION: &str = "project_evidence";
+pub const PROJECT_OUTCOMES_COLLECTION: &str = "project_outcomes";
+pub(crate) const PROJECT_PINS_COLLECTION: &str = "project_pins";
+pub const PROJECT_DECISIONS_COLLECTION: &str = "project_decisions";
 pub const PROJECT_EVENTS_COLLECTION: &str = "project_events";
 pub const TASK_RELATIONS_COLLECTION: &str = "task_relations";
 
@@ -73,6 +79,10 @@ pub fn is_replica_collection(collection: &str) -> bool {
             | COMMENTS_COLLECTION
             | DOCUMENTS_COLLECTION
             | PROJECTS_COLLECTION
+            | PROJECT_EVIDENCE_COLLECTION
+            | PROJECT_OUTCOMES_COLLECTION
+            | PROJECT_DECISIONS_COLLECTION
+            | PROJECT_PINS_COLLECTION
             | PROJECT_EVENTS_COLLECTION
             | TASK_RELATIONS_COLLECTION
             | TASK_DELIVERIES_COLLECTION
@@ -825,6 +835,7 @@ pub struct TaskRow {
     pub description_markdown: String,
     pub description_source: String,
     pub project_id: Option<ProjectId>,
+    pub outcome_id: Option<ProjectOutcomeId>,
     pub parent_task_id: Option<TaskId>,
     pub sub_task_order_key: Option<String>,
     pub manual_order_key: String,
@@ -856,6 +867,7 @@ pub struct TaskListRow {
     pub due_date: Option<String>,
     pub description_source: String,
     pub project_id: Option<ProjectId>,
+    pub outcome_id: Option<ProjectOutcomeId>,
     pub parent_task_id: Option<TaskId>,
     pub sub_task_order_key: Option<String>,
     pub manual_order_key: String,
@@ -883,6 +895,7 @@ impl From<TaskRow> for TaskListRow {
             due_date: task.due_date,
             description_source: task.description_source,
             project_id: task.project_id,
+            outcome_id: task.outcome_id,
             parent_task_id: task.parent_task_id,
             sub_task_order_key: task.sub_task_order_key,
             manual_order_key: task.manual_order_key,
@@ -900,7 +913,6 @@ impl From<TaskRow> for TaskListRow {
 #[serde(rename_all = "camelCase")]
 pub struct TaskProjectContext {
     pub id: ProjectId,
-    pub brief_markdown: String,
     pub default_repository: Option<String>,
 }
 
@@ -908,8 +920,6 @@ pub struct TaskProjectContext {
 #[serde(rename_all = "camelCase")]
 pub struct StoredProjectProjection {
     pub id: ProjectId,
-    #[serde(default)]
-    pub brief_markdown: String,
     #[serde(default)]
     pub repositories: Vec<String>,
     #[serde(default)]
@@ -923,7 +933,6 @@ impl StoredProjectProjection {
         }
         Some(TaskProjectContext {
             id: self.id,
-            brief_markdown: self.brief_markdown,
             default_repository: self.repositories.into_iter().next(),
         })
     }
