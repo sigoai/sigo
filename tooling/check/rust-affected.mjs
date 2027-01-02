@@ -205,7 +205,7 @@ export const RUST_EXTERNAL_INPUT_MAPPINGS = [
     affectsCliBinary: false,
   },
   {
-    pattern: /^packages\/golden-vectors\/vectors\/text\//,
+    pattern: /^packages\/golden-vectors\/vectors\/(?:pages|text)\//,
     crates: ["sigo-types"],
     affectsCliBinary: false,
   },

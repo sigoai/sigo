@@ -6,6 +6,8 @@ import { FileInventory, type FileSources } from "./workspace-backup-files.ts";
 import {
   assertRecoverable,
   readArchive,
+  retryArchiveIO,
+  PARALLEL_READS,
   verifyArchivedFile,
   type ArchiveBindings,
 } from "./workspace-file-archive.ts";
@@ -136,32 +138,17 @@ function inventory(point: z.infer<typeof captureSchema>) {
   ].flatMap(({ roomId, tables }) => tables.map((table) => ({ ...table, roomId })));
 }
 const LEGACY_PAGE_ROWS = 8;
-// A Worker has at most six requests waiting for their answer. One after the other, a Workspace with a few
-// hundred opened descriptions takes longer than the five minutes between two sweeps.
-export const PARALLEL_READS = 6;
-// R2 can return InternalError (10001) after accepting a request. The writes below
-// are conditional and the complete signed point is read back before publication.
-async function retryPointIO<T>(request: () => Promise<T>): Promise<T> {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await request();
-    } catch (error) {
-      if (attempt >= 3 || !(error instanceof Error) || !error.message.endsWith("(10001)"))
-        throw error;
-      await new Promise((resolve) => setTimeout(resolve, 250 * 2 ** attempt));
-    }
-  }
-}
-
 async function readPage(
   env: BackupBindings,
   root: string,
   page: Manifest["pages"][number],
   size: number,
 ) {
-  const object = await readArchive(() => retryPointIO(() => env.POINTS.get(root + page.digest)));
-  if (!object || object.size !== page.byteLength) throw new Error("Incomplete backup");
-  const raw = await readArchive(() => object.text());
+  const raw = await readArchive(async () => {
+    const object = await env.POINTS.get(root + page.digest);
+    return object?.size === page.byteLength ? object.text() : null;
+  });
+  if (raw === null) throw new Error("Incomplete backup");
   if ((await digest(raw)) !== page.digest) throw new Error("Corrupt backup");
   return rows.length(size).parse(JSON.parse(raw));
 }
@@ -186,7 +173,7 @@ async function existingPages(bucket: R2Bucket, prefix: string) {
   const keys = new Set<string>();
   let cursor: string | undefined;
   for (;;) {
-    const page = await retryPointIO(() =>
+    const page = await retryArchiveIO(() =>
       bucket.list({ prefix, limit: 1000, ...(cursor && { cursor }) }),
     );
     for (const object of page.objects) keys.add(object.key);
@@ -245,7 +232,7 @@ export async function publishWorkspacePoint(
       };
       const key = directory + page.digest;
       if (!existing.has(key)) {
-        await retryPointIO(() => env.POINTS.put(key, raw, options));
+        await retryArchiveIO(() => env.POINTS.put(key, raw, options));
         existing.add(key);
       }
       pages.push(page);
@@ -268,7 +255,7 @@ export async function publishWorkspacePoint(
     await crypto.subtle.sign("HMAC", await signingKey(env), utf8.encode(payload)),
   );
   const manifest = JSON.stringify({ payload, signature });
-  if (!(await retryPointIO(() => env.POINTS.put(root + "manifest", manifest, options))))
+  if (!(await retryArchiveIO(() => env.POINTS.put(root + "manifest", manifest, options))))
     throw new Error("Duplicate recovery point");
   return verifiedWorkspacePoint(env, point.workspaceId, point.pointId);
 }
@@ -279,13 +266,13 @@ export async function verifiedWorkspacePoint(
   pointId: string,
 ): Promise<VerifiedWorkspacePoint> {
   const root = backupPrefix(env, id) + z.uuid().parse(pointId) + "/";
-  if (await readArchive(() => retryPointIO(() => env.POINTS.head(root + "withdrawn"))))
+  if (await readArchive(() => env.POINTS.head(root + "withdrawn")))
     throw new Error("Recovery point withdrawn");
-  const object = await readArchive(() => retryPointIO(() => env.POINTS.get(root + "manifest")));
-  if (!object) throw new Error("Missing recovery point");
+  const raw = await readArchive(async () => (await env.POINTS.get(root + "manifest"))?.text());
+  if (!raw) throw new Error("Missing recovery point");
   const { payload, signature } = z
     .strictObject({ payload: z.string(), signature: z.string() })
-    .parse(JSON.parse(await readArchive(() => object.text())));
+    .parse(JSON.parse(raw));
   if (
     !(await crypto.subtle.verify(
       "HMAC",
@@ -309,10 +296,10 @@ export async function verifiedWorkspacePoint(
   )
     throw new Error("Invalid recovery scope");
   await available(env, id, point);
-  for (const ref of point.files) {
+  await mapConcurrent(point.files, PARALLEL_READS, async (ref) => {
     if (ref.workspaceId !== id) throw new Error("Wrong file scope");
     await verifyArchivedFile(env, ref);
-  }
+  });
   const directory = pageRoot(env, id, point.capturedAt, point.redactedThrough);
   const index = new Map<string, { offset: number; rows: number; load: () => Promise<Row[]> }[]>();
   const loads = new Map<string, { size: number; byteLength: number; load: () => Promise<Row[]> }>();
