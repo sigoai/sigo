@@ -19,6 +19,7 @@ import { signInAs, startLocalService } from "./account-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { startLocalEnvironment } from "./local-environment.ts";
+import { pageReference, pageUrl } from "./page-url.ts";
 import { createProject, projectRow } from "./project-acceptance-fixture.ts";
 
 const MOD = process.platform === "darwin" ? "Meta" : "Control";
@@ -106,19 +107,18 @@ test("Projects list, creation, detail, search, clipboard, live replica, and Gues
       await signInAs(target, service, token);
       await target.goto(initialUrl.href);
     }
-    const ownerWorkbench = new URL(page.url());
     await page.evaluate(() => Reflect.set(window, "projectTestWorkbenchMarker", true));
-    const projectsUrl = new URL(ownerWorkbench);
-    projectsUrl.searchParams.set("workspaces", workspace.id);
     const openWorkspaces = page.getByRole("link", { name: "Tasks", exact: true });
     if (await openWorkspaces.isVisible()) {
       await openWorkspaces.click();
     } else {
-      await page.goto(projectsUrl.href);
+      await page.goto(
+        pageUrl(local.href, service, { kind: "projects", address: workspace.address }),
+      );
       await page.evaluate(() => Reflect.set(window, "projectTestWorkbenchMarker", true));
     }
     await page.getByRole("tab", { name: "Projects", exact: true }).click();
-    await expect(page).toHaveURL(/tab=projects/);
+    await expect(page).toHaveURL(/\/payments\/projects(?:\?|$)/);
     await expect(page.getByRole("heading", { name: "What are you working toward?" })).toBeVisible();
     await page.getByRole("button", { name: "New Project" }).click();
     const goal = page.getByRole("textbox", { name: "What should be true when it is done?" });
@@ -127,7 +127,7 @@ test("Projects list, creation, detail, search, clipboard, live replica, and Gues
     await goal.fill("   ");
     await goal.press("Enter");
     await expect(page.getByRole("alert")).toContainText("Write what should be true");
-    await expect(page).toHaveURL(/tab=projects/);
+    await expect(page).toHaveURL(/\/payments\/projects(?:\?|$)/);
     await goal.fill("商户能用手机收款");
     await goal.dispatchEvent("keydown", { key: "Enter", isComposing: true });
     await expect(goal).toBeFocused();
@@ -154,10 +154,8 @@ test("Projects list, creation, detail, search, clipboard, live replica, and Gues
     await expect(page.getByRole("button", { name: "Edit repositories" })).toContainText(
       "acme/ledger",
     );
-    expect(new URL(page.url()).pathname).toBe(ownerWorkbench.pathname);
     expect(await page.evaluate(() => Reflect.get(window, "projectTestWorkbenchMarker"))).toBe(true);
-    const projectUrl = new URL(page.url());
-    const legacySlug = projectUrl.searchParams.get("project") ?? "";
+    const legacySlug = pageReference(page.url());
     expect(legacySlug).toMatch(/^payments-v2-[a-z0-9]{12}$/);
     await page.bringToFront();
     await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
@@ -167,7 +165,7 @@ test("Projects list, creation, detail, search, clipboard, live replica, and Gues
       page.getByRole("status").filter({ hasText: "Copied link to Payments v2" }),
     ).toBeVisible();
     const copied = new URL(await page.evaluate(() => navigator.clipboard.readText()));
-    expect(copied.searchParams.get("project")).toBe(legacySlug);
+    expect(copied.pathname).toBe(`/payments/projects/${legacySlug}`);
     await projectBarShot(page, false, false);
 
     const client = createWorkspaceHttpClient({
@@ -229,7 +227,7 @@ test("Projects list, creation, detail, search, clipboard, live replica, and Gues
     await editProjectName(page, "Payments v2", "Payments refresh");
     await expect(projectName(page, "Payments refresh")).toBeVisible();
     await expect(projectName(memberPage, "Payments refresh")).toBeVisible();
-    await expect(page).toHaveURL(/project=payments-refresh-/);
+    await expect(page).toHaveURL(/\/projects\/payments-refresh-/);
     await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
     await page.getByRole("button", { name: "Undo" }).click();
     await expect(projectName(memberPage, "Payments v2")).toBeVisible();

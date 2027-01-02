@@ -10,6 +10,7 @@ import { signInAs, startLocalService } from "./account-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
+import { pageUrl } from "./page-url.ts";
 import { requirePerfLane } from "./perf-lane.ts";
 import { openTaskFilter, taskViewTab } from "./task-toolbar.ts";
 import {
@@ -39,16 +40,17 @@ async function openWorkspaceUrl(
   localEnv: LocalEnvironment,
   service: Awaited<ReturnType<typeof startLocalService>>["service"],
   sessionToken: string,
-  workspaceId: string,
+  address: string,
   taskKey?: string,
 ) {
   await localEnv.signIn(page);
   await signInAs(page, service, sessionToken);
-  const url = new URL(localEnv.href);
-  url.searchParams.set("service", service.origin.origin);
-  url.searchParams.set("workspaces", workspaceId);
-  if (taskKey) url.searchParams.set("task", taskKey);
-  await page.goto(url.href, { waitUntil: "domcontentloaded" });
+  const url = pageUrl(
+    localEnv.href,
+    service,
+    taskKey ? { kind: "task", address, taskId: taskKey } : { kind: "tasks", address },
+  );
+  await page.goto(url, { waitUntil: "domcontentloaded" });
 }
 
 test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (SIGO-656)", () => {
@@ -82,7 +84,7 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
         body: JSON.stringify({ ...payments, key: "OLD" }),
       });
       expect(created.status).toBe(201);
-      const workspace = (await created.json()) as { id: string; version: number };
+      const workspace = (await created.json()) as { id: string; address: string; version: number };
       await addWorkspaceMember(d1, workspace.id, mei, { invitedBy: owner });
 
       ownerContext = await browser.newContext({
@@ -96,8 +98,8 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
       const ownerPage = await ownerContext.newPage();
       const memberPage = await memberContext.newPage();
 
-      await openWorkspaceUrl(ownerPage, localEnv, service, owner.sessionToken, workspace.id);
-      await openWorkspaceUrl(memberPage, localEnv, service, mei.sessionToken, workspace.id);
+      await openWorkspaceUrl(ownerPage, localEnv, service, owner.sessionToken, workspace.address);
+      await openWorkspaceUrl(memberPage, localEnv, service, mei.sessionToken, workspace.address);
       await expect(ownerPage.getByRole("heading", { name: "What needs to be done?" })).toBeVisible({
         timeout: 15_000,
       });
@@ -163,13 +165,17 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
       });
 
       // Concurrent offline edits merge cleanly on reconnect with zero conflict dialogs.
+      // Both write after the last word. At the start of a line that begins with the same letters, what two people
+      // insert at one place is merged letter by letter, and a press in the middle of the text can land there.
       await memberContext.setOffline(true);
-      await memberEditor.click();
+      await memberEditor.getByText("Mei live caret check.").click();
+      await memberPage.keyboard.press("End");
       await memberPage.keyboard.press("Enter");
       await memberPage.keyboard.type("OfflineMeiMergeToken");
       await expect(memberEditor).toContainText("OfflineMeiMergeToken");
 
-      await ownerEditor.click();
+      await ownerEditor.getByText("Mei live caret check.").click();
+      await ownerPage.keyboard.press("End");
       await ownerPage.keyboard.press("Enter");
       await ownerPage.keyboard.type("OnlineLeenMergeToken");
       await expect(ownerEditor).toContainText("OnlineLeenMergeToken");
@@ -215,7 +221,7 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
         localEnv,
         service,
         owner.sessionToken,
-        workspace.id,
+        workspace.address,
         "OLD-1",
       );
       await expect(
@@ -245,13 +251,13 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
         localEnv,
         service,
         owner.sessionToken,
-        workspace.id,
+        workspace.address,
         "OLD-1",
       );
       await expect(
         ownerPage.getByRole("heading", { level: 1, name: "Acceptance primary task" }),
       ).toBeVisible({ timeout: 15_000 });
-      await expect(ownerPage).toHaveURL(/task=PAY-1/);
+      await expect(ownerPage).toHaveURL(/\/tasks\/PAY-1/);
 
       const ownerClient = createWorkspaceHttpClient({
         serviceOrigin: service.origin.origin,
@@ -418,7 +424,7 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
         body: JSON.stringify({ ...payments, key: "PAY" }),
       });
       expect(created.status).toBe(201);
-      const workspace = (await created.json()) as { id: string };
+      const workspace = (await created.json()) as { id: string; address: string };
       await addWorkspaceMember(d1, workspace.id, mei, { invitedBy: owner });
 
       // Seed 10,000 real Tasks directly into WorkspaceStore SQLite.
@@ -513,12 +519,11 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
       // 1. BUDGET 1: First load of 10,000 Tasks <= 2,000 ms AND displays progress!
       await localEnv.signIn(ownerPage);
       await signInAs(ownerPage, service, owner.sessionToken);
-      const workspaceUrl = new URL(localEnv.href);
-      workspaceUrl.searchParams.set("service", service.origin.origin);
-      workspaceUrl.searchParams.set("workspaces", workspace.id);
+      const { address } = workspace;
+      const workspaceUrl = pageUrl(localEnv.href, service, { kind: "tasks", address });
 
       const firstLoadNavStart = Date.now();
-      await ownerPage.goto(workspaceUrl.href, { waitUntil: "domcontentloaded" });
+      await ownerPage.goto(workspaceUrl, { waitUntil: "domcontentloaded" });
       await expect(ownerPage.locator('[data-slot="task-row"]').first()).toBeVisible({
         timeout: 10_000,
       });
@@ -766,7 +771,7 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
         deviceScaleFactor: SHOT_DPR,
       });
       const memberPage = await memberContext.newPage();
-      await openWorkspaceUrl(memberPage, localEnv, service, mei.sessionToken, workspace.id);
+      await openWorkspaceUrl(memberPage, localEnv, service, mei.sessionToken, workspace.address);
       await expect(memberPage.locator('[data-slot="task-row"]').first()).toBeVisible({
         timeout: 10_000,
       });
@@ -838,7 +843,7 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
               ws.send(msg);
             });
           });
-          await openWorkspaceUrl(shotPage, localEnv, service, owner.sessionToken, workspace.id);
+          await openWorkspaceUrl(shotPage, localEnv, service, owner.sessionToken, address);
           await expect(shotPage.getByText("Getting Payments ready on this device")).toBeVisible({
             timeout: 10_000,
           });

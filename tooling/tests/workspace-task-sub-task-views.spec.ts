@@ -17,11 +17,13 @@ async function chooseSubTasks(page: Page, mode: "Nested" | "Flat" | "Hidden") {
 /** Tasks with sub-tasks alone, saved as a View and still there after a reload. */
 async function verifySubTaskFilter(page: Page, shot: (state: string) => Promise<void>) {
   const rows = page.locator('[data-slot="task-row"]');
-  const parents = ["#PAY-1", "#PAY-2", "#PAY-3", "#PAY-4"];
+  const parents = ["PAY-1", "PAY-2", "PAY-3", "PAY-4"];
   const shown = () =>
     rows
-      .locator('a[href^="#PAY-"]')
-      .evaluateAll((links) => links.map((link) => link.getAttribute("href") ?? ""))
+      .locator('a[href*="/tasks/PAY-"]')
+      .evaluateAll((links) =>
+        links.map((link) => /PAY-\d+/.exec(link.getAttribute("href") ?? "")?.[0] ?? ""),
+      )
       .then((hrefs) => hrefs.toSorted((left, right) => left.localeCompare(right)));
   await page.getByRole("button", { name: "Filter", exact: true }).click();
   await page.getByRole("menuitemcheckbox", { name: "Has sub-tasks" }).click();
@@ -37,7 +39,7 @@ async function verifySubTaskFilter(page: Page, shot: (state: string) => Promise<
   await expect.poll(shown).toEqual(parents);
   await expect(page.getByRole("button", { name: "Clear the Has sub-tasks filter" })).toBeVisible();
   await taskViewTab(page, "All tasks").click();
-  await expect(rows.filter({ has: page.locator('a[href="#PAY-6"]') })).toHaveCount(1);
+  await expect(rows.filter({ has: page.locator('a[href*="/tasks/PAY-6?"]') })).toHaveCount(1);
 }
 
 async function verifyTaskViews(browser: Browser, platform: ProjectPlatform) {
@@ -119,7 +121,7 @@ async function verifyTaskViews(browser: Browser, platform: ProjectPlatform) {
     await page.getByRole("tab", { name: "Tasks", exact: true }).click();
     const taskRow = (identifier: string) =>
       page.locator('[data-slot="task-row"]').filter({
-        has: page.locator(`a[href="#${identifier}"]`),
+        has: page.locator(`a[href*="/tasks/${identifier}?"]`),
       });
     const parentTitle = (row: ReturnType<typeof taskRow>) =>
       row.locator('[data-slot="task-parent-title"]');

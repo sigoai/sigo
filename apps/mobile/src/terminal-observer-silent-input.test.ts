@@ -8,7 +8,7 @@ vi.mock("./terminal-observer-surface.ts", () => ({ writable: () => true }));
 
 import { createKeyQueue } from "./terminal-observer-key-queue.ts";
 
-const link = { href: "sigo://remote/t1" };
+const link = { href: "sigo://workbench/computers/env/terminals/core/t1" };
 
 function keyQueue(overrides: Record<string, unknown> = {}) {
   const setOperationError = vi.fn();

@@ -8,6 +8,7 @@ import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { addWorkspaceMember } from "../../apps/server/test/workspaces.ts";
 import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
 import { workspaceSchema } from "../../contexts/workspaces/src/contract.ts";
+import { buildPageAddress } from "../../packages/commands/src/index.ts";
 import { signInAs, startLocalService } from "./account-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { startLocalEnvironment } from "./local-environment.ts";
@@ -82,13 +83,16 @@ export async function startProjectAcceptance(
     });
 
     const workspaceUrl = (base: string, project?: string) => {
-      const url = new URL(base);
-      url.searchParams.delete("settings");
-      url.searchParams.set("workspaces", workspace.id);
-      url.searchParams.set("tab", "projects");
-      if (project) url.searchParams.set("project", project);
-      else url.searchParams.delete("project");
-      return url.href;
+      const address = workspace.address;
+      const service = server.origin.origin;
+      return new URL(
+        buildPageAddress(
+          project
+            ? { kind: "project", address, project, service }
+            : { kind: "projects", address, service },
+        ),
+        base,
+      ).href;
     };
     async function addGuest() {
       const guest = await createTestAccount(db, { name: "Guest observer" });

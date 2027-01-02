@@ -80,7 +80,7 @@ test("the questions of one Bot are one stop, and its page is where they are", ()
   const route = bots.activeBots.find(({ botId }) => botId === "bot-sentry")?.route ?? "";
   expect(route).not.toBe("");
   expect(nextWaiting(round, nowhere)?.name).toBe("first");
-  expect(nextWaiting(round, inFront(null, route, bots))?.name).toBe("New");
+  expect(nextWaiting(round, inFront(null, `${route}?conversation=side_1`))?.name).toBe("New");
   expect(nextWaiting(round, at("new"))?.name).toBe("first");
 });
 
@@ -94,7 +94,8 @@ test("each card of a Local Task is a stop of its own", () => {
   const round = makeFixtureSidebarInbox({
     entries: [card("first", 9), card("second", 8), question({ terminalId: "new", title: "New" })],
   });
-  const onCard = (taskId: string) => inFront(null, `/?bot=bot-sentry&env=env-local&task=${taskId}`);
+  const onCard = (taskId: string) =>
+    inFront(null, `/computers/env-local/bots/bot-sentry/tasks/${taskId}`);
   expect(nextWaiting(round, nowhere)?.name).toBe("first");
   expect(nextWaiting(round, onCard("first"))?.name).toBe("second");
   expect(nextWaiting(round, onCard("second"))?.name).toBe("New");

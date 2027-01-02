@@ -3,7 +3,7 @@
 # Desktop · Workspace · No access (DeskWorkspaceNoAccess)
 
 - Source: [DeskWorkspaceNoAccess.dc.html](../DeskWorkspaceNoAccess.dc.html)
-- Source hash: `sha256:e264f72b2df5e4ec`
+- Source hash: `sha256:9a3f69c6b40d6a7a`
 - Page title: Desktop · No access to a Workspace
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | request / pending / notSent / removed | "request" |
+| `state` | enum | request / pending / notSent / removed / missing / offline | "request" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -29,6 +29,8 @@ Manifest records (`docs/design/manifest.json`):
 | platform=web, state=request / pending | web | implemented | 0 |
 | platform=desktop, state=notSent | desktop | not-started | 0 |
 | platform=web, state=notSent | web | not-started | 0 |
+| platform=desktop, state=missing / offline | desktop | not-started | 0 |
+| platform=web, state=missing / offline | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render DeskWorkspaceNoAccess` into `docs/design/export/DeskWorkspaceNoAccess/`, 2×, not committed):
 
@@ -50,6 +52,14 @@ State screenshots (run `pnpm design:render DeskWorkspaceNoAccess` into `docs/des
 | platform=desktop, state=notSent | light | `DeskWorkspaceNoAccess/platform-desktop__state-notSent.light.png` |
 | platform=web, state=notSent | dark | `DeskWorkspaceNoAccess/platform-web__state-notSent.dark.png` |
 | platform=web, state=notSent | light | `DeskWorkspaceNoAccess/platform-web__state-notSent.light.png` |
+| platform=desktop, state=missing | dark | `DeskWorkspaceNoAccess/platform-desktop__state-missing.dark.png` |
+| platform=desktop, state=missing | light | `DeskWorkspaceNoAccess/platform-desktop__state-missing.light.png` |
+| platform=desktop, state=offline | dark | `DeskWorkspaceNoAccess/platform-desktop__state-offline.dark.png` |
+| platform=desktop, state=offline | light | `DeskWorkspaceNoAccess/platform-desktop__state-offline.light.png` |
+| platform=web, state=missing | dark | `DeskWorkspaceNoAccess/platform-web__state-missing.dark.png` |
+| platform=web, state=missing | light | `DeskWorkspaceNoAccess/platform-web__state-missing.light.png` |
+| platform=web, state=offline | dark | `DeskWorkspaceNoAccess/platform-web__state-offline.dark.png` |
+| platform=web, state=offline | light | `DeskWorkspaceNoAccess/platform-web__state-offline.light.png` |
 
 ## Shared components
 
@@ -96,7 +106,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “You asked to join”
 - “This opens as soon as someone lets you in. You get an email too.”
 - “Take it back”
+- “This Workspace does not exist”
+- “Check the address or choose one of your Workspaces.”
+- “Go to Workspaces”
+- “Connect to open this Workspace”
+- “This computer has no copy of this Workspace. Connect to the internet and try again.”
 - “Payments”
 - “You are no longer in Payments”
 - “What you wrote there stays. Ask its Owner if you think this is a mistake.”
-- “Go to Workspaces”

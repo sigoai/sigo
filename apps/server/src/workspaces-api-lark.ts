@@ -6,6 +6,7 @@ import {
   larkProofSchema,
   larkDecisionSchema,
   larkMobileClaimSchema,
+  officialWebOriginForService,
 } from "@sigo/accounts/contract";
 import {
   authenticateForPolicy,
@@ -20,6 +21,7 @@ import {
   type AccountService,
   type AccountServiceConfig,
 } from "@sigo/accounts/server";
+import { buildPageAddress } from "@sigo/commands";
 import {
   invitationTokenSchema,
   larkAccessListSchema,
@@ -80,12 +82,27 @@ export async function handleLark(context: Context): Promise<Response | undefined
       !workspace.success
     )
       return unavailable();
-    const target = new URL("/", config.webOrigin);
-    target.searchParams.set("service", config.serviceOrigin);
-    target.searchParams.set("workspaces", workspace.data);
-    if (url.searchParams.get("workspaceSettings") === "lark") {
-      target.searchParams.set("workspaceSettings", "lark");
-    }
+    if (
+      !(await accounts.consumeRateLimit(request, {
+        bucket: "lark-browser",
+        max: 300,
+        windowSeconds: 60,
+      }))
+    )
+      return rateLimitedResponse(new WebCors(config.webOrigin), request);
+    const [found] = await db
+      .select({ address: workspaces.address })
+      .from(workspaces)
+      .where(and(eq(workspaces.id, workspace.data), isNull(workspaces.deletedAt)));
+    const service = config.serviceOrigin;
+    const settings = url.searchParams.get("workspaceSettings") === "lark" ? "lark" : undefined;
+    const page = buildPageAddress(
+      found?.address
+        ? { kind: "tasks", address: found.address, workspaceSettings: settings, service }
+        : { kind: "workspaces", service },
+      officialWebOriginForService(service) === config.webOrigin ? service : undefined,
+    );
+    const target = new URL(page, config.webOrigin);
     return new Response(null, {
       status: 302,
       headers: {

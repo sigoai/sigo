@@ -96,7 +96,7 @@ test("one shell stays in place while the page changes", async () => {
   expect(spaces.map((group) => group.getAttribute("aria-label"))).toEqual(["Attic", "Studio"]);
 
   fireEvent.click(within(aside).getByRole("link", { name: "Tasks" }));
-  await waitFor(() => expect(router.state.location.search).toMatchObject({ workspaces: "open" }));
+  await waitFor(() => expect(router.state.location.pathname).toBe("/workspaces"));
   expect(await sidebar()).toBe(aside);
 
   const studio = await within(aside).findByRole("link", { name: /^Studio/ });
@@ -134,7 +134,7 @@ test("opening an unavailable computer leaves the selected filter intact", async 
 
 test("the sidebar says when the computers could not be loaded, and loads them again", async () => {
   localStorage.setItem(`sigo-account:${SERVICE}`, "token");
-  renderAt("/?workspaces=open", undefined, false);
+  renderAt("/workspaces", undefined, false);
   const aside = await sidebar();
   const alert = await within(aside).findByRole("alert", undefined, { timeout: 10_000 });
   expect(alert).toHaveTextContent("Could not load your computers");
@@ -210,7 +210,7 @@ test("a development build returns to a development instance", async () => {
 });
 
 test("the account menu offers Account and Sign out, with Settings beside Tasks", async () => {
-  renderAt("/?workspaces=open");
+  renderAt("/workspaces");
   const aside = await sidebar();
   expect(within(aside).getByRole("link", { name: "Tasks" })).toBeVisible();
   expect(within(aside).getByRole("link", { name: "Settings" })).toBeVisible();

@@ -289,6 +289,7 @@ mod tests {
         assert_eq!(
             parse(r#"{"type":"selectSpace","spaceId":"space"}"#),
             LayoutShellIntent::SelectSpace {
+                tab_id: None,
                 space_id: "space".parse().unwrap(),
                 target: None,
             }
@@ -298,6 +299,7 @@ mod tests {
                 r#"{"type":"selectSpace","spaceId":"space","target":{"environmentId":"vps","coreId":"gpu"}}"#
             ),
             LayoutShellIntent::SelectSpace {
+                tab_id: None,
                 space_id: "space".parse().unwrap(),
                 target: Some(LayoutTarget {
                     environment_id: "vps".parse().unwrap(),

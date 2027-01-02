@@ -5,6 +5,7 @@ import { Building2, ChevronLeft } from "lucide-react";
 import { useState } from "react";
 
 import { Button, buttonVariants, cn } from "../../ui/index.ts";
+import { usePageLocation } from "../shell/use-page-location.ts";
 import { useOptionalWorkspaceTasksSession } from "../tasks/workspace-tasks-sync-context.tsx";
 import { workspaceExplainersLink } from "../workspaces/workspaces-links.ts";
 import { useExplainerAccess } from "./explainer-availability.ts";
@@ -109,6 +110,16 @@ function WorkspaceExplainerReader({
       : undefined,
     page ? page.version : undefined,
   );
+  usePageLocation(
+    page ? `${page.title} - ${workspace.name}` : `Explainers - ${workspace.name}`,
+    page
+      ? {
+          kind: "workspace",
+          workspaceId: workspace.id,
+          page: { kind: "sharedExplainer", explainerId: entryId },
+        }
+      : undefined,
+  );
   if (railOpen && !page) setRailOpen(false);
   if (available && !shown) setShown(available);
   if (!available && shown) setShown(undefined);
@@ -121,7 +132,7 @@ function WorkspaceExplainerReader({
         )}
       >
         <Link
-          {...workspaceExplainersLink(workspace.id)}
+          {...workspaceExplainersLink(workspace.address)}
           aria-label="Back to Workspace Explainers"
           className={cn(
             buttonVariants({ size: "small", iconOnly: true, variant: "ghost" }),

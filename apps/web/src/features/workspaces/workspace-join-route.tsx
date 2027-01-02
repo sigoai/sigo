@@ -52,6 +52,7 @@ import {
 import { WorkspaceJoinView } from "./workspace-join-view.tsx";
 import { WorkspaceLarkLogin } from "./workspace-lark-login.tsx";
 import { useLarkVerification } from "./workspace-lark-verification.tsx";
+import { workspacesLink } from "./workspaces-links.ts";
 
 const route = getRouteApi("/join/$token");
 
@@ -81,6 +82,7 @@ function WorkspaceJoinWithService({ service, token }: { service: URL; token: str
   const browserSession = useBrowserAccountSession(service);
   const [joinedWorkspace, setJoinedWorkspace] = useState<
     | {
+        readonly address: string;
         readonly id: string;
         readonly name: string;
         readonly color: WorkspaceColor;
@@ -173,6 +175,7 @@ function WorkspaceJoinWithService({ service, token }: { service: URL; token: str
   });
 
   const { openWorkspace, openPlanUpgrade, leaveJoinPage } = useJoinNavigation({
+    api,
     service,
     locationPath: location.pathname,
     locationSearch: location.searchStr,
@@ -187,8 +190,7 @@ function WorkspaceJoinWithService({ service, token }: { service: URL; token: str
       if (cancelled) return;
       toast.success(`Welcome to ${joinedWorkspace.name}`);
       void navigate({
-        to: "/",
-        search: { workspaces: joinedWorkspace.id },
+        ...workspacesLink(joinedWorkspace.address),
         replace: true,
       });
     }, JOINED_REDIRECT_DELAY_MS);

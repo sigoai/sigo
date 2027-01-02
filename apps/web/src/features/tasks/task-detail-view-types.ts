@@ -2,20 +2,29 @@ import type { TaskEvent, TaskRow } from "@sigo/tasks/contract";
 import type { WorkspaceProject } from "@sigo/workspaces/contract";
 import type { ReactNode } from "react";
 
+import type { ChecklistAnswer, ChecklistStand } from "./task-checklist-answer.ts";
+
 export interface TaskDetailDescriptionSlotProps {
   readonly task: TaskRow;
   readonly readOnly: boolean;
   readonly historyOpen: boolean;
   readonly onShowSubTasks: (ids: readonly string[]) => void;
+  /** What the newest result says about the checklist. */
+  readonly answer: ChecklistAnswer | undefined;
+  /** An editor says where the verdicts are, because it knows a change before the Service does. */
+  readonly onChecklistStand: (stand: ChecklistStand | undefined) => void;
 }
 
 export interface TaskDetailViewProps {
   readonly task: TaskRow;
+  /** In the panel beside its Project, which has the notices and the list. */
   readonly embedded?: boolean;
   /** The comment that a link leads to. */
   readonly linkedCommentId?: string | undefined;
   readonly onCloseTask: () => void;
   readonly onOpenTask: (taskKey: string) => void;
+  /** Goes to a Task beside this one in its list, in place of this one, so that Back leads to the list. */
+  readonly onStepToTask?: ((taskKey: string) => void) | undefined;
   readonly onOpenProject?: ((project: WorkspaceProject) => void) | undefined;
   /** Optional deterministic clock override for tests and Gallery fixtures. */
   readonly now?: number | undefined;

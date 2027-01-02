@@ -220,7 +220,7 @@ export function ProjectDocumentsSlot({
           {documents.map((document) => (
             <li key={document.id}>
               <Link
-                {...documentLink(workspace.id, document)}
+                {...documentLink(workspace.address, document)}
                 className="flex min-h-10 items-center gap-2.5 rounded-row px-3 text-body text-fg no-underline hover:bg-fill-faint focus-visible:ring-2 focus-visible:ring-line-focus"
               >
                 <FileText aria-hidden="true" className="size-4 flex-none text-fg-subtle" />

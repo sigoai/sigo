@@ -12,13 +12,14 @@ import {
   type WorkspaceProject,
 } from "@sigo/workspaces/contract";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useSearch } from "@tanstack/react-router";
+import { Link, useMatch } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect } from "react";
 
 import type { SplitSidebarSection } from "../../ui/index.ts";
 import { useAccountTransport } from "../account/account-transport.ts";
 import { useActiveWorkspaceTasksBridge, useCollectionRows } from "../tasks/index.ts";
 import { ProjectIcon } from "./projects/project-visuals.tsx";
+import { useLinkedWorkspaces } from "./use-known-workspaces.ts";
 import { projectLink } from "./workspaces-links.ts";
 
 const emptyPins: readonly ProjectPin[] = [];
@@ -93,7 +94,12 @@ export function useProjectSection(
     const group = activeGroup(workspace, projects, pins);
     client.setQueryData<Group[]>(key, (groups) => withActiveGroup(groups ?? [], group));
   }, [client, accountId, origin, workspace, pins, projects]);
-  const search = useSearch({ strict: false });
+  const { list: workspaces } = useLinkedWorkspaces();
+  const page = useMatch({
+    from: "/_shell/$",
+    shouldThrow: false,
+    select: (match) => match.context.page,
+  });
   if (!transport) return;
   const visible = withActiveGroup(client.getQueryData<Group[]>(queryKey) ?? data ?? [], active);
   if (!visible.length) return;
@@ -101,27 +107,34 @@ export function useProjectSection(
     slot: "sidebar-projects",
     title: "Projects",
     content: visible.flatMap(({ workspaceId, workspaceName, projects: rows }) =>
-      rows.map((project) => (
-        <Link
-          key={workspaceId + ":" + project.id}
-          {...projectLink(workspaceId, project)}
-          title={project.name}
-          aria-current={
-            search.workspaces === workspaceId && search.project === projectLinkReference(project)
-              ? "page"
-              : undefined
-          }
-          className={rowClass}
-        >
-          <ProjectIcon icon={project.icon} color={project.color} className="size-4" />
-          <span className="min-w-0 flex-1 truncate text-fg">{project.name}</span>
-          {visible.length > 1 && (
-            <span className="max-w-21 flex-none truncate text-label text-fg-subtle">
-              {workspaceName}
-            </span>
-          )}
-        </Link>
-      )),
+      rows.map((project) => {
+        const address = workspaces?.find((workspace) => workspace.id === workspaceId)?.address;
+        return (
+          address && (
+            <Link
+              key={workspaceId + ":" + project.id}
+              {...projectLink(address, project)}
+              title={project.name}
+              aria-current={
+                page?.kind === "project" &&
+                page.address === address &&
+                page.project === projectLinkReference(project)
+                  ? "page"
+                  : undefined
+              }
+              className={rowClass}
+            >
+              <ProjectIcon icon={project.icon} color={project.color} className="size-4" />
+              <span className="min-w-0 flex-1 truncate text-fg">{project.name}</span>
+              {visible.length > 1 && (
+                <span className="max-w-21 flex-none truncate text-label text-fg-subtle">
+                  {workspaceName}
+                </span>
+              )}
+            </Link>
+          )
+        );
+      }),
     ),
   };
 }

@@ -10,6 +10,7 @@ import {
   waitForConfirmedTaskNumber,
 } from "./task-detail-helpers.ts";
 import { TASK_RELATION_COMMANDS, type TaskParentCommandId } from "./task-move-commands.ts";
+import type { TaskStep } from "./task-source-list.ts";
 import {
   isAppleTaskKeyboard,
   isEditableShortcutTarget,
@@ -36,6 +37,8 @@ interface UseTaskDetailActionsOptions {
   readonly onDeleteTask: () => void;
   readonly onSetParent: () => void;
   readonly onTaskCommand: (id: TaskParentCommandId) => void;
+  /** `K` and `J`. */
+  readonly onStep: (step: TaskStep) => void;
 }
 
 /**
@@ -58,6 +61,7 @@ export function useTaskDetailActions({
   onDeleteTask,
   onSetParent,
   onTaskCommand,
+  onStep,
 }: UseTaskDetailActionsOptions) {
   const copyAbortRef = useRef<AbortController | null>(null);
   /** When `M` was pressed: the next key says which relation. */
@@ -85,7 +89,9 @@ export function useTaskDetailActions({
           toastText = `Copied ${confirmed.identifier}`;
         } else {
           const href = pageHrefOr("https://sigo.sh/");
-          text = buildTaskShareUrl(href, workspace.id, confirmed.identifier, { serviceOrigin });
+          text = buildTaskShareUrl(href, workspace.address, confirmed.identifier, {
+            serviceOrigin,
+          });
           toastText = `Copied link to ${confirmed.identifier}`;
         }
         await copyTextToClipboard(text);
@@ -120,6 +126,14 @@ export function useTaskDetailActions({
     if (mod && !event.shiftKey && !event.altKey && event.key === ".") {
       event.preventDefault();
       copyWithConfirmedNumber("id");
+      return;
+    }
+    const step = { j: "next", k: "previous" } as const;
+    const key = event.key.toLowerCase();
+    if (!mod && !event.altKey && !event.shiftKey && (key === "j" || key === "k")) {
+      event.preventDefault();
+      // A key that is held would run through the list.
+      if (!event.repeat) onStep(step[key]);
       return;
     }
 

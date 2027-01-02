@@ -223,10 +223,9 @@ export async function completeLarkLink(service: URL, hash: string, bearer: strin
     saved?.existingLark && workspaceIdSchema.safeParse(params.get("workspace")).success;
   if (saved?.address && !attempt && !saved.linkAttempt && !existingLark) {
     clearLark(service);
-    const workspace = workspaceIdSchema.safeParse(params.get("workspace"));
-    if (!workspace.success) return;
+    if (!workspaceIdSchema.safeParse(params.get("workspace")).success) return;
     rememberLarkAddress(service, saved.address);
-    return workspace.data;
+    return saved.address.address;
   }
   if (
     !saved ||
@@ -253,7 +252,7 @@ export async function completeLarkLink(service: URL, hash: string, bearer: strin
     if ("linked" in response) {
       if (!saved.address) return;
       rememberLarkAddress(service, saved.address);
-      return response.workspace;
+      return response.workspace && saved.address.address;
     }
     if ("conflict" in response) {
       saveConflict(service, saved, response);

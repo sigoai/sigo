@@ -7,28 +7,15 @@ import { MissingService } from "../features/account/account-states.tsx";
 import { selectedService } from "../features/account/service-choice.ts";
 import { botParamsSchema, botSearchSchema } from "../features/bots/bot-links.ts";
 import { BotPage } from "../features/bots/bot-page.tsx";
-import { DesktopBotSurface } from "../features/desktop-host/desktop-environment-views.tsx";
-import { useDesktopHost } from "../features/desktop-host/use-desktop-host.ts";
 
-/**
- * Bot conversation route (`/computers/$environmentId/bots/$botId`).
- * - In Desktop (`host: "desktop"`), renders `DesktopBotSurface` with zero Web chrome.
- * - In browser Web, renders `BotPage` inside the Web shell.
- */
+/** Bot conversation route (`/computers/$environmentId/bots/$botId`) inside the Web shell. */
 function BotRoutePage() {
   const { environmentId, botId } = Route.useParams();
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
-  // The router coerces JSON-like search values. Read the original string for opaque IDs.
   const place = readBotPlace(useLocation({ select: ({ searchStr }) => searchStr }));
-  // An ID that the router wrote is read back as it was given; one that looks like JSON only the address has as text.
-  const conversation = search.conversation ?? place.conversation;
-  const desktopHost = useDesktopHost();
-  const service = selectedService(search, desktopHost);
+  const service = selectedService(search);
   if (!service) return <MissingService />;
-  if (desktopHost) {
-    return <DesktopBotSurface service={service} botId={botId} environmentId={environmentId} />;
-  }
   return (
     <div className="relative flex min-h-0 flex-1 flex-col bg-surface-ground text-fg">
       <BotPage
@@ -36,7 +23,7 @@ function BotRoutePage() {
         botId={botId}
         decision={place.decision}
         address={{
-          id: conversation,
+          id: search.conversation,
           go: (id, how = "push") =>
             void navigate({
               search: ({ conversation: _open, decision: asked, ...rest }) => ({

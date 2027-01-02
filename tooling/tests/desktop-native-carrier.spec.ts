@@ -300,7 +300,7 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
     await clickNative(`sidebar-row-bot:${created.bot.id}`);
     await expect.poll(botSurfaceText, { timeout: 25_000 }).toContain("Nova");
     expect((await client.webviewState()).activeRoute).toBe(
-      `/?bot=${created.bot.id}&env=${created.bot.environmentId}`,
+      `/computers/${created.bot.environmentId}/bots/${created.bot.id}`,
     );
 
     // 2. Open Settings of the Bot -> add MCP Connector + Routine over carrier.
@@ -525,7 +525,7 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
       })
       .toEqual({
         activeTabId: "bot:new",
-        activeRoute: `/?bot=${bots[0]?.id}&env=${bots[0]?.environmentId}`,
+        activeRoute: `/computers/${bots[0]?.environmentId}/bots/${bots[0]?.id}`,
         tabs: 1,
       });
     expect(

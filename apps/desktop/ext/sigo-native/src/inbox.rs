@@ -559,7 +559,7 @@ mod tests {
             &crate::shortcuts::ShortcutsController::from_env(runtime),
             crate::updater::UpdaterStore::disabled(store.clone(), runtime),
         );
-        let projection = ShellProjectionController::with_projection(
+        let projection = ShellProjectionController::new(
             projection,
             store,
             account,
@@ -598,7 +598,7 @@ mod tests {
         });
         let web = inbox.actions.port().web_surface.snapshot();
         assert_eq!(web.presentation, WebSurfacePresentation::Page);
-        assert_eq!(web.active_route, "/?bot=iris&env=env");
+        assert_eq!(web.active_route, "/computers/env/bots/iris");
     }
 
     #[test]
@@ -609,7 +609,7 @@ mod tests {
         let opened = runtime.handle().block_on(inbox.open_target_async(&item));
         assert_eq!(opened.expect("opened").target, Some(item.into()));
         let web = inbox.actions.port().web_surface.snapshot();
-        assert_eq!(web.active_route, "/?bot=iris&env=env&task=t1");
+        assert_eq!(web.active_route, "/computers/env/bots/iris/tasks/t1");
         assert!(web.dialog);
     }
 

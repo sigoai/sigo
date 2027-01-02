@@ -2,6 +2,7 @@
 //! daemonless HTTP fallback, `--web` browser linking, and interactive TTY fuzzy selection.
 
 use sigo_types::id::{AccountId, DocumentId, TaskId, WorkspaceId, WorkspaceMutationId};
+use sigo_types::page_address::Page;
 use sigo_types::secret::SecretString;
 use std::fs::{self, OpenOptions};
 use std::io::{IsTerminal, Read, Write};
@@ -36,7 +37,6 @@ use sigo_workspace_replica::{
     sort_workspace_projects,
 };
 use unicode_width::UnicodeWidthStr;
-use url::Url;
 use uuid::Uuid;
 
 mod defaults;
@@ -53,8 +53,7 @@ pub use picker::{PickerOption, can_choose_reference, choose_reference};
 pub(crate) use selection::paused_access;
 pub use selection::{preferred_workspace_selector, select_workspace};
 pub(crate) use unsent::{announce_unsent, run_unsent};
-pub use web::open_workspace_web;
-pub(crate) use web::resolve_service_web_origin;
+pub(crate) use web::{open_workspace_web, resolve_service_web_origin, web_page_url};
 mod identity;
 mod replica;
 use crate::account::{ResolvedAccount, read_service_origin, resolve_account};
@@ -562,7 +561,19 @@ pub async fn run_view(
     let workspace =
         select_workspace(&state_dir, &catalog.workspaces, selector, output.is_json()).await?;
     if web {
-        return open_workspace_web(&state_dir, &workspace.id, None, output).await;
+        return open_workspace_web(
+            &workspace,
+            |address| {
+                Ok(Page::Tasks {
+                    address,
+                    view: None,
+                    label: None,
+                    status: None,
+                })
+            },
+            output,
+        )
+        .await;
     }
 
     let text = format!(

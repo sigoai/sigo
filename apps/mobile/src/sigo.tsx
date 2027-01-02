@@ -161,12 +161,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
   } = useMobileNavigationActions({ setNav, dismissOverlays: dismissDetailOverlays });
 
   function openTerminal(reference: TerminalReference, title?: string, place?: TerminalPlace) {
-    if (service)
-      selectTerminalFromHome(
-        terminalLink(service, reference.environmentId, reference),
-        title,
-        place,
-      );
+    if (service) selectTerminalFromHome(terminalLink(service, reference), title, place);
   }
 
   function handleSignedIn(nextSignedIn: boolean) {
@@ -204,6 +199,10 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
     });
   }
 
+  useEffect(() => {
+    if (destination?.kind === "computer") showComputer(destination.environmentId);
+  }, [destination]);
+
   const openIncoming = useEffectEvent((input: string) => {
     const next = readMobileLink(input, service);
     if (next?.kind === "bot") {
@@ -217,6 +216,9 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
     } else if (next?.kind === "explainer") {
       setNav((current) => openMobileExplainer(current, next.target));
       dismissDetailOverlays();
+    } else if (next?.kind === "computer") {
+      goToInbox();
+      showComputer(next.environmentId);
     } else if (next?.kind === "terminal") {
       setNav((current) => openTerminalDeepLink(current, next.link));
       dismissDetailOverlays();
@@ -281,7 +283,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
       onOpenTask={task.openTask}
       onOpenBot={selectBotFromHome}
       onOpenChanges={(reference, title) =>
-        selectChangesFromHome(terminalLink(service!, reference.environmentId, reference), title)
+        selectChangesFromHome(terminalLink(service!, reference), title)
       }
       onOpenTerminal={openTerminal}
     />
@@ -321,7 +323,7 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
             : openTerminal(next.agent.reference, next.agent.title)
         }
         onOpenBotTerminal={(reference, title) =>
-          selectTerminalFromBot(terminalLink(service!, reference.environmentId, reference), title)
+          selectTerminalFromBot(terminalLink(service!, reference), title)
         }
         onViewing={setViewed}
       />

@@ -127,6 +127,7 @@ mount(() => (
       layout={layout}
       sidebarSpaces={sidebarSpaces}
       webSurface={webSurface}
+      paletteIndex={paletteIndex}
       signedIn={() => account().phase === "signedIn"}
     />
     <NativeTrayBridge

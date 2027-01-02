@@ -46,7 +46,7 @@ export const ROW_ACTIONS_PROJECTION: PaletteQueryResultVm = {
         }),
         row("project:pr-1", "project", icon("target"), plain("Signal routing"), "Payments", {
           targetId: "pr-1",
-          targetRoute: "/?workspaces=ws-1&project=signal-routing-0123456789ab",
+          targetRoute: "/sigo-team/projects/signal-routing-0123456789ab",
         }),
         row(
           "bot-conversation:iris",
@@ -54,7 +54,7 @@ export const ROW_ACTIONS_PROJECTION: PaletteQueryResultVm = {
           bot(3, 1),
           plain("The signal handler is fixed"),
           "Iris",
-          { targetId: "iris", targetRoute: "/?bot=iris&env=local" },
+          { targetId: "iris", targetRoute: "/computers/local/bots/iris" },
         ),
         row("tab:tb-2", "tab", icon("layers"), plain("web"), "", { targetId: "tb-2" }),
       ],

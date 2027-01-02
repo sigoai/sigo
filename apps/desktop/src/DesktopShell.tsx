@@ -239,7 +239,7 @@ export function DesktopShell(props: DesktopShellProps) {
     registerComponentCommand("next-attention", () => {
       const { card, page } = pageInFront(props.webSurface?.());
       const here = card ? null : terminalInFront(props.layout?.(), paneArea());
-      const next = nextWaiting(props.sidebarInbox?.(), inFront(here, page, props.sidebarBots?.()));
+      const next = nextWaiting(props.sidebarInbox?.(), inFront(here, page));
       if (next) nativeSidebarActions.openTarget(next.target);
       return true;
     }),

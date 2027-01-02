@@ -7,6 +7,8 @@ date: 2026-12-26
 
 # 0208 One Review card in three places, and a failure is a Question
 
+> Amended by [0273](./0273-the-task-page-answers-each-item-once.md) (2027-01-01): on the page of a Workspace Task the verdicts stand in the description, in the order the person wrote. The Review card of a Local Task is unchanged.
+
 > Amended by [0225](./0225-a-calm-bot-chat-and-two-pages.md) (2026-12-28): what is not met or not verified is counted once, above the buttons; the Question of a failure stands in the one card at the bottom; `Tell Iris what to do…` is the message field there.
 
 > Amended by [0235](./0235-wide-screens-put-the-list-beside-what-is-open.md) (2026-12-29): the iPad has no Home any more; a Review is in the Bot chat there, as on the phone.

@@ -1,4 +1,5 @@
 import {
+  skipToken,
   useMutation,
   useQuery,
   useQueryClient,
@@ -43,11 +44,13 @@ import { inviteLinkSecretKey, secretsByClient } from "./invite-link-secrets.ts";
 // Workspace lifecycle, member management, and ownership transfer hooks.\n
 
 export function useWorkspaces(
-  api: WorkspacesApi,
+  api: WorkspacesApi | undefined,
   options?: { readonly enabled?: boolean },
 ): UseQueryResult<Workspace[]> {
+  const queryKey = workspacesQueryKeys.list(api?.origin ?? "");
   return useQuery({
-    ...api.utils.list.queryOptions({ queryKey: workspacesQueryKeys.list(api.origin) }),
+    queryKey,
+    queryFn: api?.utils.list.queryOptions({ queryKey }).queryFn ?? skipToken,
     refetchOnWindowFocus: "always",
     retry: (failures, error) =>
       workspacesLoadProblem(error) !== "unavailable" && failures < LIST_RETRIES,

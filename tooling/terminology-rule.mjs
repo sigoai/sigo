@@ -107,7 +107,7 @@ const WORKSPACE_CONSUMERS = [
   /^packages\/commands\/src\/item-ref\.ts$/,
   // Kind labels name every Palette item kind, Workspaces included (SIGO-736).
   /^packages\/commands\/src\/palette-results\.ts$/,
-  /^apps\/desktop\/src\/palette\/palette-item-ref\.ts$/,
+  /^apps\/desktop\/src\/palette\/(?:palette-(?:item-ref|visits)\.ts|PaletteVisitRecorder(?:\.fixture)?\.tsx)$/,
   // Palette Favorites drop a departed Workspace's entries (SIGO-741).
   /^apps\/web\/src\/features\/preferences\/palette-favorites\.ts$/,
   /^apps\/mobile\/src\/(?:home-tabs|sigo)\.tsx$/,

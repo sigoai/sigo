@@ -58,10 +58,10 @@ function SharePanel({
   const validChoice = eligible.some(({ id }) => id === choice);
 
   async function copyLink() {
-    if (!share) return;
+    if (!share || !workspace) return;
     try {
       await navigator.clipboard.writeText(
-        workspaceExplainerHref(share.workspaceId, share.entryId, access.origin),
+        workspaceExplainerHref(workspace.address, share.entryId, access.origin),
       );
       toast.success("Link copied");
     } catch {

@@ -605,7 +605,7 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     // Open a terminal from the Search tab and save a draft in memory.
     act(() => (accountHome(renderer).props.onTab as (tab: string) => void)("search"));
     const ref = { environmentId: "env-1", coreId: "core-1", terminalId: "t1" };
-    const link = terminalLink(SERVICE, "env-1", ref);
+    const link = terminalLink(SERVICE, ref);
     const target = terminalDraftTargetFromLink(link);
     act(() =>
       (accountHome(renderer).props.onOpenTerminal as (...args: unknown[]) => void)(ref, "zsh"),
@@ -642,8 +642,8 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     act(() => (accountHome(renderer).props.onTab as (tab: string) => void)("search"));
     const open = { environmentId: "env-1", coreId: "core-1", terminalId: "t1" };
     const closed = { environmentId: "env-1", coreId: "core-1", terminalId: "t2" };
-    const openTarget = terminalDraftTargetFromLink(terminalLink(SERVICE, "env-1", open));
-    const closedTarget = terminalDraftTargetFromLink(terminalLink(SERVICE, "env-1", closed));
+    const openTarget = terminalDraftTargetFromLink(terminalLink(SERVICE, open));
+    const closedTarget = terminalDraftTargetFromLink(terminalLink(SERVICE, closed));
     terminalDrafts.set(openTarget, "terminal", "keep me");
     terminalDrafts.set(closedTarget, "terminal", "pane is gone");
     mocks.projectionAddresses = ["t1"];
@@ -785,8 +785,9 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     expect(openTitle(renderer)).toBe("Old");
 
     // Foreground deep link replaces stack and sets root tab to Inbox.
-    const incoming = terminalLink(SERVICE, "env-2", {
-      environmentId: "env-2",
+    const id = "3f1c9a2e-6b7d-4e5f-8a9b-0c1d2e3f4a5b";
+    const incoming = terminalLink(SERVICE, {
+      environmentId: id,
       coreId: "core-2",
       terminalId: "t-new",
     });
@@ -846,7 +847,7 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
   it("preserves active terminal, draft, and bot selection across narrow <-> iPad split breakpoint changes", () => {
     const { renderer, rerender } = renderShell();
     const ref = { environmentId: "env-1", coreId: "core-1", terminalId: "t-split" };
-    const link = terminalLink(SERVICE, "env-1", ref);
+    const link = terminalLink(SERVICE, ref);
     const target = terminalDraftTargetFromLink(link);
     act(() =>
       (accountHome(renderer).props.onOpenTerminal as (...args: unknown[]) => void)(

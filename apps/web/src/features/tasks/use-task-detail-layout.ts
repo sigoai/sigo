@@ -1,7 +1,8 @@
 import type { TaskRow } from "@sigo/tasks/contract";
 import { useEffect, useState } from "react";
 
-const NARROW_CONTAINER_THRESHOLD = 860;
+/** Below it the facts would leave the text less than 570px beside them. */
+const NARROW_CONTAINER_THRESHOLD = 960;
 
 export function formatTaskRef(task: TaskRow, workspaceKey: string): string {
   if (task.identifier) return task.identifier;
@@ -46,4 +47,30 @@ export function useIsNarrowDetail(
   }, [containerRef, forceNarrow]);
 
   return forceNarrow ?? measuredNarrow;
+}
+
+/** Whether an element of a Task page has scrolled up and away from it. */
+export function useScrolledAway(ref: React.RefObject<HTMLElement | null>): boolean {
+  const [isAway, setAway] = useState(false);
+  useEffect(() => {
+    const element = ref.current;
+    if (!element || typeof IntersectionObserver === "undefined") return;
+    const root = element.closest("[data-slot='task-detail-scroll']");
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry) return;
+        const top = entry.rootBounds?.top ?? 0;
+        // A page that nobody sees has no bounds, and nothing scrolled there.
+        setAway(
+          !entry.isIntersecting &&
+            entry.rootBounds !== null &&
+            entry.boundingClientRect.bottom <= top,
+        );
+      },
+      { root },
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [ref]);
+  return isAway;
 }

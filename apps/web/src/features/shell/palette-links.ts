@@ -1,7 +1,7 @@
 import type { ItemRef } from "@sigo/commands";
 
 import { botLink } from "../bots/bot-links.ts";
-import { computerLink, terminalRouteLink } from "../environment/computer-links.ts";
+import { computerLink, spaceLink, terminalRouteLink } from "../environment/computer-links.ts";
 import { settingsLink, settingsSectionSchema } from "../settings/settings-links.ts";
 import {
   documentLink,
@@ -13,12 +13,17 @@ import {
 } from "../workspaces/workspaces-links.ts";
 
 /** Where a Palette item is; undefined for one that is not a place, and for an Explainer. */
-export function paletteLink(ref: ItemRef, taskKey: (taskId: string) => string | undefined) {
+export function paletteLink(
+  ref: ItemRef,
+  taskKey: (taskId: string) => string | undefined,
+  address: string | undefined,
+) {
+  if ("workspaceId" in ref && !address) return;
   switch (ref.kind) {
     case "computer":
       return computerLink(ref.environmentId);
     case "space":
-      return computerLink(ref.environmentId, { core: ref.coreId, space: ref.spaceId });
+      return spaceLink(ref.environmentId, ref.coreId, ref.spaceId);
     case "terminal":
       // Its address leads to the tab that shows it.
       return terminalRouteLink({
@@ -27,17 +32,17 @@ export function paletteLink(ref: ItemRef, taskKey: (taskId: string) => string | 
         terminalId: ref.address,
       });
     case "workspace":
-      return workspacesLink(ref.workspaceId);
+      return workspacesLink(address);
     case "project":
-      return projectLink(ref.workspaceId, ref.projectId);
+      return projectLink(address!, ref.projectId);
     case "document":
-      return documentLink(ref.workspaceId, ref.documentId);
+      return documentLink(address!, ref.documentId);
     case "task":
-      return taskLink(ref.workspaceId, taskKey(ref.taskId) ?? ref.taskId);
+      return taskLink(address!, taskKey(ref.taskId) ?? ref.taskId);
     case "label":
-      return workspaceLabelTasksLink(ref.workspaceId, ref.labelId);
+      return workspaceLabelTasksLink(address!, ref.labelId);
     case "task-view":
-      return taskViewLink(ref.workspaceId, ref.viewId);
+      return taskViewLink(address!, ref.viewId);
     case "bot":
       return botLink(ref.environmentId, ref.botId);
     case "settings-page": {

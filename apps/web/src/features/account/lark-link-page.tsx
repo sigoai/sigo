@@ -1,4 +1,5 @@
-import { workspaceAddressFrom } from "@sigo/workspaces/contract";
+import { buildPageAddress } from "@sigo/commands";
+import { workspaceAddressValueSchema } from "@sigo/workspaces/contract";
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import {
   getRouteApi,
@@ -22,7 +23,7 @@ import {
   unfinishedLark,
 } from "./lark-login.ts";
 import { leaveApp } from "./page-location.ts";
-import { selectedService, serviceHome } from "./service-choice.ts";
+import { officialService, selectedService, serviceHome } from "./service-choice.ts";
 import { serviceMetadataQuery } from "./service-metadata.ts";
 import { useSignOut } from "./sign-out.ts";
 
@@ -42,7 +43,7 @@ export async function openLarkLink({ context, location, params }: Opened) {
     (await context.queryClient.ensureQueryData(accountSessionQuery(service, context.desktopHost)));
   if (!service || !session) return { account: undefined, name: undefined };
   const account = session.user.name;
-  const address = workspaceAddressFrom(params.address);
+  const address = workspaceAddressValueSchema.safeParse(params.address).data;
   const found = address ? await findLark(service, address) : undefined;
   if (!address || !found?.available) return { account, name: undefined };
   const flow = larkAddressFlow(service, location.pathname + location.searchStr);
@@ -54,15 +55,17 @@ export async function openLarkLink({ context, location, params }: Opened) {
       rememberLarkAddress(service, { address, name: found.name });
     }
     throw redirect({
-      to: "/",
-      search: { service: service.origin, workspaces: found.workspace.id },
+      href: buildPageAddress(
+        { kind: "tasks", address, service: service.origin },
+        officialService?.origin,
+      ),
       replace: true,
     });
   }
   return { account, name: found.name };
 }
 
-/** Page for `/lark/<name>`: a Workspace's own sign-in link, which goes to Lark without a question. */
+/** Page for `/lark/<address>`: a Workspace's own sign-in link, which goes to Lark without a question. */
 export function LarkLinkPage() {
   const service = selectedService(route.useSearch());
   const { address } = route.useParams();
@@ -150,12 +153,17 @@ function LarkLink({ service, address, onCancel }: LinkProps) {
         onLinked: (workspace) => {
           clearLark(service);
           saveReturnPath(service, undefined);
-          const linked = workspaceAddressFrom(address);
+          const linked = workspaceAddressValueSchema.safeParse(address).data;
           if (linked && name) rememberLarkAddress(service, { address: linked, name });
           // A full load, so that every list asks again as a person who may now enter.
-          const home = new URL(serviceHome(service));
-          if (workspace) home.searchParams.set("workspaces", workspace);
-          leaveApp(home.href);
+          leaveApp(
+            workspace && linked
+              ? buildPageAddress(
+                  { kind: "tasks", address: linked, service: service.origin },
+                  officialService?.origin,
+                )
+              : serviceHome(service),
+          );
         },
       }}
       onBack={account ? onCancel : toSignIn}

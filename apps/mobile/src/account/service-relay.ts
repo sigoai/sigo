@@ -1,4 +1,5 @@
-import { AccountApi, RelayOrigins } from "@sigo/accounts/client";
+import { AccountApi, RelayOrigins, ServiceDiscoveryUnavailable } from "@sigo/accounts/client";
+import { officialWebOriginForService } from "@sigo/accounts/contract";
 
 // Relay origin discovery (ADR-0040): the Service (API) origin advertises its Relay origin in `/.well-known/sigo`.
 // Discovery needs no Account session, so this module stays free of the session client.
@@ -14,4 +15,13 @@ const relayOrigins = new RelayOrigins((service) =>
  */
 export function readServiceRelay(service: URL, signal?: AbortSignal): Promise<URL> {
   return relayOrigins.get(service, signal);
+}
+
+/** Origin of the site that opens the pages of the Service. A self-hosted Service says which one it allows. */
+export async function readServiceSite(service: URL, signal?: AbortSignal): Promise<string> {
+  const official = officialWebOriginForService(service.origin);
+  if (official) return official;
+  const probe = await new AccountApi(service, { bearer: () => undefined }).probe(signal);
+  if (!probe.ok) throw new ServiceDiscoveryUnavailable(probe.reason);
+  return probe.metadata.web ?? service.origin;
 }

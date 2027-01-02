@@ -5,8 +5,8 @@ import { askOnce, Button, dialogOverMain, OutOfFocus, QuestionDialog } from "../
 import { stageKind, stageRoute } from "./web-stage.ts";
 import { WebDialogView } from "./WebDialogView.tsx";
 
-const NEW_BOT = "/?bot=new&env=env-local";
-const BOT = "/?bot=b-1&env=env-local";
+const NEW_BOT = "/computers/env-local/bots/new";
+const BOT = "/computers/env-local/bots/b-1";
 const web = signal<WebSurfaceSnapshot>((await SigoWebSurface.snapshot())());
 const last = signal("none");
 

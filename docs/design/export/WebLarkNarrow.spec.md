@@ -3,7 +3,7 @@
 # Web · Lark on a narrow screen (WebLarkNarrow)
 
 - Source: [WebLarkNarrow.dc.html](../WebLarkNarrow.dc.html)
-- Source hash: `sha256:9efe0c42d3454b71`
+- Source hash: `sha256:f68b42efa057a5c4`
 - Page title: Web · Lark on a narrow screen
 - Group: Desktop / Web
 - Preview size: 320 × 640

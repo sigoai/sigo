@@ -3,7 +3,7 @@ import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, createElement, useEffect, type Ref } from "react";
 import { createRoot } from "test-renderer";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SheetPresenceProvider } from "../ui/infra/sheet-presence/SheetPresenceProvider.tsx";
 import { Sheet } from "../ui/infra/sheet/Sheet.tsx";
@@ -234,6 +234,89 @@ it.each([
     }
   },
 );
+
+describe("a link that names its Workspace by address", () => {
+  const service = new URL("https://sigo.example");
+  const link = { id: crypto.randomUUID(), address: "EdgeX" };
+  const workspaceId = crypto.randomUUID();
+  const body = {
+    audience: "workspace",
+    version: {
+      entryId: link.id,
+      workspaceId,
+      projectId: null,
+      title: "Plan",
+      version: 1,
+      updatedAt: 1,
+      authorName: "Mei",
+      html: "<p>Shared</p>",
+      latestVersion: 1,
+    },
+  };
+  const workspace = {
+    id: workspaceId,
+    address: "edgex",
+    formerAddresses: [],
+    name: "edgeX",
+    key: "EDG",
+    color: "tile-1",
+    version: 1,
+    role: "member",
+    memberCount: 2,
+    membersCanInvite: false,
+    canInvite: false,
+    createdAt: 1,
+    updatedAt: 1,
+  };
+
+  async function open(offline = false) {
+    const probe = await mountProbe(() => useExplainerBody(service, "account", link, offline));
+    try {
+      await settle(() => expect(probe.read()?.isPending).toBe(false));
+      return probe.read()?.data;
+    } finally {
+      await probe.close();
+    }
+  }
+
+  it("reads the Explainer there, and again offline", async () => {
+    const saved = new Map<string, string>();
+    snapshots.write.mockImplementation(async (_scope, topic, value) => {
+      saved.set(topic, value);
+    });
+    snapshots.read.mockImplementation(async (_scope, topic) => saved.get(topic));
+    readBearer.mockResolvedValue("session");
+    const requests: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      requests.push(url);
+      return Response.json(
+        url.includes("/resolve-address") ? { kind: "member", workspace } : body.version,
+      );
+    });
+    const live = await open();
+    expect(live).toMatchObject({ body, offline: false });
+    expect(requests[0]).toBe("https://sigo.example/v1/workspaces/resolve-address?address=edgex");
+    vi.stubGlobal("fetch", async () => {
+      throw new TypeError("Network request failed");
+    });
+    expect(await open()).toMatchObject({ body, offline: true });
+    expect(await open(true)).toMatchObject({ body, offline: true });
+  });
+
+  it.each([{ kind: "missing" }, { kind: "request", workspaceId }])(
+    "opens nothing when the address is $kind for this person",
+    async (answer) => {
+      readBearer.mockResolvedValue("session");
+      snapshots.read.mockResolvedValue(workspaceId);
+      vi.stubGlobal("fetch", async () => Response.json(answer));
+      expect(await open()).toEqual({ offline: false });
+      expect(snapshots.remove.mock.calls.map(([, topic]) => topic)).toEqual([
+        `explainer:${JSON.stringify([workspaceId, link.id])}`,
+        "workspace-address:edgex",
+      ]);
+    },
+  );
+});
 
 it("reads shared discussion through the Workspace comments endpoint", async () => {
   const service = new URL("https://sigo.example");

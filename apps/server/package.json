@@ -20,6 +20,7 @@
     "@sigo/accounts": "workspace:*",
     "@sigo/cloud-environments": "workspace:*",
     "@sigo/collab": "workspace:*",
+    "@sigo/commands": "workspace:*",
     "@sigo/comments": "workspace:*",
     "@sigo/documents": "workspace:*",
     "@sigo/explainers": "workspace:*",

@@ -42,7 +42,7 @@ export function readConversationSearch(search: string): string | undefined {
 }
 
 /** The place of a message in its conversation. Nothing else than a whole number from 1 names one. */
-const messageSeqSchema = z
+export const messageSeqSchema: z.ZodString = z
   .string()
   .regex(/^[1-9]\d{0,9}$/)
   .refine((seq) => Number(seq) <= 0xffff_ffff);

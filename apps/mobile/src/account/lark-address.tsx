@@ -1,12 +1,14 @@
-import { workspaceAddressSchema } from "@sigo/workspaces/contract";
+import { readLarkInput } from "@sigo/workspaces/contract";
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 import { Text, View } from "react-native";
 
 import { lastLarkAddressStore } from "../storage/preferences-storage.ts";
 import { Button, Input, Sheet, useSheet } from "../ui/index.ts";
+import { accountApi } from "./account-api.ts";
 import { readStoredBearer } from "./account-client.ts";
-import { LarkProblem, signInWithLark } from "./lark-login.ts";
+import { LarkProblem, larkUrlProblem, signInWithLark } from "./lark-login.ts";
+import { officialService } from "./service-choice.ts";
 import { dropSession, type NextAccount } from "./switch-account.ts";
 import { useVerifyWithLark } from "./use-verify-with-lark.ts";
 
@@ -25,9 +27,13 @@ export function LarkAddress({
   const verifyWithLark = useVerifyWithLark();
   const [remembered] = useState(() => lastLarkAddressStore.getState()[service.origin]);
   const [address, setAddress] = useState(remembered?.address ?? "");
-  const parsed = workspaceAddressSchema.safeParse(address);
   const login = useMutation({
-    mutationFn: async (value: string) => {
+    mutationFn: async (input: string) => {
+      // Only a pasted link needs the Service's registered Web origin.
+      const probe = input.includes("/") ? await accountApi(service).probe() : undefined;
+      if (probe && !probe.ok) throw new LarkProblem("Check your connection and try again.");
+      const value = readLarkInput(input, service, probe?.metadata.web, officialService);
+      if (!value) throw new LarkProblem(larkUrlProblem);
       if (!onSignIn) {
         if (await verifyWithLark(service, { address: value, link: true })) onLinked?.();
         return;
@@ -47,7 +53,7 @@ export function LarkAddress({
     },
   });
   const submit = () => {
-    if (parsed.success && !login.isPending) login.mutate(parsed.data);
+    if (address.trim() && !login.isPending) login.mutate(address);
   };
   const problem =
     login.error instanceof LarkProblem
@@ -62,13 +68,14 @@ export function LarkAddress({
       </Text>
       <Text className="text-body text-fg-muted">
         {remembered
-          ? `You last signed in to ${remembered.name}. Use the same address or enter another.`
-          : "Ask your Workspace Owner for the address."}
+          ? `You last signed in to ${remembered.name}. Continue or enter another Workspace URL.`
+          : "Enter the Workspace URL from Workspace settings > General or paste the sign-in link."}
       </Text>
-      <Text className="text-body text-fg">Workspace address</Text>
+      <Text className="text-body text-fg">Workspace URL</Text>
       <Input
         testID="lark-address"
-        accessibilityLabel="Workspace address"
+        accessibilityLabel="Workspace URL"
+        placeholder="sigo.sh/acme"
         autoCapitalize="none"
         autoCorrect={false}
         editable={!login.isPending}
@@ -85,7 +92,7 @@ export function LarkAddress({
           {problem}
         </Text>
       )}
-      <Button full disabled={!parsed.success} loading={login.isPending} onPress={submit}>
+      <Button full disabled={!address.trim()} loading={login.isPending} onPress={submit}>
         Continue with Lark
       </Button>
       <Button full variant="ghost" disabled={login.isPending} onPress={onClose}>

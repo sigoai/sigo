@@ -454,7 +454,7 @@ fn real_hc_workbench_commands_remote_machine_and_descriptor_api() {
         assert_eq!(space_open_json["type"], json!("space_open"));
         let space_url = space_open_json["url"].as_str().unwrap();
         assert!(space_url.starts_with("sigo://workbench/computers/"));
-        assert!(space_url.contains("space=chosen"));
+        assert!(space_url.contains("/spaces/") && space_url.ends_with("/chosen"));
     }
 
     // 7. Descriptor-driven `sigo api` calls (unary, streaming, mutating --yes, structured trailer errors).

@@ -1,8 +1,9 @@
 import type { TaskDeliveryChangedFile, TaskDeliverySource } from "@sigo/tasks/contract";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, File } from "lucide-react";
 import { useState } from "react";
 
 import { cn } from "../../ui/index.ts";
+import { RESULT_ROW_CLASS } from "./task-result-words.ts";
 
 const KIND_LABELS = { added: "New", modified: "", deleted: "Deleted", renamed: "Renamed" } as const;
 
@@ -17,7 +18,7 @@ export function TaskResultSource({
   const [open, setOpen] = useState(false);
   if (source.kind !== "recorded")
     return (
-      <p className="m-0 mt-1 text-fg-muted">
+      <p className="m-0 mt-1.5 text-fg-muted">
         {source.kind === "no_repository"
           ? "Nothing: the agent did not work in a Git repository."
           : "Nothing: Sigo could not read where the agent worked."}
@@ -25,39 +26,57 @@ export function TaskResultSource({
     );
   const { branch, commit, uncommitted, files, totalFiles, added, removed } = source;
   const unnamed = totalFiles - files.length;
+  const count =
+    totalFiles === 0
+      ? "No changed files"
+      : totalFiles === 1
+        ? "1 changed file"
+        : `${String(totalFiles)} changed files`;
+  const where = (
+    <span className="min-w-0 wrap-anywhere text-fg-muted">
+      {branch === null ? "No branch" : <Mono>{branch}</Mono>}
+      {commit !== null && <> at {<Mono title={commit}>{commit.slice(0, 7)}</Mono>}</>}
+      {uncommitted && ", and changes that are not committed"}
+    </span>
+  );
+  const row = (
+    <>
+      <File aria-hidden="true" className="size-4 flex-none text-fg-muted" strokeWidth={1.8} />
+      <span className="flex-none">{count}</span>
+      <LineCounts added={added} removed={removed} />
+      {where}
+    </>
+  );
   return (
     <>
-      <p className="m-0 mt-1 wrap-anywhere text-fg-muted">
-        {branch === null ? "No branch" : <>Branch {<Mono>{branch}</Mono>}</>}
-        {commit !== null && <> at {<Mono title={commit}>{commit.slice(0, 7)}</Mono>}</>}
-        {uncommitted && ", and changes that are not committed"}
-      </p>
       {totalFiles === 0 ? (
-        <p className="m-0 mt-1.5 text-fg-muted">No changed files</p>
+        <p className="m-0 mt-0.5 flex min-h-8 items-center gap-2.5">{row}</p>
       ) : (
         <button
           type="button"
           aria-expanded={open}
           onClick={() => setOpen(!open)}
-          className="mt-0.5 -ml-2.5 flex h-8 cursor-pointer items-center gap-2 rounded-row border-0 bg-transparent px-2.5 text-body text-fg tabular-nums outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus"
+          className={cn(RESULT_ROW_CLASS, "mt-0.5 py-1.5 tabular-nums")}
         >
-          {totalFiles === 1 ? "1 changed file" : `${String(totalFiles)} changed files`}
-          <LineCounts added={added} removed={removed} />
+          {row}
           <ChevronRight
             aria-hidden="true"
-            className={cn("size-2.5 text-fg-subtle", open && "rotate-90")}
+            className={cn("size-2.5 flex-none text-fg-subtle", open && "rotate-90")}
             strokeWidth={2.7}
           />
         </button>
       )}
       {open && totalFiles > 0 && (
         <>
-          <ul aria-label="Changed files" className="m-0 list-none p-0 text-label tabular-nums">
+          <ul
+            aria-label="Changed files"
+            className="m-0 list-none p-0 pl-6.5 text-label tabular-nums"
+          >
             {files.map((file) => (
               <ChangedFile key={file.path} file={file} />
             ))}
           </ul>
-          <p className="m-0 mt-1.5 text-label leading-4 text-fg-subtle">
+          <p className="m-0 mt-1.5 pl-6.5 text-label leading-4 text-fg-subtle">
             {unnamed > 0 && `And ${String(unnamed)} more. `}
             The changes themselves stay on {environmentName}.
           </p>
@@ -69,7 +88,7 @@ export function TaskResultSource({
 
 function Mono({ title, children }: { readonly title?: string; readonly children: string }) {
   return (
-    <span title={title} className="font-mono text-label text-fg">
+    <span title={title} className="font-mono text-label">
       {children}
     </span>
   );

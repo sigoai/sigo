@@ -3,6 +3,7 @@ import type { WorkspaceProject } from "@sigo/workspaces/contract";
 
 import { useRem } from "../../ui/hooks/use-rem.ts";
 import { TaskListFirstLoad } from "./task-list-first-load.tsx";
+import { useTaskListHistory } from "./task-list-history.ts";
 import { TaskListLoaded } from "./task-list-loaded.tsx";
 import { TaskUpdatesView } from "./task-updates-view.tsx";
 import { useTaskView } from "./use-task-view.ts";
@@ -41,11 +42,18 @@ export function TaskListView(props: TaskListViewProps) {
 
 function OpenTaskList(props: TaskListViewProps) {
   const view = useTaskView(props.fixedProjectId);
+  const { viewLink } = useWorkspaceTasksSession();
+  const list = props.fixedProjectId ? undefined : viewLink;
+  useTaskListHistory(list?.position, view.open.id);
+  const onOpenTask = (task: TaskRow) => {
+    list?.remember(view.open.id);
+    props.onOpenTask(task);
+  };
   // Whoever goes to `Updates` and back does not measure the font again.
   useRem();
   return view.open.id === UPDATES_TASK_VIEW.id ? (
-    <TaskUpdatesView {...props} view={view} />
+    <TaskUpdatesView {...props} onOpenTask={onOpenTask} view={view} />
   ) : (
-    <TaskListLoaded {...props} view={view} />
+    <TaskListLoaded {...props} onOpenTask={onOpenTask} view={view} />
   );
 }

@@ -335,7 +335,7 @@ mod tests {
                 name: String::from("Reviewer"),
                 status: String::from("In progress"),
                 unread: true,
-                route: String::from("/?bot=bot-rev&env=env-mac"),
+                route: String::from("/computers/env-mac/bots/bot-rev"),
                 avatar_seed: 7,
                 avatar_tone: 3,
                 last_message_preview: String::from("Two tests still fail in checkout"),
@@ -344,7 +344,7 @@ mod tests {
                 workspace_id: "ws-sigo".parse().unwrap(),
                 name: String::from("Sigo Core"),
                 shared: true,
-                route: String::from("/workspaces/ws-sigo"),
+                route: String::from("/sigo-team/tasks"),
             }],
             web_results: Vec::new(),
         }
@@ -700,7 +700,7 @@ mod tests {
             row.environment_id.as_ref().map(EnvironmentId::as_str),
             Some("env-mac")
         );
-        assert_eq!(row.target_route, "/?bot=bot-rev&env=env-mac");
+        assert_eq!(row.target_route, "/computers/env-mac/bots/bot-rev");
 
         // The name of the Bot finds both, the Bot first.
         let by_name = search(&index, "reviewer");
@@ -724,7 +724,7 @@ mod tests {
             id: "pr-1".parse().unwrap(),
             title: String::from("Signal routing"),
             subtitle: String::from("Payments · In progress"),
-            route: String::from("/?workspaces=ws-1&project=signal-routing-0123456789ab"),
+            route: String::from("/sigo-team/projects/signal-routing-0123456789ab"),
             workspace_id: Some("ws-1".parse().unwrap()),
             workspace_name: String::from("Payments"),
             unread: false,
@@ -740,7 +740,7 @@ mod tests {
         assert_eq!(row.target_id.as_str(), "pr-1");
         assert_eq!(
             row.target_route,
-            "/?workspaces=ws-1&project=signal-routing-0123456789ab"
+            "/sigo-team/projects/signal-routing-0123456789ab"
         );
     }
 

@@ -228,8 +228,8 @@ test("compiled Terminal and Space commands read the approved Computer's own core
       expect(url.hostname).toBe("workbench");
     }
     expect(url.searchParams.has("token")).toBe(false);
-    expect(url.pathname).toBe(`/computers/${id}`);
-    expect(url.searchParams.get("space")).toBe("probe-space");
-    expect(url.searchParams.get("core")).toBe(remoteSpace?.targetId);
+    expect(url.pathname).toBe(
+      `/computers/${id}/spaces/${encodeURIComponent(remoteSpace!.targetId)}/probe-space`,
+    );
   });
 });

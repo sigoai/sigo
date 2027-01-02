@@ -534,6 +534,9 @@ importers:
       '@sigo/collab':
         specifier: workspace:*
         version: link:../../packages/collab
+      '@sigo/commands':
+        specifier: workspace:*
+        version: link:../../packages/commands
       '@sigo/comments':
         specifier: workspace:*
         version: link:../../contexts/comments

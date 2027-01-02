@@ -6,7 +6,7 @@ import { Fragment } from "react";
 
 import { FoldTail } from "../../../ui/fold-tail.tsx";
 import { cn } from "../../../ui/index.ts";
-import { computerLink } from "../../environment/computer-links.ts";
+import { computerLink, spaceLink } from "../../environment/computer-links.ts";
 import {
   resolveEnvironmentSession,
   type EnvironmentSession,
@@ -261,7 +261,7 @@ function SpaceBranch({
   return (
     <SpaceMenu client={client} space={space} core={core} watched={layout}>
       <Link
-        {...computerLink(environmentId, { core: space.coreId, space: space.spaceId })}
+        {...spaceLink(environmentId, space.coreId, space.spaceId)}
         data-slot="space-row"
         data-space-id={space.spaceId}
         activeOptions={ownPageOnly}

@@ -159,6 +159,7 @@ vi.mock("./account/add-device.ts", () => ({
 
 vi.mock("./account/service-choice.ts", () => ({
   loadServiceChoice: () => SERVICE,
+  officialService: undefined,
 }));
 
 vi.mock("./security/access-scopes.ts", () => ({
@@ -419,7 +420,7 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
       }),
     );
     const ref = { environmentId: "env-1", coreId: "core-1", terminalId: "t-swipe" };
-    const link = terminalLink(SERVICE, "env-1", ref);
+    const link = terminalLink(SERVICE, ref);
     const target = terminalDraftTargetFromLink(link);
     act(() =>
       (botChat(renderer)?.props.onOpenTerminal as (...args: unknown[]) => void)(ref, "Swipe Term"),

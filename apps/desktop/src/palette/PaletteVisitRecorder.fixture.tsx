@@ -40,6 +40,7 @@ mount(() => (
           layout={layout}
           sidebarSpaces={spaces}
           webSurface={webSurface}
+          paletteIndex={() => ({ workspaces: [] })}
           signedIn={() => true}
         />
         <CommandPaletteOverlay shortcuts={shortcuts} layout={layout} />

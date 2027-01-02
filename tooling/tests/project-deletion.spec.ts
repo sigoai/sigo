@@ -17,6 +17,7 @@ import {
   workspaceSchema,
 } from "../../contexts/workspaces/src/contract.ts";
 import { signInAs, startAccountSite } from "./account-fixture.ts";
+import { pageUrl } from "./page-url.ts";
 import { createProject } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
 
@@ -81,11 +82,12 @@ test("Deleted Project link, restore permissions, Undo, and associated content", 
       projectId,
     });
 
-    const listUrl = new URL(site.entry);
-    listUrl.searchParams.set("workspaces", workspace.id);
-    listUrl.searchParams.set("tab", "projects");
-    const projectUrl = new URL(listUrl);
-    projectUrl.searchParams.set("project", projectLinkReference(project));
+    const { address } = workspace;
+    const projectUrl = pageUrl(site.entry, service, {
+      kind: "project",
+      address,
+      project: projectLinkReference(project),
+    });
     const memberPage = await otherContext.newPage();
     const guestContext = await browser.newContext({ reducedMotion: "reduce" });
     try {
@@ -99,7 +101,7 @@ test("Deleted Project link, restore permissions, Undo, and associated content", 
         [guestPage, guest.sessionToken],
       ] as const) {
         await signInAs(target, service, token);
-        await target.goto(projectUrl.href);
+        await target.goto(projectUrl);
         await expect(
           target.getByRole("heading", { name: "Payments v2", exact: true }),
         ).toBeVisible();
@@ -151,9 +153,7 @@ test("Deleted Project link, restore permissions, Undo, and associated content", 
 
       const taskPage = await page.context().newPage();
       await signInAs(taskPage, service, owner.sessionToken);
-      const tasksUrl = new URL(listUrl);
-      tasksUrl.searchParams.delete("tab");
-      await taskPage.goto(tasksUrl.href);
+      await taskPage.goto(pageUrl(site.entry, service, { kind: "tasks", address }));
       const filters = taskPage.locator('[data-slot="task-list-toolbar"]');
       await filters.getByRole("button", { name: "Display" }).click();
       await taskPage.getByRole("menuitemradio", { name: "Project", exact: true }).click();
@@ -176,7 +176,9 @@ test("Deleted Project link, restore permissions, Undo, and associated content", 
       await taskPage.getByRole("link", { name: /Settle card payments/ }).click();
       const breadcrumb = taskPage.getByRole("navigation", { name: "Breadcrumb" });
       await expect(breadcrumb).not.toContainText("Payments v2");
-      const projectField = taskPage.getByRole("button", { name: "Project", exact: true });
+      const projectField = taskPage.getByRole("button", {
+        name: "Project: Add to project",
+      });
       await expect(projectField).toBeVisible();
       await projectField.click();
       await expect(taskPage.getByRole("menuitemradio", { name: "Payments v2" })).toHaveCount(0);
@@ -218,7 +220,7 @@ test("Deleted Project link, restore permissions, Undo, and associated content", 
       await palette.getByRole("combobox").fill("Payments v2");
       await expect(palette.getByRole("option", { name: /^Payments v2(?:\s|$)/ })).toHaveCount(0);
       await page.keyboard.press("Escape");
-      await page.goto(projectUrl.href);
+      await page.goto(projectUrl);
       await deleted.getByRole("button", { name: "Restore", exact: true }).click();
       await page.getByRole("button", { name: "Project actions" }).click();
       await page.getByRole("menuitem", { name: "Activity" }).click();

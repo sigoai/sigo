@@ -3,7 +3,7 @@
 # iOS · Sign in with Lark (IOSLarkLogin)
 
 - Source: [IOSLarkLogin.dc.html](../IOSLarkLogin.dc.html)
-- Source hash: `sha256:fff3a1ce9fab003b`
+- Source hash: `sha256:9685a608c27f3994`
 - Page title: iOS · Sign in with Lark
 - Group: iOS
 - Preview size: 390 × 844
@@ -23,8 +23,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, state=welcome / link / cancelled / address / remembered / unknown / unavailable / checking / offline / browser / failed / mismatch / suggest | ios | not-started | 0 |
-| platform=android, state=welcome / link / cancelled / address / remembered / unknown / unavailable / checking / offline / browser / failed / mismatch / suggest | android | not-started | 0 |
+| platform=ios, state=welcome / link / cancelled / address / remembered / unknown / unavailable / checking / offline / browser / failed / mismatch / suggest | ios | partial | 1 |
+| platform=android, state=welcome / link / cancelled / address / remembered / unknown / unavailable / checking / offline / browser / failed / mismatch / suggest | android | partial | 1 |
 
 State screenshots (run `pnpm design:render IOSLarkLogin` into `docs/design/export/IOSLarkLogin/`, 2×, not committed):
 
@@ -117,8 +117,8 @@ Only semantic elements, control flow (if / each) and component references are ke
           - svg
       - p “{{body}}”
       - if `{{address}}`
-        - label “Workspace address”
-        - input
+        - label “Workspace URL”
+        - input placeholder=“sigo.sh/acme”
       - if `{{problem}}`
         - p role=“alert” “{{problem}}”
       - button type=“button” “{{primary}}”
@@ -139,14 +139,14 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Scan code on computer”
 - “Use self-hosted server”
 - “Close”
-- “Workspace address”
+- “Workspace URL”
+- “sigo.sh/acme”
 
 ### Script (default data and state-switched copy)
 
 - “You cancelled sign-in. Try again or choose another way.”
-- “No Workspace has this address. Check the spelling or ask the Owner.”
-- “Lark sign-in is off here. Ask the Owner to set it up or use another method.”
-- “You are offline. Reconnect and try again.”
+- “Check the Workspace URL in Workspace settings > General or ask the Owner for the sign-in link.”
+- “Check your connection and try again.”
 - “Lark could not sign you in. Ask the Owner to check the app, then try again.”
 - “Payments is for Acme”
 - “Use your Acme account in Lark to join this Workspace.”
@@ -162,9 +162,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Join Payments?”
 - “Sign in with Lark”
 - “Leen invited you to join as a Member. Sign in to continue.”
-- “You last signed in to Payments. Use the same address or enter another.”
-- “Ask your Workspace Owner for the address.”
-- “Checking address…”
+- “You last signed in to Payments. Continue or enter another Workspace URL.”
+- “Enter the Workspace URL from Workspace settings > General or paste the sign-in link.”
+- “Checking…”
 - “Continue with Lark”
 - “Other ways to sign in”
 - “Back”

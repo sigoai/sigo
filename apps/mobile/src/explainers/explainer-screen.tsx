@@ -15,7 +15,7 @@ import {
 } from "react-native";
 
 import { useNow } from "../inbox/use-now.ts";
-import type { MobileExplainerTarget } from "../mobile-launch.ts";
+import type { MobileExplainerPlace, MobileExplainerTarget } from "../mobile-launch.ts";
 import { PageHeaderDeclaration } from "../page-header/page-header-slot.tsx";
 import type { PageHeaderItem } from "../page-header/page-header.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
@@ -224,7 +224,7 @@ function Reader({
   openTerminal,
 }: {
   service: URL;
-  target: MobileExplainerTarget;
+  target: MobileExplainerPlace;
   openTerminal?: ((reference: TerminalReference) => void) | undefined;
 }) {
   const {
@@ -236,6 +236,7 @@ function Reader({
     retry: retryAccount,
   } = useExplainerReaderAccount(service);
   const query = useExplainerBody(service, accountId, target, offline);
+  const match = "match" in target ? target.match : undefined;
   const queryData = query.isError ? undefined : query.data;
   const body = queryData?.body;
   const { fontScale } = useWindowDimensions();
@@ -244,8 +245,8 @@ function Reader({
   const [term, setTerm] = useState("");
   const [unavailable, setUnavailable] = useState(false);
   const document = useMemo(
-    () => (body ? mobileExplainerDocument(body.version.html, target.match, fontScale) : undefined),
-    [body, target.match, fontScale],
+    () => (body ? mobileExplainerDocument(body.version.html, match, fontScale) : undefined),
+    [body, match, fontScale],
   );
   const sourceNote = body?.audience === "owner" ? body.version.sourceNote : undefined;
   const menu: PageHeaderItem[] = body
@@ -385,11 +386,11 @@ export function MobileExplainerScreen({
   openTerminal,
 }: {
   service: URL;
-  target: MobileExplainerTarget | undefined;
+  target: MobileExplainerPlace | undefined;
   onCloseReview: () => void;
   openTerminal?: ((reference: TerminalReference) => void) | undefined;
 }) {
-  if (target?.review)
+  if (target && "review" in target && target.review)
     return <ReviewDestination service={service} id={target.id} onClose={onCloseReview} />;
   return target ? (
     <Reader service={service} target={target} openTerminal={openTerminal} />

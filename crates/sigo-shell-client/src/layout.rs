@@ -287,11 +287,13 @@ pub enum LayoutShellIntent {
     FinishPaneResize,
     /// Puts every divider back.
     CancelPaneResize,
-    /// Selects a Space, and puts its target in front when it is not there yet.
+    /// Selects a Space and its named tab, putting the target in front when needed.
     SelectSpace {
         target: Option<LayoutTarget>,
         #[serde(rename = "spaceId")]
         space_id: SpaceId,
+        #[serde(rename = "tabId", default)]
+        tab_id: Option<TabId>,
     },
     SelectTab {
         #[serde(rename = "spaceId")]

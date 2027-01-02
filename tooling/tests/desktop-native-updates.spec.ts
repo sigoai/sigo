@@ -300,7 +300,7 @@ test.describe("native NSH desktop updates @desktop-native", () => {
 
     session = await launchNativeDesktop(root, { env: updateEnv(dataDir, feed) });
     await session.client.updaterRecordWindowContext({
-      route: "/computers/local",
+      route: "/",
       activeTab: "BBBB-tab",
       windowBounds: { x: 41, y: 53, width: 1000, height: 740 },
     });
@@ -324,7 +324,7 @@ test.describe("native NSH desktop updates @desktop-native", () => {
     expect(await session.client.updaterRestoredHandoff()).toEqual({
       targetVersion: "0.2.0",
       releaseNotesUrl: "https://github.com/sigoai/sigo/releases/tag/desktop-v0.2.0",
-      route: "/computers/local",
+      route: "/",
       activeTab: "BBBB-tab",
       windowBounds: { x: 41, y: 53, width: 1000, height: 740 },
       silent: false,
@@ -560,7 +560,7 @@ test.describe("native NSH desktop updates @desktop-native", () => {
     const { activeTabId: defaultTab, tabs } = await session.client.layoutSnapshot();
     const tab = tabs.find(({ id }) => id !== defaultTab)?.id ?? firstTab;
     await session.client.layoutDispatchIntent({ type: "selectTab", tabId: tab });
-    const route = (await session.client.webviewOpenTab({ route: "/?tab=documents" })).activeRoute;
+    const route = (await session.client.webviewOpenTab({ route: "/explainers" })).activeRoute;
     // The shell reports a change once it settles.
     await new Promise((resolveWait) => setTimeout(resolveWait, 1_000));
 

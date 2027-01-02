@@ -1,6 +1,8 @@
 import type { CollabAwarenessUser, CollabDocumentSession } from "@sigo/collab/client";
 import type { Editor } from "@tiptap/core";
 
+import type { ChecklistAnswer, ChecklistStand } from "./task-checklist-answer.ts";
+
 export interface CollabTiptapSurfaceProps {
   readonly onConvertSelection?:
     | ((selection: readonly import("@sigo/collab/schema").SelectedDescriptionEntry[]) => void)
@@ -19,6 +21,9 @@ export interface CollabTiptapSurfaceProps {
     | undefined;
   readonly initialSlashOpen?: boolean | undefined;
   readonly focusRestoreKey?: string | undefined;
+  /** What the newest result says about the checklist. */
+  readonly answer?: ChecklistAnswer | undefined;
+  readonly onChecklistStand?: ((stand: ChecklistStand | undefined) => void) | undefined;
 }
 
 export function sizeLimitWarningFor(): string {

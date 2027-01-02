@@ -394,9 +394,9 @@ describe("DesktopHost (host: desktop mode)", () => {
         },
       });
     }
-    desktopHost.updateTabRoute("bot:new", "/?bot=b&env=e");
+    desktopHost.updateTabRoute("bot:new", "/computers/e/bots/b");
     expect(desktopHost.getTabPool().tabs.map(({ tabId, route }) => [tabId, route])).toEqual([
-      ["bot:new", "/?bot=b&env=e"],
+      ["bot:new", "/computers/e/bots/b"],
       ["workspaces", "/?from=workspaces"],
     ]);
   });
@@ -463,14 +463,14 @@ describe("DesktopHost (host: desktop mode)", () => {
       requestId: "",
       payload: {
         case: "focusWebSurface",
-        value: { tabId: "primary", restoreCaret: true, generation: 3n, route: "/?workspaces=w" },
+        value: { tabId: "primary", restoreCaret: true, generation: 3n, route: "/payments/tasks" },
       },
     });
     expect(focusEvents).toEqual([]);
     expect(
       desktopHost.restoreTabFocus({
         tabId: "primary",
-        route: "/?workspaces=w",
+        route: "/payments/tasks",
         restoreCaret: true,
         generation: 3,
       }),
@@ -485,11 +485,11 @@ describe("DesktopHost (host: desktop mode)", () => {
       requestId: "",
       payload: {
         case: "focusWebSurface",
-        value: { tabId: "primary", restoreCaret: true, generation: 5n, route: "/?workspaces=w" },
+        value: { tabId: "primary", restoreCaret: true, generation: 5n, route: "/payments/tasks" },
       },
     });
     expect(focusEvents).toEqual([
-      { tabId: "primary", restoreCaret: true, generation: 5, route: "/?workspaces=w" },
+      { tabId: "primary", restoreCaret: true, generation: 5, route: "/payments/tasks" },
     ]);
     expect(stateEvents).toEqual([
       { pageFocused: false, generation: 4 },
@@ -500,13 +500,13 @@ describe("DesktopHost (host: desktop mode)", () => {
     expect(
       desktopHost.restoreTabFocus({
         tabId: "primary",
-        route: "/?workspaces=w",
+        route: "/payments/tasks",
         restoreCaret: true,
         generation: 5,
       }),
     ).toBe(true);
     expect(restores).toEqual([
-      { tabId: "primary", route: "/?workspaces=w", restoreCaret: true, generation: 5 },
+      { tabId: "primary", route: "/payments/tasks", restoreCaret: true, generation: 5 },
     ]);
   });
 });

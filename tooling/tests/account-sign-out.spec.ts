@@ -303,8 +303,7 @@ test("switching accounts, from Desktop sign-in, a Workspace without access or an
   const invitation = (await service.sentEmails())[0]?.links[0] ?? "";
   expect(invitation).toContain("/join/");
   const noAccess = new URL(entry);
-  noAccess.searchParams.set("workspaces", workspace.id);
-  noAccess.searchParams.set("task", "PAY-1");
+  noAccess.pathname = "/payments/tasks/PAY-1";
 
   const desktopRequest = async (): Promise<string> => {
     const created = await service.fetch(DESKTOP_SIGN_IN_REQUESTS_PATH, {

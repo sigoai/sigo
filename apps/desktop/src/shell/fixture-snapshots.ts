@@ -335,7 +335,7 @@ export function makeFixtureWebSurface(theme: "dark" | "light"): WebSurfaceSnapsh
     host: { kind: "ready" },
     presentation: { kind: "workbench" },
     activeTabId: "tab-workspaces",
-    activeRoute: "/?workspaces=ws-1",
+    activeRoute: "/sigo-team/tasks",
     activeTitle: "Workspaces",
     mountedTabs: 1,
     openTabs: [],

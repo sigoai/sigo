@@ -17,7 +17,13 @@ import {
   resetWorkspaceInviteLink,
   setWorkspaceInviteLink,
 } from "../infrastructure/invite-link-store.ts";
-import { grantChange, linkWorkspace, requestWorkspace, requireGrants } from "./grant-control.ts";
+import {
+  grantChange,
+  linkWorkspace,
+  requestWorkspace,
+  requireGrants,
+  settledGrant,
+} from "./grant-control.ts";
 import {
   refusalError,
   requireAccount,
@@ -111,7 +117,7 @@ export const inviteLinkRoutes: Pick<
       const id = await resolveTargetWorkspaceId(context.db, input.target);
       if (!id) return { status: "none" as const };
       const status = await readAccessRequestStatus(context.db, context.accountId, id);
-      const current = await context.grants(id).current(id, context.accountId);
+      const current = await settledGrant(context, id, context.accountId);
       return current === true ? status : { status: "none" as const };
     }),
     withdraw: authed.accessRequests.withdraw.handler(async ({ input, context, errors }) => {
