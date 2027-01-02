@@ -27,7 +27,7 @@ body{margin:0}
   <div style="position: absolute; inset: 0; z-index: 10; pointer-events: none">
     <dc-import name="DeskWorkspaceBar" width="{{width}}" theme="{{theme}}" platform="{{platform}}" tab="documents" menu="closed" workspace="{{workspace}}" primary="false" offline="{{offline}}" pending="{{pending}}" hint-size="100%,900px"></dc-import>
   </div>
-  <main aria-label="Documents" style="position: absolute; top: 8px; right: 8px; bottom: 8px; left: {{left}}; box-sizing: border-box; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line); flex-direction: row; padding-top: 44px">
+  <main aria-label="Documents" style="position: absolute; top: 4px; right: 4px; bottom: 4px; left: {{left}}; box-sizing: border-box; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line); flex-direction: row; padding-top: 44px">
     <sc-if value="{{veil}}" hint-placeholder-val="{{ false }}"><div aria-hidden="true" style="position: absolute; z-index: 4; top: 84px; right: 0; bottom: 0; left: 0; border-radius: var(--radius-card); background: color-mix(in oklab, transparent, var(--surface-pane) 62%)"></div></sc-if>
     <sc-if value="{{tree}}" hint-placeholder-val="{{ true }}">
     <!-- A new Document is made where it belongs: at the top of the tree, or inside another from its menu. The buttons are always there, not only under the pointer -->

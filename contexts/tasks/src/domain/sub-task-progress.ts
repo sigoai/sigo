@@ -9,6 +9,15 @@ export interface SubTaskProgress {
   readonly canceled: number;
 }
 
+/** Tasks with at least one direct sub-task that is not deleted, whatever its status. */
+export function selectTaskIdsWithSubTasks(tasks: readonly TaskRow[]): ReadonlySet<string> {
+  const ids = new Set<string>();
+  for (const { parentTaskId, deletedAt } of tasks) {
+    if (parentTaskId !== null && deletedAt === null) ids.add(parentTaskId);
+  }
+  return ids;
+}
+
 /** Use the whole replica so filtering and folding never affect direct sub-task progress. */
 export function selectSubTaskProgress(
   tasks: readonly TaskRow[],

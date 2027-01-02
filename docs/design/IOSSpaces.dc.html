@@ -82,15 +82,15 @@ class Component extends DCLogic {
     const popover = this.props.popover === 'true', room = Number(this.props.h ?? 0);
     const body = ios ? 17 : 16, row = ios ? 46 : 48, still = state === 'noConnection';
     const rowStyle = 'width: 100%; height: ' + row + 'px; box-sizing: border-box; display: flex; align-items: center; gap: 13px; padding: 0 14px; border: 0; border-radius: 16px; background: transparent; color: var(--fg); font: inherit; font-size: ' + body + 'px; line-height: 22px; text-align: left;';
-    const longSpace = 'edgex-web-checkout-redesign-with-apple-pay-and-instant-payouts';
-    const waits = state === 'offline' ? [] : ['sigo', 'airdrop-pack', longSpace], works = ['edgex-web', 'service-api'];
+    const longSpace = 'shop-web-checkout-redesign-with-apple-pay-and-instant-payouts';
+    const waits = state === 'offline' ? [] : ['sigo', 'airdrop-pack', longSpace], works = ['shop-web', 'service-api'];
     // The number is how many commits a worktree is behind
     const worktrees = { 'airdrop-pack': 3, mysterybox: 3 };
-    const mac = ['MacBook Pro', ['sigo', 'edgex-web', 'acme-app']];
-    const all = state === 'worktrees' ? [['MacBook Pro', ['edgex-web', 'airdrop-pack', 'mysterybox', 'acme-app', 'Not in a Space']], ['vps-tokyo', ['service-api']]]
+    const mac = ['MacBook Pro', ['sigo', 'shop-web', 'acme-app']];
+    const all = state === 'worktrees' ? [['MacBook Pro', ['shop-web', 'airdrop-pack', 'mysterybox', 'acme-app', 'Not in a Space']], ['vps-tokyo', ['service-api']]]
       : state === 'noSpace' ? [['MacBook Pro', []]] : ['loading', 'waitingLong'].includes(state) ? [] : state === 'oneComputer' ? [mac]
-      : [state === 'long' ? ['MacBook Pro', ['sigo', longSpace, 'acme-app', 'edgex-workspace', 'design-tokens', 'relay-bench', 'docs-site']] : mac, ['Mac mini', state === 'access' ? [] : ['explainers', 'media']], ['vps-tokyo', ['service-api', 'relay']]];
-    const front = state === 'chosen' ? 'edgex-web' : state === 'bots' ? '' : 'All Spaces', chosen = ' background: var(--fill-selected, var(--fill-strong));';
+      : [state === 'long' ? ['MacBook Pro', ['sigo', longSpace, 'acme-app', 'shop-workspace', 'design-tokens', 'relay-bench', 'docs-site']] : mac, ['Mac mini', state === 'access' ? [] : ['explainers', 'media']], ['vps-tokyo', ['service-api', 'relay']]];
+    const front = state === 'chosen' ? 'shop-web' : state === 'bots' ? '' : 'All Spaces', chosen = ' background: var(--fill-selected, var(--fill-strong));';
     const computers = all.map(([name, spaces]) => {
       const off = state === 'offline' && name === 'vps-tokyo', lost = state === 'reconnecting' && name === 'MacBook Pro', shut = !spaces.length && state === 'access';
       return { name, head: all.length > 1 || !spaces.length, off, lost, none: !spaces.length && !shut, shut: shut && 'This computer has to approve this phone first., ' + name, menu: off && asked === 'offlineMenu', note: off ? 'Offline 12 min' : lost ? 'Reconnecting…' : '',

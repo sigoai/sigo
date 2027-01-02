@@ -8,6 +8,7 @@ import {
   DEFAULT_TASK_STATUSES,
   DEFAULT_TASK_VIEW_DEFINITION,
   buildTaskLabelIndex,
+  hasActiveTaskFilters,
   queryTasks,
   sameTaskViewDefinition,
   type TaskRow,
@@ -216,6 +217,42 @@ it("shows each built-in View's Tasks, with My tasks following whoever looks", ()
   expect(shown("backlog", "ada")).toEqual(["idea"]);
 });
 
+it("keeps Tasks with a direct sub-task that is not deleted, whatever else filters the list", () => {
+  const tasks = [
+    row("root", "status_planned", { priority: "high" }),
+    row("middle", "status_planned", { parentTaskId: "root" }),
+    row("leaf", "status_planned", { parentTaskId: "middle" }),
+    row("finished", "status_in_review", { priority: "high" }),
+    row("done", "status_accepted", { parentTaskId: "finished" }),
+    row("given-up", "status_planned"),
+    row("canceled", "status_canceled", { parentTaskId: "given-up" }),
+    row("emptied", "status_planned"),
+    row("deleted", "status_planned", { parentTaskId: "emptied", deletedAt: 1 }),
+    row("alone", "status_planned", { priority: "high" }),
+  ];
+  const shown = (options: Omit<Parameters<typeof queryTasks>[0], "tasks">) => {
+    const result = queryTasks({ tasks, ...options });
+    const ids = result.groups.flatMap((group) => group.tasks.map(({ id }) => id)).toSorted();
+    expect(result.totalCount).toBe(ids.length);
+    return ids;
+  };
+  const hasSubTasks = true;
+  expect(shown({ filters: { hasSubTasks } })).toEqual(["finished", "given-up", "middle", "root"]);
+  expect(shown({ filters: { hasSubTasks }, list: { subTasks: "hidden" } })).toEqual([
+    "finished",
+    "given-up",
+    "root",
+  ]);
+  expect(shown({ filters: { hasSubTasks, priorities: ["high"] } })).toEqual(["finished", "root"]);
+  // Its only sub-task is Done, which this Status filter leaves out.
+  expect(shown({ filters: { hasSubTasks, statusIds: ["status_in_review"] } })).toEqual([
+    "finished",
+  ]);
+  const counts = queryTasks({ tasks, filters: { hasSubTasks } }).statusCounts;
+  expect(counts.get("status_in_review")).toBe(1);
+  expect(counts.has("status_accepted")).toBe(false);
+});
+
 it("shows nothing instead of everything when what a View filters by is gone", () => {
   const tasks = [row("a", "status_planned")];
   const labels = { any: ["deleted"], all: [], none: [] };
@@ -242,4 +279,22 @@ it("compares Views by what they show, not by the order the filters were picked i
   expect(sameTaskViewDefinition(view(["a", "b"]), view(["b", "a"]))).toBe(true);
   expect(sameTaskViewDefinition(view([]), ALL_TASKS_VIEW.definition)).toBe(true);
   expect(sameTaskViewDefinition(view(["a"]), ALL_TASKS_VIEW.definition)).toBe(false);
+});
+
+it("keeps the sub-task filter of a saved View and counts it as a filter", async () => {
+  const { mutate, views } = await openWorkspace();
+  const filtered = { ...definition, filters: { hasSubTasks: true as const } };
+  await mutate("ada", "taskViews.create", {
+    id: "parents",
+    name: "Parents",
+    visibility: "workspace",
+    definition: filtered,
+    sortKey: "V",
+  });
+  expect(await views("bea")).toMatchObject([{ definition: { filters: { hasSubTasks: true } } }]);
+  expect(sameTaskViewDefinition(filtered, definition)).toBe(false);
+  expect(hasActiveTaskFilters(filtered.filters)).toBe(true);
+  expect(hasActiveTaskFilters({ statusIds: [], labels: { any: [], all: [], none: [] } })).toBe(
+    false,
+  );
 });

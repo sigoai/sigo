@@ -30,19 +30,23 @@ const ids = z.array(id).max(200).optional();
 const dimension = z.enum(["status", "priority", "assignee", "project", "label"]);
 const labelOptions = z.array(z.union([id, z.null(), z.object({ groupId: id })])).max(551);
 
+// zod drops a field that is missing here without a word, so the type asks for every filter.
+const filterFields = {
+  statusIds: ids,
+  categories: z.array(taskStatusCategorySchema).max(5).optional(),
+  priorities: z.array(taskPrioritySchema).max(5).optional(),
+  assignees: z
+    .array(z.union([taskAssigneeSchema, z.literal(TASK_ASSIGNEE_ME)]))
+    .max(200)
+    .optional(),
+  projectIds: ids,
+  dueDate: z.enum(["overdue", "due_soon", "has_due_date", "no_due_date"]).optional(),
+  labels: z.object({ any: labelOptions, all: labelOptions, none: labelOptions }).optional(),
+  hasSubTasks: z.literal(true).optional(),
+} satisfies Record<keyof TaskListFilters, z.ZodType>;
+
 export const taskViewDefinitionSchema: z.ZodType<TaskViewDefinition> = z.object({
-  filters: z.object({
-    statusIds: ids,
-    categories: z.array(taskStatusCategorySchema).max(5).optional(),
-    priorities: z.array(taskPrioritySchema).max(5).optional(),
-    assignees: z
-      .array(z.union([taskAssigneeSchema, z.literal(TASK_ASSIGNEE_ME)]))
-      .max(200)
-      .optional(),
-    projectIds: ids,
-    dueDate: z.enum(["overdue", "due_soon", "has_due_date", "no_due_date"]).optional(),
-    labels: z.object({ any: labelOptions, all: labelOptions, none: labelOptions }).optional(),
-  }),
+  filters: z.object(filterFields),
   layout: z.enum(["list", "kanban"]),
   grouping: z.union([dimension, z.templateLiteral(["label-group:", id])]),
   swimlanes: dimension.nullable(),
@@ -109,23 +113,35 @@ export function sameTaskViewDefinition(
   return definitionKey(left) === definitionKey(right);
 }
 
-function definitionKey({ filters, ...view }: TaskViewDefinition): string {
-  return JSON.stringify([
-    sorted(filters.statusIds),
-    sorted(filters.categories),
-    sorted(filters.priorities),
-    sorted(filters.assignees),
-    sorted(filters.projectIds),
-    filters.dueDate,
-    labelKey(filters.labels?.any),
-    labelKey(filters.labels?.all),
-    labelKey(filters.labels?.none),
-    view.layout,
-    view.grouping,
-    view.swimlanes,
-    view.ordering,
-    view.subTasks,
-    view.showCompleted,
-    view.showEmptyColumns,
-  ]);
+/** Each filter in a form that ignores the order of its values; `undefined` when it filters nothing. */
+function filterKeys(filters: TaskListFilters): Record<keyof TaskListFilters, unknown> {
+  const labels = [filters.labels?.any, filters.labels?.all, filters.labels?.none].map(labelKey);
+  return {
+    statusIds: sorted(filters.statusIds),
+    categories: sorted(filters.categories),
+    priorities: sorted(filters.priorities),
+    assignees: sorted(filters.assignees),
+    projectIds: sorted(filters.projectIds),
+    dueDate: filters.dueDate,
+    labels: labels.some(Boolean) ? labels : undefined,
+    hasSubTasks: filters.hasSubTasks,
+  };
+}
+
+export function hasActiveTaskFilters(filters: TaskListFilters): boolean {
+  return Object.values(filterKeys(filters)).some((key) => key !== undefined);
+}
+
+function definitionKey(view: TaskViewDefinition): string {
+  const key: Record<keyof TaskViewDefinition, unknown> = {
+    filters: filterKeys(view.filters),
+    layout: view.layout,
+    grouping: view.grouping,
+    swimlanes: view.swimlanes,
+    ordering: view.ordering,
+    subTasks: view.subTasks,
+    showCompleted: view.showCompleted,
+    showEmptyColumns: view.showEmptyColumns,
+  };
+  return JSON.stringify(key);
 }

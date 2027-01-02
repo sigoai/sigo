@@ -3,7 +3,7 @@
 # Component · SpaceMark mark of a Space (SpaceMark)
 
 - Source: [SpaceMark.dc.html](../SpaceMark.dc.html)
-- Source hash: `sha256:740887ca853ca8ae`
+- Source hash: `sha256:8b652b63a0e4bd6f`
 - Page title: Component · Mark of a Space
 - Group: Shared components
 - Preview size: 48 × 48
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desk / ios / android | "ios" |
-| `space` | enum | sigo / edgex-web / acme-app / explainers / media / service-api / relay | "sigo" |
+| `space` | enum | sigo / shop-web / acme-app / explainers / media / service-api / relay | "sigo" |
 | `quiet` | boolean | true / false | false |
 | `size` | data | — | — |
 
@@ -25,8 +25,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios / desk, space=sigo / edgex-web / acme-app / explainers / media / service-api / relay, quiet=true / false | ios | partial | 0 |
-| platform=android, space=sigo / edgex-web / acme-app / explainers / media / service-api / relay, quiet=true / false | android | not-started | 0 |
+| platform=ios / desk, space=sigo / shop-web / acme-app / explainers / media / service-api / relay, quiet=true / false | ios | partial | 0 |
+| platform=android, space=sigo / shop-web / acme-app / explainers / media / service-api / relay, quiet=true / false | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render SpaceMark` into `docs/design/export/SpaceMark/`, 2×, not committed):
 
@@ -36,10 +36,10 @@ State screenshots (run `pnpm design:render SpaceMark` into `docs/design/export/S
 | platform=ios, space=sigo, quiet=true | light | `SpaceMark/platform-ios__space-sigo__quiet-true.light.png` |
 | platform=ios, space=sigo, quiet=false | dark | `SpaceMark/platform-ios__space-sigo__quiet-false.dark.png` |
 | platform=ios, space=sigo, quiet=false | light | `SpaceMark/platform-ios__space-sigo__quiet-false.light.png` |
-| platform=ios, space=edgex-web, quiet=true | dark | `SpaceMark/platform-ios__space-edgex-web__quiet-true.dark.png` |
-| platform=ios, space=edgex-web, quiet=true | light | `SpaceMark/platform-ios__space-edgex-web__quiet-true.light.png` |
-| platform=ios, space=edgex-web, quiet=false | dark | `SpaceMark/platform-ios__space-edgex-web__quiet-false.dark.png` |
-| platform=ios, space=edgex-web, quiet=false | light | `SpaceMark/platform-ios__space-edgex-web__quiet-false.light.png` |
+| platform=ios, space=shop-web, quiet=true | dark | `SpaceMark/platform-ios__space-shop-web__quiet-true.dark.png` |
+| platform=ios, space=shop-web, quiet=true | light | `SpaceMark/platform-ios__space-shop-web__quiet-true.light.png` |
+| platform=ios, space=shop-web, quiet=false | dark | `SpaceMark/platform-ios__space-shop-web__quiet-false.dark.png` |
+| platform=ios, space=shop-web, quiet=false | light | `SpaceMark/platform-ios__space-shop-web__quiet-false.light.png` |
 | platform=ios, space=acme-app, quiet=true | dark | `SpaceMark/platform-ios__space-acme-app__quiet-true.dark.png` |
 | platform=ios, space=acme-app, quiet=true | light | `SpaceMark/platform-ios__space-acme-app__quiet-true.light.png` |
 | platform=ios, space=acme-app, quiet=false | dark | `SpaceMark/platform-ios__space-acme-app__quiet-false.dark.png` |
@@ -64,10 +64,10 @@ State screenshots (run `pnpm design:render SpaceMark` into `docs/design/export/S
 | platform=desk, space=sigo, quiet=true | light | `SpaceMark/platform-desk__space-sigo__quiet-true.light.png` |
 | platform=desk, space=sigo, quiet=false | dark | `SpaceMark/platform-desk__space-sigo__quiet-false.dark.png` |
 | platform=desk, space=sigo, quiet=false | light | `SpaceMark/platform-desk__space-sigo__quiet-false.light.png` |
-| platform=desk, space=edgex-web, quiet=true | dark | `SpaceMark/platform-desk__space-edgex-web__quiet-true.dark.png` |
-| platform=desk, space=edgex-web, quiet=true | light | `SpaceMark/platform-desk__space-edgex-web__quiet-true.light.png` |
-| platform=desk, space=edgex-web, quiet=false | dark | `SpaceMark/platform-desk__space-edgex-web__quiet-false.dark.png` |
-| platform=desk, space=edgex-web, quiet=false | light | `SpaceMark/platform-desk__space-edgex-web__quiet-false.light.png` |
+| platform=desk, space=shop-web, quiet=true | dark | `SpaceMark/platform-desk__space-shop-web__quiet-true.dark.png` |
+| platform=desk, space=shop-web, quiet=true | light | `SpaceMark/platform-desk__space-shop-web__quiet-true.light.png` |
+| platform=desk, space=shop-web, quiet=false | dark | `SpaceMark/platform-desk__space-shop-web__quiet-false.dark.png` |
+| platform=desk, space=shop-web, quiet=false | light | `SpaceMark/platform-desk__space-shop-web__quiet-false.light.png` |
 | platform=desk, space=acme-app, quiet=true | dark | `SpaceMark/platform-desk__space-acme-app__quiet-true.dark.png` |
 | platform=desk, space=acme-app, quiet=true | light | `SpaceMark/platform-desk__space-acme-app__quiet-true.light.png` |
 | platform=desk, space=acme-app, quiet=false | dark | `SpaceMark/platform-desk__space-acme-app__quiet-false.dark.png` |
@@ -92,10 +92,10 @@ State screenshots (run `pnpm design:render SpaceMark` into `docs/design/export/S
 | platform=android, space=sigo, quiet=true | light | `SpaceMark/platform-android__space-sigo__quiet-true.light.png` |
 | platform=android, space=sigo, quiet=false | dark | `SpaceMark/platform-android__space-sigo__quiet-false.dark.png` |
 | platform=android, space=sigo, quiet=false | light | `SpaceMark/platform-android__space-sigo__quiet-false.light.png` |
-| platform=android, space=edgex-web, quiet=true | dark | `SpaceMark/platform-android__space-edgex-web__quiet-true.dark.png` |
-| platform=android, space=edgex-web, quiet=true | light | `SpaceMark/platform-android__space-edgex-web__quiet-true.light.png` |
-| platform=android, space=edgex-web, quiet=false | dark | `SpaceMark/platform-android__space-edgex-web__quiet-false.dark.png` |
-| platform=android, space=edgex-web, quiet=false | light | `SpaceMark/platform-android__space-edgex-web__quiet-false.light.png` |
+| platform=android, space=shop-web, quiet=true | dark | `SpaceMark/platform-android__space-shop-web__quiet-true.dark.png` |
+| platform=android, space=shop-web, quiet=true | light | `SpaceMark/platform-android__space-shop-web__quiet-true.light.png` |
+| platform=android, space=shop-web, quiet=false | dark | `SpaceMark/platform-android__space-shop-web__quiet-false.dark.png` |
+| platform=android, space=shop-web, quiet=false | light | `SpaceMark/platform-android__space-shop-web__quiet-false.light.png` |
 | platform=android, space=acme-app, quiet=true | dark | `SpaceMark/platform-android__space-acme-app__quiet-true.dark.png` |
 | platform=android, space=acme-app, quiet=true | light | `SpaceMark/platform-android__space-acme-app__quiet-true.light.png` |
 | platform=android, space=acme-app, quiet=false | dark | `SpaceMark/platform-android__space-acme-app__quiet-false.dark.png` |

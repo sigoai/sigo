@@ -1,7 +1,7 @@
 //! Pure sans-IO flat pane stage geometry solver (ADR-0087 section 4, SIGO-1117).
 //!
 //! Solves a `SplitNode` tree into flat, absolutely-positioned pane and divider rectangles with
-//! canonical gaps (6px for <= 4 panes, 4px for > 4 panes; Decisions 0022 & 0084), minimum pane
+//! one gap (4px for any number of panes; Decision 0276), minimum pane
 //! sizes (96px; Decision 0082), and Zoom support (hiding siblings without unmounting them).
 //!
 //! Shared as the single source of truth by:
@@ -18,8 +18,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::model::{PaneNode, SplitAxis, SplitNode, normalize_weight};
 
-/// Gap in points between adjacent panes: the ground shows between the cards (Decision 0168).
-pub const PANE_GAP: f64 = 8.0;
+/// Gap in points between adjacent panes: the ground shows between the cards (Decision 0276).
+pub const PANE_GAP: f64 = 4.0;
+
+/// How far over each pane a divider can still be grabbed, so a thin gap has an 8px target
+/// (Decision 0276).
+pub const DIVIDER_HIT_SLOP: f64 = 2.0;
 
 /// Minimum width and height in points for a visible pane whenever the stage can accommodate it
 /// (Decision 0082).
@@ -574,40 +578,40 @@ mod tests {
     }
 
     #[test]
-    fn two_pane_row_uses_8px_gap_and_places_divider_between_panes() {
+    fn two_pane_row_uses_4px_gap_and_places_divider_between_panes() {
         let root = split(
             "row-0",
             SplitAxis::Row,
             1.0,
             vec![leaf("p1", 1.0), leaf("p2", 1.0)],
         );
-        let solved = solve_layout_geometry(&root, StageSize::new(1008.0, 600.0), None);
-        assert_eq!(solved.gap, 8.0);
+        let solved = solve_layout_geometry(&root, StageSize::new(1004.0, 600.0), None);
+        assert_eq!(solved.gap, 4.0);
         assert_eq!(solved.panes.len(), 2);
         assert_eq!(solved.dividers.len(), 1);
         assert_eq!(solved.panes[0].rect, StageRect::new(0.0, 0.0, 500.0, 600.0));
         assert_eq!(
             solved.dividers[0].rect,
-            StageRect::new(500.0, 0.0, 8.0, 600.0)
+            StageRect::new(500.0, 0.0, 4.0, 600.0)
         );
         assert_eq!(solved.dividers[0].container_extent, 1000.0);
         assert_eq!(
             solved.panes[1].rect,
-            StageRect::new(508.0, 0.0, 500.0, 600.0)
+            StageRect::new(504.0, 0.0, 500.0, 600.0)
         );
     }
 
     #[test]
-    fn gap_stays_8px_with_many_panes() {
+    fn gap_stays_4px_with_many_panes() {
         let root = split(
             "row-0",
             SplitAxis::Row,
             1.0,
             (0..5).map(|i| leaf(&format!("p{i}"), 1.0)).collect(),
         );
-        let solved = solve_layout_geometry(&root, StageSize::new(1032.0, 600.0), None);
+        let solved = solve_layout_geometry(&root, StageSize::new(1016.0, 600.0), None);
         assert_eq!(solved.dividers.len(), 4);
-        assert_eq!(solved.dividers[0].rect.width, 8.0);
+        assert_eq!(solved.dividers[0].rect.width, 4.0);
     }
 
     #[test]
@@ -618,10 +622,10 @@ mod tests {
             1.0,
             vec![leaf("p1", 0.001), leaf("p2", 100.0)],
         );
-        let solved = solve_layout_geometry(&root, StageSize::new(1008.0, 600.0), None);
+        let solved = solve_layout_geometry(&root, StageSize::new(1004.0, 600.0), None);
         assert!(solved.panes[0].rect.width >= MIN_PANE_SIZE - 1e-6);
         assert!(
-            (solved.panes[0].rect.width + solved.panes[1].rect.width + 8.0 - 1008.0).abs() < 1e-6
+            (solved.panes[0].rect.width + solved.panes[1].rect.width + 4.0 - 1004.0).abs() < 1e-6
         );
     }
 
@@ -661,7 +665,7 @@ mod tests {
             1.0,
             vec![leaf("p1", 1.0), leaf("p2", 1.0)],
         );
-        let solved = solve_layout_geometry(&root, StageSize::new(1008.0, 600.0), None);
+        let solved = solve_layout_geometry(&root, StageSize::new(1004.0, 600.0), None);
         assert_eq!(
             hit_test_pane(&solved, 100.0, 200.0).map(|p| p.pane_id.as_str()),
             Some("p1")
@@ -671,7 +675,7 @@ mod tests {
             Some("p2")
         );
         assert_eq!(
-            hit_test_divider(&solved, 503.0, 300.0, 2.0)
+            hit_test_divider(&solved, 505.5, 300.0, DIVIDER_HIT_SLOP)
                 .map(|d| (d.split_id.as_str(), d.divider_index)),
             Some(("row-0", 0))
         );

@@ -102,7 +102,6 @@ export {
   matchingWorkspaceProjects,
   projectEventSchema,
   projectGoalError,
-  projectGoalSentences,
   pinnedProjectSchema,
   type PinnedProject,
   projectLifecycleInputSchema,
@@ -121,6 +120,7 @@ export {
   type WorkspaceProject,
 } from "./project-contract.ts";
 
+export { projectGoalSentences } from "./domain/project-goal-sentences.ts";
 export {
   ADD_OUTCOME_MUTATION,
   UPDATE_OUTCOME_MUTATION,

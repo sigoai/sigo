@@ -145,8 +145,8 @@ test("moves the selected Space in both directions from the search input", async 
       sigo_fixture_theme: "dark",
     },
   });
-  await app.waitFor("edgex-web");
-  const first = "id:palette-row-space:sp-edgex";
+  await app.waitFor("shop-web");
+  const first = "id:palette-row-space:sp-shop";
   const second = "id:palette-row-space:sp-berth";
   expect(app.accessibility(first)?.selected).toBe(true);
 

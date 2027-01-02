@@ -224,7 +224,7 @@ export const patternFeedbackSurfaceEntries: readonly GalleryEntry[] = [
             status={<StatusDot status="active" />}
             time="6 min"
             request="Reviewing expiration checks in src/auth/session.ts; found 2 suspicious spots."
-            meta="edgex-web · MacBook Pro"
+            meta="shop-web · MacBook Pro"
             onPress={noop}
             accessibilityLabel={`${SPACE_NAMES[1]}, In progress`}
           />

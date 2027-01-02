@@ -80,7 +80,7 @@ class Component extends DCLogic {
     const c = (text, tone) => ({ text, style: 'color: ' + (tones[tone] ?? 'var(--fg)') + ';' });
     const exited = state === 'exited', title = exited ? 'Compare API docs' : 'Run e2e regression';
     const work = [
-      [c('>_ ', 'accent'), c('OpenAI Codex')], [c('   ~/Code/edgex-web', 'dim')], [],
+      [c('>_ ', 'accent'), c('OpenAI Codex')], [c('   ~/Code/shop-web', 'dim')], [],
       [c('› ', 'dim'), c('Run the e2e regression for MR 769 and tell me what fails.')], [],
       [c('• ', 'done'), c('Ran pnpm exec playwright test --shard 1/2')], [c('  └ 142 passed, 0 failed (3m 12s)', 'dim')], [],
       [c('• ', 'done'), c('Started e2e shard 2')], [],

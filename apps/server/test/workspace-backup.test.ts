@@ -89,6 +89,35 @@ it("reads a signed independent room slice, rejecting mixed scopes and corrupted 
   await expect(verified.read("collab_update_log", 0, roomId)).rejects.toThrow("Incomplete backup");
   await expect(verifiedWorkspacePoint(env, id, point.pointId)).rejects.toThrow("Incomplete backup");
 });
+it("retries transient R2 failures on one page and still verifies the signed point", async () => {
+  const env = await fixture();
+  const point = { ...capture(), workspaceId: "retry", bindingId: "retry" };
+  point.grants.id = point.workspaceId;
+  const failed = new Set<string>();
+  const points = new Proxy(env.POINTS, {
+    get(target, method) {
+      if (method === "put" || method === "get") {
+        return (key: string, ...args: unknown[]) => {
+          if (key.includes("/pages/") && !failed.has(method)) {
+            failed.add(method);
+            throw new Error(
+              method + ": We encountered an internal error. Please try again. (10001)",
+            );
+          }
+          return Reflect.apply(target[method], target, [key, ...args]);
+        };
+      }
+      const value: unknown = Reflect.get(target, method, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  const verified = await publishWorkspacePoint({ ...env, POINTS: points }, point, async () => [
+    { seq: 1 },
+  ]);
+  expect(failed).toEqual(new Set(["put", "get"]));
+  expect(await verified.read("collab_update_log", 0, roomId)).toEqual([{ seq: 1 }]);
+});
+
 it("publishes only with complete independent files and withdraws a point after loss", async () => {
   const env = await fixture();
   const point = { ...capture(), tables: [{ name: "collab_attachment_refs", rows: 1 }], rooms: [] };
@@ -314,6 +343,42 @@ it("publishes and checks several rooms at once and keeps the pages in order", as
   expect(most).toBe(6);
   for (const { roomId } of rooms)
     expect(await point.read("collab_update_log", 0, roomId)).toEqual([{ seq: 1, from: roomId }]);
+});
+
+it("lists stored pages once and verifies a shared page once per point", async () => {
+  const env = await fixture();
+  const [room] = capture().rooms;
+  if (!room) throw new Error("Missing room");
+  const point = {
+    ...capture(),
+    rooms: [room, { ...room, roomId: "document-body:other" }],
+  };
+  const rows = [{ seq: 1, body: crypto.randomUUID() }];
+  await publishWorkspacePoint(env, point, async () => rows);
+  let reads = 0;
+  let heads = 0;
+  let writes = 0;
+  const points = new Proxy(env.POINTS, {
+    get(target, method) {
+      if (method === "put" || method === "get" || method === "head") {
+        return (key: string, ...args: unknown[]) => {
+          if (key.includes("/pages/")) {
+            if (method === "put") writes++;
+            if (method === "get") reads++;
+            if (method === "head") heads++;
+          }
+          return Reflect.apply(target[method], target, [key, ...args]);
+        };
+      }
+      const value: unknown = Reflect.get(target, method, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  const next = { ...point, pointId: crypto.randomUUID() };
+  const verified = await publishWorkspacePoint({ ...env, POINTS: points }, next, async () => rows);
+  expect({ reads, heads, writes }).toEqual({ reads: 1, heads: 0, writes: 0 });
+  for (const { roomId } of point.rooms)
+    expect(await verified.read("collab_update_log", 0, roomId)).toEqual(rows);
 });
 
 it("finishes the reads of a failed attempt before it reports the failure", async () => {

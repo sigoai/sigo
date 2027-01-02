@@ -11,7 +11,7 @@
 <x-dc>
 <helmet>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap">
 <style>
 body{margin:0}
 .wh{container-type:inline-size;width:100%;background:var(--surface-canvas);color:var(--fg);font-family:Inter,var(--font-sans);font-size:15px;line-height:22px;-webkit-font-smoothing:antialiased}
@@ -27,7 +27,7 @@ body{margin:0}
 .wh-sky{flex:1 0 clamp(136px,24svh,300px);margin-inline:calc(-1*clamp(24px,5.6cqw,80px));min-height:0;position:relative}
 .wh-sky>*{position:absolute;inset:0}
 .wh-words{position:relative;display:flex;flex-direction:column;gap:clamp(20px,2.4cqw,36px)}
-.wh-h1{margin:0;font-size:clamp(34px,min(4.7cqw,7.6svh),104px);line-height:1.05;font-weight:500;letter-spacing:-.045em}
+.wh-h1{margin:0;font-size:clamp(44px,min(5.6cqw,9svh),112px);line-height:1.05;font-weight:700;letter-spacing:-.045em}
 .wh-h1 span,.wh-says p{display:block;text-wrap:balance}
 .wh-says{display:flex;flex-direction:column;gap:6px;font-size:clamp(15px,1.25cqw,20px);line-height:1.5;color:var(--fg-muted)}
 .wh-says p{margin:0}
@@ -41,18 +41,31 @@ body{margin:0}
 .wh .wh-links a:hover{color:var(--fg)}
 .wh a.wh-plain:hover{color:var(--fg-muted)}
 .wh-pause{position:absolute;right:-12px;top:-44px;width:44px;height:44px;padding:0;border:0;background:none;color:var(--fg-muted);display:grid;place-items:center}
-.wh-look{padding-block:clamp(72px,11cqw,176px) clamp(72px,9cqw,144px)}
-.wh-window{container-type:inline-size;position:relative;height:290px;overflow:hidden;border-radius:var(--radius-card);box-shadow:0 0 0 1px var(--line)}
-.wh-window>div{position:absolute;left:-127px;top:0;width:1440px;height:900px;transform:scale(.489);transform-origin:0 0;pointer-events:none}
+.wh-look{padding-block:clamp(40px,5cqw,80px)}
+.wh-stage{position:relative;margin-inline:auto;width:min(100%,300px,max(220px,calc((100svh - 120px)*428/876)))}
+.wh-window{display:none;container-type:inline-size;position:relative;aspect-ratio:1440/900;overflow:hidden;border-radius:var(--radius-card);box-shadow:0 0 0 1px var(--line)}
+.wh-window>div{position:absolute;left:0;top:0;width:1440px;height:900px;transform:scale(calc(tan(atan2(100cqw,1440px))));transform-origin:0 0;pointer-events:none}
+.wh-phone{position:relative;aspect-ratio:428/876;filter:drop-shadow(0 24px 28px color-mix(in srgb,var(--surface-canvas) 45%,transparent))}
+.wh-screen{position:absolute;left:4.44%;top:1.83%;width:91.12%;aspect-ratio:390/844;overflow:hidden;border-radius:var(--radius-bubble);container-type:inline-size}
+.wh-shell{position:absolute;inset:0;width:100%;height:100%;overflow:visible;}
+.wh-metal-dim{stop-color:color-mix(in oklch,var(--fg) 38%,var(--surface-canvas))}
+.wh-metal-mid{stop-color:color-mix(in oklch,var(--fg) 58%,var(--surface-canvas))}
+.wh-metal-lit{stop-color:var(--fg)}
+.wh-metal-key{fill:color-mix(in oklch,var(--fg) 50%,var(--surface-canvas))}
+.wh-island{fill:var(--surface-canvas)}
+.wh-status{fill:var(--fg);font:600 17px Inter,var(--font-sans)}
+.wh-status .wh-cell{fill:none;stroke:var(--fg-subtle)}
+.wh-screen>div{position:absolute;left:0;top:0;width:390px;height:844px;transform:scale(calc(tan(atan2(100cqw,390px))));transform-origin:0 0;pointer-events:none}
 .wh-foot{padding-bottom:28px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 28px}
 @container (min-width:700px){
 .wh-hero{min-height:min(100svh,max(900px,62.5cqw));padding-bottom:clamp(24px,4cqw,60px);justify-content:space-between;gap:32px}
 .wh-sky{position:absolute;left:50%;right:max(0px,calc((100cqw - 1760px)/2 - 80px));top:76px;bottom:24px;margin:0}
 .wh-words{position:static;max-width:48cqw}
 .wh-pause{top:auto;right:calc(max(clamp(24px,5.6cqw,80px),(100cqw - 1760px)/2) - 14px);bottom:clamp(24px,3.4cqw,52px)}
-.wh-window{height:auto;aspect-ratio:1440/900}
+.wh-stage{width:min(100%,1200px,max(560px,calc((100svh - 160px)*1.5)));padding-bottom:3%}
+.wh-window{display:block}
+.wh-phone{position:absolute;right:3%;bottom:0;width:24%}
 }
-@container (min-width:600px){.wh-window>div{left:0;transform:scale(calc(tan(atan2(100cqw,1440px))))}}
 </style>
 </helmet>
 <div class="wh {{themeClass}}">
@@ -71,11 +84,10 @@ body{margin:0}
     </header>
     <div class="wh-sky"><div><dc-import name="BrandField" moment="needsYou" w="{{skyW}}" h="{{skyH}}" live="{{ true }}" paused="{{paused}}" frame="none" hint-size="100%,100%"></dc-import></div></div>
     <main class="wh-words">
-      <h1 id="wh-title" class="wh-h1"><span>Run agents on your computers.</span> <span>Answer them from anywhere.</span></h1>
+      <h1 id="wh-title" class="wh-h1"><span>Agents work.</span> <span>You answer.</span></h1>
       <div class="wh-says">
-        <p>Real terminals, on computers you own.</p>
-        <p>When an agent needs you, answer from your phone.</p>
-        <p>Encrypted between your devices. The relay cannot read it.</p>
+        <p>Real terminals on your own computers. Answer from your phone.</p>
+        <p>Encrypted between your devices.</p>
       </div>
       <div class="wh-cta">
         <sc-if value="{{isMac}}" hint-placeholder-val="{{ true }}">
@@ -96,8 +108,23 @@ body{margin:0}
       </button>
     </main>
   </section>
-  <section class="wh-look wh-pad" aria-label="The Sigo workbench">
+  <section class="wh-look wh-pad" aria-label="Sigo on a computer and on a phone">
+    <div class="wh-stage">
     <div class="wh-window" role="img" aria-label="The Sigo workbench: agents grouped by state on the left, and one agent asking a question in its terminal"><div><dc-import name="MainCards" theme="dark" hint-size="1440px,900px"></dc-import></div></div>
+    <div class="wh-phone sd-dark" role="img" aria-label="The same question in Sigo on a phone, with its answers as buttons"><div class="wh-screen"><div><dc-import name="IOSChat" theme="dark" state="question" hint-size="390px,844px"></dc-import></div></div>
+<svg class="wh-shell" viewBox="-19 -16 428 876" aria-hidden="true">
+  <defs>
+    <linearGradient id="wh-metal" x1="0" y1="0" x2="1" y2="0">
+      <stop class="wh-metal-dim" offset="0"/><stop class="wh-metal-lit" offset=".012"/><stop class="wh-metal-mid" offset=".03"/><stop class="wh-metal-mid" offset=".97"/><stop class="wh-metal-lit" offset=".988"/><stop class="wh-metal-dim" offset="1"/>
+    </linearGradient>
+  </defs>
+  <g class="wh-metal-key"><rect x="-18" y="150" width="6" height="32" rx="2"/><rect x="-18" y="212" width="6" height="62" rx="2"/><rect x="-18" y="290" width="6" height="62" rx="2"/><rect x="402" y="236" width="6" height="100" rx="2"/></g>
+  <path fill="url(#wh-metal)" fill-rule="evenodd" d="M52-16H338A68 68 0 0 1 406 52V792A68 68 0 0 1 338 860H52A68 68 0 0 1-16 792V52A68 68 0 0 1 52-16ZM52-11.5A63.5 63.5 0 0 0-11.5 52V792A63.5 63.5 0 0 0 52 855.5H338A63.5 63.5 0 0 0 401.5 792V52A63.5 63.5 0 0 0 338-11.5Z"/>
+  <path fill-rule="evenodd" d="M52-12H338A64 64 0 0 1 402 52V792A64 64 0 0 1 338 856H52A64 64 0 0 1-12 792V52A64 64 0 0 1 52-12ZM52 1.5A50.5 50.5 0 0 0 1.5 52V792A50.5 50.5 0 0 0 52 842.5H338A50.5 50.5 0 0 0 388.5 792V52A50.5 50.5 0 0 0 338 1.5Z"/>
+  <rect class="wh-island" x="133" y="11" width="124" height="36" rx="18"/>
+  <g class="wh-status"><text x="66" y="35" text-anchor="middle">9:41</text><path d="M301 30.5h3v4.5h-3zM305.5 28h3v7h-3zM310 25.5h3v9.5h-3zM314.5 23h3v12h-3z"/><path d="M331.5 23.5c3.2 0 6.1 1.2 8.3 3.3l-1.8 1.9a9.4 9.4 0 0 0-13 0l-1.8-1.9a12 12 0 0 1 8.3-3.3Zm0 4.4c2 0 3.9.8 5.3 2.1l-1.9 1.9a4.9 4.9 0 0 0-6.8 0l-1.9-1.9a7.7 7.7 0 0 1 5.3-2.1Zm0 4.2c.9 0 1.7.3 2.3.9l-2.3 2.4-2.3-2.4c.6-.6 1.4-.9 2.3-.9Z"/><rect class="wh-cell" x="346.5" y="23.5" width="22" height="11" rx="3.5"/><rect x="348.5" y="25.5" width="18" height="7" rx="2"/><path d="M370 27.2v3.6c.8-.3 1.3-1 1.3-1.8s-.5-1.5-1.3-1.8Z"/></g>
+</svg></div>
+    </div>
   </section>
   <footer class="wh-foot wh-pad">
     <dc-import name="BrandMark" paint="mono" size="26" frame="none" hint-size="26px,26px"></dc-import>
@@ -111,7 +138,7 @@ body{margin:0}
   </footer>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"visitor":{"editor":"enum","options":["mac","other","ios","android"],"default":"mac"},"skyW":{"editor":null},"skyH":{"editor":null},"$preview":{"width":1440,"height":2061}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"visitor":{"editor":"enum","options":["mac","other","ios","android"],"default":"mac"},"skyW":{"editor":null},"skyH":{"editor":null},"$preview":{"width":1440,"height":1900}}'>
 class Component extends DCLogic {
   state = { paused: false };
   componentDidMount() { if (matchMedia('(prefers-reduced-motion: reduce)').matches) this.setState({ paused: true }); }

@@ -92,7 +92,7 @@ export function TerminalPane({
       <div
         className={cn(
           "flex flex-none items-center text-body",
-          wrapTitle ? "h-11 gap-1 ps-1.5 pe-2" : "h-8 gap-2 border-b border-line-hair px-3.5",
+          wrapTitle ? "h-9 gap-1 ps-1.5 pe-2" : "h-8 gap-2 border-b border-line-hair px-3.5",
         )}
       >
         {renderTitle(

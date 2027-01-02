@@ -7,6 +7,8 @@ date: 2026-12-06
 
 # 0073 Task list has List and Kanban layouts, display options, and bulk edit
 
+> **Revised 2027-01-02 by [0275](./0275-filter-tasks-that-have-sub-tasks.md)**: `Has sub-tasks` is a row of the Filter menu, and there is no `Relations` filter.
+
 > **Revised 2026-12-31 by [0264](./0264-a-task-row-is-one-calm-line.md)**: how a row of the List shows its number, labels and last change, and what a group heading looks like.
 
 > **Revised 2026-12-27 by [0216](./0216-task-views.md)**: the `My tasks` / `All tasks` switch becomes View tabs, and a View keeps the layout and filters.

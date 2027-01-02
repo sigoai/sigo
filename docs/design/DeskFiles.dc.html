@@ -26,12 +26,12 @@ body{margin:0}
     <dc-import name="DeskShell" width="{{width}}" theme="{{theme}}" focus="{{focus}}" panes="{{panes}}" grid="{{grid}}" pane-props="{{paneProps}}" files-toggle="{{filesToggle}}" change-count="{{changeCount}}" offline-machine="{{offlineMachine}}" header-end="{{headerEnd}}" hint-size="100%,900px"></dc-import>
   </div>
 
-  <sc-if value="{{veil}}" hint-placeholder-val="{{ false }}"><div aria-hidden="true" style="position: absolute; top: 96px; right: 8px; bottom: 8px; left: 8px; border-radius: var(--radius-card); background: color-mix(in oklab, transparent, var(--surface-pane) 62%)"></div></sc-if>
+  <sc-if value="{{veil}}" hint-placeholder-val="{{ false }}"><div aria-hidden="true" style="position: absolute; top: 80px; right: 4px; bottom: 4px; left: 4px; border-radius: var(--radius-card); background: color-mix(in oklab, transparent, var(--surface-pane) 62%)"></div></sc-if>
   <sc-if value="{{railOpen}}" hint-placeholder-val="{{ true }}">
   <!-- Files rail: a card of its own at the right of the panes (decision 0168). Two views, Files and Changes, as two words in its header. -->
   <aside aria-label="Files" style="{{railStyle}}">
     <!-- The folder: the Git root of the focused pane (its working directory outside a repository). The computer name appears only for another computer. Files and Changes are up in the strip of the tabs. -->
-    <header style="height: 44px; flex: none; display: flex; align-items: center; padding: 0 2px 0 12px">
+    <header style="height: 36px; flex: none; display: flex; align-items: center; padding: 0 2px 0 12px">
       <h2 style="margin: 0; flex: none; max-width: 130px; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{root.name}}</h2>
       <span style="flex: 1; min-width: 0; margin: 0 6px; font-size: 12px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{root.detail}}</span>
       <sc-if value="{{hasCounts}}" hint-placeholder-val="{{ false }}"><span style="flex: none; margin-right: 4px"><dc-import name="ChangeCounts" theme="{{theme}}" added="{{total.added}}" removed="{{total.removed}}" title="Compared with the last commit" hint-size="76px,16px"></dc-import></span></sc-if>
@@ -302,7 +302,7 @@ class Component extends DCLogic {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
       railOpen, width, veil: narrow && railOpen,
       windowStyle: 'position: absolute; top: 0; bottom: 0; left: 0; overflow: hidden; display: flex; ' + (narrow ? 'width: 720px; box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);' : 'right: 0;'),
-      railStyle: 'position: absolute; box-sizing: border-box; width: 264px; display: flex; flex-direction: column; padding: 0 8px 8px 4px; border-radius: var(--radius-card); overflow: hidden; ' + (narrow ? 'top: 96px; right: 16px; bottom: 16px; background: var(--surface-float); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay);' : 'top: 52px; right: 8px; bottom: 8px; background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line);'),
+      railStyle: 'position: absolute; box-sizing: border-box; width: 264px; display: flex; flex-direction: column; padding: 0 8px 8px 4px; border-radius: var(--radius-card); overflow: hidden; ' + (narrow ? 'top: 80px; right: 8px; bottom: 8px; background: var(--surface-float); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay);' : 'top: 44px; right: 4px; bottom: 4px; background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line);'),
       focus: this.props.focus ?? 'claude',
       panes: this.props.panes ?? null, grid: this.props.grid ?? null,
       paneProps: this.props.paneProps ?? (drag ? { zsh: { drop: { title: 'Insert path into zsh', detail: 'apps/web/src/ui/pane-frame.tsx. Nothing is sent until you press Return.' } } } : null),

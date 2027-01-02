@@ -3,7 +3,7 @@
 # Desktop · Bot settings · Chat apps (DeskBotChatApps)
 
 - Source: [DeskBotChatApps.dc.html](../DeskBotChatApps.dc.html)
-- Source hash: `sha256:456da7846546dd42`
+- Source hash: `sha256:195a37d166049e1f`
 - Page title: Desktop · Bot settings · Chat apps
 - Group: Desktop / Web
 - Preview size: 1440 × 900

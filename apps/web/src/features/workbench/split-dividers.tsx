@@ -84,8 +84,11 @@ function Divider({
       tabIndex={0}
       data-slot="split-divider"
       className={cn(
-        "group absolute z-1 grid touch-none place-items-center transition-none outline-none",
-        row ? "cursor-col-resize" : "cursor-row-resize",
+        // It reaches 2px over the panes beside it, so a thin gap is easy to grab (decision 0276).
+        "group absolute z-1 grid touch-none place-items-center transition-none outline-none before:absolute",
+        row
+          ? "cursor-col-resize before:-inset-x-0.5 before:inset-y-0"
+          : "cursor-row-resize before:inset-x-0 before:-inset-y-0.5",
       )}
       style={{ left: rect.x, top: rect.y, width: rect.width, height: rect.height }}
       // The terminal keeps the keyboard while a divider is dragged.

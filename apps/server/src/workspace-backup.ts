@@ -137,13 +137,27 @@ const LEGACY_PAGE_ROWS = 8;
 // A Worker has at most six requests waiting for their answer. One after the other, a Workspace with a few
 // hundred opened descriptions takes longer than the five minutes between two sweeps.
 export const PARALLEL_READS = 6;
+// R2 can return InternalError (10001) after accepting a request. The writes below
+// are conditional and the complete signed point is read back before publication.
+async function retryPointIO<T>(request: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await request();
+    } catch (error) {
+      if (attempt >= 3 || !(error instanceof Error) || !error.message.endsWith("(10001)"))
+        throw error;
+      await new Promise((resolve) => setTimeout(resolve, 250 * 2 ** attempt));
+    }
+  }
+}
+
 async function readPage(
   env: BackupBindings,
   root: string,
   page: Manifest["pages"][number],
   size: number,
 ) {
-  const object = await readArchive(() => env.POINTS.get(root + page.digest));
+  const object = await readArchive(() => retryPointIO(() => env.POINTS.get(root + page.digest)));
   if (!object || object.size !== page.byteLength) throw new Error("Incomplete backup");
   const raw = await readArchive(() => object.text());
   if ((await digest(raw)) !== page.digest) throw new Error("Corrupt backup");
@@ -161,6 +175,22 @@ async function available(
     point.grantHash,
     point.redactedThrough ?? 0,
   );
+}
+
+// Listing a daily page set takes a few requests even when it contains thousands
+// of pages. The conditional put still protects concurrent writes. Publication
+// verifies every referenced digest against the stored bytes, including reused pages.
+async function existingPages(bucket: R2Bucket, prefix: string) {
+  const keys = new Set<string>();
+  let cursor: string | undefined;
+  for (;;) {
+    const page = await retryPointIO(() =>
+      bucket.list({ prefix, limit: 1000, ...(cursor && { cursor }) }),
+    );
+    for (const object of page.objects) keys.add(object.key);
+    if (!page.truncated) return keys;
+    cursor = page.cursor;
+  }
 }
 
 export async function publishWorkspacePoint(
@@ -185,6 +215,7 @@ export async function publishWorkspacePoint(
   const files = new FileInventory();
   const options = { onlyIf: { etagDoesNotMatch: "*" } };
   const directory = pageRoot(env, point.workspaceId, point.capturedAt, point.redactedThrough);
+  const existing = await existingPages(env.POINTS, directory);
   // The rows in a page set the offset of the next one, so only different tables can go at the same time.
   const publishTable = async ({
     name,
@@ -211,7 +242,10 @@ export async function publishWorkspacePoint(
         digest: await digest(raw),
       };
       const key = directory + page.digest;
-      if (!(await env.POINTS.head(key))) await env.POINTS.put(key, raw, options);
+      if (!existing.has(key)) {
+        await retryPointIO(() => env.POINTS.put(key, raw, options));
+        existing.add(key);
+      }
       pages.push(page);
       offset += page.rows;
     }
@@ -231,7 +265,8 @@ export async function publishWorkspacePoint(
   const signature = base64(
     await crypto.subtle.sign("HMAC", await signingKey(env), utf8.encode(payload)),
   );
-  if (!(await env.POINTS.put(root + "manifest", JSON.stringify({ payload, signature }), options)))
+  const manifest = JSON.stringify({ payload, signature });
+  if (!(await retryPointIO(() => env.POINTS.put(root + "manifest", manifest, options))))
     throw new Error("Duplicate recovery point");
   return verifiedWorkspacePoint(env, point.workspaceId, point.pointId);
 }
@@ -242,9 +277,9 @@ export async function verifiedWorkspacePoint(
   pointId: string,
 ): Promise<VerifiedWorkspacePoint> {
   const root = backupPrefix(env, id) + z.uuid().parse(pointId) + "/";
-  if (await readArchive(() => env.POINTS.head(root + "withdrawn")))
+  if (await readArchive(() => retryPointIO(() => env.POINTS.head(root + "withdrawn"))))
     throw new Error("Recovery point withdrawn");
-  const object = await readArchive(() => env.POINTS.get(root + "manifest"));
+  const object = await readArchive(() => retryPointIO(() => env.POINTS.get(root + "manifest")));
   if (!object) throw new Error("Missing recovery point");
   const { payload, signature } = z
     .strictObject({ payload: z.string(), signature: z.string() })
@@ -278,7 +313,7 @@ export async function verifiedWorkspacePoint(
   }
   const directory = pageRoot(env, id, point.capturedAt, point.redactedThrough);
   const index = new Map<string, { offset: number; rows: number; load: () => Promise<Row[]> }[]>();
-  const loads: (() => Promise<Row[]>)[] = [];
+  const loads = new Map<string, { size: number; byteLength: number; load: () => Promise<Row[]> }>();
   let next = 0;
   for (const { name, roomId, rows: total } of inventory(point)) {
     const slices = [];
@@ -289,14 +324,17 @@ export async function verifiedWorkspacePoint(
       const size = page.rows ?? Math.min(LEGACY_PAGE_ROWS, total - offset);
       if (size > total - offset) throw new Error("Invalid recovery inventory");
       const load = () => readPage(env, directory, page, size);
-      loads.push(load);
+      const shared = loads.get(page.digest);
+      if (shared && (shared.size !== size || shared.byteLength !== page.byteLength))
+        throw new Error("Inconsistent recovery page");
+      if (!shared) loads.set(page.digest, { size, byteLength: page.byteLength, load });
       slices.push({ offset, rows: size, load });
       offset += size;
     }
     index.set(JSON.stringify([name, roomId]), slices);
   }
   if (next !== pages.length) throw new Error("Invalid recovery inventory");
-  await mapConcurrent(loads, PARALLEL_READS, async (load) => void (await load()));
+  await mapConcurrent([...loads.values()], PARALLEL_READS, async ({ load }) => void (await load()));
   await available(env, id, point);
   return {
     ...point,

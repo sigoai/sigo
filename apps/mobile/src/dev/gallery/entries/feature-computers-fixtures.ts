@@ -161,7 +161,7 @@ const METRICS: readonly AgentFixture[] = [
 
 export const MACBOOK = computer("MacBook Pro", [
   { name: "sigo", agents: SIGO },
-  { name: "edgex-web", agents: REVIEW },
+  { name: "shop-web", agents: REVIEW },
   { name: "acme-app" },
 ]);
 export const MAC_MINI = computer("Mac mini", [{ name: "explainers" }, { name: "media" }]);
@@ -172,9 +172,9 @@ export const VPS = computer("vps-tokyo", [
 export const WORKTREES = computer(
   "MacBook Pro",
   [
-    { name: "edgex-web", agents: REVIEW },
-    { name: "airdrop-pack", worktreeOf: "edgex-web", agents: SIGO.slice(0, 1) },
-    { name: "mysterybox", worktreeOf: "edgex-web" },
+    { name: "shop-web", agents: REVIEW },
+    { name: "airdrop-pack", worktreeOf: "shop-web", agents: SIGO.slice(0, 1) },
+    { name: "mysterybox", worktreeOf: "shop-web" },
     { name: "acme-app" },
     { name: "service-api", agents: METRICS, machine: "vps-tokyo" },
   ],

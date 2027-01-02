@@ -154,7 +154,7 @@ test.describe("native Desktop Bot page @desktop-native", () => {
     // Closed: one card, 8px from every edge of the stage.
     const closed = await page();
     expect(closed.home).toBeNull();
-    expect(closed.conversation).toMatchObject({ left: 8, top: 8, right: closed.window.width - 8 });
+    expect(closed.conversation).toMatchObject({ left: 4, top: 4, right: closed.window.width - 4 });
     await menuItem(SHOW).toBe(true);
     // Only the conversation and Bot home scroll, never the page with both cards.
     expect(closed.documentOverflow).toBeLessThanOrEqual(0);
@@ -164,17 +164,17 @@ test.describe("native Desktop Bot page @desktop-native", () => {
     // One press toggles once, although the page has the keyboard and hears the key too.
     await press();
     await expect.poll(panel).toBe("botHomeOpen");
-    // It slides in from the right edge, and stops 8px from it.
+    // It slides in from the right edge, and stops 4px from it.
     await expect
       .poll(async () => {
         const { home, window } = await page();
         return home && window.width - home.right;
       })
-      .toBe(8);
+      .toBe(4);
     const beside = await page();
     expect(beside.placement).toBe("beside");
     expect(beside.documentOverflow).toBeLessThanOrEqual(0);
-    expect(beside.home?.left).toBe(beside.conversation.right + 8);
+    expect(beside.home?.left).toBe(beside.conversation.right + 4);
     expect(beside.conversation.right - beside.conversation.left).toBeGreaterThanOrEqual(
       MIN_CONVERSATION,
     );
@@ -187,7 +187,7 @@ test.describe("native Desktop Bot page @desktop-native", () => {
     await expect.poll(async () => (await page()).placement).toBe("over");
     const over = await page();
     expect(over.documentOverflow).toBeLessThanOrEqual(0);
-    expect(over.conversation).toMatchObject({ left: 8, right: over.window.width - 8 });
+    expect(over.conversation).toMatchObject({ left: 4, right: over.window.width - 4 });
     expect(over.home?.left).toBeLessThan(over.conversation.right);
 
     await picture("over");

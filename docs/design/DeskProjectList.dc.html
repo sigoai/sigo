@@ -28,7 +28,7 @@ body{margin:0}
   <div style="position: absolute; inset: 0; z-index: 10; pointer-events: none">
     <dc-import name="DeskWorkspaceBar" width="{{shellWidth}}" theme="{{theme}}" platform="{{platform}}" tab="projects" menu="closed" workspace="{{workspace}}" primary="{{primary}}" guest="{{guest}}" hint-size="100%,900px"></dc-import>
   </div>
-  <main aria-label="Projects" style="position: absolute; top: 8px; right: 8px; bottom: 8px; left: {{left}}; box-sizing: border-box; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line); padding-top: 44px">
+  <main aria-label="Projects" style="position: absolute; top: 4px; right: 4px; bottom: 4px; left: {{left}}; box-sizing: border-box; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line); padding-top: 44px">
     <sc-if value="{{groups}}" hint-placeholder-val="{{ true }}">
     <section aria-label="Projects" style="flex: 1; min-height: 0; overflow: hidden; padding: 4px 12px 24px">
       <sc-for list="{{groups}}" as="g" hint-placeholder-count="3">
@@ -106,7 +106,7 @@ class Component extends DCLogic {
     const ZH = { 'Payments v2': ['把所有银行卡收款迁移到新账本，并在一月底之前关闭旧的结算页面', '同一笔付款不会记两次，欧洲的银行卡付款也不用跳转两次'], 'Instant payouts': ['商户即时到账', '商户当天就能收到货款，不用再等两天'], 'Fraud rules': ['风控规则', '分析师改一条规则，不需要重新发布'] };
     if (zh) groups.forEach((g) => g.rows.forEach((r) => { if (ZH[r.name]) [r.name, r.about] = ZH[r.name]; }));
     return { windowStyle: 'position: absolute; top: 0; bottom: 0; left: 0; overflow: hidden; ' + (small ? 'width: 720px; box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);' : 'right: 0;'),
-      shellWidth: small ? 'narrow' : 'wide', ground: small ? '0' : '264px', left: small ? '8px' : '264px', shellWrap: 'position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr);' + (small ? '' : ' isolation: isolate;'),
+      shellWidth: small ? 'narrow' : 'wide', ground: small ? '0' : '264px', left: small ? '4px' : '264px', shellWrap: 'position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr);' + (small ? '' : ' isolation: isolate;'),
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop', workspace: empty ? 'design-crit' : 'payments', primary: !empty, guest: state === 'guest',
       pinned: moving ? [{ name: zh ? ZH['Payments v2'][0] : 'Payments v2', icon: 'M4 6.5h16v11H4zM4 10.5h16', kind: 'needs', selected: false }] : null, inbox: {}, groups: empty ? null : groups, empty, closedOpen: String(closed), closedLabel: closed ? 'Hide finished' : 'Show 1 finished', closedArrow: 'display: grid;' + (closed ? ' transform: rotate(-90deg);' : '') };
   }

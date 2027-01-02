@@ -53,6 +53,16 @@ test("flat SplitTree preserves pane instances across split, zoom, unzoom, web-ta
   expect(afterClose.mountItems - beforeClose.mountItems).toBeLessThan(baselineMounts / 2);
 });
 
+test("a divider can be grabbed 2px over the panes beside it", async () => {
+  const app = await open("./SplitTree.fixture.tsx");
+  await app.press("id:btn-split");
+  const divider = app.layout("id:split-divider-row-1-0");
+  const before = app.layout("id:pane-stage-slot-p1");
+  if (!divider || !before) throw new Error("the split is shown");
+  expect(before.x + before.width - divider.x).toBe(2);
+  expect(divider.width).toBe(8);
+});
+
 test("Resize mode shows the shares on the divider and takes no pane apart", async () => {
   const app = await open("./SplitTree.fixture.tsx");
   const baselineMounts = app.workCounts().mountItems;

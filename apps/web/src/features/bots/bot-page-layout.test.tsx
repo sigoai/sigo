@@ -153,9 +153,9 @@ test("the arrow keys change the width within what the conversation leaves", () =
   const edge = screen.getByRole("separator", { name: "Resize Bot home" });
   fireEvent.keyDown(edge, { key: "ArrowLeft" });
   expect(screen.getByRole("status")).toHaveTextContent("348");
-  // 860 - 480 - 24: any wider would leave the conversation less than 480px.
+  // 860 - 480 - 12: any wider would leave the conversation less than 480px.
   fireEvent.keyDown(edge, { key: "ArrowLeft", shiftKey: true });
-  expect(screen.getByRole("status")).toHaveTextContent("356");
+  expect(screen.getByRole("status")).toHaveTextContent("368");
   for (let press = 0; press < 3; press += 1) {
     fireEvent.keyDown(edge, { key: "ArrowRight", shiftKey: true });
   }

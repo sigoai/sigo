@@ -34,7 +34,7 @@ function shown(visible: boolean) {
 /**
  * Persistent Main Stage host (`DeskShell.dc.html`, `DU-001`, SIGO-1104, decisions 0168 and 0179).
  *
- * Every pane and every page is a card on the ground, 8px from the window edges. The panes of a
+ * Every pane and every page is a card on the ground, 4px from the window edges. The panes of a
  * Space start below its tabs, and stay there while a page is in front, so no terminal changes its
  * size. Workbench (`SplitTree` / `sigo.pane`) and the Web surface host (`sigo.webview`) stay
  * mounted and only toggle visibility and pointer events, so switching causes zero `sigo.pane`

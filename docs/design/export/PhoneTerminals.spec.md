@@ -3,7 +3,7 @@
 # Component · PhoneTerminals list of terminals (PhoneTerminals)
 
 - Source: [PhoneTerminals.dc.html](../PhoneTerminals.dc.html)
-- Source hash: `sha256:02d243e8d5f9ce0f`
+- Source hash: `sha256:ad62189da0bf127e`
 - Page title: Component · PhoneTerminals
 - Group: Shared components
 - Preview size: 390 × 844
@@ -417,7 +417,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Other terminals”
 - “pnpm dev”
 - “Local: http://localhost:5173”
-- “~/repos/edgex-web”
+- “~/repos/shop-web”
 - “pnpm dev:web”
 - “pnpm test --watch”
 - “~/repos/acme-app”

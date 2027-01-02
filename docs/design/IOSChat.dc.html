@@ -297,12 +297,12 @@ class Component extends DCLogic {
     const audit = { who: 'claude', name: 'Audit terminal shortcuts', place: 'sigo' };
     const who = {
       longOptions: audit, result: audit, steps: audit, blocks: audit,
-      longList: { who: 'codex', name: 'Translate checkout errors', place: 'edgex-web' },
+      longList: { who: 'codex', name: 'Translate checkout errors', place: 'shop-web' },
       password: { who: 'agy', name: 'Computer slowdown check', place: 'sigo' },
       offline: { who: 'agy', name: 'Metrics API', place: 'service-api' },
       notStarted: { who: 'claude', name: 'Claude Code', place: 'sigo' },
-      codexCommands: { who: 'codex', name: 'Review MR 769', place: 'edgex-web' }, codexSkills: { who: 'codex', name: 'Review MR 769', place: 'edgex-web' },
-      largeText: { who: 'codex', name: 'Translate every checkout error and check that no language wraps badly', place: 'edgex-web' }
+      codexCommands: { who: 'codex', name: 'Review MR 769', place: 'shop-web' }, codexSkills: { who: 'codex', name: 'Review MR 769', place: 'shop-web' },
+      largeText: { who: 'codex', name: 'Translate every checkout error and check that no language wraps badly', place: 'shop-web' }
     }[state] ?? sigo;
 
     // The same words as Desktop shows for the same conversation

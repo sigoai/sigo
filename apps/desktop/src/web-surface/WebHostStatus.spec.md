@@ -8,7 +8,7 @@ What the main stage shows while the Web surface host has no page to show.
 
 ## Structure
 
-- One card, 8px from the edges of the stage, as the page itself draws; a peek is in a native card already.
+- One card, 4px from the edges of the stage, as the page itself draws; a peek is in a native card already.
 - 44px title row with the requested page's title, level with the window controls; it moves the window.
 - Loading: centered neutral skeleton blocks, 672px wide at most.
 - Failed: centered title, one sentence and at most one action.

@@ -3,7 +3,7 @@
 # Desktop · Explainer reader (DeskExplainerReader)
 
 - Source: [DeskExplainerReader.dc.html](../DeskExplainerReader.dc.html)
-- Source hash: `sha256:be9453e58d4f22b3`
+- Source hash: `sha256:3723b181077fe8fc`
 - Page title: Desktop · Explainer reader
 - Group: Desktop / Web
 - Preview size: 1440 × 900

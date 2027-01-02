@@ -35,9 +35,9 @@ pub use edit::{
     apply_layout_intent, apply_topic_patch, capture_closed_entry,
 };
 pub use geometry::{
-    MIN_PANE_SIZE, PANE_GAP, SolvedDividerRect, SolvedLayoutGeometry, SolvedPaneRect, StageRect,
-    StageSize, hit_test_divider, hit_test_pane, minimum_stage_size, presize_grid_from_rect,
-    solve_layout_geometry, solve_layout_geometry_with_overrides,
+    DIVIDER_HIT_SLOP, MIN_PANE_SIZE, PANE_GAP, SolvedDividerRect, SolvedLayoutGeometry,
+    SolvedPaneRect, StageRect, StageSize, hit_test_divider, hit_test_pane, minimum_stage_size,
+    presize_grid_from_rect, solve_layout_geometry, solve_layout_geometry_with_overrides,
 };
 pub use model::{
     AgentState, HERDR_APP_DOC_NAME, LayoutIds, LayoutMachineError, LayoutModel, MovePaneTarget,
