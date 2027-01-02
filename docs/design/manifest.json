@@ -2975,17 +2975,7 @@
         "component": "apps/desktop/src/palette/CommandPaletteOverlay.tsx#CommandPaletteOverlay"
       },
       "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "view": "labels-mixed"
-          },
-          "what": "A Task is not found by the name of a label, and its row shows no label.",
-          "reason": "One matching rule for Tasks is decided and not built (decision 0279).",
-          "ticket": "SIGO-1645"
-        }
-      ]
+      "status": "partial"
     },
     {
       "board": "DeskPalette",

@@ -186,6 +186,11 @@ export interface DesktopBridgePaletteSearchRequestEvent {
   readonly limit: number;
 }
 
+export interface DesktopBridgePaletteSearchLabelInput {
+  readonly name: string;
+  readonly color: string;
+}
+
 export interface DesktopBridgePaletteSearchResultItemInput {
   readonly kind: DesktopBridgePaletteSearchItemKind;
   readonly id: string;
@@ -195,6 +200,8 @@ export interface DesktopBridgePaletteSearchResultItemInput {
   readonly workspaceId?: string | undefined;
   readonly workspaceName?: string | undefined;
   readonly unread?: boolean | undefined;
+  /** The labels that the query was found in, when the title alone does not hold all of it. */
+  readonly labels?: readonly DesktopBridgePaletteSearchLabelInput[] | undefined;
 }
 
 export interface DesktopBridgePaletteSearchResponseInput {

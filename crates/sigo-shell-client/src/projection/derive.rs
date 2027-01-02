@@ -329,6 +329,7 @@ pub(super) fn derive(state: &ProjectionState) -> Projection {
         bots: palette_bots,
         workspaces: palette_workspaces,
         web_results: state.web_palette_results.clone(),
+        web_results_query: state.web_palette_query.clone(),
     };
 
     Projection {

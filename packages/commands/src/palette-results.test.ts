@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { authorizeOwners } from "./owner.ts";
+import { itemRefKey } from "./item-ref.ts";
+import { authorizeOwners, ownerKey } from "./owner.ts";
 import type { PaletteItem } from "./palette-item.ts";
+import { emptyPaletteMemory, recordVisit } from "./palette-memory.ts";
 import { itemKindLabel, rankPaletteItems } from "./palette-results.ts";
 
 const NOW = Date.UTC(2026, 11, 13);
@@ -96,6 +98,51 @@ describe("rankPaletteItems", () => {
       { query: "前端", now: NOW, isOwnerAuthorized: everyone },
     );
     expect(titles(ranked)).toEqual(["前端", "部署前端服务"]);
+  });
+
+  it("finds Spaces and Documents that hold every word of a query with CJK text", () => {
+    const guide: PaletteItem = {
+      ref: { kind: "document", workspaceId: "ws-1", documentId: "d-1" },
+      title: "Telegram 机器人：发送图片",
+      searchTerms: [],
+      primaryCommand: "open-document",
+      enterable: false,
+    };
+    const ranked = rankPaletteItems(
+      [guide, space("s1", "telegram-图片"), space("s2", "telegram"), space("s3", "图片")],
+      { query: "图片 telegram", now: NOW, isOwnerAuthorized: everyone },
+    );
+    expect(titles(ranked).toSorted()).toEqual(["Telegram 机器人：发送图片", "telegram-图片"]);
+  });
+
+  it("lists a Task found by a label below those found by title, and says which label", () => {
+    const labeled = (id: string, title: string, ...names: string[]): PaletteItem => ({
+      ...task(id, "PAY-1", title),
+      wordMatch: { labels: names.map((name) => ({ name, color: "label-blue" })) },
+    });
+    const memory = recordVisit(
+      emptyPaletteMemory("acct"),
+      {
+        itemId: itemRefKey({ kind: "task", workspaceId: "ws-1", taskId: "label" }),
+        owner: ownerKey({ kind: "workspace", workspaceId: "ws-1" }),
+      },
+      NOW,
+    );
+    const ranked = rankPaletteItems(
+      [
+        labeled("label", "Refund flow", "Bug", "Checkout"),
+        labeled("inside", "Precheckout page", "Checkout"),
+        labeled("other", "Refund flow", "Bug"),
+      ],
+      { query: "checkout", now: NOW, isOwnerAuthorized: everyone, memory },
+    );
+    expect(ranked.map(({ item, matchedLabels }) => [item.title, matchedLabels])).toEqual([
+      ["PAY-1 Precheckout page", undefined],
+      [
+        "PAY-1 Refund flow",
+        [{ name: "Checkout", color: "label-blue", positions: [0, 1, 2, 3, 4, 5, 6, 7] }],
+      ],
+    ]);
   });
 
   it("lifts Needs you and Error items a little within the same tier", () => {

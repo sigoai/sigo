@@ -513,6 +513,12 @@ enum PaletteSearchItemKind {
   PALETTE_SEARCH_ITEM_KIND_PROJECT = 4;
 }
 
+// A label of a Task. `color` is a label color token such as `label-blue`.
+message PaletteSearchLabel {
+  string name = 1;
+  string color = 2;
+}
+
 message PaletteSearchResultItem {
   PaletteSearchItemKind kind = 1;
   string id = 2;
@@ -522,6 +528,8 @@ message PaletteSearchResultItem {
   string workspace_id = 6;
   string workspace_name = 7;
   bool unread = 8;
+  // The labels that the query was found in, when the title alone does not hold all of it.
+  repeated PaletteSearchLabel labels = 9;
 }
 
 // Returned by the embedded Web SPA in response to `PaletteSearchRequest` (correlated by `request_id`).

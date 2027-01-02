@@ -1,11 +1,17 @@
 // fzf-style matcher for the Command palette (ADR-0065). It classifies a match into a tier and reports hit positions;
 // ordering across items belongs to ranking.ts.
 
-export const MATCH_TIERS = ["exact", "prefix", "word-initial", "fuzzy"] as const;
+import { foldedRangeReader, foldText, splitWords } from "./words.ts";
+
+/** `label` is a match that needs the name of a label. It comes after every match of a title. */
+export const MATCH_TIERS = ["exact", "prefix", "word-initial", "fuzzy", "label"] as const;
 export type MatchTier = (typeof MATCH_TIERS)[number];
 
+/** What one text can give. Only an item has labels. */
+export type TextMatchTier = Exclude<MatchTier, "label">;
+
 export interface MatchResult {
-  readonly tier: MatchTier;
+  readonly tier: TextMatchTier;
   /** Alignment quality within a tier: boundary and consecutive hits score higher, gaps lower. */
   readonly score: number;
   /** UTF-16 indices into the matched text, ascending. */
@@ -15,13 +21,40 @@ export interface MatchResult {
 /** Which field of an item produced its best match: the title, or the search term at this index. */
 export type MatchField = "title" | { readonly term: number };
 
-export interface ItemMatch extends MatchResult {
+/** A label that holds words of the query, by its index in `wordMatch.labels`. */
+export interface LabelMatch {
+  readonly index: number;
+  /** UTF-16 indices into the name of the label, ascending. */
+  readonly positions: readonly number[];
+}
+
+interface TextItemMatch extends MatchResult {
   readonly field: MatchField;
+  readonly labels?: undefined;
+}
+
+/** The title and these labels hold the words together. `positions` are in the title. */
+interface LabelItemMatch extends Omit<MatchResult, "tier"> {
+  readonly tier: "label";
+  readonly field: "title";
+  readonly labels: readonly LabelMatch[];
+}
+
+export type ItemMatch = TextItemMatch | LabelItemMatch;
+
+/**
+ * Finds an item only when every word of the query is in its title or in one of these labels. Nothing is
+ * matched by scattered letters, which a long title nearly always holds.
+ */
+export interface WordMatch<L extends { readonly name: string } = { readonly name: string }> {
+  readonly labels: readonly L[];
 }
 
 export interface MatchableItem {
   readonly title: string;
   readonly searchTerms?: readonly string[] | undefined;
+  /** Takes the place of fuzzy matching and of `searchTerms`. */
+  readonly wordMatch?: WordMatch | undefined;
 }
 
 const SCORE_MATCH = 16;
@@ -39,6 +72,7 @@ const TIER_RANK: Readonly<Record<MatchTier, number>> = {
   prefix: 1,
   "word-initial": 2,
   fuzzy: 3,
+  label: 4,
 };
 
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
@@ -60,9 +94,17 @@ for (let code = 97; code <= 122; code += 1) ASCII_CLASS[code] = CHAR_LOWER;
 for (let code = 65; code <= 90; code += 1) ASCII_CLASS[code] = CHAR_UPPER;
 for (let code = 48; code <= 57; code += 1) ASCII_CLASS[code] = CHAR_DIGIT;
 
-/** Ascending order of tiers: exact first, fuzzy last. */
+/** Ascending order of tiers: exact first, label last. */
 export function compareMatchTiers(a: MatchTier, b: MatchTier): number {
   return TIER_RANK[a] - TIER_RANK[b];
+}
+
+/** Best match first: the tier, then the alignment. */
+export function compareMatches(
+  a: { readonly tier: MatchTier; readonly score: number },
+  b: { readonly tier: MatchTier; readonly score: number },
+): number {
+  return compareMatchTiers(a.tier, b.tier) || b.score - a.score;
 }
 
 /** Canonical query form used for matching and for Palette memory keys. */
@@ -76,21 +118,32 @@ export interface PreparedQuery {
   /** Normalized query without whitespace, used for word-initial and fuzzy matching. */
   readonly needle: string;
   readonly cjk: boolean;
+  /** The query as `foldText` leaves it, and its different words, for matching by words. */
+  readonly folded: string;
+  readonly words: readonly string[];
 }
 
 export function prepareQuery(query: string): PreparedQuery {
   const normalized = normalizeQuery(query);
-  return { normalized, needle: normalized.replaceAll(" ", ""), cjk: CJK.test(normalized) };
+  return {
+    normalized,
+    needle: normalized.replaceAll(" ", ""),
+    cjk: CJK.test(normalized),
+    folded: foldText(normalized),
+    words: splitWords(normalized),
+  };
 }
 
 /** Matches a query against one text. The query is normalized here; the text is compared case-insensitively. */
 export function matchText(query: string | PreparedQuery, text: string): MatchResult | null {
-  const { normalized, needle, cjk } = typeof query === "string" ? prepareQuery(query) : query;
+  const prepared = typeof query === "string" ? prepareQuery(query) : query;
+  const { normalized, needle, cjk } = prepared;
   if (normalized === "") return { tier: "prefix", score: 0, positions: [] };
+  // CJK text has no word initials, so each word has to be there as it is.
+  if (cjk) return matchWords(prepared, text, foldText(text));
   const lower = lowerPreservingLength(text);
   if (lower === normalized) return contiguous("exact", text, 0, normalized.length);
   if (lower.startsWith(normalized)) return contiguous("prefix", text, 0, normalized.length);
-  if (cjk) return matchSubstring(normalized, text, lower);
   if (needle.length === 1) return matchSingleChar(needle, text, lower);
 
   if (!isSubsequence(needle, lower)) return null;
@@ -121,7 +174,8 @@ function matchSingleChar(needle: string, text: string, lower: string): MatchResu
 /** Best match across an item's title and search terms; the title wins ties so highlights stay on the visible label. */
 export function matchItem(query: string | PreparedQuery, item: MatchableItem): ItemMatch | null {
   const prepared = typeof query === "string" ? prepareQuery(query) : query;
-  let best: ItemMatch | null = null;
+  if (item.wordMatch) return matchItemByWords(prepared, item.title, item.wordMatch.labels);
+  let best: TextItemMatch | null = null;
   const title = matchText(prepared, item.title);
   if (title) best = { ...title, field: "title" };
   const terms = item.searchTerms;
@@ -140,19 +194,73 @@ function isBetter(candidate: MatchResult, current: MatchResult): boolean {
   return tier < 0 || (tier === 0 && candidate.score > current.score);
 }
 
-function contiguous(tier: MatchTier, text: string, start: number, length: number): MatchResult {
+function contiguous(tier: TextMatchTier, text: string, start: number, length: number): MatchResult {
   const positions: number[] = [];
   for (let index = 0; index < length; index += 1) positions.push(start + index);
   return { tier, score: scorePositions(positions, text), positions };
 }
 
-function matchSubstring(needle: string, text: string, lower: string): MatchResult | null {
-  const start = lower.indexOf(needle);
-  if (start < 0) return null;
-  const tier = bonusAt(text, start) > 0 ? "word-initial" : "fuzzy";
-  const positions: number[] = [];
-  for (let index = 0; index < needle.length; index += 1) positions.push(start + index);
+/** Every word of the query somewhere in the text, in any order. */
+function matchWords(query: PreparedQuery, text: string, folded: string): MatchResult | null {
+  if (!query.words.every((word) => folded.includes(word))) return null;
+  const { positions, atWordStarts } = placeWords(query.words, text, folded);
+  const tier =
+    folded === query.folded
+      ? "exact"
+      : folded.startsWith(query.folded)
+        ? "prefix"
+        : atWordStarts
+          ? "word-initial"
+          : "fuzzy";
   return { tier, score: scorePositions(positions, text), positions };
+}
+
+/** Where to mark each word that the text holds: once, and at the start of a word when it is at one. */
+function placeWords(words: readonly string[], text: string, folded: string) {
+  const rangeOf = foldedRangeReader(text);
+  const marked = new Set<number>();
+  let atWordStarts = true;
+  for (const word of words) {
+    const first = folded.indexOf(word);
+    if (first < 0) continue;
+    let at = first;
+    while (at >= 0 && bonusAt(text, rangeOf(at, at + word.length).start) === 0)
+      at = folded.indexOf(word, at + 1);
+    if (at < 0) atWordStarts = false;
+    const { start, end } = rangeOf(at < 0 ? first : at, (at < 0 ? first : at) + word.length);
+    for (let index = start; index < end; index += 1) marked.add(index);
+  }
+  return { positions: [...marked].sort((a, b) => a - b), atWordStarts };
+}
+
+function matchItemByWords(
+  query: PreparedQuery,
+  title: string,
+  labels: WordMatch["labels"],
+): ItemMatch | null {
+  const folded = foldText(title);
+  const match = matchWords(query, title, folded);
+  if (match) return { ...match, field: "title" };
+
+  const needed = new Set<number>();
+  for (const word of query.words) {
+    if (folded.includes(word)) continue;
+    const index = labels.findIndex(({ name }) => foldText(name).includes(word));
+    if (index < 0) return null;
+    needed.add(index);
+  }
+  const { positions } = placeWords(query.words, title, folded);
+  let score = scorePositions(positions, title);
+  // In the order of the labels, so a match against only these names the same ones.
+  const matched = [...needed]
+    .sort((a, b) => a - b)
+    .map((index): LabelMatch => {
+      const name = labels[index]?.name ?? "";
+      const inLabel = placeWords(query.words, name, foldText(name)).positions;
+      score += scorePositions(inLabel, name);
+      return { index, positions: inLabel };
+    });
+  return { tier: "label", score, positions, field: "title", labels: matched };
 }
 
 /** Lowercases per code unit so indices stay aligned with the original text. */

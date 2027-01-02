@@ -185,3 +185,19 @@ test("choosing a question opens the conversation of its Bot and offers no termin
     { kind: "botConversation", environmentId: "env-local", botId: "iris", taskId: "task-ask" },
   ]);
 });
+
+test("a Task that was found by a label says which label", async () => {
+  const app = await open("./CommandPaletteOverlay.fixture.tsx", {
+    width: 1440,
+    height: 900,
+    colorScheme: "dark",
+    storage: {
+      sigo_fixture_state: JSON.stringify({ view: "labels-mixed" }),
+      sigo_fixture_theme: "dark",
+    },
+  });
+  await app.waitFor("PAY-39 Refund flow for partial captures");
+  for (const task of ["task:PAY-39", "task:PAY-34"])
+    expect(app.accessibility(`id:palette-label-${task}-Checkout`)?.label).toBe("Checkout");
+  expect(app.shows("id:palette-label-task:PAY-40-Checkout")).toBe(false);
+});

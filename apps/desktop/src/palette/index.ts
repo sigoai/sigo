@@ -47,5 +47,5 @@ export type {
   PaletteResultRowVm,
   PaletteRowLeadVm,
   PaletteScopeChipVm,
-  PaletteTextSpanVm,
+  PaletteTextVm,
 } from "./palette-types.ts";

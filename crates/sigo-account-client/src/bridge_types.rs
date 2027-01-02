@@ -137,6 +137,13 @@ impl BridgePaletteSearchItemKind {
     }
 }
 
+/// A label that a Task was found by.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BridgePaletteSearchLabel {
+    pub name: String,
+    pub color: String,
+}
+
 /// Validated search result item from the embedded Web SPA for Command palette.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BridgePaletteSearchResultItem {
@@ -148,6 +155,7 @@ pub struct BridgePaletteSearchResultItem {
     pub workspace_id: Option<WorkspaceId>,
     pub workspace_name: String,
     pub unread: bool,
+    pub labels: Vec<BridgePaletteSearchLabel>,
 }
 
 /// What a page has at its right edge, as the page reports it.

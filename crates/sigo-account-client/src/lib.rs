@@ -24,8 +24,9 @@ pub use crate::bridge::{
 };
 pub use crate::bridge_types::{
     BridgeDensityPreference, BridgeIncoming, BridgeOutgoing, BridgeOwnerAccessAction,
-    BridgePaletteSearchItemKind, BridgePaletteSearchResultItem, BridgePreferences,
-    BridgeRightPanel, BridgeSensitiveErrorCode, BridgeThemePreference, BridgeUpdatePhase,
+    BridgePaletteSearchItemKind, BridgePaletteSearchLabel, BridgePaletteSearchResultItem,
+    BridgePreferences, BridgeRightPanel, BridgeSensitiveErrorCode, BridgeThemePreference,
+    BridgeUpdatePhase,
 };
 pub use crate::client::{AccountClient, AccountClientPorts};
 pub use crate::confirm_dialog::{ConfirmationBroker, ConfirmationRecord, PendingConfirmation};

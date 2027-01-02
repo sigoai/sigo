@@ -27,7 +27,7 @@ Manifest records (`docs/design/manifest.json`):
 | view=empty / results / spaces / spaces-switching / actions / inside / only-elsewhere, range=this / all | desktop | partial | 2 |
 | view=pane-name | desktop | partial | 0 |
 | view=pane-commands | desktop | partial | 0 |
-| view=labels-mixed / labels-similar / labels-empty | desktop | partial | 1 |
+| view=labels-mixed / labels-similar / labels-empty | desktop | partial | 0 |
 | view=empty / results | web | partial | 3 |
 
 State screenshots (run `pnpm design:render DeskPalette` into `docs/design/export/DeskPalette/`, 2×, not committed):
