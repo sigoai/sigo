@@ -1,13 +1,16 @@
 use super::helpers::{append_item_with_id_tx, name_attachments_tx};
 use super::slots::{SlotGroup, StartedBy, must_wait};
-use super::waits::{held, mark_asked_tx, name_item_tx, wait_tx};
+use super::waits::{ask_tx, held, is_old, mark_asked_tx, name_item_tx, wait_tx};
 use super::{
     BotConversationItem, BotSummary, CompactionMirrorRecord, EarlierTurn, InsertQuietTurnInput,
     InsertUserTurnInput, InsertUserTurnOutcome, QuietTurnOutcome, StoreError, TurnMessageRecord,
     TurnRecord, TurnStore, Value, append_turn_message_tx, map_item_row, map_turn_row,
     query_bot_by_id, query_compaction_mirror, query_turn_by_id, query_turn_by_op, truncate_preview,
 };
-use crate::attachments::{attach_tx, named_attachments, preview_of_names, take_along_tx};
+use crate::attachments::{
+    Attachment, attach_tx, named_attachments, preview_of_names, take_along_tx,
+};
+use crate::records::WaitReason;
 use crate::turns::{
     reply::TurnReply,
     taint::{QUOTED_MESSAGE, sha256_hex},
@@ -18,7 +21,6 @@ use sigo_types::id::{
     AttachmentId, BotId, ConversationId, ConversationItemId, OperationId, TaskId, TurnId,
 };
 
-/// [`crate::turn_machine::BotDurableState::context_tainted`] of the stored conversation.
 /// [`BotDurableState::context_tainted`](crate::BotDurableState::context_tainted) without reading the
 /// conversation, because every message asks for it. `sim_turn_crash` compares both after each step.
 pub fn context_tainted_conn(
@@ -92,9 +94,9 @@ fn replay(
     let item_id = message_id(conversation, op)?;
     let turn = query_turn_by_op(conn, conversation, op)?;
     let item = conn.query_row(
-        &format!("SELECT {} FROM bot_conversation_items WHERE conversation_id = ?1 AND bot_id = ?2 AND kind IN ('user_message', 'canceled_message')
+        &format!("SELECT {} FROM bot_conversation_items WHERE conversation_id = ?1 AND bot_id = ?2 AND kind IN ('user_message', ?5)
            AND (id = ?3 OR turn_id = ?4) ORDER BY id = ?3 DESC, seq LIMIT 1", crate::store::item_columns()),
-        params![conversation.as_str(), bot.id.as_str(), item_id.as_str(), turn.as_ref().map(|t| t.id.as_str())], map_item_row,
+        params![conversation.as_str(), bot.id.as_str(), item_id.as_str(), turn.as_ref().map(|t| t.id.as_str()), super::CANCELED_MESSAGE], map_item_row,
     ).optional()?;
     let Some(item) = item else {
         return Ok(None);
@@ -115,6 +117,20 @@ fn replay(
         bot,
         steered,
     }))
+}
+
+/// Whether a turn that takes a message up is tainted, and by what. What another message brought is as
+/// untrusted as its words.
+pub(super) fn taint_with_context(
+    conn: &Connection,
+    conversation: &ConversationId,
+    (tainted, source): (bool, Option<String>),
+    attachments: &[Attachment],
+) -> Result<(bool, Option<String>), StoreError> {
+    let quotes_one = attachments.iter().any(|one| one.quoted);
+    let source = source.or_else(|| quotes_one.then(|| QUOTED_MESSAGE.to_owned()));
+    let tainted = tainted || quotes_one || context_tainted_conn(conn, conversation)?;
+    Ok((tainted, source))
 }
 
 fn conversation_at(
@@ -202,8 +218,8 @@ pub(in crate::turns) fn insert_quiet_turn_tx(
         now_ms,
     )?;
     name_attachments_tx(tx, &turn_id, &attachments)?;
-    if let Some(item) = &item {
-        name_item_tx(tx, &turn_id, item, now_ms)?;
+    if let Some((item, wanted_at)) = &item {
+        name_item_tx(tx, &turn_id, item, *wanted_at)?;
     }
     query_turn_by_id(tx, &turn_id)?
         .ok_or_else(|| StoreError::Io(std::io::Error::other("turn missing after insert")))
@@ -548,7 +564,7 @@ impl TurnStore {
                     }
                     super::Unanswerable::Refuse => None,
                     super::Unanswerable::Wait(_) if bot.status != "active" => {
-                        Some(crate::records::WaitReason::Paused)
+                        Some(WaitReason::Paused)
                     }
                     super::Unanswerable::Wait(reason) => reason,
                 };
@@ -556,6 +572,11 @@ impl TurnStore {
                 if let Some(context) = routine {
                     tx.execute("INSERT INTO bot_conversations(id,bot_id,kind,scope,routine_context,webhook_verified) VALUES (?1,?2,'owner','routine',?3,?4)",
                        params![conversation.as_str(), input.bot_id.as_str(),context.text,context.webhook_verified])?;
+                }
+                if opens_side && super::side::was_deleted(
+                    &tx, &input.bot_id, &conversation, &input.operation_id,
+                )? {
+                    return Ok(super::UserTurnAdmission::DeletedConversation);
                 }
                 if opens_side && super::side::open_tx(
                     &tx, &input.bot_id, &conversation, &input.operation_id,
@@ -613,13 +634,9 @@ impl TurnStore {
                     input.attachments.ids.iter().map(AttachmentId::as_str).collect::<Vec<_>>()
                 );
                 let attachments = named_attachments(&tx, &conversation, &ids.to_string())?;
-                // What another message brought is as untrusted as its words.
-                let quotes_one = attachments.iter().any(|one| one.quoted);
-                let taint_source = input
-                    .taint_source
-                    .or_else(|| quotes_one.then(|| QUOTED_MESSAGE.to_owned()));
-                let effective_tainted = kind.always_tainted() || input.tainted || quotes_one ||
-                    context_tainted_conn(&tx, &conversation)?;
+                let (effective_tainted, taint_source) = taint_with_context(
+                    &tx, &conversation, (input.tainted, input.taint_source), &attachments,
+                )?;
 
                 if joined {
                     let now: TurnReply = tx.query_row(
@@ -853,12 +870,20 @@ impl TurnStore {
             if only_when_idle && (busy || no_slot) {
                 return Ok(QuietTurnOutcome::Busy);
             }
-            let status = if busy || no_slot || bot.status != "active" {
+            let old = input
+                .item
+                .as_ref()
+                .filter(|(_, wanted_at)| is_old(*wanted_at, input.now_ms))
+                .map(|(_, wanted_at)| *wanted_at);
+            let status = if busy || no_slot || old.is_some() || bot.status != "active" {
                 crate::turn_machine::TurnStatus::Queued
             } else {
                 crate::turn_machine::TurnStatus::Running
             };
             let turn = insert_quiet_turn_tx(&tx, input, status)?;
+            if let Some(since) = old {
+                ask_tx(&tx, &turn.id, &WaitReason::Room, since)?;
+            }
             tx.commit()?;
             Ok(QuietTurnOutcome::Inserted(Box::new(turn)))
         };

@@ -303,6 +303,11 @@ impl SessionsOfTurn {
             goes_on,
         }
     }
+
+    /// Ends the process that was started ahead for another conversation.
+    pub(crate) async fn close_ahead(&self) {
+        self.sessions.kept.close_ahead().await;
+    }
 }
 
 /// Holds off the deletion of the files of sessions that a CLI writes to.

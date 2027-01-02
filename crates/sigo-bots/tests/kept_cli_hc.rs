@@ -777,3 +777,44 @@ fn a_deleted_conversation_leaves_neither_a_process_nor_a_file() {
         },
     );
 }
+
+/// Claude Code takes seconds to start. A conversation that the owner opens has its process before they
+/// write, and only the last one that was opened does.
+#[test]
+fn a_conversation_that_is_opened_has_its_process_before_the_message() {
+    isolated(
+        a_conversation_that_is_opened_has_its_process_before_the_message,
+        async |bench| {
+            let chat = Chat::open_with(bench, with_memory()).await;
+            let (one, other) = (chat.bot().await, chat.bot().await);
+            let started = async |times: usize| {
+                eventually("a process before its turn", async || {
+                    let started = chat.bench.started_brains();
+                    (started.len() == times).then(|| started[times - 1])
+                })
+                .await
+            };
+            chat.transcript(&other).await;
+            let beside = started(1).await;
+            chat.transcript(&one).await;
+            let ahead = started(2).await;
+            gone(beside).await;
+            let first = chat.say(&one, "First").await;
+            assert_eq!((first.pid(), first.number()), (ahead, 1));
+
+            // It goes after a while, and the next one resumes the session.
+            kill(ahead).await;
+            chat.transcript(&one).await;
+            let again = started(3).await;
+            let second = chat.say(&one, "Second").await;
+            assert_eq!(second.pid(), again);
+            assert!(second.resumes().is_some() && !second.prompt().contains("First"));
+
+            // A process that had a turn stays when another conversation is opened.
+            chat.transcript(&other).await;
+            started(4).await;
+            assert_eq!(chat.say(&one, "Third").await.pid(), again);
+            chat.close().await;
+        },
+    );
+}

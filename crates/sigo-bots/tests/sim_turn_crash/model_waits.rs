@@ -155,9 +155,7 @@ async fn a_message_about_a_routine_report_waits_too() {
     driver.settle(None, BASE_NOW + 1).await;
     assert_eq!(driver.claim(BASE_NOW + 1).await, ["turn_a"]);
     let turn = "turn_a".parse().unwrap();
-    let held = driver
-        .turn_store
-        .hold_turn(&turn, limit(), "", BASE_NOW + 2);
+    let held = driver.turn_store.hold_turn(&turn, limit(), BASE_NOW + 2);
     assert!(held.await.unwrap().is_some());
 }
 
@@ -209,16 +207,19 @@ async fn a_limit_halfway_keeps_the_text_and_never_runs_a_call_again() {
             rusqlite::params![BOT_ID, BASE_NOW],
         )
         .unwrap();
+    let shown = "I sent the first one.".to_owned();
+    let shown = driver.turn_store.append_shown_text(&turn, shown);
+    shown.await.unwrap();
     let held = driver
         .turn_store
-        .hold_turn(&turn, limit(), "I sent the first one.", BASE_NOW + 1)
+        .hold_turn(&turn, limit(), BASE_NOW + 1)
         .await
         .unwrap();
     assert_eq!(held.unwrap().0.len(), 1, "the text stays for the owner");
     // A second report of the same end changes nothing.
     let again = driver
         .turn_store
-        .hold_turn(&turn, limit(), "I sent the first one.", BASE_NOW + 1)
+        .hold_turn(&turn, limit(), BASE_NOW + 1)
         .await
         .unwrap();
     assert_eq!(again, None);
@@ -243,7 +244,7 @@ async fn a_limit_halfway_keeps_the_text_and_never_runs_a_call_again() {
     driver.ask_model("turn_a").await;
     driver
         .turn_store
-        .hold_turn(&turn, limit(), "", BASE_NOW + 4)
+        .hold_turn(&turn, limit(), BASE_NOW + 4)
         .await
         .unwrap()
         .unwrap();
@@ -342,7 +343,7 @@ proptest! {
                     WaitOp::MeetLimit { turn } => {
                         let held = driver
                             .turn_store
-                            .hold_turn(&TURNS[turn].parse().unwrap(), limit(), "", now)
+                            .hold_turn(&TURNS[turn].parse().unwrap(), limit(), now)
                             .await
                             .unwrap();
                         let runs = matches!(places[turn], Place::Started | Place::Asked);

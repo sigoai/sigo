@@ -9,9 +9,10 @@ use sigo_types::sync::MutexExt;
 
 use super::background::{Outcome, Stage};
 use super::{
-    BrainMessage, ProviderFailure, TurnContextError, TurnEngine, TurnRecord,
+    BrainMessage, ProviderFailure, ResolvedBrainTarget, TurnContextError, TurnEngine, TurnRecord,
     compaction_trigger_tokens, estimate_tokens, request_images,
 };
+use crate::turn_machine::{compaction_cut, compaction_input};
 use crate::turns::provider::PromptUsage;
 
 /// The failure of a turn that has no room in the context of its model, and the cause on its card,
@@ -44,55 +45,91 @@ impl Room {
     }
 }
 
+/// What a model told of its last request in a conversation.
+#[derive(Clone)]
+pub(in crate::turns) struct LastRequest {
+    epoch: u32,
+    target: ResolvedBrainTarget,
+    usage: PromptUsage,
+}
+
+fn estimate(messages: &[BrainMessage]) -> usize {
+    let tokens = messages.iter().map(request_images::estimate_message_tokens);
+    tokens.sum()
+}
+
 impl TurnEngine {
-    /// How many tokens of a conversation stay without a summary.
-    pub(super) fn summary_budget(&self, conversation: &ConversationId) -> usize {
-        let usage = self.prompt_usage.lock_unpoisoned();
-        compaction_trigger_tokens(usage.get(conversation).and_then(|(_, usage)| usage.window))
+    pub(super) fn note_usage(
+        &self,
+        conversation: &ConversationId,
+        target: &ResolvedBrainTarget,
+        epoch: u32,
+        usage: PromptUsage,
+    ) {
+        let last = LastRequest {
+            epoch,
+            target: target.clone(),
+            usage,
+        };
+        let mut all = self.prompt_usage.lock_unpoisoned();
+        all.insert(conversation.clone(), last);
     }
 
-    /// What the model told of the last request, unless a checkpoint has made the next one smaller.
-    fn reported(&self, conversation: &ConversationId, epoch: u32) -> Option<PromptUsage> {
-        let usage = self.prompt_usage.lock_unpoisoned();
-        let (of_epoch, usage) = usage.get(conversation)?;
-        (*of_epoch == epoch).then_some(*usage)
+    /// What is known of the context of `target`. Another model has another window and counts otherwise.
+    fn usage(
+        &self,
+        conversation: &ConversationId,
+        target: Option<&ResolvedBrainTarget>,
+        epoch: u32,
+    ) -> PromptUsage {
+        let all = self.prompt_usage.lock_unpoisoned();
+        let last = all
+            .get(conversation)
+            .filter(|last| target.is_some_and(|target| target.is_same_model(&last.target)));
+        let Some(last) = last else {
+            return PromptUsage::default();
+        };
+        if last.epoch == epoch {
+            return last.usage;
+        }
+        // A checkpoint since then made the request smaller.
+        PromptUsage {
+            window: last.usage.window,
+            ..PromptUsage::default()
+        }
+    }
+
+    /// How many tokens of a conversation stay without a summary.
+    pub(super) fn summary_budget(
+        &self,
+        conversation: &ConversationId,
+        target: Option<&ResolvedBrainTarget>,
+    ) -> usize {
+        // The window does not depend on the checkpoint.
+        compaction_trigger_tokens(self.usage(conversation, target, 0).window)
     }
 
     fn room(
         &self,
         conversation: &ConversationId,
+        target: Option<&ResolvedBrainTarget>,
         (system_prompt, messages, epoch): (&str, &[BrainMessage], u32),
     ) -> Room {
-        let usage = self
-            .prompt_usage
-            .lock_unpoisoned()
-            .get(conversation)
-            .copied();
-        let window = usage.and_then(|(_, usage)| usage.window);
-        // A checkpoint since then made the request smaller.
-        let usage = usage.filter(|(reported_epoch, _)| *reported_epoch == epoch);
-        let reported = usage.and_then(|(_, usage)| usage.input);
-        let sums_up = usage.is_some_and(|(_, usage)| usage.sums_requests);
-        let estimate = |messages: &[BrainMessage]| {
-            messages
-                .iter()
-                .map(request_images::estimate_message_tokens)
-                .sum::<usize>()
-        };
+        let usage = self.usage(conversation, target, epoch);
         let estimated = estimate_tokens(system_prompt) + estimate(messages);
         // The last answer and what came after it are not in the reported number.
         let answer = messages.iter().rposition(|one| one.role == "assistant");
         let since = estimate(messages.get(answer.unwrap_or(0)..).unwrap_or_default());
-        let needed = match reported {
+        let needed = match usage.input {
             // A CLI that reports every request of its run together says too much, so both numbers have
             // to say that there is no room. Otherwise the model decides.
-            Some(input) if sums_up => estimated.min(input.saturating_add(since)),
+            Some(input) if usage.sums_requests => estimated.min(input.saturating_add(since)),
             Some(input) => input.saturating_add(since),
             None => estimated,
         };
         Room {
-            budget: compaction_trigger_tokens(window),
-            window,
+            budget: compaction_trigger_tokens(usage.window),
+            window: usage.window,
             needed,
         }
     }
@@ -101,31 +138,28 @@ impl TurnEngine {
     pub(super) async fn wants_summary(&self, turn: &TurnRecord) -> Result<bool, TurnContextError> {
         let (bot, conversation) = (&turn.bot_id, &turn.conversation_id);
         let store = &self.core.turn_store;
-        let budget = self.summary_budget(conversation);
-        let checkpoint = store.get_conversation_mirror(conversation).await?;
-        let epoch = checkpoint.map_or(0, |checkpoint| checkpoint.compaction_epoch);
-        if let Some(reported) = self
-            .reported(conversation, epoch)
-            .and_then(|usage| usage.input)
-        {
-            return Ok(reported > budget);
-        }
         // The conversation was deleted.
         let Some(kind) = store.conversation_kind(bot, conversation).await? else {
             return Ok(false);
         };
+        let target = self.resolve_turn_target(bot, kind).await.ok();
+        let target = target.as_ref();
+        let checkpoint = store.get_conversation_mirror(conversation).await?;
+        let epoch = checkpoint.map_or(0, |checkpoint| checkpoint.compaction_epoch);
+        if let Some(reported) = self.usage(conversation, target, epoch).input {
+            return Ok(reported > self.summary_budget(conversation, target));
+        }
         let (system_prompt, mut messages, epoch) = self
             .build_completed_history_prompt(bot, conversation, kind, u32::MAX)
             .await?;
         // The next request holds the pictures again.
-        if let Ok(target) = self.resolve_turn_target(bot, kind).await {
+        if let Some(target) = target {
             let images = &self.core.attachments;
-            request_images::choose(images, bot, &target, &mut messages).await;
+            request_images::choose(images, bot, target, &mut messages).await;
         }
-        Ok(self
-            .room(conversation, (&system_prompt.to_string(), &messages, epoch))
-            .needed
-            > budget)
+        let context = (&*system_prompt.to_string(), &*messages, epoch);
+        let room = self.room(conversation, target, context);
+        Ok(room.needed > room.budget)
     }
 
     /// Waits for a summary when the context of a turn is nearly full. Returns whether there is one.
@@ -134,11 +168,12 @@ impl TurnEngine {
     pub(super) async fn make_room(
         &self,
         turn: &TurnRecord,
+        target: &ResolvedBrainTarget,
         context: (&str, &[BrainMessage], u32),
         stop: impl Future<Output = ()> + Send,
     ) -> Result<bool, TurnContextError> {
         let conversation = &turn.conversation_id;
-        let room = self.room(conversation, context);
+        let room = self.room(conversation, Some(target), context);
         if !room.is_nearly_full() {
             return Ok(false);
         }
@@ -169,31 +204,44 @@ impl TurnEngine {
         }
     }
 
-    /// The model refuses a context that is too long, also where it never told its window. When the
-    /// older messages could not be summed up, or are not yet, that is why.
+    /// The model refuses a context that is too long, also where it never told its window. When the older
+    /// messages could not be summed up, or are not yet, that is why. They are after this turn then, and the
+    /// message is answered.
     pub(super) async fn name_full_context(
         &self,
         conversation: &ConversationId,
+        target: &ResolvedBrainTarget,
+        (system_prompt, messages, epoch): (&str, &[BrainMessage], u32),
         failure: ProviderFailure,
     ) -> ProviderFailure {
         if !is_context_overflow(&failure) {
             return failure;
         }
+        let refused = estimate_tokens(system_prompt).saturating_add(estimate(messages));
+        let usage = PromptUsage {
+            input: Some(refused),
+            window: Some(refused),
+            sums_requests: false,
+        };
+        self.note_usage(conversation, target, epoch, usage);
         if self.summaries.has(conversation) {
             return TurnContextError::Full.into();
         }
-        match self
-            .core
-            .turn_store
-            .load_conversation_state(conversation)
-            .await
-        {
-            Ok(Some(state)) if state.summary_failed_at.is_some() => TurnContextError::Full.into(),
-            _ => failure,
+        let store = &self.core.turn_store;
+        let Ok(Some(state)) = store.load_conversation_state(conversation).await else {
+            return failure;
+        };
+        let through = compaction_cut(&state, self.summary_budget(conversation, Some(target)) / 4);
+        let helps = !compaction_input(&state, through).transcript.is_empty();
+        if helps || state.summary_failed_at.is_some() {
+            TurnContextError::Full.into()
+        } else {
+            failure
         }
     }
 
-    /// The messages that waited for room in the context get their answers, the oldest first.
+    /// The messages that waited for room in the context get their answers, the oldest first. One that is old
+    /// asks its owner first.
     pub(in crate::turns) async fn answer_what_had_no_room(
         &self,
         bot_id: &BotId,
@@ -211,7 +259,7 @@ impl TurnEngine {
         });
         waiting.sort_by_key(|card| card.created_at);
         for card in waiting {
-            let retried = Box::pin(self.settle_decision(
+            let retried = Box::pin(self.settle_card(
                 bot_id.clone(),
                 card.id.clone(),
                 card.version,

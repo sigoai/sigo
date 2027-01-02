@@ -4,7 +4,6 @@ import { z } from "zod";
 
 import { botAttachmentSchema, type BotAttachment } from "./attachments.ts";
 import { messagesWithoutRoom } from "./conversation-cards.ts";
-import { WAITS_FOR_ROOM_LINE } from "./conversation-copy.ts";
 import type {
   ActiveBotTurn,
   BotConversationItem,
@@ -93,8 +92,6 @@ export type MessageWait =
   | { readonly kind: "connection" }
   /** The time of the Cloud computer is used up for today. */
   | { readonly kind: "cloud_time" }
-  /** The conversation is full. */
-  | { readonly kind: "room" }
   /** The answer that is being written. Only the newest of several says so. */
   | { readonly kind: "answer"; readonly newest: boolean }
   /** The Bot answers in as many other conversations as it can at once. */
@@ -312,6 +309,7 @@ export function waitedFor(wait: MessageWait, computerName: string): string {
     case "answer":
       return "the answer before it";
     case "turn":
+    case "its_turn":
       return "its turn";
     case "computer":
     case "connection":
@@ -395,8 +393,6 @@ function waitWords(
     case "connection":
     case "cloud_time":
       return `Waits for ${keptFor(wait, computerName)}.${keptWords(kept, place.device)}`;
-    case "room":
-      return WAITS_FOR_ROOM_LINE;
     case "answer":
       return `${botName} answers this next`;
     case "turn":

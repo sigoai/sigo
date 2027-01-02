@@ -8,6 +8,7 @@ use super::{
     WAKE_TURN_KIND, bot_document_to_json, bot_item_to_json, bot_summary_to_json, clip_str, codes,
     compute_cli_cursor_prefix_hash, model_readiness_to_json, request_images,
 };
+use crate::records::reply_text;
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
 use sigo_types::id::{BotId, ConversationId, ConversationItemId, TurnId};
 use thiserror::Error;
@@ -753,15 +754,9 @@ impl TurnEngine {
         let finished_at = self.core.now_ms();
         let duration_ms = (finished_at - started_at).max(0);
         let snapshot = self.supervisor.finish_snapshot(bot_id, turn_id).await;
-        // The supervisor drains all deltas for this turn, including those before tool calls.
-        // A CLI can return partial text without having streamed a reply part.
-        let (activities, partial_text, done) = match snapshot {
-            Some(s) => (
-                s.activities,
-                s.reply_text.unwrap_or(partial_text),
-                Some(s.done),
-            ),
-            None => (Vec::new(), partial_text, None),
+        let (activities, done) = match snapshot {
+            Some(s) => (s.activities, Some(s.done)),
+            None => (Vec::new(), None),
         };
 
         if let Ok(Some((items, cards, bot))) = self
@@ -789,7 +784,8 @@ impl TurnEngine {
                 self.remember_session(bot_id, cli_session, last, finished_at)
                     .await;
             }
-            if !partial_text.is_empty() {
+            let written = items.iter().find(|item| item.kind == "assistant_message");
+            if let Some(written) = written {
                 let rev = self.next_revision();
                 self.emit_event(
                     "part_completed",
@@ -801,7 +797,7 @@ impl TurnEngine {
                         "botId": bot_id,
                         "turnId": turn_id,
                         "conversationId": conversation_id,
-                        "part": { "kind": "text", "id": "reply", "text": partial_text },
+                        "part": { "kind": "text", "id": "reply", "text": reply_text(&written.parts) },
                     }),
                 );
             }
@@ -869,14 +865,14 @@ impl TurnEngine {
         let finished_at = self.core.now_ms();
         let duration_ms = (finished_at - started_at).max(0);
         let snapshot = self.supervisor.finish_snapshot(bot_id, turn_id).await;
-        let (activities, shown_text, done) = match snapshot {
-            Some(s) => (s.activities, s.reply_text.unwrap_or_default(), Some(s.done)),
-            None => (Vec::new(), String::new(), None),
+        let (activities, done) = match snapshot {
+            Some(s) => (s.activities, Some(s.done)),
+            None => (Vec::new(), None),
         };
 
         let turn = self.core.turn_store.get_turn(turn_id).await.ok().flatten();
         if let Some(turn) = &turn
-            && self.wait_after(turn, &failure, &shown_text).await
+            && self.wait_after(turn, &failure).await
         {
             if let Some(done) = done {
                 done.cancel();

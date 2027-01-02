@@ -97,6 +97,17 @@ impl TurnEngine {
                     return;
                 }
             }
+            match store.ask_about_old(bot_id, self.core.now_ms()).await {
+                Ok(asked) => {
+                    for conversation in asked {
+                        self.emit_waits(bot_id, &conversation).await;
+                    }
+                }
+                Err(error) => {
+                    tracing::error!(%bot_id, %error, "Could not ask about old messages");
+                    return;
+                }
+            }
             self.look.notify_one();
             match store.claim_waiting(bot_id, self.core.now_ms()).await {
                 Ok(turns) => {
@@ -138,13 +149,8 @@ impl TurnEngine {
     }
 
     /// Lets a turn of the owner wait that `failure` ended for a reason that goes away. `false` when it
-    /// fails. `shown_text` is what the owner has read of the answer.
-    pub(super) async fn wait_after(
-        &self,
-        turn: &TurnRecord,
-        failure: &ProviderFailure,
-        shown_text: &str,
-    ) -> bool {
+    /// fails.
+    pub(super) async fn wait_after(&self, turn: &TurnRecord, failure: &ProviderFailure) -> bool {
         let goes_away = matches!(
             failure.failure_code.as_str(),
             "limit_reached" | "auth_failed" | "invalid_key" | "out_of_credit" | "model_access"
@@ -156,13 +162,13 @@ impl TurnEngine {
         // model that the Bot had before goes on with the new one as soon as it is over.
         let reason = match self.blocker(&turn.bot_id).await {
             Some(reason) => reason,
-            None if self.has_another_model(turn, failure).await => WaitReason::met(failure),
+            None if self.has_another_model(&turn.bot_id, failure).await => WaitReason::met(failure),
             None => return false,
         };
         let held = self
             .core
             .turn_store
-            .hold_turn(&turn.id, reason, shown_text, self.core.now_ms())
+            .hold_turn(&turn.id, reason, self.core.now_ms())
             .await;
         let (items, bot) = match held {
             Ok(Some(held)) => held,
@@ -196,11 +202,11 @@ impl TurnEngine {
     }
 
     /// Whether the owner chose another model for the Bot since `failure` was asked.
-    async fn has_another_model(&self, turn: &TurnRecord, failure: &ProviderFailure) -> bool {
+    pub(super) async fn has_another_model(&self, bot: &BotId, failure: &ProviderFailure) -> bool {
         let Some(failed) = &failure.target else {
             return false;
         };
-        self.resolve_brain_target(&turn.bot_id)
+        self.resolve_brain_target(bot)
             .await
             .is_ok_and(|now| !now.is_same_model(failed))
     }

@@ -107,8 +107,9 @@ pub struct InsertQuietTurnInput {
     pub operation_id: OperationId,
     pub kind: String,
     pub prompt_text: String,
-    /// The message that this turn answers again, and what came with it.
-    pub item: Option<sigo_types::id::ConversationItemId>,
+    /// The message that this turn answers again, with when its owner last said that they want it. What came
+    /// with it is in `attachments`.
+    pub item: Option<(sigo_types::id::ConversationItemId, i64)>,
     pub attachments: MessageAttachments,
     pub tainted: bool,
     /// Whether the owner gets a message from it. One that starts as `Undecided` shows nothing of itself,
@@ -339,6 +340,8 @@ pub enum UserTurnAdmission {
     Unavailable,
     /// The ID that a first message named belongs to another Bot or to another kind of conversation.
     WrongConversation,
+    /// The owner deleted the conversation that this message opened or names.
+    DeletedConversation,
     /// It names an Attachment that is not a staged one of its conversation.
     UnknownAttachment,
 }

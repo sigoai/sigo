@@ -231,10 +231,18 @@ impl TurnEngine {
 
     async fn work_on(&self, summary: &Summary) {
         let _lease = self.core.activity.acquire_lease();
-        let made = tokio::select! {
-            biased;
-            () = summary.stop.cancelled() => Ok(None),
-            made = self.make(summary) => made,
+        let made = loop {
+            let made = tokio::select! {
+                biased;
+                () = summary.stop.cancelled() => Ok(None),
+                made = self.make(summary) => made,
+            };
+            // The model that the owner chose meanwhile makes it in place of the one that cannot.
+            match &made {
+                Err(TurnContextError::Model(failure))
+                    if self.has_another_model(&summary.bot, failure).await => {}
+                _ => break made,
+            }
         };
         match made {
             Ok(Some(made)) => {
@@ -263,7 +271,10 @@ impl TurnEngine {
         let Some(from) = store.load_conversation_state(&summary.conversation).await? else {
             return Ok(None);
         };
-        let budget = self.summary_budget(&summary.conversation);
+        let target = self
+            .resolve_turn_target(&summary.bot, from.conversation_kind)
+            .await;
+        let budget = self.summary_budget(&summary.conversation, target.ok().as_ref());
         let through = compaction_cut(&from, budget / 4);
         let transcript = compaction_input(&from, through).transcript;
         if transcript.is_empty() {
@@ -315,7 +326,7 @@ impl TurnEngine {
         made: &Arc<Made>,
         turn: Option<&TurnId>,
     ) -> Stage {
-        let _admission = self.admission(&summary.conversation).lock_owned().await;
+        let admission = self.admission(&summary.conversation).lock_owned().await;
         if let ended @ Stage::Ended(_) = summary.stage() {
             return ended;
         }
@@ -332,12 +343,10 @@ impl TurnEngine {
             }
         };
         self.summaries.end(summary, outcome.clone());
+        drop(admission);
         if matches!(outcome, Outcome::InPlace(_)) && turn.is_none() && summary.is_behind_a_turn {
-            // No message is admitted yet, so the next one finds what it needs.
-            let prepared = self.prepare_new_session(&summary.bot, &summary.conversation);
-            if let Err(error) = Box::pin(prepared).await {
-                tracing::debug!(%error, "A conversation is not prepared");
-            }
+            self.prepare_conversation(&summary.bot, &summary.conversation)
+                .await;
         }
         Stage::Ended(outcome)
     }

@@ -74,7 +74,7 @@ for line in sys.stdin:
     for step in steps:
         if "fill" in step:
             emit(type="assistant", message={"id": "msg_0", "content": [], "usage": {"input_tokens": step["fill"]}})
-            used = {"modelUsage": {"claude": {"contextWindow": 4000}}}
+            used = {"modelUsage": {"claude": {"contextWindow": step.get("window", 4000)}}}
         if "call" in step:
             post("tools/call", {"name": step["call"], "arguments": step["with"]})
         if "say" in step:
@@ -946,6 +946,79 @@ async fn an_old_message_asks_first_when_it_could_go_on() {
         .await;
 }
 
+/// Six hours are as long behind another answer as without a model.
+#[tokio::test]
+async fn an_old_message_asks_first_when_its_turn_comes() {
+    let talk = Talk::new().await;
+    talk.next_run(&json!([{ "say": "Long" }, { "wait": "go" }]));
+    talk.say("First").await;
+    talk.prompted(1).await;
+    let old = talk.say("Second").await;
+    talk.hours_pass(7);
+    fs::write(talk.root.join("go"), "").unwrap();
+    let wait = talk.wait_is("the question", |wait| wait.asks).await;
+    assert_eq!((&*wait.reason, wait.messages.len()), ("its_turn", 1));
+    a_moment().await;
+    assert_eq!(talk.prompts().len(), 1);
+    let wanted = Change::StillWanted(StillWanted {});
+    assert!(talk.change(&[&old], wanted).await.applied);
+    talk.reads_at_last(&["> First", "Long", "> Second", "Done."])
+        .await;
+}
+
+/// A conversation that was full gets room by itself, and then an old message asks first. To send it again by
+/// its card is an answer already.
+#[tokio::test]
+async fn an_old_message_asks_first_when_there_is_room_for_it() {
+    for presses in [false, true] {
+        let talk = Talk::new().await;
+        let breaks = || talk.next_run(&json!([{ "fail": "The model broke" }]));
+        // The summary behind the turn, and the one that the message waits for, try twice each.
+        talk.summary_does(3_999, &json!([{ "fail": "The model broke" }]))
+            .await;
+        breaks();
+        talk.prompted(4).await;
+        (breaks(), breaks());
+        let old = talk.say("Third").await;
+        let card = eventually("the card", async || talk.cards().await.pop()).await;
+        assert_eq!(card["payload"]["cause"], "context_full");
+        talk.hours_pass(7);
+        if presses {
+            talk.next_run(
+                &json!([{ "say": "{\"summary\":\"They said First.\",\"constraints\":[]}" }]),
+            );
+            let answer = sigo_protocol::bots::v1::AnswerDecisionCardRequest {
+                bot_id: talk.bot.clone(),
+                card_id: card["id"].as_str().unwrap().to_owned(),
+                expected_version: 1,
+                answer_json: r#"{"decision":"retry"}"#.to_owned(),
+                device_label: "Test".to_owned(),
+            };
+            talk.state.turns.answer_decision(answer).await.unwrap();
+        } else {
+            let request = sigo_protocol::bots::v1::StartCleanBotContextRequest {
+                bot_id: talk.bot.clone(),
+                conversation_id: talk.bot.clone(),
+            };
+            talk.state.turns.start_clean_context(request).await.unwrap();
+            let wait = talk.wait_is("the question", |wait| wait.asks).await;
+            assert_eq!(
+                (&*wait.reason, &wait.messages[0].item_id),
+                ("room", &old.id)
+            );
+            a_moment().await;
+            assert_eq!(talk.reads().await.last().unwrap(), "> Third");
+            let wanted = Change::StillWanted(StillWanted {});
+            assert!(talk.change(&[&old], wanted).await.applied);
+        }
+        eventually("the answer", async || {
+            let is_answered = talk.reads().await.last().map(String::as_str) == Some("Done.");
+            (is_answered && talk.waits().await.is_empty()).then_some(())
+        })
+        .await;
+    }
+}
+
 #[tokio::test]
 async fn new_words_answer_the_question_and_several_are_one_question() {
     let talk = Talk::new().await;
@@ -1233,6 +1306,61 @@ async fn a_message_that_is_sent_again_waits_for_a_paused_bot() {
     assert_eq!(talk.prompts().len(), 2);
 }
 
+/// The disk is full for a moment. What could not be saved is not shown, because nobody could keep it when the
+/// turn fails, and it comes with the next words.
+#[tokio::test]
+async fn words_are_shown_once_they_are_saved() {
+    let talk = Talk::new().await;
+    let db = rusqlite::Connection::open(talk.root.join("state/bots.sqlite")).unwrap();
+    let full = |condition: &str| {
+        db.execute_batch(&format!(
+            "DROP TRIGGER IF EXISTS full;
+             CREATE TRIGGER full BEFORE UPDATE OF shown_text ON bot_turns WHEN {condition}
+             BEGIN SELECT RAISE(ABORT, 'the disk is full'); END;"
+        ))
+        .unwrap();
+    };
+    full("NEW.shown_text = 'One.'");
+    for (number, ends) in [
+        json!({ "fail": "The model broke" }),
+        json!({ "fail": "usage limit" }),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut events = talk.state.subscribe_events();
+        let go = format!("go{number}");
+        talk.next_run(&json!([{ "say": "One." }, { "wait": go }, { "say": " Two." }, { "wait": format!("{go}!") }, ends]));
+        talk.say(&format!("Count {number}")).await;
+        talk.prompted(number + 1).await;
+        a_moment().await;
+        let mut shown = async |words: &str| {
+            let mut text = String::new();
+            while let Ok(event) = events.try_recv() {
+                let event: Value = serde_json::from_str(&event.event_json).unwrap();
+                text.push_str(event["delta"].as_str().unwrap_or_default());
+            }
+            assert_eq!(text, words);
+        };
+        shown("").await;
+        fs::write(talk.root.join(&go), "").unwrap();
+        a_moment().await;
+        shown("One. Two.").await;
+        fs::write(talk.root.join(format!("{go}!")), "").unwrap();
+        eventually("the words in the conversation", async || {
+            (talk
+                .reads()
+                .await
+                .iter()
+                .filter(|line| *line == "One. Two.")
+                .count()
+                == number + 1)
+                .then_some(())
+        })
+        .await;
+    }
+}
+
 const SIDE: &str = "side_codex_waits";
 
 impl Talk {
@@ -1262,6 +1390,42 @@ impl Talk {
         let answers = answers.map(|item| item.parts[0].text.clone()).collect();
         (answers, read.waits.len())
     }
+}
+
+/// The answer to the first message was lost and another device deleted the conversation meanwhile. The
+/// message that is sent again makes no second one.
+#[tokio::test]
+async fn a_deleted_conversation_is_not_opened_again() {
+    let talk = Talk::new().await;
+    let opens = |operation: &str| SendBotMessageRequest {
+        conversation_id: SIDE.to_owned(),
+        bot_id: talk.bot.clone(),
+        text: "Hello".to_owned(),
+        operation_id: operation.to_owned(),
+        opens_conversation: true,
+        ..Default::default()
+    };
+    talk.state.turns.send_message(opens("op")).await.unwrap();
+    talk.prompted(1).await;
+    eventually("the answer", async || {
+        (!talk.beside().await.0.is_empty()).then_some(())
+    })
+    .await;
+    let request = sigo_protocol::bots::v1::DeleteBotConversationRequest {
+        bot_id: talk.bot.clone(),
+        conversation_id: SIDE.to_owned(),
+    };
+    let deleted = talk.state.turns.delete_conversation(&request).await;
+    assert!(deleted.unwrap().deleted);
+    for operation in ["op", "another op"] {
+        let refused = talk.state.turns.send_message(opens(operation)).await;
+        assert_eq!(
+            refused.unwrap_err().domain_code,
+            "bot_conversation_not_found"
+        );
+    }
+    a_moment().await;
+    assert_eq!(talk.prompts().len(), 1);
 }
 
 /// One process of Codex has every conversation. What only one of them meets holds no other one back,
@@ -1363,7 +1527,7 @@ impl Talk {
         let long = |text: &str| format!("{text}{}", " and".repeat(600));
         self.say_long("First", &long("First")).await;
         eventually("the first answer", async || {
-            (self.reads().await.len() == 2).then_some(())
+            (self.reads().await.last().map(String::as_str) == Some("Done.")).then_some(())
         })
         .await;
         self.next_run(&json!([{ "fill": tokens }, { "say": "Noted." }]));
@@ -1432,24 +1596,101 @@ async fn a_message_without_room_waits_for_what_its_summary_met() {
     assert!(talk.prompted(6).await.contains("They said First."));
 }
 
-/// The model of a summary is the one that the Bot had when it began.
+/// A message that nobody answered yet is no part of what was said, wherever it stands.
 #[tokio::test]
-async fn a_limit_that_a_summary_meets_is_the_one_of_its_own_model() {
+async fn a_question_about_an_old_message_holds_up_no_summary() {
     let talk = Talk::new().await;
-    let steps = json!([{ "wait": "go" }, { "fail": "You've hit your usage limit" }]);
-    talk.summary_does(3_999, &steps).await;
-    talk.access.switched.store(true, Ordering::SeqCst);
+    talk.access.set(limit(None));
+    let old = talk.say("Is the build green?").await;
+    talk.hours_pass(7);
+    talk.is_ready().await;
+    assert!(talk.waits().await[0].asks);
+    let summary = json!([{ "say": "{\"summary\":\"They said First.\",\"constraints\":[]}" }]);
+    talk.summary_does(2_500, &summary).await;
+    assert!(!talk.prompted(3).await.contains("the build"));
     talk.say("Third").await;
-    talk.next_run(&json!([{ "say": "{\"summary\":\"They said First.\",\"constraints\":[]}" }]));
-    a_moment().await;
-    fs::write(talk.root.join("go"), "").unwrap();
-    eventually("the answer of the new model", async || {
-        (talk.reads().await.last().map(String::as_str) == Some("Done.")
-            && talk.reads().await.len() == 6)
+    let prompt = talk.prompted(4).await;
+    assert!(prompt.contains("They said First.") && !prompt.contains("the build"));
+
+    let wanted = Change::StillWanted(StillWanted {});
+    assert!(talk.change(&[&old], wanted).await.applied);
+    let prompt = talk.prompted(5).await;
+    assert_eq!(prompt.matches("Is the build green?").count(), 1, "{prompt}");
+    eventually("the answer", async || {
+        talk.reads()
+            .await
+            .ends_with(&["> Is the build green?".to_owned(), "Done.".to_owned()])
             .then_some(())
     })
     .await;
-    assert_eq!(*talk.access.used_up.lock().unwrap(), ["claude-code"]);
+}
+
+/// The owner chooses another model while a summary is made, and the one before meets its limit. The new one
+/// makes the summary, and a message that had no room without it is answered.
+#[tokio::test]
+async fn another_model_makes_the_summary_when_the_one_before_cannot() {
+    let talk = Talk::new().await;
+    let steps = json!([{ "wait": "go" }, { "fail": "You've hit your usage limit" }]);
+    talk.summary_does(2_500, &steps).await;
+    talk.access.switched.store(true, Ordering::SeqCst);
+    talk.next_run(&json!([{ "fail": "Prompt is too long" }]));
+    talk.say("Third").await;
+    let card = eventually("the card", async || talk.cards().await.pop()).await;
+    assert_eq!(card["payload"]["cause"], "context_full");
+    talk.next_run(&json!([{ "say": "{\"summary\":\"They said First.\",\"constraints\":[]}" }]));
+    fs::write(talk.root.join("go"), "").unwrap();
+    eventually("the answer of the new model", async || {
+        (talk.reads().await[4..] == ["> Third", "Done."]).then_some(())
+    })
+    .await;
+    assert!(
+        talk.access.used_up.lock().unwrap().is_empty(),
+        "the new plan is not used up"
+    );
+}
+
+/// The next model has a smaller context than the one before, which only its refusal tells. The older
+/// messages are summed up then, and the message is answered without another word of its owner.
+#[tokio::test]
+async fn a_conversation_that_is_too_long_for_another_model_is_summed_up() {
+    let talk = Talk::new().await;
+    let long = |text: &str| format!("{text}{}", " and".repeat(600));
+    talk.say_long("First", &long("First")).await;
+    talk.prompted(1).await;
+    talk.next_run(&json!([{ "fill": 3_000, "window": 100_000 }, { "say": "Noted." }]));
+    talk.say_long("Second", &long("Second")).await;
+    eventually("the second answer", async || {
+        (talk.reads().await.last().map(String::as_str) == Some("Noted.")).then_some(())
+    })
+    .await;
+    a_moment().await;
+    assert_eq!(talk.prompts().len(), 2, "there is much room");
+
+    talk.access.switched.store(true, Ordering::SeqCst);
+    talk.next_run(&json!([{ "fail": "Prompt is too long" }]));
+    talk.next_run(&json!([{ "say": "{\"summary\":\"They said First.\",\"constraints\":[]}" }]));
+    talk.say("Third").await;
+    let prompt = talk.prompted(5).await;
+    assert!(
+        prompt.contains("They said First.") && !prompt.contains("First and"),
+        "{prompt}"
+    );
+    eventually("the answer", async || {
+        (talk.reads().await[4..] == ["> Third", "Done."]).then_some(())
+    })
+    .await;
+}
+
+/// A refusal that no summary can help with stays what it is.
+#[tokio::test]
+async fn a_message_that_is_too_long_by_itself_fails_with_the_words_of_the_model() {
+    let talk = Talk::new().await;
+    talk.next_run(&json!([{ "fail": "Prompt is too long" }]));
+    talk.say("Much").await;
+    let card = eventually("the card", async || talk.cards().await.pop()).await;
+    assert_eq!(card["payload"]["cause"], "model");
+    a_moment().await;
+    assert_eq!(talk.prompts().len(), 1);
 }
 
 /// A program may have read what joined its turn, so nobody sends that again by itself. The owner reads in one

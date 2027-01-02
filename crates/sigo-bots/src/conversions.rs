@@ -151,6 +151,8 @@ impl From<domain::MessageWait> for wire::BotMessageWait {
                 "no_credit"
             }
             Reason::Paused => "paused",
+            Reason::Room => "room",
+            Reason::ItsTurn => "its_turn",
         };
         Self {
             reason: reason.to_owned(),

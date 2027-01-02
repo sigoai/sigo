@@ -3,6 +3,7 @@
 
 use super::side_tests::Bench;
 use super::waits::{PreparedPrompt, WaitingChange};
+use crate::MessageAttachments;
 use crate::records::{MessageWait, WaitReason};
 use sigo_types::id::{ConversationItemId, TurnId};
 
@@ -135,7 +136,11 @@ async fn a_turn_that_meets_a_limit_takes_along_what_came_meanwhile_and_goes_on_o
     assert_eq!(bench.sent().await, Some(turn("turn_sent")));
     let last = bench.says_in_main("turn_last", 2_400).await;
 
-    let held = bench.store.hold_turn(&runs, LIMIT, "Half an answer", 8_000);
+    let shown = bench
+        .store
+        .append_shown_text(&runs, "Half an answer".to_owned());
+    shown.await.unwrap();
+    let held = bench.store.hold_turn(&runs, LIMIT, 8_000);
     assert!(held.await.unwrap().is_some());
     let wait = bench.the_wait().await;
     let messages: Vec<_> = wait
@@ -192,7 +197,11 @@ async fn all_messages_of_begun_work_can_be_canceled_at_once() {
     let read = bench.says_in_main("turn_read", 2_100).await;
     bench.store.take_waiting(&runs, 2_200).await.unwrap();
     let last = bench.says_in_main("turn_last", 2_300).await;
-    let held = bench.store.hold_turn(&runs, LIMIT, "Half an answer", 8_000);
+    let shown = bench
+        .store
+        .append_shown_text(&runs, "Half an answer".to_owned());
+    shown.await.unwrap();
+    let held = bench.store.hold_turn(&runs, LIMIT, 8_000);
     assert!(held.await.unwrap().is_some());
 
     let all = [&first, &read, &last];
@@ -223,5 +232,41 @@ async fn a_message_that_comes_next_does_not_go_into_the_turn_while_the_bot_is_he
     // What was sent waits for nothing but its turn.
     settle(Some(LIMIT)).await.unwrap();
     assert_eq!(bench.store.message_waits(&bench.main()).await.unwrap(), []);
+    bench.close().await;
+}
+
+/// What another message brought is as untrusted as its words, also in a message that was taken back.
+#[tokio::test]
+async fn a_message_that_is_taken_up_again_is_as_untrusted_as_before() {
+    let bench = Bench::new().await;
+    let (bot, main) = (bench.bot.clone(), bench.main());
+    let staged = bench.store.sqlite().write_async(move |conn| {
+        conn.execute(
+            "INSERT INTO bot_attachments (id, bot_id, conversation_id, name, media_type, size, sha256,
+                 quoted, bytes, stored_size, created_at)
+             VALUES ('att_1', ?1, ?2, 'a.txt', 'text/plain', 1, ?3, 1, 'kept', 1, 1)",
+            [bot.as_str(), main.as_str(), &"0".repeat(64)],
+        )?;
+        Ok(())
+    });
+    staged.await.unwrap();
+    bench.says_in_main("turn_runs", 2_000).await;
+    let mut message = bench.message(bench.main().as_str(), "turn_next", false, 3_000);
+    message.attachments = MessageAttachments {
+        ids: vec!["att_1".parse().unwrap()],
+        skipped: Vec::new(),
+    };
+    let sent = bench.send(message).await;
+    assert!(sent.turn.tainted);
+    let item = sent.user_item.id;
+    assert!(bench.changes(&[&item], WaitingChange::Cancel).await);
+    let again = WaitingChange::UndoCancel {
+        prompt: prompt("About it"),
+    };
+    assert!(bench.changes(&[&item], again).await);
+    let turn = bench.item(&item).await.turn_id.unwrap();
+    let turn = bench.store.get_turn(&turn).await.unwrap().unwrap();
+    assert!(turn.tainted);
+    assert_eq!(turn.taint_source.as_deref(), Some("quoted_message"));
     bench.close().await;
 }

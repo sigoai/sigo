@@ -179,6 +179,8 @@ pub(crate) struct CliSession {
     /// The session that is held. None before the first turn of a new one.
     id: Option<CliSessionId>,
     running: Option<Running>,
+    /// What runs has had a turn.
+    was_used: bool,
     turn: Turn,
 }
 
@@ -190,6 +192,7 @@ impl CliSession {
             servers: Arc::clone(servers),
             id: None,
             running: None,
+            was_used: false,
             turn: Turn::new(None, false),
         }
     }
@@ -198,6 +201,11 @@ impl CliSession {
     /// only one that was prepared and had no turn yet can take it.
     pub(crate) fn goes_on(&mut self, launch: &Launch, id: Option<&CliSessionId>) -> bool {
         self.launch == *launch && self.id.as_ref() == id && self.is_ready()
+    }
+
+    /// Whether a process of its own runs for a turn that nobody has asked for yet.
+    pub(crate) fn is_ahead(&self) -> bool {
+        !self.was_used && matches!(self.running, Some(Running::Process(_)))
     }
 
     /// Whether what runs waits for another turn.
@@ -242,6 +250,7 @@ impl CliSession {
             }
         }
         let goes_on = self.running.is_some();
+        self.was_used = true;
         self.turn = Turn::new(resume.cloned(), goes_on);
         self.id = resume.cloned();
         let running = match &mut self.running {

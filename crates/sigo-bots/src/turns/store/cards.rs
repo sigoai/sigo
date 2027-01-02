@@ -6,6 +6,7 @@ use super::{
     query_bot_by_id, query_card_by_id, query_turn_by_id, recompute_needs_you_count_tx,
     truncate_preview, validate_card_answer,
 };
+use crate::records::REPLY_TEXT;
 use rusqlite::{Connection, params};
 use sigo_types::id::{BotId, DecisionCardId, TurnId};
 
@@ -155,26 +156,17 @@ pub(super) fn abort_turn_tx(
         super::machine::kind_for(tx, bot_id, &act_item.conversation_id)?.owner_talks();
     appended.push(act_item);
 
-    if !partial_text.is_empty() {
-        let assistant_payload = serde_json::json!({
-            "kind": "assistant_message",
-            "turnId": turn_id,
-            "parts": [{ "id": "reply", "kind": "text", "text": partial_text }],
-            "durationMs": duration_ms.max(0),
-        });
-        let preview = truncate_preview(partial_text, 160);
-        let (msg_item, _) = append_conversation_item_tx(
+    let shown = super::shown_text::keep_tx(tx, bot_id, turn_id, REPLY_TEXT, finished_at)?;
+    appended.extend(match shown {
+        Some(shown) => Some(shown),
+        None => super::shown_text::append_tx(
             tx,
             bot_id,
-            "assistant_message",
-            Some(turn_id),
-            &assistant_payload,
+            turn_id,
+            (partial_text, REPLY_TEXT),
             finished_at,
-            Some(&preview),
-            false,
-        )?;
-        appended.push(msg_item);
-    }
+        )?,
+    });
 
     let notice_payload = serde_json::json!({
         "kind": "system_notice",
@@ -464,8 +456,8 @@ impl TurnStore {
             .await
     }
 
-    /// Settles a stopped turn as `aborted`, preserving any streamed partial reply and appending
-    /// a `"Stopped"` system notice.
+    /// Settles a stopped turn as `aborted`, with a `"Stopped"` notice. What it showed stays. Without that,
+    /// `partial_text` does: a CLI can have written what nobody was shown.
     pub async fn settle_turn_aborted(
         &self,
         bot_id: &BotId,
@@ -495,7 +487,6 @@ impl TurnStore {
                 }) {
                     return Ok(None);
                 }
-                super::shown_text::clear_tx(&tx, &turn_id)?;
                 let (items, cards) = abort_turn_tx(
                     &tx,
                     &bot_id,

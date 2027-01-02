@@ -6,8 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::attachments::PicturesSeen;
 pub(super) use background::Summaries;
-pub(super) use room::{CONTEXT_FULL, full_context_words};
-use sigo_types::sync::MutexExt;
+pub(super) use room::{CONTEXT_FULL, LastRequest, full_context_words};
 
 use super::http_tools::{name_calls, reason_not_to_run};
 use super::joining::TurnJoining;
@@ -494,7 +493,10 @@ impl TurnEngine {
                 ProviderStepOutcome::Failed(mut failure) => {
                     failure.target = Some(Box::new(target.clone()));
                     self.report_model_failure(&bot_id, &failure).await;
-                    let failure = self.name_full_context(conversation, failure).await;
+                    let context = (&*system_prompt.to_string(), &*messages, epoch);
+                    let failure = self
+                        .name_full_context(conversation, target, context, failure)
+                        .await;
                     self.finish_failed(
                         &bot_id,
                         &turn_id,
@@ -724,7 +726,12 @@ impl TurnEngine {
         // invalidated.
         if let Some(stop) = stop
             && self
-                .make_room(turn, (&system_prompt.to_string(), &messages, epoch), stop)
+                .make_room(
+                    turn,
+                    target,
+                    (&system_prompt.to_string(), &messages, epoch),
+                    stop,
+                )
                 .await?
         {
             (system_prompt, messages, epoch) = self
@@ -912,9 +919,7 @@ impl TurnEngine {
                 continue;
             }
             if let ProviderStepOutcome::Completed { usage, .. } = &step_outcome {
-                self.prompt_usage
-                    .lock_unpoisoned()
-                    .insert(conversation.clone(), (epoch, *usage));
+                self.note_usage(conversation, target, epoch, *usage);
             }
             return step_outcome;
         }

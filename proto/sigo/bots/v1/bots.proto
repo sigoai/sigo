@@ -417,10 +417,11 @@ message GetBotConversationResponse {
   repeated BotMessageWait waits = 4;
 }
 
-// A turn that no model can answer now, with the messages that wait in it.
+// A turn that no model can answer now or that asks first, with the messages that wait in it.
 message BotMessageWait {
   string turn_id = 1;
-  // `limit`, `sign_in`, `not_installed`, `no_model`, `key_rejected`, `no_credit` or `paused`.
+  // `limit`, `sign_in`, `not_installed`, `no_model`, `key_rejected`, `no_credit` or `paused`. Only when it
+  // `asks` also `room`, in a conversation that was full, and `its_turn`, behind other answers of the Bot.
   string reason = 2;
   // For `limit` of a coding plan, `sign_in` and `not_installed`.
   string coding_plan = 3;
