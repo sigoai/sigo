@@ -315,7 +315,7 @@ impl TurnEngine {
         made: &Arc<Made>,
         turn: Option<&TurnId>,
     ) -> Stage {
-        let _admission = self.admission(&summary.conversation).lock_owned().await;
+        let admission = self.admission(&summary.conversation).lock_owned().await;
         if let ended @ Stage::Ended(_) = summary.stage() {
             return ended;
         }
@@ -332,12 +332,10 @@ impl TurnEngine {
             }
         };
         self.summaries.end(summary, outcome.clone());
+        drop(admission);
         if matches!(outcome, Outcome::InPlace(_)) && turn.is_none() && summary.is_behind_a_turn {
-            // No message is admitted yet, so the next one finds what it needs.
-            let prepared = self.prepare_new_session(&summary.bot, &summary.conversation);
-            if let Err(error) = Box::pin(prepared).await {
-                tracing::debug!(%error, "A conversation is not prepared");
-            }
+            self.prepare_conversation(&summary.bot, &summary.conversation)
+                .await;
         }
         Stage::Ended(outcome)
     }

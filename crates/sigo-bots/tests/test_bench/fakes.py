@@ -550,15 +550,16 @@ def session_file(thread):
 
 
 def opens_thread(thread):
+    holds("thread")
     if thread.resumed and not os.path.exists(os.path.expanduser(session_file(thread.id))):
         return f"no rollout found for thread id {thread.id}"
     with open(os.path.join(BENCH, "codex-threads"), "a") as log:
         log.write(("resumed " if thread.resumed else "new ") + thread.id + "\n")
 
 
-def holds_turn():
+def holds(what):
     """Codex answers nothing while the test holds it."""
-    hold = os.path.join(BENCH, "codex-holds")
+    hold = os.path.join(BENCH, "codex-holds-" + what)
     if os.path.exists(hold):
         open(hold + ".asked", "w").close()
     while os.path.exists(hold):
@@ -827,7 +828,7 @@ elif NAME == "claude" and sys.stdin.isatty():
         refuse("no script is left")
     Agent(found[0]).run(found[1])
 elif NAME == "codex" and sys.argv[1:2] == ["app-server"]:
-    codex_app_server.Server(play_codex, opens_thread, holds_turn).serve()
+    codex_app_server.Server(play_codex, opens_thread, lambda: holds("turn")).serve()
 elif NAME == "claude" and sys.argv[1:2] == ["--print"]:
     claude = ClaudeBrain()
     while True:

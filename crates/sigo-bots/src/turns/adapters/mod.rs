@@ -721,7 +721,7 @@ pub(crate) async fn invoke_coding_plan_cli(
 }
 
 /// Starts what the next turn of a conversation needs, unless it is there: a thread of Codex or a process
-/// of Claude Code. No model is asked. The turn does without it when this fails, and then says why it
+/// of Claude Code, of which at most one waits for its first turn. No model is asked. The turn does without it when this fails, and then says why it
 /// cannot run.
 pub(crate) async fn prepare_session(
     launch: Launch,
@@ -733,6 +733,9 @@ pub(crate) async fn prepare_session(
     let session = if let Some(kept) = kept {
         kept
     } else {
+        if !launch.is_codex() {
+            sessions.close_ahead().await;
+        }
         let mut session = CliSession::new(launch, servers);
         match session.prepare(resume).await {
             Ok(opened) => used.note(opened.as_ref()).await,

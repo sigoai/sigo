@@ -121,6 +121,20 @@ impl KeptSessions {
         Some((kept.session, kept.in_use))
     }
 
+    /// Ends the process that was started ahead for a turn that did not come.
+    pub(crate) async fn close_ahead(&self) {
+        let ahead: Vec<Kept> = {
+            let mut sessions = self.sessions.lock_unpoisoned();
+            let all = sessions.iter_mut();
+            all.flat_map(|all| all.extract_if(|_, kept| kept.session.is_ahead()))
+                .map(|(_, kept)| kept)
+                .collect()
+        };
+        for kept in ahead {
+            kept.session.close().await;
+        }
+    }
+
     pub(crate) fn keep(&self, conversation: ConversationId, session: CliSession, in_use: InUse) {
         let kept = Kept {
             session,

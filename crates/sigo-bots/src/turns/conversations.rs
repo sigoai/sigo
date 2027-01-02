@@ -45,12 +45,12 @@ impl TurnEngine {
         );
     }
 
-    /// The owner opened a conversation, so a message may follow. Codex takes seconds to get ready and
-    /// asks no model for it, so that happens now. Nobody waits for it.
+    /// A message of the owner may follow: they opened the conversation, or a checkpoint ended its session.
+    /// A CLI takes seconds to get ready and asks no model for it, so that happens now. Nobody waits for it.
     pub(crate) async fn prepare_conversation(&self, bot: &BotId, conversation: &ConversationId) {
         let (engine, bot, conversation) = (self.clone(), bot.clone(), conversation.clone());
         let preparing = async move {
-            let prepared = Box::pin(engine.prepare_codex_session(&bot, &conversation));
+            let prepared = Box::pin(engine.prepare_next_session(&bot, &conversation));
             let prepared = engine.active_turns_token.run_until_cancelled(prepared);
             if let Some(Err(error)) = prepared.await {
                 tracing::debug!(%bot, %conversation, %error, "A conversation is not prepared");
@@ -59,7 +59,7 @@ impl TurnEngine {
         let _ = self.supervisor.spawn_task(Box::pin(preparing)).await;
     }
 
-    async fn prepare_codex_session(
+    async fn prepare_next_session(
         &self,
         bot: &BotId,
         conversation: &ConversationId,
@@ -73,9 +73,10 @@ impl TurnEngine {
         let Some(state) = store.load_conversation_state(conversation).await? else {
             return Ok(());
         };
-        // A turn that ends has let go of the session and has not saved its cursor yet.
+        // Nobody sits in front of the others. A turn that ends has let go of the session and has not saved
+        // its cursor yet.
         let kind = state.conversation_kind;
-        let is_owners = matches!(kind, ConversationKind::MAIN | ConversationKind::SIDE);
+        let is_owners = kind.owner_talks() && !kind.is_routine();
         if !state.bot_active || !is_owners || state.has_pending_durable_work() {
             return Ok(());
         }
@@ -85,16 +86,17 @@ impl TurnEngine {
         else {
             return Ok(());
         };
-        if !launch.is_codex() {
+        // A thread of Codex is a part of the process that is there, and the others are one each.
+        if !launch.is_codex() && !self.core.kept_sessions.has_room() {
             return Ok(());
         }
         let cursor = store
             .get_cli_cursor(conversation, &launch.adapter, epoch)
             .await?;
         let resume = cursor.and_then(|cursor| {
-            // The thread keeps the memory that it began with.
+            // The session keeps the memory that it began with.
             let going_on = system_prompt.going_on(&cursor.memory, conversation)?;
-            launch.system_prompt = going_on.prompt;
+            launch.system_prompt = Launch::instructions(&launch.adapter, going_on.prompt);
             Some(cursor.cli_session_id)
         });
         let sessions = self.core.sessions_of_turn(conversation, &pictures, true);
@@ -105,31 +107,6 @@ impl TurnEngine {
             &self.core.codex,
         ))
         .await;
-        Ok(())
-    }
-
-    /// Gets a conversation ready that begins a new session, because a checkpoint ended the one before.
-    /// The caller holds its admission, and no turn of it runs. It takes no slot of the model: nothing is
-    /// asked, and another conversation can be at work for long.
-    pub(super) async fn prepare_new_session(
-        &self,
-        bot: &BotId,
-        conversation: &ConversationId,
-    ) -> Result<(), TurnContextError> {
-        let store = &self.core.turn_store;
-        let kind = store.conversation_kind(bot, conversation).await?;
-        // Nobody sits in front of the others.
-        let Some(kind) = kind.filter(|kind| kind.owner_talks() && !kind.is_routine()) else {
-            return Ok(());
-        };
-        if !self.core.kept_sessions.has_room() {
-            return Ok(());
-        }
-        let pictures = self.core.attachments.pictures_seen();
-        if let Some((launch, ..)) = self.owner_launch(bot, conversation, kind).await? {
-            let sessions = self.core.sessions_of_turn(conversation, &pictures, true);
-            Box::pin(prepare_session(launch, None, &sessions, &self.core.codex)).await;
-        }
         Ok(())
     }
 

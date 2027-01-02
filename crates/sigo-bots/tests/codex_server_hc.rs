@@ -507,7 +507,7 @@ fn messages_reach_codex_while_a_tool_runs_and_wait_while_it_writes() {
 impl Chat {
     /// Sends a message that Codex does not answer, and stops its turn.
     async fn stop_while_it_hangs(&self, bot: &str, text: &str) -> String {
-        let hold = self.bench.root().join("codex-holds");
+        let hold = self.bench.root().join("codex-holds-turn");
         std::fs::write(&hold, "").unwrap();
         let turn_id = self.send(bot, text).await;
         let asked = hold.with_extension("asked");
@@ -554,6 +554,54 @@ fn a_turn_that_codex_does_not_take_can_be_stopped() {
             assert_eq!(chat.stop_while_it_hangs(&one, "Hangs").await, "stopped");
             let next = chat.say(&one, "Go on").await;
             assert_ne!(pid(&next), pid(&beside));
+            chat.close().await;
+        },
+    );
+}
+
+/// A message is stored and a stop is answered while the thread of the next session opens.
+#[test]
+fn nobody_waits_while_the_next_session_gets_ready() {
+    isolated(
+        nobody_waits_while_the_next_session_gets_ready,
+        async |bench| {
+            let chat = Chat::open(bench).await;
+            let bot = chat.bot().await;
+            let words = json!({ "summary": "They said First.", "constraints": [] });
+            let summary = Reply::when("Summarize conversation history").hang();
+            let summary = chat.bench.brain_replies(&summary.say(&words.to_string()));
+            fill(&chat, &bot, ["First", "Second"]).await;
+            working(&summary).await;
+            let hold = chat.bench.root().join("codex-holds-thread");
+            std::fs::write(&hold, "").unwrap();
+            summary.wake();
+            let asked = hold.with_extension("asked");
+            eventually("the next session", async || asked.exists().then_some(())).await;
+
+            let soon = Duration::from_secs(5);
+            let script = chat
+                .bench
+                .brain_replies(&Reply::when("Third").say("Re: Third"));
+            let mut finished = chat.state.turns.owner_messages().subscribe();
+            let sent = tokio::time::timeout(soon, chat.send(&bot, "Third")).await;
+            let turn_id = sent.expect("the message is stored");
+            let stop = StopBotTurnRequest {
+                bot_id: bot.clone(),
+                conversation_id: bot.clone(),
+                turn_id,
+            };
+            let stopped = tokio::time::timeout(soon, chat.state.turns.stop_turn(stop)).await;
+            assert_eq!(stopped.expect("it stops").unwrap().status, "stopped");
+            chat.send(&bot, "Third again").await;
+            std::fs::remove_file(hold).unwrap();
+            chat.answered(&mut finished).await;
+            let prompt = working(&script).await;
+            assert!(
+                prompt["prompt"]
+                    .as_str()
+                    .unwrap()
+                    .contains("They said First.")
+            );
             chat.close().await;
         },
     );
