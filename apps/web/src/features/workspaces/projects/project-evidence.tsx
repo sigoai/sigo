@@ -1,5 +1,5 @@
 import type { WorkspaceDocumentListItem } from "@sigo/documents/contract";
-import { SyncUpgradeRequiredError } from "@sigo/sync-client";
+import { SyncMutationNotQueuedError, SyncUpgradeRequiredError } from "@sigo/sync-client";
 import type { TaskRow } from "@sigo/tasks/contract";
 import {
   ADD_EVIDENCE_MUTATION,
@@ -49,7 +49,7 @@ export function EvidenceRows({
   documents: Documents;
   openTask: (task: TaskRow, trigger: HTMLElement) => void;
 }) {
-  const { workspace, session, canMutate } = useWorkspaceTasksSession();
+  const { workspace, session, canMutate, showInfoToast } = useWorkspaceTasksSession();
   if (!rows.length && !deliveries.length) return null;
 
   function remove({ id, projectId, outcomeId }: ProjectEvidence) {
@@ -61,7 +61,13 @@ export function EvidenceRows({
         payload: { id, projectId, outcomeId },
         optimistic: [{ collection: PROJECT_EVIDENCE_COLLECTION, op: "delete", id }],
       })
-      .catch(() => undefined);
+      .catch((reason: unknown) => {
+        if (reason instanceof SyncMutationNotQueuedError) {
+          showInfoToast("Sigo could not remove this evidence on this device. Try again.");
+        } else if (reason instanceof SyncUpgradeRequiredError) {
+          showInfoToast("Update Sigo before removing this evidence.");
+        }
+      });
   }
 
   return (

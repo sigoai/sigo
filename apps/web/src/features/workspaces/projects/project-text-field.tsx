@@ -1,7 +1,9 @@
+import { SyncUpgradeRequiredError } from "@sigo/sync-client";
 import { useCallback, useRef, useState, type RefCallback } from "react";
 
 import { Button, Textarea, cn } from "../../../ui/index.ts";
 import { isTaskComposingKey } from "../../tasks/task-undo-stack.ts";
+import { useWorkspaceTasksSession } from "../../tasks/workspace-tasks-sync-context.tsx";
 
 export function ProjectTextField({
   value,
@@ -92,17 +94,18 @@ export function ProjectDraft({
   label,
   initial = "",
   noteDraft,
-  saving,
   onSave,
   onCancel,
 }: {
   label: "Outcome" | "Task title" | "What is missing?" | "What was decided?";
   initial?: string;
-  saving?: boolean;
   noteDraft?: { value: string; change: (value: string) => void };
-  onSave: (value: string) => boolean;
+  onSave: (value: string, onQueued: () => void) => Promise<unknown> | undefined;
   onCancel: () => void;
 }) {
+  const { showInfoToast } = useWorkspaceTasksSession();
+  const [saving, setSaving] = useState(false);
+  const submitting = useRef(false);
   const [localDraft, setLocalDraft] = useState(initial);
   const draft = noteDraft?.value ?? localDraft;
   const setDraft = noteDraft?.change ?? setLocalDraft;
@@ -110,7 +113,31 @@ export function ProjectDraft({
   const note = label === "What is missing?";
   const decision = label === "What was decided?";
   const submit = () => {
-    if (!saving && draft.trim()) onSave(draft.trim());
+    if (submitting.current || !draft.trim()) return;
+    submitting.current = true;
+    setSaving(true);
+    let queued = false;
+    const confirmed = onSave(draft.trim(), () => {
+      queued = true;
+      submitting.current = false;
+      setSaving(false);
+    });
+    if (!confirmed) {
+      submitting.current = false;
+      setSaving(false);
+      return;
+    }
+    void confirmed.catch((reason: unknown) => {
+      // The sync session reports Service refusals after the write reaches the outbox.
+      if (queued) return;
+      submitting.current = false;
+      setSaving(false);
+      showInfoToast(
+        reason instanceof SyncUpgradeRequiredError
+          ? "Update Sigo before saving this change."
+          : "Sigo could not save this change on this device. Try again.",
+      );
+    });
   };
   return (
     <div className="flex min-w-0 flex-col gap-2">

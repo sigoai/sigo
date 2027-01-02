@@ -300,6 +300,70 @@ it("keeps a check editable after a failed offline write and queues one retry", a
   }
 });
 
+function failNextWrite() {
+  const put = vi.spyOn(IDBObjectStore.prototype, "put");
+  put.mockImplementationOnce(() => {
+    throw new DOMException("Storage full", "QuotaExceededError");
+  });
+  return put;
+}
+
+it.each(["add", "edit", "task", "note"])(
+  "keeps the %s draft on quota failure and queues one retry",
+  async (kind) => {
+    const user = await page([first], [a, b], new IDBFactory());
+    if (kind === "add") await user.click(button("Add outcome"));
+    else {
+      await user.click(button("Outcome actions: A"));
+      const name = kind === "edit" ? "Edit" : kind === "task" ? "Add Task" : "Not met yet";
+      await user.click(screen.getByRole("menuitem", { name }));
+    }
+    const label = kind === "task" ? "Task title" : kind === "note" ? "What is missing?" : "Outcome";
+    const field = await screen.findByRole("textbox", { name: label });
+    const text = "验证退款结果";
+    await user.clear(field);
+    await user.type(field, text);
+    const pending = kind === "note" ? 1 : 0;
+    await expect.poll(() => session.getPendingCount()).toBe(pending);
+    const put = failNextWrite();
+    try {
+      await user.keyboard("{Enter}");
+      await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Try again"));
+      expect(field).toHaveValue(text);
+      expect(field).toHaveFocus();
+      expect(session.getPendingCount()).toBe(pending);
+      fireEvent.keyDown(field, { key: "Enter" });
+      fireEvent.keyDown(field, { key: "Enter" });
+      await waitFor(() => expect(field).not.toBeInTheDocument());
+      await expect.poll(() => session.getPendingCount()).toBe(pending + 1);
+      expect(screen.getAllByText(text)).toHaveLength(1);
+    } finally {
+      put.mockRestore();
+    }
+  },
+);
+
+it("restores evidence after a failed removal and allows retry", async () => {
+  const user = await page([first], [a, b], new IDBFactory());
+  await openEvidence(user, "check");
+  await user.type(screen.getByLabelText("Command"), "pnpm test");
+  await user.type(screen.getByLabelText("Result summary"), "All passed");
+  await user.click(button("Add evidence"));
+  await expect.poll(() => session.getPendingCount()).toBe(1);
+  const remove = "Remove evidence: pnpm test";
+  const put = failNextWrite();
+  try {
+    await user.click(button(remove));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Try again"));
+    expect(session.getPendingCount()).toBe(1);
+    await user.click(button(remove));
+    await expect.poll(() => session.getPendingCount()).toBe(2);
+    expect(screen.queryByRole("list", { name: "Evidence" })).toBeNull();
+  } finally {
+    put.mockRestore();
+  }
+});
+
 it("undoes a move to Not sorted yet after removing the original outcome offline", async () => {
   const child = { ...task("Child", a.id, 2), parentTaskId: first.id, subTaskOrderKey: "aV" };
   const unrelated = task("Other Task", b.id, 3);

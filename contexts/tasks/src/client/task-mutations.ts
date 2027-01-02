@@ -55,6 +55,7 @@ export interface CreateTaskOptimisticallyInput {
   readonly mutationId?: string | undefined;
   readonly actorAccountId?: string | undefined;
   readonly now?: number | undefined;
+  readonly onQueued?: (() => void) | undefined;
 }
 
 export interface CreateTaskOptimisticallyHandle {
@@ -150,6 +151,7 @@ export function createTaskOptimistically(
     .mutate({
       mutationId,
       type: CREATE_TASK_MUTATION,
+      onQueued: input.onQueued,
       payload,
       optimistic: [
         ...(input.restoreLabelIds ?? [])

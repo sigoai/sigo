@@ -144,29 +144,37 @@ export function ProjectOutcomes({
     setDraft(null);
   }
 
-  function saveOutcome(value: string, id?: string) {
+  function saveOutcome(value: string, onQueued: () => void, id?: string) {
     const input = { projectId, id: id ?? crypto.randomUUID(), sentence: value };
     if (!addOutcomeInputSchema.safeParse(input).success) {
       showInfoToast("Enter an outcome of up to 300 characters.");
-      return false;
+      return;
     }
-    const handle = actions.send({
-      type: id ? UPDATE_OUTCOME_MUTATION : ADD_OUTCOME_MUTATION,
-      input,
-    });
-    if (handle) finishDraft(input.id);
-    return !!handle;
+    return actions.send(
+      {
+        type: id ? UPDATE_OUTCOME_MUTATION : ADD_OUTCOME_MUTATION,
+        input,
+      },
+      () => {
+        onQueued();
+        finishDraft(input.id);
+      },
+    )?.confirmed;
   }
 
-  function saveTask(title: string, outcomeId: string) {
+  function saveTask(title: string, outcomeId: string, onQueued: () => void) {
     const input = { id: crypto.randomUUID(), projectId, outcomeId, title };
     if (!createTaskInputSchema.safeParse(input).success) {
       showInfoToast("Enter a valid Task title.");
-      return false;
+      return;
     }
-    createTask(input);
-    finishDraft(input.id);
-    return true;
+    return createTask({
+      ...input,
+      onQueued: () => {
+        onQueued();
+        finishDraft(input.id);
+      },
+    }).confirmed;
   }
 
   function setFold(id: string, folded: boolean) {
@@ -259,7 +267,7 @@ export function ProjectOutcomes({
               <ProjectDraft
                 label="Outcome"
                 initial={outcome.sentence}
-                onSave={(value) => saveOutcome(value, id)}
+                onSave={(value, queued) => saveOutcome(value, queued, id)}
                 onCancel={() => finishDraft(id)}
               />
             ) : (
@@ -350,7 +358,7 @@ export function ProjectOutcomes({
                 {addingTask ? (
                   <ProjectDraft
                     label="Task title"
-                    onSave={(value) => saveTask(value, id)}
+                    onSave={(value, queued) => saveTask(value, id, queued)}
                     onCancel={() => finishDraft(id)}
                   />
                 ) : (
@@ -380,11 +388,7 @@ export function ProjectOutcomes({
               className="absolute top-2 left-0 size-5 text-line-control"
               strokeDasharray="4 4"
             />
-            <ProjectDraft
-              label="Outcome"
-              onSave={(value) => saveOutcome(value)}
-              onCancel={() => finishDraft()}
-            />
+            <ProjectDraft label="Outcome" onSave={saveOutcome} onCancel={() => finishDraft()} />
           </div>
         ) : (
           <Button

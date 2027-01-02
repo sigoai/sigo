@@ -48,11 +48,12 @@ function Outcomes() {
           key={note.id}
           label="What is missing?"
           onCancel={actions.dismissNote}
-          onSave={(value) => {
+          onSave={(value, onQueued) => {
             const input = { projectId: note.projectId, id: note.id, note: value };
-            if (!actions.send({ type: UPDATE_OUTCOME_MUTATION, input })) return false;
-            actions.dismissNote();
-            return true;
+            return actions.send({ type: UPDATE_OUTCOME_MUTATION, input }, () => {
+              onQueued();
+              actions.dismissNote();
+            })?.confirmed;
           }}
         />
       )}

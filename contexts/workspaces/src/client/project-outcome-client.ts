@@ -61,6 +61,7 @@ function patch(id: string, fields: Partial<ProjectOutcome>): WorkspaceOptimistic
 export function mutateOutcomeOptimistically(
   session: WorkspaceSyncSession,
   command: OutcomeCommand,
+  onQueued?: () => void,
 ): { mutationId: string; confirmed: Promise<ProjectOutcome> } | undefined {
   const mutationId = crypto.randomUUID();
   const { type, input } = command;
@@ -77,7 +78,7 @@ export function mutateOutcomeOptimistically(
     related: readonly WorkspaceOptimisticOp[] = [],
   ) => {
     const confirmed = session
-      .mutate({ mutationId, type, payload, optimistic: [optimistic, ...related] })
+      .mutate({ mutationId, type, payload, onQueued, optimistic: [optimistic, ...related] })
       .then(({ result }) => outcomeResultSchema.parse(result).outcome);
     return { mutationId, confirmed };
   };

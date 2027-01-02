@@ -1,3 +1,4 @@
+import { SyncMutationNotQueuedError, SyncUpgradeRequiredError } from "@sigo/sync-client";
 import { mutateOutcomeOptimistically } from "@sigo/workspaces/client";
 import {
   MARK_MET_MUTATION,
@@ -33,14 +34,22 @@ export function useProjectOutcomes(
     });
   }
 
-  function send(command: Command) {
+  function send(command: Command, onQueued?: () => void) {
     if (!canMutate) return;
-    const handle = mutateOutcomeOptimistically(session, command);
+    const handle = mutateOutcomeOptimistically(session, command, onQueued);
     if (!handle) {
       showInfoToast("The outcomes changed. Choose the position again.");
       return;
     }
-    void handle.confirmed.catch(() => undefined);
+    if (!onQueued) {
+      void handle.confirmed.catch((reason: unknown) => {
+        if (reason instanceof SyncMutationNotQueuedError) {
+          showInfoToast("Sigo could not save this outcome on this device. Try again.");
+        } else if (reason instanceof SyncUpgradeRequiredError) {
+          showInfoToast("Update Sigo before changing this outcome.");
+        }
+      });
+    }
     return handle;
   }
 

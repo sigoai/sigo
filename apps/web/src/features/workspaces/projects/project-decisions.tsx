@@ -1,4 +1,3 @@
-import { SyncUpgradeRequiredError } from "@sigo/sync-client";
 import {
   mutateDecisionOptimistically,
   projectDecisionsCollectionDescriptor,
@@ -80,8 +79,6 @@ export function ProjectDecisions({ project, workspaceContext }: ProjectDetailSlo
     .sort((a, b) => b.createdAt - a.createdAt || b.id.localeCompare(a.id));
   const [draft, setDraft] = useState<Draft | null>(null);
   const { refused, discard } = useRefusedDecisions(session, project.id);
-  const [saving, setSaving] = useState(false);
-  const submitting = useRef<Draft | null>(null);
   const unavailable = useRef<HTMLButtonElement>(null);
   const add = useRef<HTMLButtonElement>(null);
   const canWrite = canMutate && currentAccountId !== null;
@@ -106,38 +103,24 @@ export function ProjectDecisions({ project, workspaceContext }: ProjectDetailSlo
     add.current?.focus();
   }
 
-  function save(text: string) {
-    if (!draft || !canWrite || !currentAccountId || blocked || submitting.current) return false;
+  function save(text: string, onQueued: () => void) {
+    if (!draft || !canWrite || !currentAccountId || blocked) return;
     const input = { projectId: project.id, id: draft.id ?? crypto.randomUUID(), text };
     if (!decisionInputSchema.safeParse(input).success) {
       showInfoToast("Use up to 300 characters on one line.");
-      return false;
+      return;
     }
-    submitting.current = draft;
-    setSaving(true);
-    const handle = mutateDecisionOptimistically(
+    return mutateDecisionOptimistically(
       session,
       draft.id
         ? { type: UPDATE_DECISION_MUTATION, input }
         : { type: ADD_DECISION_MUTATION, input, accountId: currentAccountId },
       () => {
-        submitting.current = null;
-        setSaving(false);
+        onQueued();
         if (draft.refusedId) discard(draft.refusedId);
         close();
       },
-    );
-    void handle.confirmed.catch((reason: unknown) => {
-      if (submitting.current !== draft) return;
-      submitting.current = null;
-      setSaving(false);
-      showInfoToast(
-        reason instanceof SyncUpgradeRequiredError
-          ? "Update Sigo before saving this decision."
-          : "Sigo could not save this decision on this device. Try again.",
-      );
-    });
-    return true;
+    ).confirmed;
   }
 
   function edit(row: ProjectDecision) {
@@ -163,7 +146,6 @@ export function ProjectDecisions({ project, workspaceContext }: ProjectDetailSlo
       label="What was decided?"
       initial={draft.id ? (editing?.text ?? draft.text) : ""}
       noteDraft={{ value: draft.text, change: (text) => setDraft({ ...draft, text }) }}
-      saving={saving}
       onSave={save}
       onCancel={close}
     />

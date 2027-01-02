@@ -352,15 +352,16 @@ function ProjectBottom({
             label="What is missing?"
             noteDraft={actions.noteDraft}
             onCancel={actions.dismissNote}
-            onSave={(value) => {
+            onSave={(value, onQueued) => {
               const input = { projectId: project.id, id: note.id, note: value };
               if (!updateOutcomeInputSchema.safeParse(input).success) {
                 workspaceContext.showInfoToast("Keep the note to 300 characters.");
-                return false;
+                return;
               }
-              if (!actions.send({ type: UPDATE_OUTCOME_MUTATION, input })) return false;
-              actions.dismissNote();
-              return true;
+              return actions.send({ type: UPDATE_OUTCOME_MUTATION, input }, () => {
+                onQueued();
+                actions.dismissNote();
+              })?.confirmed;
             }}
           />
         </>
