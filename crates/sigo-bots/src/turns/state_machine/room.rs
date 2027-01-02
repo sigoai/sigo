@@ -123,7 +123,7 @@ impl TurnEngine {
             request_images::choose(images, bot, &target, &mut messages).await;
         }
         Ok(self
-            .room(conversation, (&system_prompt, &messages, epoch))
+            .room(conversation, (&system_prompt.to_string(), &messages, epoch))
             .needed
             > budget)
     }

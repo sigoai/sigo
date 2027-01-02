@@ -5,6 +5,7 @@ use sigo_types::id::{BotId, ConversationId};
 use super::adapters::prepare_session;
 use super::adapters::session::Launch;
 use super::provider::ResolvedBrainTarget;
+use super::system_prompt::SystemPrompt;
 use super::{TurnContextError, TurnEngine};
 use crate::ConversationKind;
 
@@ -80,7 +81,9 @@ impl TurnEngine {
             return Ok(());
         }
         let pictures = self.core.attachments.pictures_seen();
-        let Some((launch, epoch)) = self.owner_launch(bot, conversation, kind).await? else {
+        let Some((mut launch, system_prompt, epoch)) =
+            self.owner_launch(bot, conversation, kind).await?
+        else {
             return Ok(());
         };
         if !launch.is_codex() {
@@ -89,7 +92,12 @@ impl TurnEngine {
         let cursor = store
             .get_cli_cursor(conversation, &launch.adapter, epoch)
             .await?;
-        let resume = cursor.map(|cursor| cursor.cli_session_id);
+        let resume = cursor.and_then(|cursor| {
+            // The thread keeps the memory that it began with.
+            let going_on = system_prompt.going_on(&cursor.memory, conversation)?;
+            launch.system_prompt = going_on.prompt;
+            Some(cursor.cli_session_id)
+        });
         let sessions = self.core.sessions_of_turn(conversation, &pictures, true);
         prepare_session(launch, resume.as_ref(), &sessions, &self.core.codex).await;
         Ok(())
@@ -113,7 +121,7 @@ impl TurnEngine {
             return Ok(());
         }
         let pictures = self.core.attachments.pictures_seen();
-        if let Some((launch, _)) = self.owner_launch(bot, conversation, kind).await? {
+        if let Some((launch, ..)) = self.owner_launch(bot, conversation, kind).await? {
             let sessions = self.core.sessions_of_turn(conversation, &pictures, true);
             prepare_session(launch, None, &sessions, &self.core.codex).await;
         }
@@ -127,7 +135,7 @@ impl TurnEngine {
         bot: &BotId,
         conversation: &ConversationId,
         kind: ConversationKind,
-    ) -> Result<Option<(Launch, u32)>, TurnContextError> {
+    ) -> Result<Option<(Launch, SystemPrompt, u32)>, TurnContextError> {
         let Ok(ResolvedBrainTarget::SubscriptionCli {
             adapter,
             executable_path,
@@ -140,7 +148,7 @@ impl TurnEngine {
         };
         let (system_prompt, epoch, ..) = self.build_system_prompt(bot, conversation, kind).await?;
         let launch = Launch {
-            system_prompt: Launch::instructions(&adapter, system_prompt),
+            system_prompt: Launch::instructions(&adapter, system_prompt.to_string()),
             adapter,
             executable_path,
             model_id,
@@ -149,6 +157,6 @@ impl TurnEngine {
             persists: true,
             state_dir: self.core.state_dir.clone(),
         };
-        Ok(Some((launch, epoch)))
+        Ok(Some((launch, system_prompt, epoch)))
     }
 }

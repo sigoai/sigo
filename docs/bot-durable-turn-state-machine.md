@@ -292,7 +292,6 @@ A message that a device of the owner sends to Main, a Side or a Task conversatio
 - **Not waiting here**: Routines ask again by themselves. A chat app and an Outside conversation are refused at admission as before. A message from a chat app to the owner's conversation whose turn meets a limit halfway does wait, and its answer goes to the chat app.
 - **With a running turn** (Section 3.5): a message that came while a turn ran can be edited and canceled until it is `sent`. A message that is being edited, or that waits for a model, does not go into that turn. A turn that meets a limit takes along what came meanwhile, so the conversation has one wait and one resume. What its model has read (`is_read`, set with `sent` and `taken`) can neither be edited nor canceled by itself. Canceling the message that the work began with stops all of it.
 
-
 ## 4. Tool Call Idempotency and Write-Ahead Protocol
 
 Every tool call `(conversation_id, tool_call_id)` obeys a strict write-ahead state machine in `bot_tool_idempotency`:

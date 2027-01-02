@@ -849,6 +849,21 @@ pub(crate) fn token_in(message: &str) -> String {
     lines[0].command.token.clone()
 }
 
+/// Kills a program, and returns once it is gone or waits as a zombie until its parent looks. On a busy
+/// computer that takes longer than any short sleep.
+pub(crate) async fn kill(pid: u32) {
+    signal_process(pid, Signal::Kill).unwrap();
+    eventually("the end of a killed program", async || {
+        let status = Command::new("/bin/ps")
+            .args(["-o", "stat=", "-p", &pid.to_string()])
+            .output()
+            .unwrap();
+        let status = String::from_utf8_lossy(&status.stdout).trim().to_owned();
+        (status.is_empty() || status.starts_with('Z')).then_some(())
+    })
+    .await;
+}
+
 /// Asks again and again until there is an answer.
 pub(crate) async fn eventually<T>(what: &str, mut ask: impl AsyncFnMut() -> Option<T>) -> T {
     let deadline = Instant::now() + WAIT_LIMIT;

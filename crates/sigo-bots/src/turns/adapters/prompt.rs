@@ -2,6 +2,7 @@
 
 use crate::attachments::ModelPicture;
 use crate::turns::provider::{BrainMessage, ProviderInvokeRequest};
+use crate::turns::system_prompt::MEMORY_UPDATE;
 
 /// The texts joined are the whole prompt as text. Each picture stands right after the message that
 /// it came with.
@@ -45,6 +46,7 @@ impl Prompt {
                     let pictures = shown.pictures.into_iter().map(PromptPart::Picture);
                     prompt.0.extend(pictures);
                 }
+                MEMORY_UPDATE => prompt.say(&message.text),
                 "assistant" => prompt.say(&format!("[Assistant]: {}", message.text)),
                 _ => {
                     let name = message.tool_name.as_deref().unwrap_or("tool");

@@ -1,6 +1,7 @@
 //! What the store promises of Side conversations.
 
 use super::*;
+use crate::memory::HeldMemory;
 use crate::store::{BotStore, InsertBotRecord};
 use sigo_store::ensure_private_dir;
 use sigo_types::id::{BotId, ConversationId};
@@ -401,6 +402,7 @@ async fn each_conversation_goes_on_with_its_own_session_and_starts_fresh_alone()
         synced_message_count: 1,
         prefix_hash: "hash".into(),
         updated_at: 2_100,
+        memory: HeldMemory::default(),
     };
     bench
         .store
