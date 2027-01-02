@@ -132,6 +132,7 @@ test.each([1100, 720, 420])("the field has room in a toolbar %i px wide", async 
   const place = field().closest('[role="search"]')!.getBoundingClientRect();
   expect(place.left >= tabs.right || place.top >= tabs.bottom).toBe(true);
   const addView = screen.getByRole("button", { name: "New View" }).getBoundingClientRect();
+  expect(place.left >= addView.right || place.top >= addView.bottom).toBe(true);
   const filter = screen.getByRole("button", { name: "Filter" }).getBoundingClientRect();
   expect(filter.left).toBeGreaterThanOrEqual(addView.right);
   expectInside(screen.getByRole("button", { name: "Display" }), toolbar);

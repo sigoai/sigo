@@ -13,7 +13,7 @@ import {
   useCollapsedTasks,
   useShowLastChange,
 } from "./task-display-preferences.ts";
-import { TaskFindLine } from "./task-find-line.tsx";
+import { FIND_RESULTS_ID, TaskFindLine } from "./task-find-line.tsx";
 import { useWorkspaceTaskLabels } from "./task-label-controls.tsx";
 import type { TaskListCanvasHandle } from "./task-list-canvas.tsx";
 import {
@@ -289,109 +289,111 @@ export function TaskListLoaded({
           {closedTaskFilterMessage(labelState.filter, labels.byId, labels.groups)}
         </p>
       )}
-      {layout === "kanban" && filtered.totalCount > 0 ? (
-        <TaskListKanban
-          viewKey={JSON.stringify([view.open.id, filters])}
-          groupKey={JSON.stringify([grouping, swimlanes])}
-          groups={filtered.groups}
-          columns={columns}
-          menuColumns={menuColumns}
-          lanes={lanes}
-          grouping={grouping}
-          members={members}
-          projects={projectsById}
-          tasksById={tasksById}
-          updates={updates}
-          progressByParent={progressByParent}
-          waitingByTask={waitingByTask}
-          statuses={filtered.statuses}
-          memberNameById={memberNameById}
-          now={now}
-          hasFilters={hasFilters}
-          onlyClosed={onlyClosed}
-          canMutate={canMutate}
-          selection={selection}
-          labels={labels}
-          onOpenTask={openTask}
-          onChangeStatus={rowActions.handleChangeStatus}
-          onMoveToEdge={manualOrder.moveToEdge}
-          ordering={ordering}
-          onSwitchToManual={() => view.change({ ordering: "manual" })}
-          onBoardMove={onBoardMove}
-          find={findResults.board}
-        />
-      ) : !found && flatItems.length === 0 && !(groupByLabel && closedCount > 0) ? (
-        <TaskListEmptyState
-          reason={emptyTaskListReason({
-            labelMissing: labelState.missing,
-            hasFilters,
-            isProjectList,
-            viewId: view.open.id,
-          })}
-          onClearFilters={() => changeFilters({})}
-          onShowAll={() => void view.select(ALL_TASKS_VIEW.id)}
-        />
-      ) : (
-        <TaskListVirtualRows
-          canvas={{
-            handle: canvasHandle,
-            layout: flatItems,
-            items: preview.items,
-            name: [workspace.id, fixedProjectId, view.open.id].join(),
-            spareRows: groupByLabel ? 3 : 12,
-          }}
-          rowState={rowState}
-          move={{
-            columns: menuColumns,
-            ordering,
-            scrollToTask,
-            onBoardMove,
-            expandClosed: (id) => folds.set(id, true),
-            onSwitchToManual: () => view.change({ ordering: "manual" }),
-          }}
-          selection={selection}
-          completedFooter={
-            groupByLabel && closedCount > 0 && !found
-              ? {
-                  count: closedCount,
-                  shown: showCompleted,
-                  toggle: () => view.change({ showCompleted: !showCompleted }),
-                }
-              : undefined
-          }
-          display={{
-            tasksById,
-            projectsById,
-            progressByParent,
-            waitingByTask,
-            statusById,
-            isProjectList,
-            updates,
-            resolveActive: rows.resolveActive,
-            matchOf: found?.matchOf,
-          }}
-          shared={{
-            workspaceKey,
-            widestNumber: widestTaskNumber(workspaceKey, tasksById.values()),
-            showLastChange,
-            statuses: filtered.statuses,
-            members,
-            onOpenProject,
-            memberNameById,
-            canMutate,
-            labels: preview.bar.labels,
-            now,
-          }}
-          actions={{
-            toggleClosedGroup: (id) => folds.toggle(id, onlyClosed),
-            onOpenTask: openTask,
-            deleteTask,
-            moveToEdge: manualOrder.moveListSelection,
-            toggleTask,
-            ...rowActions,
-          }}
-        />
-      )}
+      <div id={FIND_RESULTS_ID} className="contents">
+        {layout === "kanban" && filtered.totalCount > 0 ? (
+          <TaskListKanban
+            viewKey={JSON.stringify([view.open.id, filters])}
+            groupKey={JSON.stringify([grouping, swimlanes])}
+            groups={filtered.groups}
+            columns={columns}
+            menuColumns={menuColumns}
+            lanes={lanes}
+            grouping={grouping}
+            members={members}
+            projects={projectsById}
+            tasksById={tasksById}
+            updates={updates}
+            progressByParent={progressByParent}
+            waitingByTask={waitingByTask}
+            statuses={filtered.statuses}
+            memberNameById={memberNameById}
+            now={now}
+            hasFilters={hasFilters}
+            onlyClosed={onlyClosed}
+            canMutate={canMutate}
+            selection={selection}
+            labels={labels}
+            onOpenTask={openTask}
+            onChangeStatus={rowActions.handleChangeStatus}
+            onMoveToEdge={manualOrder.moveToEdge}
+            ordering={ordering}
+            onSwitchToManual={() => view.change({ ordering: "manual" })}
+            onBoardMove={onBoardMove}
+            find={findResults.board}
+          />
+        ) : !found && flatItems.length === 0 && !(groupByLabel && closedCount > 0) ? (
+          <TaskListEmptyState
+            reason={emptyTaskListReason({
+              labelMissing: labelState.missing,
+              hasFilters,
+              isProjectList,
+              viewId: view.open.id,
+            })}
+            onClearFilters={() => changeFilters({})}
+            onShowAll={() => void view.select(ALL_TASKS_VIEW.id)}
+          />
+        ) : (
+          <TaskListVirtualRows
+            canvas={{
+              handle: canvasHandle,
+              layout: flatItems,
+              items: preview.items,
+              name: [workspace.id, fixedProjectId, view.open.id].join(),
+              spareRows: groupByLabel ? 3 : 12,
+            }}
+            rowState={rowState}
+            move={{
+              columns: menuColumns,
+              ordering,
+              scrollToTask,
+              onBoardMove,
+              expandClosed: (id) => folds.set(id, true),
+              onSwitchToManual: () => view.change({ ordering: "manual" }),
+            }}
+            selection={selection}
+            completedFooter={
+              groupByLabel && closedCount > 0 && !found
+                ? {
+                    count: closedCount,
+                    shown: showCompleted,
+                    toggle: () => view.change({ showCompleted: !showCompleted }),
+                  }
+                : undefined
+            }
+            display={{
+              tasksById,
+              projectsById,
+              progressByParent,
+              waitingByTask,
+              statusById,
+              isProjectList,
+              updates,
+              resolveActive: rows.resolveActive,
+              matchOf: found?.matchOf,
+            }}
+            shared={{
+              workspaceKey,
+              widestNumber: widestTaskNumber(workspaceKey, tasksById.values()),
+              showLastChange,
+              statuses: filtered.statuses,
+              members,
+              onOpenProject,
+              memberNameById,
+              canMutate,
+              labels: preview.bar.labels,
+              now,
+            }}
+            actions={{
+              toggleClosedGroup: (id) => folds.toggle(id, onlyClosed),
+              onOpenTask: openTask,
+              deleteTask,
+              moveToEdge: manualOrder.moveListSelection,
+              toggleTask,
+              ...rowActions,
+            }}
+          />
+        )}
+      </div>
 
       {dialog}
       {selection.selected.length > 0 && (

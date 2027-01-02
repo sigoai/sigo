@@ -1,5 +1,8 @@
 import type { FoundTasks } from "./use-task-find-query.ts";
 
+/** The element id of the List or the Kanban that holds the results. */
+export const FIND_RESULTS_ID = "task-find-results";
+
 export interface TaskFindLineProps {
   /** Absent while there is nothing to look for. */
   readonly found: FoundTasks | undefined;

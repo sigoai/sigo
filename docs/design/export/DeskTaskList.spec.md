@@ -96,7 +96,7 @@ Manifest records (`docs/design/manifest.json`):
 | state=filter-sub-tasks, platform=desktop, width=wide / narrow | desktop | partial | 0 |
 | state=filter-sub-tasks, platform=web, width=wide / narrow | web | partial | 0 |
 | state=find / find-results / find-descriptions / find-only-descriptions / find-number / find-elsewhere / find-none / find-board / find-board-results / find-board-descriptions / find-board-only-descriptions / find-board-number / find-board-elsewhere / find-board-none, platform=desktop, width=wide / narrow / small | desktop | not-started | 0 |
-| state=find / find-results / find-descriptions / find-only-descriptions / find-number / find-elsewhere / find-none / find-board / find-board-results / find-board-descriptions / find-board-only-descriptions / find-board-number / find-board-elsewhere / find-board-none, platform=web, width=wide / narrow / small | web | not-started | 0 |
+| state=find / find-results / find-descriptions / find-only-descriptions / find-number / find-elsewhere / find-none / find-board / find-board-results / find-board-descriptions / find-board-only-descriptions / find-board-number / find-board-elsewhere / find-board-none, platform=web, width=wide / narrow / small | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/export/DeskTaskList/`, 2×, not committed):
 

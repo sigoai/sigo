@@ -1,9 +1,10 @@
 import { expect, test } from "@playwright/test";
 
 import {
-  CREATE_TASK_MUTATION,
+  CREATE_MANY_TASKS_MUTATION,
   CREATE_TASK_VIEW_MUTATION,
   DEFAULT_TASK_VIEW_DEFINITION,
+  DELETE_MANY_TASKS_MUTATION,
 } from "../../contexts/tasks/src/contract.ts";
 import { startProjectAcceptance } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
@@ -162,27 +163,25 @@ test("Find in view shows what the board of the Task list draws", async ({ browse
       color: "label-violet",
       position: 3,
     });
-    const create = (title: string, more: Record<string, unknown> = {}) => {
-      const id = crypto.randomUUID();
-      return { id, done: mutate(CREATE_TASK_MUTATION, { id, title, ...more }) };
-    };
-    // The board gives its Tasks numbers with gaps.
-    let next = 1;
-    for (const [number, statusId, title, priority, labels, descriptionMarkdown] of TASKS) {
-      for (; next < number; next += 1) {
-        const gap = create(`Gap ${String(next)}`);
-        await gap.done;
-        await mutate("tasks.delete", { id: gap.id });
-      }
-      await create(title, {
-        statusId,
-        priority,
-        labelIds: labels?.split(",").filter(Boolean) ?? [],
-        descriptionSource: "markdown",
-        descriptionMarkdown: descriptionMarkdown ?? "",
-      }).done;
-      next += 1;
-    }
+    // The board gives its Tasks numbers with gaps. The service limits how often one person writes, so they come at once.
+    const byNumber = new Map(TASKS.map((task) => [task[0], task]));
+    const numbers = Array.from({ length: Math.max(...byNumber.keys()) }, (_, index) => index + 1);
+    await mutate(CREATE_MANY_TASKS_MUTATION, {
+      tasks: numbers.map((number) => {
+        const [, statusId, title, priority, labels, description] = byNumber.get(number) ?? [];
+        return {
+          id: `t-${String(number)}`,
+          title: title ?? `Gap ${String(number)}`,
+          ...(statusId && { statusId, priority }),
+          labelIds: labels?.split(",").filter(Boolean) ?? [],
+          descriptionSource: "markdown",
+          descriptionMarkdown: description ?? "",
+        };
+      }),
+    });
+    await mutate(DELETE_MANY_TASKS_MUTATION, {
+      ids: numbers.filter((number) => !byNumber.has(number)).map((number) => `t-${String(number)}`),
+    });
     const filters = { labels: { any: ["Bug"], all: [], none: [] } };
     for (const [id, name, definition] of [
       ["bugs", "Open bugs", { filters }],

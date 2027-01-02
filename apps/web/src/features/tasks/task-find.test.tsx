@@ -129,6 +129,8 @@ it("finds, moves, opens and closes with the keyboard alone, and folds the groups
 
   await user.keyboard("{Control>}f{/Control}");
   expect(field()).toHaveFocus();
+  const results = document.getElementById(field().getAttribute("aria-controls") ?? "");
+  expect(results).toContainElement(screen.getByRole("region", { name: "Task groups" }));
   await user.keyboard("payout");
 
   // A finished one counts too, and its group is open. The label `Payouts` matches as well.

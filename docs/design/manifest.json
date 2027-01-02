@@ -10618,7 +10618,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
-      "status": "not-started"
+      "fixture": "e2e:tooling/tests/workspace-task-find-design.spec.ts#Find in view shows what the board of the Task list draws",
+      "status": "partial"
     },
     {
       "board": "DeskNewTask",

@@ -220,23 +220,27 @@ test("each letter updates a List of 10,000 Tasks without a long wait @perf", asy
     };
     await findKey(page);
     await expect(field(page)).toBeFocused();
-    const spent: string[] = [];
-    let longest = 0;
-    for (const letter of "benchmark 99") {
-      const before = await script();
-      await page.keyboard.press(letter === " " ? "Space" : letter);
-      await page.evaluate(
-        () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))),
-      );
-      const ms = (await script()) - before;
-      longest = Math.max(longest, ms);
-      spent.push(`${letter} ${ms.toFixed(1)}`);
+    // Words of the titles, a number, and words that only descriptions hold: those search the Tasks twice.
+    for (const text of ["benchmark 99", "checkout retry"]) {
+      const spent: string[] = [];
+      let longest = 0;
+      await field(page).fill("");
+      for (const letter of text) {
+        const before = await script();
+        await page.keyboard.press(letter === " " ? "Space" : letter);
+        await page.evaluate(
+          () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))),
+        );
+        const ms = (await script()) - before;
+        longest = Math.max(longest, ms);
+        spent.push(`${letter} ${ms.toFixed(1)}`);
+      }
+      await expect(page).toHaveURL(new RegExp(`find=${text.replace(" ", "\\+")}`));
+      console.log(`script ms per letter: ${spent.join(", ")}`);
+      test.info().annotations.push({ type: "script ms per letter", description: spent.join(", ") });
+      // All script of a letter: the query, which has its own limit of 50 ms in contexts/tasks, and the render.
+      expect(longest).toBeLessThanOrEqual(100);
     }
-    await expect(page).toHaveURL(/find=benchmark/);
-    console.log(`script ms per letter: ${spent.join(", ")}`);
-    test.info().annotations.push({ type: "script ms per letter", description: spent.join(", ") });
-    // All script of a letter: the query, which has its own limit of 50 ms in contexts/tasks, and the render of the List.
-    expect(longest).toBeLessThanOrEqual(100);
   } finally {
     await fixture.dispose();
   }

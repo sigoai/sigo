@@ -2,13 +2,12 @@ import { Search, X } from "lucide-react";
 import { useEffect, useState, type KeyboardEvent, type RefObject } from "react";
 
 import { useShortcut, useShortcutHint } from "../keyboard/shortcuts.ts";
+import { FIND_RESULTS_ID } from "./task-find-line.tsx";
 import { isTaskComposingKey } from "./task-undo-stack.ts";
 import type { TaskFind } from "./use-task-find.ts";
 
 /** The element id of the active result, which the field points to while it keeps the focus. */
 export const FIND_RESULT_ID = "task-find-result";
-/** The element id of the List or the Kanban that holds the results. */
-export const FIND_RESULTS_ID = "task-find-results";
 
 /** Moves through the results and opens the active one. The List and the Kanban each have their own. */
 export interface TaskFindResults {
