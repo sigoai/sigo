@@ -22,6 +22,8 @@ export const NOW = Date.UTC(2026, 11, 10, 12, 0, 0);
 export const WORKSPACE: Workspace = {
   id: "ws-pay",
   name: "Payments",
+  address: "payments",
+  formerAddresses: [],
   key: "PAY",
   color: "tile-1",
   role: "owner",
@@ -74,6 +76,7 @@ export function makeTask(
       "The pay button does not respond in **Safari 17**.\n\n- [x] Reproduce in Safari 17\n- [ ] VoiceOver reads the button label",
     descriptionSource: "markdown",
     projectId: null,
+    outcomeId: null,
     parentTaskId: null,
     subTaskOrderKey: null,
     manualOrderKey: "aV",

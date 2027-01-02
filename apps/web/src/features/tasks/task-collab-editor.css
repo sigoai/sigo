@@ -17,7 +17,7 @@
 }
 
 /* Only for blocks that set no margin of their own, such as images: the rules below outweigh it for text, so a surface
-   that wants room between paragraphs says so itself, as `.sigo-task-text`, `.sigo-brief-text`, the compact editor and
+   that wants room between paragraphs says so itself, as `.sigo-task-text`, the compact editor and
    comments.css do. */
 .sigo-collab-editor :is(.ProseMirror, .sigo-rich-text) > * + * {
   margin-top: 0.5rem;
@@ -262,22 +262,6 @@
   :is(.ProseMirror, .sigo-rich-text)
   > :is(h1, h2, h3, h4, h5, h6):nth-child(n + 2) {
   margin-top: 0.875rem;
-}
-
-/* The brief of a Project, where it is read and where it is written, so that nothing moves between the two. */
-.sigo-brief-text :is(.ProseMirror, .sigo-rich-text) > *:nth-child(n + 2) {
-  margin-top: 0.75rem;
-}
-
-.sigo-brief-text :is(.ProseMirror, .sigo-rich-text) > :is(h1, h2, h3, h4, h5, h6):nth-child(n + 2) {
-  margin-top: 1.25rem;
-}
-
-.sigo-brief-text
-  :is(.ProseMirror, .sigo-rich-text)
-  > :is(h1, h2, h3, h4, h5, h6)
-  + *:nth-child(n + 2) {
-  margin-top: 0.5rem;
 }
 
 /* The description of a Task, its earlier versions and its copy without a connection (DeskTaskDetail board, decision 0273):

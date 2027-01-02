@@ -16,6 +16,7 @@ function row(id: string, deletedAt: number | null = null): TaskRow {
     descriptionMarkdown: "",
     descriptionSource: "markdown",
     projectId: null,
+    outcomeId: null,
     parentTaskId: null,
     subTaskOrderKey: null,
     manualOrderKey: "a",
