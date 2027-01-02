@@ -84,9 +84,7 @@ pub(crate) struct BrainToolSpec {
 pub(crate) enum ProviderStreamEvent {
     Thinking,
     TextDelta(String),
-    ToolStarted {
-        name: String,
-    },
+    ToolStarted,
     ToolFinished,
     /// The model took these messages of the owner into the turn.
     Seen(Vec<ConversationItemId>),

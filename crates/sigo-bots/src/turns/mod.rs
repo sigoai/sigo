@@ -32,6 +32,7 @@ pub use owner_messages::{
     ChatMessage, ChatTarget, DecisionEvents, DecisionOpened, FinishedTurn, MessageSource,
     OutsideError, OutsideMessage, OutsideReply, OwnerMessages, ProposalLine, QuestionAccess,
 };
+mod progress;
 mod proposals;
 pub(crate) use proposals::{proposal_title, record_proposal_lines};
 pub(crate) mod provider;

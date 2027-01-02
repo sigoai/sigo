@@ -511,6 +511,131 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
     let _ = fs::remove_dir_all(&root);
 }
 
+/// An answer of a Bot is sent once, to who has not looked at it.
+#[tokio::test]
+async fn an_answer_is_pushed_once_and_only_while_nobody_has_read_it() {
+    let root = temp_dir("sigo-notif-reply");
+    let state_dir = root.join("state");
+    fs::create_dir_all(&state_dir).unwrap();
+    let device = device_id('a');
+    let access = Arc::new(FakeAccess::new());
+    access.add_trusted(device.clone());
+    let clock_impl = Arc::new(FakeClock::new(UnixMs(i64::try_from(now_ms()).unwrap())));
+    let clock: Arc<dyn Clock> = Arc::<FakeClock>::clone(&clock_impl);
+    let tasks = TaskTracker::new();
+    let inbox = FakeInbox::new(&state_dir, tasks.clone(), Arc::clone(&clock), 250);
+    let http = MockHttp::start(Arc::new(|_| {
+        let ticket = json!({ "data": { "status": "ok", "id": "tkt-1" } });
+        (200, ticket.to_string())
+    }))
+    .await;
+    let bots = Arc::new(StubBots::default());
+    let changed = Arc::new(tokio::sync::Notify::new());
+    let manager = NotificationsManager::new(
+        Config::new(&state_dir, tasks.clone())
+            .with_clock(Arc::clone(&clock))
+            .with_transport_config(PushTransportConfig {
+                expo_origin: http.origin.clone(),
+                expo_access_token: None,
+                direct_expo: true,
+            })
+            .with_bot_push(Arc::<StubBots>::clone(&bots), Arc::clone(&changed)),
+        Arc::new(inbox.clone()),
+        Arc::<FakeAccess>::clone(&access),
+        Arc::new(FakeTerminal::new()),
+        Arc::new(FakeLink::new()),
+    );
+    let shutdown = CancellationToken::new();
+    let running = manager.spawn_loop(shutdown.clone());
+    let key = [9u8; 32];
+    let registration = "550E8400-E29B-41D4-A716-446655440000";
+    let register = || PushRegistrationInput {
+        registration: registration.parse().unwrap(),
+        encryption_key: STANDARD.encode(key).into(),
+        token: "ExpoPushToken[test-1]".to_owned().into(),
+        platform: PushPlatform::Ios,
+        done_only_when_away: true,
+        live_activity: None,
+        gateway_credential: None,
+    };
+    let answered = |turn: &str, at: UnixMs| BotPushAlert {
+        key: format!("bot:env-1:b1:reply:{turn}").parse().unwrap(),
+        category: BotPushCategory::Reply,
+        environment_id: ENV_ID.parse().unwrap(),
+        bot_id: "b1".parse().unwrap(),
+        bot_name: "Iris".to_owned(),
+        conversation_id: None,
+        card_id: format!("reply:{turn}").parse().unwrap(),
+        card_version: 1,
+        task_id: None,
+        task_number: None,
+        title: "Iris".to_owned(),
+        message: "The release notes are done.".to_owned(),
+        tail: Vec::new(),
+        options: Vec::new(),
+        created_at: at,
+        resolved: false,
+    };
+    let show = |alerts: Vec<BotPushAlert>| {
+        *bots.alerts.lock().unwrap() = alerts;
+        changed.notify_one();
+    };
+    // Long enough for the loop to do what it is going to do.
+    let settled = async || {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        sends(&http).len()
+    };
+    let seconds = |count| Duration::from_secs(count);
+
+    // What was answered before this phone was there is not news for it.
+    let earlier = answered("turn_0", clock.now());
+    clock_impl.advance(seconds(1));
+    manager.register_push(&device, &register()).unwrap();
+    clock_impl.advance(seconds(60));
+    show(vec![earlier]);
+    assert_eq!(settled().await, 0);
+
+    // A device that shows the conversation says so within seconds.
+    show(vec![answered("turn_1", clock.now())]);
+    clock_impl.advance(seconds(5));
+    changed.notify_one();
+    assert_eq!(settled().await, 0);
+    show(Vec::new());
+    clock_impl.advance(seconds(60));
+    changed.notify_one();
+    assert_eq!(settled().await, 0);
+
+    // The person uses this computer, and wants to hear of what is done only when they do not.
+    manager.report_handoff_presence(false, clock.now());
+    show(vec![answered("turn_2", clock.now())]);
+    clock_impl.advance(seconds(11));
+    changed.notify_one();
+    assert_eq!(settled().await, 0);
+    manager.report_handoff_presence(true, clock.now());
+    wait_for(Duration::from_secs(5), || sends(&http).len() == 1).await;
+    let push: Value = serde_json::from_str(&sends(&http)[0]).unwrap();
+    assert_eq!(push["badge"], 0);
+    let sealed = push["data"]["sealed"].as_str().unwrap();
+    let content = decrypt_sealed(&key, registration, sealed);
+    assert_eq!(content["state"], "done");
+    assert_eq!(content["title"], "Iris");
+    assert_eq!(content["message"], "The release notes are done.");
+    // Released phones know no other word for it.
+    assert_eq!(content["bot"]["category"], "delivery");
+
+    // Once for a turn: not again, and nothing when it is read.
+    changed.notify_one();
+    assert_eq!(settled().await, 1);
+    show(Vec::new());
+    assert_eq!(settled().await, 1);
+
+    shutdown.cancel();
+    let _ = running.await;
+    inbox.close().await;
+    http.stop();
+    let _ = fs::remove_dir_all(&root);
+}
+
 #[tokio::test]
 async fn service_push_gateway_sync_send_live_activity_and_revocation_cleanup() {
     let root = temp_dir("sigo-notif-gw");

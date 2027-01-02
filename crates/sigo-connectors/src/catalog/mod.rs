@@ -109,6 +109,14 @@ pub fn catalog_ids() -> impl Iterator<Item = &'static str> {
     generated::CATALOG.iter().map(|entry| entry.id.as_str())
 }
 
+/// What the service `id` of this release is called.
+pub fn catalog_name(id: &str) -> Option<&'static str> {
+    let entry = generated::CATALOG
+        .iter()
+        .find(|entry| entry.id.as_str() == id)?;
+    Some(entry.name)
+}
+
 /// The catalog of this release. In test mode, `SIGO_CONNECTOR_SERVER_URLS` moves servers to this
 /// computer; an address that is not on it is ignored.
 pub(crate) fn bundled() -> Vec<CatalogEntry> {

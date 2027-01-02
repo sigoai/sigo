@@ -1,11 +1,13 @@
 // The rows of a Bot's conversation on the phone.
 import {
   aroundAnswer,
+  isAnswered,
   isToldByMessage,
   messageKey,
   toldActivity,
   withOutgoing,
   withTimed,
+  type ActiveBotTurn,
   type TurnProgress,
   type BotConversationItem,
   type BotDecisionCardView,
@@ -36,7 +38,7 @@ export function timelineKey(item: BotTimelineItem): string {
 export function botTimelineItems(
   items: readonly BotConversationItem[],
   cardsById: ReadonlyMap<string, BotDecisionCardView>,
-  turnId: string | undefined,
+  turn: ActiveBotTurn | null | undefined,
   progress: TurnProgress,
   reports: readonly RoutineSelection[] = [],
   outgoing: readonly OutgoingMessage[] = [],
@@ -72,10 +74,7 @@ export function botTimelineItems(
     ),
   );
   const { above, below } = aroundAnswer(withOutgoing(said, outgoing), progress);
-  const isAnswered = items.some(
-    (item) => item.kind === "assistant_message" && item.turnId === turnId,
-  );
-  return turnId === undefined || isAnswered
-    ? [...above, ...below]
-    : [...above, { kind: "live_reply", id: `live:${turnId}`, turnId }, ...below];
+  if (!turn || isAnswered(items, turn)) return [...above, ...below];
+  const { turnId } = turn;
+  return [...above, { kind: "live_reply", id: `live:${turnId}`, turnId }, ...below];
 }

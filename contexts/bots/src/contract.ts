@@ -1,3 +1,4 @@
+export * from "./contract/bot-now.ts";
 export * from "./contract/decision-link.ts";
 export * from "./contract/message-delivery.ts";
 export * from "./contract/message-waits.ts";

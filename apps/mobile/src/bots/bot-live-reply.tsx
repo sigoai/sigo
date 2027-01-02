@@ -2,10 +2,11 @@ import { botTurnConversation, type BotConversationStore } from "@sigo/bots/clien
 import { useShallow, useStore } from "@sigo/state/react";
 import { createStreamingTextSmoother } from "@sigo/streaming-render";
 import { useEffect, useRef, useState } from "react";
-import { AppState, View } from "react-native";
+import { View } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
 
 import { BotReplyBubble } from "./bot-reply-bubble.tsx";
+import { useForeground } from "./use-foreground.ts";
 
 interface LiveReplyProps {
   readonly turnId: string;
@@ -22,15 +23,7 @@ export function BotLiveReply({ turnId, conversation, active }: LiveReplyProps) {
     }),
   );
   const reducedMotion = useReducedMotion();
-  const [foreground, setForeground] = useState(
-    () => AppState.currentState !== "background" && AppState.currentState !== "inactive",
-  );
-  useEffect(() => {
-    const subscription = AppState.addEventListener("change", (state) =>
-      setForeground(state === "active"),
-    );
-    return () => subscription.remove();
-  }, []);
+  const foreground = useForeground();
 
   if (partIds.length === 0) return null;
   return (

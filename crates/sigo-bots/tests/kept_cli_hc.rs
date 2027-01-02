@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
 
-use common::{FakeActivity, open_state_keeping, start_rpc};
+use common::{FakeActivity, TWO_STEPS, open_state_keeping, said_steps, start_rpc};
 use serde_json::{Value, json};
 use sigo_bots::{BotsServiceState, KeepCliProcesses};
 use sigo_platform::memory::MemoryPressure;
@@ -246,6 +246,24 @@ fn consecutive_turns_go_on_in_one_process() {
         assert_eq!(chat.activity.leases(), 0);
         chat.close().await;
     });
+}
+
+#[test]
+fn the_owner_reads_what_the_bot_does_until_it_is_over() {
+    isolated(
+        the_owner_reads_what_the_bot_does_until_it_is_over,
+        async |bench| {
+            let chat = Chat::open(bench).await;
+            let bot = chat.bot().await;
+            let mut events = chat.state.subscribe_events();
+            let reply = Reply::when("I like tea")
+                .call("bot_update_memory", json!({ "entry": "Likes tea" }))
+                .call("bot_read_tasks", json!({}));
+            chat.turn(&bot, "I like tea", reply, Vec::new()).await;
+            assert_eq!(said_steps(&mut events), TWO_STEPS);
+            chat.close().await;
+        },
+    );
 }
 
 #[test]

@@ -155,9 +155,13 @@ async fn a_turn_that_meets_a_limit_takes_along_what_came_meanwhile_and_goes_on_o
     assert_eq!(bench.claimed().await, Vec::<String>::new());
     assert!(!bench.changes(&[&sent], WaitingChange::Cancel).await);
 
+    let unread = async || bench.store.unread_replies(0).await.unwrap();
+    assert_eq!(unread().await, [], "half an answer is nothing to tell of");
+
     let settled = bench.store.settle_waits(&bench.bot, None, 8_500);
     settled.await.unwrap();
     assert_eq!(bench.claimed().await, ["turn_runs"]);
+    assert_eq!(unread().await, []);
     assert_eq!(bench.claimed().await, Vec::<String>::new());
     let prompts = bench.prompts("turn_runs").await;
     let words = prompts.iter().filter(|one| one.starts_with("About"));
@@ -169,6 +173,13 @@ async fn a_turn_that_meets_a_limit_takes_along_what_came_meanwhile_and_goes_on_o
             .count(),
         1
     );
+    bench.finish("turn_runs", 9_000).await;
+    let replies = unread().await;
+    let told: Vec<_> = replies
+        .iter()
+        .map(|reply| (reply.turn_id.as_str(), &*reply.text, reply.finished_at))
+        .collect();
+    assert_eq!(told, [("turn_runs", "Done.", 9_000)]);
     bench.close().await;
 }
 

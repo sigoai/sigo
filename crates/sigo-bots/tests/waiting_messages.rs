@@ -571,6 +571,37 @@ async fn a_turn_that_meets_the_limit_halfway_goes_on_from_there() {
     assert_eq!(talk.connectors.executed().len(), 1);
 }
 
+/// The line about now ends with the turn that meets its limit, and comes back when it goes on.
+#[tokio::test]
+async fn nothing_is_said_about_now_while_a_turn_waits() {
+    let talk = Talk::new().await;
+    let mut events = talk.state.subscribe_events();
+    talk.next_run(&json!([list_issues(), { "fail": "usage limit" }]));
+    let asked = talk.say("Look at the issues").await;
+    talk.wait_is("the limit", |wait| wait.reason == "limit")
+        .await;
+    assert_eq!(
+        common::said_steps(&mut events),
+        ["Reading Linear", "Thinking"]
+    );
+    let at_work = async || {
+        let request = GetBotConversationRequest {
+            bot_id: talk.bot.clone(),
+            conversation_id: talk.bot.clone(),
+        };
+        let read = talk.state.get_bot_conversation(&request).await.unwrap();
+        !read.active_turn_json.is_empty()
+    };
+    assert!(!at_work().await);
+    assert_eq!(talk.state.unread_replies(0).await.unwrap(), []);
+
+    talk.is_ready().await;
+    talk.reads_at_last(&["> Look at the issues", "Done."]).await;
+    let replies = talk.state.unread_replies(0).await.unwrap();
+    assert_eq!(replies.len(), 1);
+    assert_eq!(replies[0].turn_id.as_str(), asked.turn_id);
+}
+
 #[tokio::test]
 async fn a_memory_that_changes_while_a_message_waits_is_learned_once() {
     let talk = Talk::new().await;

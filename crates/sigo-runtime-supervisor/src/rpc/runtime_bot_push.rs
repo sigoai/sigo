@@ -26,6 +26,7 @@ fn parse_push_category(kind: &str) -> Option<BotPushCategory> {
         "error" => Some(BotPushCategory::Error),
         "question" => Some(BotPushCategory::Question),
         "pairing" => Some(BotPushCategory::Pairing),
+        "reply" => Some(BotPushCategory::Reply),
         _ => None,
     }
 }

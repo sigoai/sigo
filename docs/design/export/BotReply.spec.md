@@ -25,16 +25,20 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desk, width=wide, state=thinking / step / stepLong / writing / stopped / withdrawn | desktop | not-started | 0 |
+| platform=desk, width=wide, state=thinking / step / stepLong | desktop | partial | 0 |
+| platform=desk, width=wide, state=writing / stopped / withdrawn | desktop | not-started | 0 |
 | platform=desk, width=wide, state=summaryFailed | desktop | partial | 0 |
 | platform=desk, width=wide, state=remembered / corrected / forgot / undone / rememberedMany | desktop | partial | 0 |
-| platform=desk, width=wide, state=thinking / step / stepLong / writing / stopped / withdrawn | web | not-started | 0 |
+| platform=desk, width=wide, state=thinking / step / stepLong | web | partial | 0 |
+| platform=desk, width=wide, state=writing / stopped / withdrawn | web | not-started | 0 |
 | platform=desk, width=wide, state=summaryFailed | web | partial | 0 |
 | platform=desk, width=wide, state=remembered / corrected / forgot / undone / rememberedMany | web | partial | 0 |
-| platform=ios, width=wide, state=thinking / step / stepLong / writing / stopped / withdrawn | ios | not-started | 0 |
+| platform=ios, width=wide, state=thinking / step / stepLong | ios | partial | 0 |
+| platform=ios, width=wide, state=writing / stopped / withdrawn | ios | not-started | 0 |
 | platform=ios, width=wide, state=summaryFailed | ios | partial | 0 |
 | platform=ios, width=wide, state=remembered / corrected / forgot / undone / rememberedMany | ios | partial | 0 |
-| platform=android, width=wide, state=thinking / step / stepLong / writing / stopped / withdrawn | android | not-started | 0 |
+| platform=android, width=wide, state=thinking / step / stepLong | android | partial | 0 |
+| platform=android, width=wide, state=writing / stopped / withdrawn | android | not-started | 0 |
 | platform=android, width=wide, state=summaryFailed | android | partial | 0 |
 | platform=android, width=wide, state=remembered / corrected / forgot / undone / rememberedMany | android | partial | 0 |
 | platform=desk, width=narrow, state=withdrawn | desktop | not-started | 0 |
