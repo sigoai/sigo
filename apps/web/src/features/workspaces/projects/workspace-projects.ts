@@ -111,6 +111,31 @@ export function projectGoalError(summary: string) {
   }
 }
 
+function projectUndoError(
+  session: WorkspaceSyncSession,
+  revert: UpdateProjectInput,
+  applied: WorkspaceProject,
+) {
+  const latest = session.getCollection(projectsCollectionDescriptor).get(revert.id);
+  if (!latest || !isActiveProject(latest)) {
+    return "This Project is no longer available. Open Projects to check its status.";
+  }
+  const role = session.getRole();
+  if (!role || role === "guest") {
+    return "You can no longer edit this Project. Ask a Workspace Owner for access.";
+  }
+  if (revert.status === undefined && revert.leadAccountId === undefined) return;
+  if (!canManageProject({ project: latest, accountId: session.accountId ?? null, role })) {
+    return "Only the Project lead or a Workspace Owner can undo this change.";
+  }
+  if (revert.status !== undefined && latest.status !== applied.status) {
+    return "Project status changed. Review the current status before making another change.";
+  }
+  if (revert.leadAccountId !== undefined && latest.leadAccountId !== applied.leadAccountId) {
+    return "The Project lead changed. Review the current lead before making another change.";
+  }
+}
+
 export function useUpdateProject() {
   const context = useWorkspaceTasksSession();
   const { canMutate, session, recordWorkspaceUndo, showInfoToast } = context;
@@ -142,6 +167,11 @@ export function useUpdateProject() {
     void handle.confirmed.catch(() => undefined);
     const revert = projectRevertPatch(current, parsed.data);
     recordWorkspaceUndo(handle.mutationId, `Updated ${handle.project.name}`, () => {
+      const error = projectUndoError(session, revert, handle.project);
+      if (error) {
+        showInfoToast(error);
+        return;
+      }
       void updateProjectOptimistically(session, revert)?.confirmed.catch(() => undefined);
     });
     return true;

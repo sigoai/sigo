@@ -6,6 +6,7 @@ import {
   TASK_STATUSES_COLLECTION,
   TASKS_COLLECTION,
 } from "@sigo/tasks/contract";
+import { updateProjectOptimistically } from "@sigo/workspaces/client";
 import {
   createWorkspaceProject,
   PROJECTS_COLLECTION,
@@ -14,13 +15,14 @@ import {
   projectLinkReference,
   type ProjectOutcome,
   type ProjectEvent,
+  type UpdateProjectInput,
 } from "@sigo/workspaces/contract";
 import {
   createIndexedDbWorkspaceStorage,
   openWorkspaceSyncSession,
 } from "@sigo/workspaces/headless";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, cleanup, within, waitFor, fireEvent } from "@testing-library/react";
+import { act, render, screen, cleanup, within, waitFor, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import { expect, it, vi, afterEach } from "vitest";
@@ -77,17 +79,19 @@ async function page(
   outcomes = [a, b],
   indexedDB?: IDBFactory,
   events: ProjectEvent[] = [],
+  role: "owner" | "member" = "owner",
 ) {
   const user = userEvent.setup();
-  const options = { workspaceId: WORKSPACE.id, serviceOrigin: "https://api.sigo.sh" };
+  const accountId = role === "member" ? "acc-mei" : "acc-zio";
+  const options = { workspaceId: WORKSPACE.id, serviceOrigin: "https://api.sigo.sh", accountId };
   const snapshot = {
     seq: 1,
     workspaceKey: WORKSPACE.key,
-    role: "owner" as const,
+    role,
     collections: {
       [TASK_STATUSES_COLLECTION]: DEFAULT_TASK_STATUSES,
       [TASKS_COLLECTION]: tasks,
-      [PROJECTS_COLLECTION]: [project, other],
+      [PROJECTS_COLLECTION]: [{ ...project, leadAccountId: accountId }, other],
       [PROJECT_EVENTS_COLLECTION]: events,
       [PROJECT_OUTCOMES_COLLECTION]: outcomes,
     },
@@ -118,9 +122,9 @@ async function page(
   render(
     <QueryClientProvider client={client}>
       <WorkspaceTasksSyncProvider
-        workspace={WORKSPACE}
+        workspace={{ ...WORKSPACE, role }}
         members={MEMBERS}
-        currentAccountId="acc-zio"
+        currentAccountId={accountId}
         sessionOverride={session}
       >
         <WorkspaceProjectContent
@@ -135,6 +139,54 @@ async function page(
   await screen.findByRole("heading", { name: "First" });
   return user;
 }
+
+async function pauseProject(role: "owner" | "member" = "owner") {
+  const user = await page([first], [a], new IDBFactory(), [], role);
+  await user.click(button("Project actions"));
+  await user.click(screen.getByRole("menuitem", { name: "Pause Project" }));
+  await screen.findByRole("heading", { name: "Project paused" });
+  await expect.poll(() => session.getPendingCount()).toBe(1);
+  return user;
+}
+
+function applyProjectChange(patch: Omit<UpdateProjectInput, "id">) {
+  act(() => {
+    const change = updateProjectOptimistically(session, { id: project.id, ...patch });
+    void change?.confirmed.catch(() => undefined);
+  });
+}
+
+it("keeps the later finish and explains why the pause cannot be undone", async () => {
+  const user = await pauseProject();
+  applyProjectChange({ status: "completed" });
+  await screen.findByRole("heading", { name: "Project finished" });
+  await expect.poll(() => session.getPendingCount()).toBe(2);
+  await user.click(button(/Undo/));
+  expect(screen.getByRole("heading", { name: "Project finished" })).toBeVisible();
+  expect(screen.getByRole("status")).toHaveTextContent("Project status changed");
+  expect(session.getPendingCount()).toBe(2);
+});
+
+it("does not queue a pause reversal after the lead changes", async () => {
+  const user = await pauseProject("member");
+  applyProjectChange({ leadAccountId: "acc-zio" });
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Continue" })).toBeNull());
+  await expect.poll(() => session.getPendingCount()).toBe(2);
+  await user.click(button(/Undo/));
+  expect(screen.getByRole("heading", { name: "Project paused" })).toBeVisible();
+  expect(screen.getByRole("status")).toHaveTextContent("Project lead or a Workspace Owner");
+  expect(session.getPendingCount()).toBe(2);
+});
+
+it("queues a regular pause reversal offline after a separate goal edit", async () => {
+  const user = await pauseProject();
+  applyProjectChange({ summary: "Keep receipts" });
+  await screen.findByText("Keep receipts");
+  await user.click(button(/Undo/));
+  await screen.findByRole("button", { name: "Finish Project" });
+  await expect.poll(() => session.getPendingCount()).toBe(3);
+  expect(screen.getByText("Keep receipts")).toBeVisible();
+});
 
 async function openEvidence(user: ReturnType<typeof userEvent.setup>, kind: string) {
   await user.click(button("Outcome actions: A"));
