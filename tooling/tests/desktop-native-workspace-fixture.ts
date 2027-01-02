@@ -49,9 +49,10 @@ export async function startDesktopWorkspace(root: string, stops: Stops) {
   const desktop = await launch();
   stops.unshift(() => desktop.close());
   await signInNativeDesktop(desktop, site.service, github);
-  // Keys go to the window through its pane, and the workbench reads its layout after the sign-in.
+  // Keys go to the window through its pane, which is there once the app reached the core. On a busy Mac that took more
+  // than 15 seconds.
   await expect
-    .poll(async () => (await desktop.client.layoutSnapshot()).focusedPaneId, { timeout: 30_000 })
+    .poll(async () => (await desktop.client.layoutSnapshot()).focusedPaneId, { timeout: 60_000 })
     .toBeTruthy();
 
   const { token } = await desktop.client.accountMintJwt(false);
