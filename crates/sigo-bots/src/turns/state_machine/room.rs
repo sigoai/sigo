@@ -193,7 +193,8 @@ impl TurnEngine {
         }
     }
 
-    /// The messages that waited for room in the context get their answers, the oldest first.
+    /// The messages that waited for room in the context get their answers, the oldest first. One that is old
+    /// asks its owner first.
     pub(in crate::turns) async fn answer_what_had_no_room(
         &self,
         bot_id: &BotId,
@@ -211,7 +212,7 @@ impl TurnEngine {
         });
         waiting.sort_by_key(|card| card.created_at);
         for card in waiting {
-            let retried = Box::pin(self.settle_decision(
+            let retried = Box::pin(self.settle_card(
                 bot_id.clone(),
                 card.id.clone(),
                 card.version,

@@ -107,8 +107,9 @@ pub struct InsertQuietTurnInput {
     pub operation_id: OperationId,
     pub kind: String,
     pub prompt_text: String,
-    /// The message that this turn answers again, and what came with it.
-    pub item: Option<sigo_types::id::ConversationItemId>,
+    /// The message that this turn answers again, with when its owner last said that they want it. What came
+    /// with it is in `attachments`.
+    pub item: Option<(sigo_types::id::ConversationItemId, i64)>,
     pub attachments: MessageAttachments,
     pub tainted: bool,
     /// Whether the owner gets a message from it. One that starts as `Undecided` shows nothing of itself,

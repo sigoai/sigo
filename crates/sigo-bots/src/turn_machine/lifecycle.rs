@@ -31,15 +31,34 @@ struct Said<'a> {
     line: String,
 }
 
+/// What was said since the checkpoint. The messages of a turn that waits and has done nothing are not in it:
+/// no model has read them, and they are in the prompt of their turn.
 fn after_checkpoint(state: &BotDurableState) -> Vec<&ConversationItemState> {
     let after_seq = compacted_through(state);
+    let waiting: std::collections::HashSet<_> = state
+        .turns
+        .iter()
+        .filter(|turn| turn.progress.status == TurnStatus::Queued && !has_begun(state, turn))
+        .map(|turn| &turn.progress.id)
+        .collect();
     let mut items: Vec<_> = state
         .items
         .iter()
         .filter(|item| item.seq > after_seq)
+        .filter(|item| !item.turn_id.as_ref().is_some_and(|id| waiting.contains(id)))
         .collect();
     items.sort_by_key(|item| item.seq);
     items
+}
+
+/// Whether a turn said or did something, as one that met a limit halfway.
+fn has_begun(state: &BotDurableState, turn: &TurnState) -> bool {
+    let id = &turn.progress.id;
+    state.tool_calls.iter().any(|call| &call.turn_id == id)
+        || state
+            .items
+            .iter()
+            .any(|item| item.turn_id.as_ref() == Some(id) && item.kind != "user_message")
 }
 
 fn compacted_through(state: &BotDurableState) -> u32 {
@@ -110,7 +129,8 @@ pub fn compaction_cut(state: &BotDurableState, retain_tokens: usize) -> u32 {
     let mut complete = Vec::new();
     for turn in &state.turns {
         if let Some(&span) = spans.get(&turn.progress.id) {
-            if turn.progress.status.is_terminal() {
+            // What a turn did before it had to wait is over, and the rest comes below it.
+            if turn.progress.status.is_terminal() || turn.progress.status == TurnStatus::Queued {
                 complete.push(span);
             } else {
                 keep = keep.min(span.0);

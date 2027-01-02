@@ -37,7 +37,10 @@ impl TurnEngine {
         let item_id = field("retryItemId").and_then(|id| id.parse().ok());
         let turn_id = field("retryTurnId").and_then(|id| id.parse().ok());
         match self.insert_retry_turn(card, item_id, turn_id).await {
-            Ok(Some((turn, _))) if turn.status == "queued" => self.start_waiting(&bot.id).await,
+            Ok(Some((turn, _))) if turn.status == "queued" => {
+                self.emit_waits(&bot.id, &turn.conversation_id).await;
+                self.start_waiting(&bot.id).await;
+            }
             Ok(Some((turn, item_id))) => self.spawn_turn(turn, item_id).await,
             Ok(None) => {}
             Err(error) => {
@@ -97,6 +100,14 @@ impl TurnEngine {
             }
             ("user".to_owned(), text, attachments, turn, Some(item.id))
         };
+        let now_ms = self.core.now_ms();
+        let wanted = match &item_id {
+            Some(item) => {
+                let wanted_at = store.wanted_at(&card.conversation_id, item).await?;
+                Some((item.clone(), wanted_at.unwrap_or(now_ms)))
+            }
+            None => None,
+        };
         // The turn of a Side or a Task conversation is tried again where it failed.
         let apart = store
             .conversation_kind(&card.bot_id, &card.conversation_id)
@@ -116,13 +127,13 @@ impl TurnEngine {
                 .map_err(io::Error::other)?,
             kind,
             prompt_text,
-            item: item_id.clone(),
+            item: wanted,
             attachments,
             // What is sent again keeps its taint even after a clean context start.
             tainted: original.is_none_or(|original| original.tainted),
             reply: crate::turns::TurnReply::Always,
             only_when_idle: false,
-            now_ms: self.core.now_ms(),
+            now_ms,
         };
         Ok(match store.insert_quiet_turn(input).await? {
             QuietTurnOutcome::Inserted(turn) => Some((*turn, item_id)),
@@ -130,7 +141,41 @@ impl TurnEngine {
         })
     }
 
+    /// Settles a card as a person answers it. Who sends a message again wants it now, however old it is.
     pub(super) async fn settle_decision(
+        &self,
+        bot_id: BotId,
+        card_id: DecisionCardId,
+        expected_version: u32,
+        answer: Value,
+        device_label: &str,
+        source: crate::MessageSource,
+    ) -> Result<CardAnswer, TurnCommandError> {
+        let store = &self.core.turn_store;
+        if answer.get("decision").and_then(Value::as_str) == Some("retry")
+            && let Some(card) = store.get_decision_card(&card_id).await?
+            && card.bot_id == bot_id
+            && let Some(item) = card.payload.get("retryItemId").and_then(Value::as_str)
+            && let Ok(item) = item.parse()
+        {
+            let now_ms = self.core.now_ms();
+            store
+                .want_again(&card.conversation_id, &item, now_ms)
+                .await?;
+        }
+        self.settle_card(
+            bot_id,
+            card_id,
+            expected_version,
+            answer,
+            device_label,
+            source,
+        )
+        .await
+    }
+
+    /// Settles a card without a word about how much its message is still wanted.
+    pub(super) async fn settle_card(
         &self,
         bot_id: BotId,
         card_id: DecisionCardId,

@@ -97,6 +97,17 @@ impl TurnEngine {
                     return;
                 }
             }
+            match store.ask_about_old(bot_id, self.core.now_ms()).await {
+                Ok(asked) => {
+                    for conversation in asked {
+                        self.emit_waits(bot_id, &conversation).await;
+                    }
+                }
+                Err(error) => {
+                    tracing::error!(%bot_id, %error, "Could not ask about old messages");
+                    return;
+                }
+            }
             self.look.notify_one();
             match store.claim_waiting(bot_id, self.core.now_ms()).await {
                 Ok(turns) => {
