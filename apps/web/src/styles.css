@@ -741,9 +741,9 @@
 .workbench-shell[data-sidebar="over"] .workbench-sidebar {
   position: absolute;
   z-index: 6;
-  top: 8px;
-  bottom: 8px;
-  left: 8px;
+  top: var(--card-gap);
+  bottom: var(--card-gap);
+  left: var(--card-gap);
   border-radius: var(--radius-card);
   box-shadow:
     var(--elevation-overlay),
@@ -752,7 +752,7 @@
 .workbench-sidebar-veil {
   position: absolute;
   z-index: 5;
-  inset: 8px;
+  inset: var(--card-gap);
   border-radius: var(--radius-card);
   background: color-mix(in oklab, transparent, var(--surface-pane) 62%);
 }
@@ -788,12 +788,12 @@
   position: absolute;
   z-index: 4;
   top: 0;
-  right: 8px;
+  right: var(--card-gap);
   padding: 0;
 }
 /* Room at the end of the tabs of a Space for the buttons that lie over it. */
 .workbench-shell {
-  --tabs-end: 8px;
+  --tabs-end: var(--card-gap);
 }
 .workbench-shell:not([data-sidebar="inline"]) {
   --tabs-end: 44px;

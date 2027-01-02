@@ -150,7 +150,7 @@ export function ComputerIndexView() {
     <section
       aria-label={space ? "Space overview" : "Computer overview"}
       data-slot="computer-overview"
-      className="flex min-h-0 flex-1 flex-col pe-2 pt-1 pb-2 in-data-[sidebar=folded]:ps-2 in-data-[sidebar=over]:ps-2"
+      className="flex min-h-0 flex-1 flex-col pe-(--card-gap) pt-1 pb-(--card-gap) in-data-[sidebar=folded]:ps-(--card-gap) in-data-[sidebar=over]:ps-(--card-gap)"
     >
       <div
         className={

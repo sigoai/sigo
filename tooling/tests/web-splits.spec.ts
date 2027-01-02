@@ -167,6 +167,17 @@ test("a divider moves with the pointer, and the program gets one new size at the
   const [before, observed] = [first.sizes(), second.sizes()];
 
   const bar = (await divider(page).boundingBox())!;
+  // The cards are 4px apart, and the divider can be grabbed 2px over each of them (decision 0276).
+  expect(bar.width).toBe(4);
+  for (const x of [bar.x - 1, bar.x + bar.width + 1])
+    expect(
+      await page.evaluate(
+        ([left = 0, top = 0]) =>
+          document.elementFromPoint(left, top)?.closest("[data-slot=split-divider]") !== null,
+        [x, bar.y + 200],
+      ),
+    ).toBe(true);
+  await page.screenshot({ path: test.info().outputPath("split.png") });
   const start = await width(left);
   await page.mouse.move(bar.x + bar.width / 2, bar.y + 200);
   await page.mouse.down();

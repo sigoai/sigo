@@ -95,7 +95,7 @@ test.describe("Bot page", () => {
       left: SIDEBAR + 4,
       top: 4,
       width: pageWidth - 8,
-      height: 884,
+      height: 892,
     });
     await expect(home(page)).toBeHidden();
 

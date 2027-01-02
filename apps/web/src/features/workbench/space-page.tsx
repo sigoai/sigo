@@ -258,7 +258,7 @@ function SpaceTabs({
     <section
       aria-label={name}
       data-slot="space-page"
-      className="flex min-h-0 min-w-0 flex-1 flex-col pe-2 pb-2 in-data-[sidebar=folded]:ps-2 in-data-[sidebar=over]:ps-2"
+      className="flex min-h-0 min-w-0 flex-1 flex-col pe-(--card-gap) pb-(--card-gap) in-data-[sidebar=folded]:ps-(--card-gap) in-data-[sidebar=over]:ps-(--card-gap)"
     >
       <h1 className="sr-only">{name}</h1>
       <SpaceShortcuts

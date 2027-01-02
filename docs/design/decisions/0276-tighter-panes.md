@@ -21,6 +21,7 @@ date: 2027-01-02
 - **A divider can be grabbed 2px over each pane beside it**, so its target stays 8px wide.
 - **The title row of a pane is 36px**, and so is the one of the Files card beside it. Pages keep 44px, because without tabs their title row is level with the window controls.
 - **The terminal keeps 8px free at its bottom**, the same as at its sides.
+- **The browser has the same sizes** for panes, Files and their divider, as [0272](./0272-the-browser-has-the-desktop-window.md) asks. Its Workspaces pages still have their own frame.
 
 Two panes one above the other get 44px back, between two and three rows of text.
 

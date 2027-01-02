@@ -98,7 +98,7 @@ export default function NewSpaceButton({
       art="mark"
       title="Put your agents to work"
       detail="A Space is a folder where they keep working after you close Sigo."
-      className="ring-hairline m-2 rounded-card bg-surface-pane pb-18 ring-line"
+      className="ring-hairline m-(--card-gap) rounded-card bg-surface-pane pb-18 ring-line"
     >
       {button}
     </EmptyPage>
