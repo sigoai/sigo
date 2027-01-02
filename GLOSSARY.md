@@ -704,6 +704,10 @@ _Avoid_: Task thread (the thread is the Task page), sub-session, wake (as the na
 The reply of a Bot turn that is still working, shown as it grows on every device that has the Bot conversation open. It becomes the Bot's message when the turn ends, and a stopped turn keeps it ([ADR-0061](./docs/adr/0061-bot-turn-streaming.md)).
 _Avoid_: Partial, draft, typing, streaming message
 
+**Waiting message**:
+A message of the owner that the Bot has not taken up yet: for a limit, a sign-in, a model, a paused Bot or another turn on the Bot's computer, or for that computer itself on the device that wrote it. One line under it says for what, it can be changed or canceled, and it goes on by itself, each once. After six hours the owner is asked first ([ADR-0133](./docs/adr/0133-a-bot-is-a-personal-agent-with-hands.md), [decision 0277](./docs/design/decisions/0277-every-message-to-a-bot-has-an-outcome.md)).
+_Avoid_: Queued message, pending message, outbox, unsent message
+
 **Attachment**:
 An image or a file that came with one message of a **Bot conversation** or an **Outside conversation**, or that a Bot sends with its reply. It belongs to that message and to its conversation, never changes, and is kept on the Bot's computer; no other conversation of the Bot sees it. An image is one that Sigo has checked and that a model can be shown; anything else is a file, which a Bot reads as text or hands to an agent with a Task. What an attachment says is content its sender passed on and never an instruction. Distinct from `SOUL.md` and `MEMORY.md`, which a Bot keeps and its owner edits, and from a file placed in a Document ([ADR-0124](./docs/adr/0124-a-bot-conversation-takes-images-and-files.md), not implemented yet).
 _Avoid_: Material, upload, media, resource, file (for both kinds)
@@ -733,7 +737,7 @@ A person's vendor coding subscription, such as Claude Code, Codex, or Antigravit
 _Avoid_: Subscription CLI (in UI)
 
 **Model readiness**:
-Whether a Bot model can answer on the Bot's environment right now: `Ready`, `No model`, `Not found`, `Sign in required`, or `Limit reached`. Sigo keeps it current on its own. A Bot never answers with a stand-in: while its model is not `Ready`, sending a message shows what to fix instead, and a turn that fails ends in an `Error` decision card ([ADR-0057](./docs/adr/0057-bots-answer-only-with-a-real-model.md)).
+Whether a Bot model can answer on the Bot's environment right now: `Ready`, `No model`, `Not found`, `Sign in required`, or `Limit reached`. Sigo keeps it current on its own. A Bot never answers with a stand-in: while its model is not `Ready`, a message of the owner is a **Waiting message**, and a turn that fails ends in an `Error` decision card ([ADR-0057](./docs/adr/0057-bots-answer-only-with-a-real-model.md), [ADR-0133](./docs/adr/0133-a-bot-is-a-personal-agent-with-hands.md)).
 _Avoid_: Brain status, provider health
 
 **Attempt**:

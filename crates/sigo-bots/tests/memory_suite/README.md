@@ -70,6 +70,14 @@ Two runs of `Work` in each language on 2 January 2027, with the same CLI and mod
 - One more English run was cut off when the network refused the requests of Claude Code. It wrote no file and was run again.
 - The suite asks for each compaction itself (`CompactBotContext`), so it measures what a summary keeps and not when it is made. That is in `connector_drivers/summaries.rs` and `kept_cli_hc.rs`.
 
+## After all of step 1 (SIGO-1589)
+
+One run of `Work` in each language on 2 January 2027, with the same CLI and model, after everything of SIGO-1569 was merged at `2133e42d6` ([table.md](./results/2027-01-02-claude-sigo-1589/table.md)). It only repeats the measurement above, to see that the later merges broke nothing:
+
+- **With the history: 90 of 90 after five compactions.** From the summary alone: 86 of 90 (96%), 43 in each language. Nothing was invented, in 96 questions about what was never said neither.
+- **The misses are the same two facts** as after SIGO-1586, and the Bot said that it does not remember them.
+- **The model wrote all 10 summaries,** in 8 to 16 seconds.
+
 ## What it does not show
 
 - **Small differences.** Three runs cannot tell 43 from 44, and one slow summary moves a run by ten facts or more. Look at `Written by the model` first.

@@ -70,7 +70,7 @@ The probes did not establish whether a signed-in model could read the file, see 
 
 ## The process between turns (SIGO-1576)
 
-A conversation with Claude Code keeps its process for the next turn ([ADR-0133](./0133-a-bot-is-a-personal-agent-with-hands.md)). Antigravity still gets a process for each turn, and Codex has a thread in a server. All three are used through one interface, `CliSession`: start a turn, stop it, close the session, and a stream of typed events that ends with the outcome of the turn. It hides which CLI keeps its process.
+A conversation with Claude Code keeps its process for the next turn ([ADR-0133](./0133-a-bot-is-a-personal-agent-with-hands.md)). Codex has a thread in a server. Antigravity still gets a process for each turn, and it is the only one: its print mode takes the prompt as an argument, no way to give it a second message or Sigo's tools was found, and it never says whether a tool of its own ran. All three are used through one interface, `CliSession`: start a turn, stop it, close the session, and a stream of typed events that ends with the outcome of the turn. It hides which CLI keeps its process.
 
 **The process is a cache, and the cursor in `bots.sqlite` is the only word on what a session holds.** A turn first resolves and consumes its cursor, as before. Only then does Sigo look whether the process of the conversation holds just that session and was started with the same program, model, effort and tools. If so, the new messages go to it. If not, it is ended first, because two processes on one session are not safe, and another one resumes the session or begins a new one.
 
@@ -191,6 +191,30 @@ Seen with the signed-in Codex 0.180.0 (`gpt-6.3-astra`) through Sigo on 2027-01-
 - Two threads worked at the same time, each with a tool of its own (5 more requests, with the same arguments but not through Sigo). Each call went to the bridge of its thread. The model of the second one was told to use the tool of the first and said that it is not available. A message that was sent while the tool of the first ran was named when the tool had ended, and the answer followed it.
 
 The terms of use of a subscription behind another product are not judged here (SIGO-676 is open).
+
+## The end of step 1, measured (SIGO-1589)
+
+Measured through Sigo on 2027-01-02, after everything of SIGO-1569 was merged, with Claude Code 2.1.358 (`claude-opus-5-6`) and Codex 0.180.0 (`gpt-6.3-astra`, effort `medium`), one short question after another and no tool. The load average of the last minute was 9 to 14 at the start of each row (12 cores), and up to 37 while Claude Code ran. Seconds from the message of the owner to the first text:
+
+| What                                                | Turns | Median | Nine of ten within | Slowest | Within 3 s |
+| --------------------------------------------------- | ----- | ------ | ------------------ | ------- | ---------- |
+| Claude Code, kept process                           | 30    | 0.64   | 0.76               | 0.77    | 30         |
+| Claude Code, new process, same session              | 4     | 1.69   | 1.85               | 1.85    | 4          |
+| Claude Code, new session, conversation opened first | 3     | 1.01   | 1.14               | 1.14    | 3          |
+| Claude Code, new session, written to at once        | 4     | 3.79   | 4.89               | 4.89    | 2          |
+| Codex, kept thread                                  | 30    | 3.35   | 5.43               | 11.03   | 11         |
+| Codex, new process, same thread                     | 4     | 6.67   | 8.43               | 8.43    | 0          |
+| Codex without Sigo, kept thread                     | 12    | 2.73   | 3.29               | 3.42    | 9          |
+
+- **Claude Code meets the target** of 1.5 s at the median and 3 s for 90%. When 30 of 30 are soon enough, at least 90% of all are, with a confidence of 95%.
+- **Codex does not.** The day before, the same kept thread without Sigo took 1.81 s, and 2.73 s a few minutes after the row above. Codex reported the start of each turn within 0.1 s, so the wait is in Codex and its service. Whether the rest of the gap comes from the larger request of Sigo or from the hour was not separated.
+
+**The network goes.** The CLI got its network through a proxy that the test closed:
+
+- **For 20 s in the middle of an answer:** both CLIs went on by themselves, 32 and 34 s (Claude Code) and 47 and 60 s (Codex) after it was back, and the turn ended `done`. Claude Code writes the answer again from its beginning, and the part that was shown stays above it.
+- **When a message is sent without a network:** Claude Code gives up after 180 and 185 s, and the message has an error card with `Try again`, which worked. Codex tries again about once a minute and was still trying after 12 minutes. After 210 s without a network it answered 6 s after it was back. Sigo says only `Thinking` all that time.
+- **The Runtime is stopped while an answer is written:** the message has the card `Your message was interrupted`, and `Try again` answered it.
+- **The note that each of these turns saved was in `MEMORY.md` once** at the end, also after `Try again`.
 
 ## Several sessions of one account at once (SIGO-1577)
 

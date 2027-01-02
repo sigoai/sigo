@@ -85,9 +85,19 @@ Every client takes words while the computer of the Bot, the Cloud computer or it
 | `Edit`, `Cancel`, `Undo`                       | Yes                               | Yes, also in the menu of the message     | Yes, the Web page                         |
 | Sent without opening the Bot                   | Yes, while a page of Sigo is open | Yes, while the app is open               | Yes, while the window of Sigo is open     |
 | Sent while closed or in the background         | No                                | No                                       | No                                        |
-| Says before sign-out how many are deleted      | Yes                               | Yes, also before another account is used | No; they are deleted without a question   |
+| Says before sign-out how many are deleted      | Yes                               | Yes, also before another account is used | Yes, in the menu and in Settings          |
 
 None of them wakes a Cloud computer that sleeps. Revoking a device deletes what it keeps for that computer.
+
+### What becomes of a message that the computer has
+
+The computer decides it, and all three clients show the same words: Web, Mobile, and the Web page in Desktop ([decision 0277](./design/decisions/0277-every-message-to-a-bot-has-an-outcome.md)).
+
+- A message that meets a limit, a sign-out, a missing model or a paused Bot waits and goes on by itself. Until then it has `Edit` and `Cancel`, also from a client that did not write it.
+- A message that is sent while the Bot works reaches the work after the tool that runs. One that is sent while an answer is written is answered next.
+- The answer of an API model, Claude Code and Codex shows as it is written. Antigravity does not say whether it ran a tool of its own, so its answer shows when it is complete.
+- One line says in plain words what the Bot does now.
+- An answer that nobody has read ten seconds after it ended sends a push to the phone. Web has no push, and Desktop marks the row of the Bot.
 
 ### What a Bot remembers
 

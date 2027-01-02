@@ -584,6 +584,29 @@ fn a_wake_up_that_is_cut_off_again_and_again_is_left_to_the_owner() {
     );
 }
 
+/// It does not wait for the limit as a message of the owner does, but its news stays.
+#[test]
+fn a_wake_up_that_meets_a_limit_is_run_again_by_the_owner() {
+    isolated(
+        a_wake_up_that_meets_a_limit_is_run_again_by_the_owner,
+        async |bench| {
+            let office = Office::new(&bench).await;
+            let agent = bench.next_agent([Step::Stop]);
+            bench.brain_replies(&creates(&bench.repo("app")));
+            office.says("Fix the login page").await;
+            bench.brain_replies(&Reply::when("its agent reported it done").meet_a_limit());
+            office.report(&agent, DONE, "Fixed it").await;
+            let card = office.card("error").await;
+            assert_eq!(card["payload"]["failureCode"], "limit_reached", "{card}");
+            bench.brain_replies(&presents());
+            office.answer(&card, json!({ "decision": "retry" })).await;
+            office.until_said("Have a look.").await;
+            assert_eq!(office.tasks().await[0].revisions.len(), 1);
+            office.stop().await;
+        },
+    );
+}
+
 #[test]
 fn a_task_without_a_place_asks_the_owner_and_starts_with_the_answer() {
     isolated(
