@@ -633,29 +633,26 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
                 may_wait || !Path::new(dir).exists(),
                 "the temporary directory survived its process"
             );
-            match case.trace_prefix {
-                "claude" => {
-                    assert!(log.contains("--setting-sources  "));
-                    assert!(log.contains("--strict-mcp-config"));
-                    assert!(log.contains("--input-format stream-json"));
-                    let stdin = fs::read_to_string(trace_dir.join(format!("claude_{n}.stdin")));
-                    let stdin = stdin.unwrap();
-                    assert_eq!(stdin.lines().count(), 1, "{stdin}");
-                    let mut message: Value = serde_json::from_str(&stdin).unwrap();
-                    // Claude Code names the message with it when it takes it up.
-                    assert!(message["uuid"].take().is_string());
-                    let (_, prompt) = log.split_once("PROMPT:\n").unwrap();
-                    let prompt = prompt.strip_suffix('\n').unwrap();
-                    assert_eq!(message["type"], "user");
-                    assert_eq!(
-                        message["message"],
-                        json!({
-                            "role": "user",
-                            "content": [{ "type": "text", "text": prompt }],
-                        })
-                    );
-                }
-                _ => {}
+            if case.trace_prefix == "claude" {
+                assert!(log.contains("--setting-sources  "));
+                assert!(log.contains("--strict-mcp-config"));
+                assert!(log.contains("--input-format stream-json"));
+                let stdin = fs::read_to_string(trace_dir.join(format!("claude_{n}.stdin")));
+                let stdin = stdin.unwrap();
+                assert_eq!(stdin.lines().count(), 1, "{stdin}");
+                let mut message: Value = serde_json::from_str(&stdin).unwrap();
+                // Claude Code names the message with it when it takes it up.
+                assert!(message["uuid"].take().is_string());
+                let (_, prompt) = log.split_once("PROMPT:\n").unwrap();
+                let prompt = prompt.strip_suffix('\n').unwrap();
+                assert_eq!(message["type"], "user");
+                assert_eq!(
+                    message["message"],
+                    json!({
+                        "role": "user",
+                        "content": [{ "type": "text", "text": prompt }],
+                    })
+                );
             }
         }
         assert!(
