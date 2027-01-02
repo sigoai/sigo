@@ -107,8 +107,40 @@
       },
       "circle": "description",
       "marked": {
-        "description": "...bb cccccccccc dddddddddd [Ｎｅｅｄｌｅ] eeeeeeeeee ffffffffff gggggggggg hhhhhhhhhh iiiiiiiiii jjjjjj..."
+        "description": "... cccccccccc dddddddddd [Ｎｅｅｄｌｅ] eeeeeeeeee ffffffffff gggggggggg hhhhhhhhhh iiiiiiiiii jjjjjj..."
       }
+    },
+    {
+      "name": "a cut description begins at a whole word",
+      "query": "payout",
+      "task": {
+        "title": "Refunds",
+        "description": "When two cards paid for one order, the second refund is taken from the next payout."
+      },
+      "circle": "description",
+      "marked": { "description": "... is taken from the next [payout]." }
+    },
+    {
+      "name": "a cut description without spaces begins at a character",
+      "query": "重试",
+      "task": {
+        "title": "Upload",
+        "description": "上传图片失败以后用户看不到任何原因也不知道下一步应该做什么所以队列会自动重试三次"
+      },
+      "circle": "description",
+      "marked": {
+        "description": "...用户看不到任何原因也不知道下一步应该做什么所以队列会自动[重试]三次"
+      }
+    },
+    {
+      "name": "a description that is cut between two words keeps both",
+      "query": "taken",
+      "task": {
+        "title": "Refunds",
+        "description": "When two cards paid for one order, the second refund is taken."
+      },
+      "circle": "description",
+      "marked": { "description": "... order, the second refund is [taken]." }
     },
     {
       "name": "emoji before the word",

@@ -150,6 +150,15 @@ export function matchTask(
   };
 }
 
+const BLANK = /\p{White_Space}+/u;
+
+/** Where the first whole word from `cut` on starts, or `cut` itself when no white space comes before `hit`. */
+function wordStartFrom(source: string, cut: number, hit: number): number {
+  if (BLANK.test(source.charAt(cut - 1)) && !BLANK.test(source.charAt(cut))) return cut;
+  const blank = BLANK.exec(source.slice(cut, hit));
+  return blank ? characterStartFrom(source, cut + blank.index + blank[0].length) : cut;
+}
+
 /** The part of a description around the first word that only it has. */
 function describeMatch(query: TaskQuery, task: MatchableTask, missing: readonly string[]) {
   const description = descriptionOf(task);
@@ -162,11 +171,13 @@ function describeMatch(query: TaskQuery, task: MatchableTask, missing: readonly 
         : first,
     );
   // Whole characters, so that the cut never splits one.
-  const start = characterStartFrom(source, Math.max(0, hit.start - SNIPPET_CONTEXT_BEFORE));
+  const cut = characterStartFrom(source, Math.max(0, hit.start - SNIPPET_CONTEXT_BEFORE));
+  const start = cut === 0 ? 0 : wordStartFrom(source, cut, hit.start);
   const end = characterStartUpTo(source, hit.end + SNIPPET_CONTEXT_AFTER);
 
   const shown = source.slice(start, end).replaceAll(/\p{White_Space}+/gu, " ");
-  const prefix = start > 0 ? ELLIPSIS : "";
+  const atWord = BLANK.test(source.charAt(start - 1));
+  const prefix = start === 0 ? "" : atWord ? `${ELLIPSIS} ` : ELLIPSIS;
   return {
     snippet: prefix + shown + (end < source.length ? ELLIPSIS : ""),
     ranges: locateWords(query.words, shown).map((range) => ({

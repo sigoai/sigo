@@ -88,7 +88,7 @@ it("finds a Task without an identifier by its number", () => {
 
 it("does not split a character where a description is cut", () => {
   const query = parseTaskQuery("needle");
-  const description = `${"\u{1f680}".repeat(40)} needle ${"e\u0301".repeat(60)}`;
+  const description = `${"\u{1f680}".repeat(40)}needle ${"e\u0301".repeat(60)}`;
   const match =
     query &&
     matchTask(
@@ -99,7 +99,7 @@ it("does not split a character where a description is cut", () => {
   const [range] = match?.description?.ranges ?? [];
   const snippet = match?.description?.snippet ?? "";
   expect(snippet.slice(range?.start, range?.end)).toBe("needle");
-  expect(snippet).toBe(`...${"\u{1f680}".repeat(13)} needle ${"e\u0301".repeat(31)}...`);
+  expect(snippet).toBe(`...${"\u{1f680}".repeat(14)}needle ${"e\u0301".repeat(31)}...`);
 });
 
 it("marks the same character wherever one that changes stands before it", () => {

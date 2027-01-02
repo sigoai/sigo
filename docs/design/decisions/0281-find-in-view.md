@@ -57,7 +57,7 @@ date: 2027-01-02
 ### What the boards settle
 
 - **Finished Tasks are found too, so the counts hold them:** `6 / 31` where the toolbar says `15 open` before.
-- **What matched is never cut off.** A label that matched is shown where there is no room for labels, and takes the place of who works on the Task. The part of a description has a line of its own under the title.
+- **What matched is never cut off.** A label that matched is shown where there is no room for labels, and takes the place of who works on the Task. The part of a description has a line of its own under the title, and begins at a whole word where the text has spaces.
 - **The mark is a neutral fill behind the letters,** not a weight or a color: the title of an unread Task is bold already, and letters that change their weight would move at each key.
 - **A first result outside of the Kanban is scrolled into view.** The columns keep their order.
 - **In a narrow window the field takes the room of Views,** which go behind `More`. The open View keeps its tab. Below 40rem the field has a line of its own.
