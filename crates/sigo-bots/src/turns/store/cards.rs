@@ -383,6 +383,7 @@ impl TurnStore {
                     return Ok(None);
                 }
 
+                super::shown_text::clear_tx(&tx, &turn_id)?;
                 let mut appended = Vec::new();
                 if is_unseen_tx(&tx, &turn_id)? {
                     let bot = query_bot_by_id(&tx, &bot_id)?
@@ -490,6 +491,7 @@ impl TurnStore {
                 }) {
                     return Ok(None);
                 }
+                super::shown_text::clear_tx(&tx, &turn_id)?;
                 let (items, cards) = abort_turn_tx(
                     &tx,
                     &bot_id,
@@ -515,7 +517,8 @@ impl TurnStore {
         turn_id: &TurnId,
         activity_entries: &[Value],
         duration_ms: i64,
-        notice: super::FailureNotice,
+        // Withdrawn text was shown and does not count.
+        (notice, withdrawn): (super::FailureNotice, bool),
         finished_at: i64,
     ) -> Result<Option<FailedTurnTuple>, StoreError> {
         let bot_id = bot_id.to_owned();
@@ -543,6 +546,14 @@ impl TurnStore {
                         false,
                     )?;
                     appended.push(act_item);
+                    let kind = super::shown_text::kind_after_failure(withdrawn);
+                    appended.extend(super::shown_text::keep_tx(
+                        &tx,
+                        &bot_id,
+                        &turn_id,
+                        kind,
+                        finished_at,
+                    )?);
                 }
                 let conversation = query_turn_by_id(&tx, &turn_id)?
                     .ok_or_else(|| StoreError::Io(std::io::Error::other("turn missing")))?

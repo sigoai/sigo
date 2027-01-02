@@ -140,6 +140,8 @@ impl TurnStore {
                 complete_old_approval_cards(&tx, now_ms)?;
                 super::waits::take_back_unasked_tx(&tx, now_ms)?;
                 super::joining::keep_sent_in_cut_off_turns_tx(&tx, now_ms)?;
+                // Before the state is read, so that what follows stands below the text.
+                super::shown_text::keep_all_tx(&tx, now_ms)?;
 
                 let conversation_ids: Vec<ConversationId> = {
                     let mut stmt = tx.prepare(

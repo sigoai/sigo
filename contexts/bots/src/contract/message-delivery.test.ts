@@ -298,7 +298,9 @@ test("a message sent while an answer is written is next, and the newest of sever
     change: [],
     line: { text: "Iris answers this next", actions: [] },
   });
-  // While a tool runs, it can still go into the work.
+  // While a tool runs, it can still go into the work, also when the answer has begun above it.
+  expect(look(3, turn(tool, text))).toEqual({ filled: true });
+  expect(aroundAnswer(items, turnProgress(turn(tool, text))).below).toHaveLength(2);
   expect(look(3, turn(tool))).toEqual({ filled: true });
   expect(look(3, null)).toEqual({ filled: true });
 });

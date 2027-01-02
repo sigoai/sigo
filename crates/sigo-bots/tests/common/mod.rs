@@ -592,7 +592,6 @@ impl ModelAccessPort for HttpModelAccess {
 }
 
 /// What the line about now said, in order, while two tools of Sigo ran in a turn.
-#[allow(dead_code, reason = "not every test binary drives a CLI")]
 pub(crate) const TWO_STEPS: [&str; 4] = [
     "Updating its memory",
     "Thinking",
@@ -601,7 +600,6 @@ pub(crate) const TWO_STEPS: [&str; 4] = [
 ];
 
 /// What the line about now said in the turns until now, in order.
-#[allow(dead_code, reason = "not every test binary drives a CLI")]
 pub(crate) fn said_steps(
     events: &mut tokio::sync::broadcast::Receiver<sigo_bots::StreamEventEnvelope>,
 ) -> Vec<String> {

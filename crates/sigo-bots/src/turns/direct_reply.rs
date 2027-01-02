@@ -130,6 +130,7 @@ impl OwnerMessages {
                             (SELECT json_extract(i.payload_json, '$.parts[0].text')
                                FROM bot_conversation_items i
                               WHERE i.turn_id = t.id AND i.kind = 'assistant_message'
+                                AND json_extract(i.payload_json, '$.parts[0].kind') = 'text'
                               ORDER BY i.seq DESC LIMIT 1),
                             c.id, json_extract(c.payload_json, '$.failureCode'),
                             (SELECT state FROM bot_turn_waits w WHERE w.turn_id = t.id)

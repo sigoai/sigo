@@ -7,6 +7,7 @@ import {
   lastPictureMessage,
   messageDelivery,
   messageKey,
+  withdrawnText,
   withOutgoing,
   type BotDecisionCardView,
   type BotDecisionAnswer,
@@ -40,7 +41,7 @@ import {
 import { HomeText } from "./bot-home-parts.tsx";
 import { BotOwnerMessage } from "./bot-owner-message.tsx";
 import { BotPictureTray } from "./bot-picture-tray.tsx";
-import { BotReplyBubble } from "./bot-reply-bubble.tsx";
+import { BotReplyBubble, BotWithdrawnReply } from "./bot-reply-bubble.tsx";
 import { routineTime } from "./bot-routine-list.tsx";
 import { BotSight } from "./bot-sight.tsx";
 import { EditingMessage, INSTEAD_OF_OLD, StillWantedNote } from "./bot-waiting-field.tsx";
@@ -262,7 +263,15 @@ export function BotRoutineConversation({
                     conversationId={item.conversationId}
                     side="start"
                   />
-                  <BotReplyBubble text={botReplyText(item.parts)} />
+                  {withdrawnText(item) ? (
+                    <BotWithdrawnReply
+                      text={withdrawnText(item)}
+                      botName={bot.name}
+                      onTryAgain={undefined}
+                    />
+                  ) : (
+                    <BotReplyBubble text={botReplyText(item.parts)} />
+                  )}
                   <BotSkippedAttachments
                     skipped={item.skippedAttachments}
                     botName={bot.name}

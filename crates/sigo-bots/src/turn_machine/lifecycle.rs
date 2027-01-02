@@ -74,6 +74,9 @@ fn said<'a>(state: &BotDurableState, item: &'a ConversationItemState) -> Option<
                 .filter_map(|p| p.get("text").and_then(Value::as_str))
                 .collect::<Vec<_>>()
                 .join("\n");
+            if text.is_empty() {
+                return None;
+            }
             (None, format!("[Assistant]: {text}"))
         }
         _ => return None,

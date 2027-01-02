@@ -887,6 +887,7 @@ impl TurnEngine {
         let full = failure.failure_code == CONTEXT_FULL;
         // A judgement that failed goes to the owner as a Request.
         let opens_card = !is_kind(JUDGE_TURN_KIND);
+        let failure_code = failure.failure_code.clone();
         let notice = if is_kind("routine") {
             // Provider summaries may contain arbitrary HTTP response bodies. Keep push text local.
             let (reason, next_step) = match failure.failure_code.as_str() {
@@ -973,7 +974,7 @@ impl TurnEngine {
                 turn_id,
                 &activities,
                 duration_ms,
-                notice,
+                (notice, failure_code == super::adapters::UNEXPECTED_TOOL),
                 finished_at,
             )
             .await

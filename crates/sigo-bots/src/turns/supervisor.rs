@@ -137,6 +137,10 @@ enum TurnCommand {
         turn_id: TurnId,
         event: ProviderStreamEvent,
     },
+    ResetReply {
+        bot_id: BotId,
+        turn_id: TurnId,
+    },
     Step {
         bot_id: BotId,
         turn_id: TurnId,
@@ -273,6 +277,17 @@ impl TurnSupervisor {
                 bot_id: bot_id.to_owned(),
                 turn_id: turn_id.to_owned(),
                 event,
+            })
+            .await;
+    }
+
+    /// The reply begins again with nothing: its text is in the conversation now.
+    pub(crate) async fn reset_reply(&self, bot_id: &BotId, turn_id: &TurnId) {
+        let _ = self
+            .tx
+            .send(TurnCommand::ResetReply {
+                bot_id: bot_id.to_owned(),
+                turn_id: turn_id.to_owned(),
             })
             .await;
     }
@@ -607,6 +622,7 @@ impl TurnSupervisorActor {
                 } => {
                     self.apply_stream_event(&bot_id, &turn_id, event);
                 }
+                TurnCommand::ResetReply { bot_id, turn_id } => self.reset_reply(&bot_id, &turn_id),
                 TurnCommand::Step {
                     bot_id,
                     turn_id,
@@ -709,6 +725,33 @@ impl TurnSupervisorActor {
                 let _ = waiter.send(());
             }
         }
+    }
+
+    fn reset_reply(&mut self, bot_id: &BotId, turn_id: &TurnId) {
+        let Some(state) = self.run_mut(bot_id, turn_id) else {
+            return;
+        };
+        if !state.view.reply_part_started {
+            return;
+        }
+        state.view.reply_text.clear();
+        let conversation_id = state.view.conversation_id.clone();
+        self.change_status(bot_id, turn_id, "thinking");
+        self.publish_view();
+        let rev = self.core.next_revision();
+        self.core.emit_event(
+            "part_reset",
+            rev,
+            Some(bot_id),
+            &serde_json::json!({
+                "kind": "part_reset",
+                "revision": rev,
+                "botId": bot_id,
+                "conversationId": conversation_id,
+                "turnId": turn_id,
+                "partId": "reply",
+            }),
+        );
     }
 
     fn push_activity(&mut self, bot_id: &BotId, turn_id: &TurnId, entry: &Value) {

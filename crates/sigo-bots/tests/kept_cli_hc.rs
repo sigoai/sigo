@@ -3,6 +3,7 @@
 
 #![cfg(unix)]
 
+mod claude_chat;
 mod common;
 #[path = "kept_cli_hc/joining.rs"]
 mod joining;
@@ -13,144 +14,20 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
 
-use common::{FakeActivity, TWO_STEPS, open_state_keeping, said_steps, start_rpc};
-use serde_json::{Value, json};
-use sigo_bots::{BotsServiceState, KeepCliProcesses};
+use claude_chat::{Chat, Turn, message, prompted};
+use common::{TWO_STEPS, said_steps};
+use serde_json::json;
+use sigo_bots::KeepCliProcesses;
 use sigo_platform::memory::MemoryPressure;
 use sigo_platform::process::{Signal, is_process_alive, signal_process};
 use sigo_protocol::bots::v1::{
-    BotAvatar, BotsServiceClient, CreateBotRequest, DeleteBotConversationRequest, DeleteBotRequest,
-    GetBotConversationRequest, NewBotAttachment, PutBotAttachmentRequest, SaveBotDocumentRequest,
-    SendBotMessageRequest, StopBotTurnRequest, put_bot_attachment_request::Target,
+    DeleteBotConversationRequest, DeleteBotRequest, GetBotConversationRequest, NewBotAttachment,
+    PutBotAttachmentRequest, SaveBotDocumentRequest, SendBotMessageRequest, StopBotTurnRequest,
+    put_bot_attachment_request::Target,
 };
 use sigo_rpc::RpcCallOptions;
-use test_bench::{Reply, Script, TestBench, eventually, isolated};
-
-struct Chat {
-    bench: TestBench,
-    state: Arc<BotsServiceState>,
-    bots: BotsServiceClient,
-    activity: FakeActivity,
-    _rpc: Box<dyn std::any::Any>,
-}
-
-/// What the program was prompted with in a turn.
-struct Turn(Value);
-
-impl Turn {
-    fn pid(&self) -> u32 {
-        u32::try_from(self.0["pid"].as_u64().unwrap()).unwrap()
-    }
-
-    /// Its place among the turns of its process.
-    fn number(&self) -> u64 {
-        self.0["turn"].as_u64().unwrap()
-    }
-
-    fn prompt(&self) -> &str {
-        self.0["prompt"].as_str().unwrap()
-    }
-
-    fn resumes(&self) -> Option<&str> {
-        self.0["resumes"].as_str()
-    }
-
-    fn is_rebuilt(&self) -> bool {
-        self.resumes().is_none() && self.prompt().contains("<system>")
-    }
-}
-
-impl Chat {
-    async fn open(bench: TestBench) -> Self {
-        Self::open_with(bench, KeepCliProcesses::default()).await
-    }
-
-    async fn open_with(bench: TestBench, keep: KeepCliProcesses) -> Self {
-        let activity = FakeActivity::new();
-        let program = bench.claude_brain_program();
-        let state = open_state_keeping(&bench.state_dir(), &activity, program, keep).await;
-        let (bots, tasks, session, revocation, dispatch) = start_rpc(&state);
-        Self {
-            bench,
-            state,
-            bots,
-            activity,
-            _rpc: Box::new((tasks, session, revocation, dispatch)),
-        }
-    }
-
-    async fn bot(&self) -> String {
-        let request = CreateBotRequest {
-            name: "Iris".to_owned(),
-            preset: "blank".to_owned(),
-            avatar: Some(BotAvatar { seed: 1, tone: 1 }),
-            responsibility: String::new(),
-            runtime: "local".to_owned(),
-            agent_driver: "claude-code".to_owned(),
-            imports: None,
-        };
-        let created = self.bots.create_bot(&request, RpcCallOptions::default());
-        created.await.unwrap().bot.unwrap().id
-    }
-
-    /// Sends a message and returns its conversation and turn.
-    async fn send(&self, request: SendBotMessageRequest) -> (String, String) {
-        let sent = self
-            .bots
-            .send_bot_message(&request, RpcCallOptions::default());
-        let sent = sent.await.unwrap();
-        (sent.conversation_id, sent.turn_id)
-    }
-
-    /// One turn of the Main conversation that ends with an answer.
-    async fn say(&self, bot: &str, text: &str) -> Turn {
-        self.turn(bot, text, Reply::when(text), Vec::new()).await
-    }
-
-    async fn turn(&self, bot: &str, text: &str, reply: Reply, attachments: Vec<String>) -> Turn {
-        let answer = format!("Re: {text}");
-        let script = self.bench.brain_replies(&reply.say(&answer));
-        let mut finished = self.state.turns.owner_messages().subscribe();
-        self.send(message(bot, text, attachments)).await;
-        let turn = tokio::time::timeout(Duration::from_secs(20), finished.recv()).await;
-        assert_eq!(turn.unwrap().unwrap().reply, answer);
-        prompted(&script).await
-    }
-
-    /// The items of the Main conversation as the owner reads them.
-    async fn transcript(&self, bot: &str) -> String {
-        let request = GetBotConversationRequest {
-            bot_id: bot.to_owned(),
-            conversation_id: bot.to_owned(),
-        };
-        let read = self
-            .bots
-            .get_bot_conversation(&request, RpcCallOptions::default());
-        let read = read.await.unwrap();
-        let items = read.items.into_iter().map(|item| item.payload_json);
-        items.collect::<Vec<_>>().join("\n")
-    }
-
-    async fn close(self) {
-        self.state.shutdown();
-        self.state.close().await;
-    }
-}
-
-fn message(bot: &str, text: &str, attachment_ids: Vec<String>) -> SendBotMessageRequest {
-    SendBotMessageRequest {
-        conversation_id: bot.to_owned(),
-        bot_id: bot.to_owned(),
-        text: text.to_owned(),
-        operation_id: text.chars().take(64).collect(),
-        attachment_ids,
-        ..Default::default()
-    }
-}
-
-async fn prompted(script: &Script) -> Turn {
-    Turn(script.event("prompted").await)
-}
+use test_bench::{Reply, eventually, isolated};
+use tokio::sync::broadcast::error::TryRecvError;
 
 async fn gone(pid: u32) {
     let end = async || (!is_process_alive(pid)).then_some(());
@@ -407,9 +284,13 @@ fn a_summary_is_made_beside_the_answers() {
     isolated(a_summary_is_made_beside_the_answers, async |bench| {
         let chat = Chat::open_with(bench, with_memory()).await;
         let bot = chat.bot().await;
-        let hangs = Reply::when("Summarize conversation history").hang();
-        let json = json!({ "summary": "They said First.", "constraints": [] });
-        let hanging = chat.bench.brain_replies(&hangs.say(&json.to_string()));
+        let mut events = chat.state.subscribe_events();
+        let writes = Reply::when("Summarize conversation history").write("{\"summary\":");
+        let hanging = chat.bench.brain_replies(
+            &writes
+                .hang()
+                .write("\"They said First.\",\"constraints\":[]}"),
+        );
         let second = chat.fill(&bot).await;
         prompted(&hanging).await;
 
@@ -462,6 +343,19 @@ fn a_summary_is_made_beside_the_answers() {
         }
         let sixth = chat.say(&bot, "Sixth").await;
         assert_eq!((sixth.pid(), sixth.number()), (fifth.pid(), 2));
+        // The owner never sees it being written.
+        loop {
+            match events.try_recv() {
+                Ok(event) => {
+                    let shown = event.event_json;
+                    assert!(!shown.contains("constraints") && !shown.contains("They said First."));
+                }
+                Err(error) => {
+                    assert_eq!(error, TryRecvError::Empty, "no event was missed");
+                    break;
+                }
+            }
+        }
         chat.close().await;
     });
 }

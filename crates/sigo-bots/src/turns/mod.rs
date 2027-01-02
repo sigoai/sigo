@@ -24,6 +24,7 @@ mod execution;
 mod http_tools;
 pub(crate) mod joining;
 mod lifecycle;
+mod live_text;
 mod memory_tool;
 mod messaging;
 mod new_bot;

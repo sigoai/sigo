@@ -35,6 +35,7 @@ impl super::TurnStore {
              FROM bot_conversation_items i JOIN bot_conversations c ON c.id = i.conversation_id
              WHERE c.scope = 'routine' AND c.bot_id = ?1 AND i.bot_id = ?1
                AND i.conversation_id = ?2 AND i.turn_id = ?3 AND i.kind = 'assistant_message'
+               AND json_extract(i.payload_json, '$.parts[0].kind') = 'text'
              ORDER BY i.seq DESC LIMIT 1",
             params![bot.as_str(), conversation.as_str(), turn.as_str()],
             |row| row.get(0),

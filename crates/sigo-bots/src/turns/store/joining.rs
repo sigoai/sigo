@@ -99,6 +99,27 @@ pub(super) fn keep_sent_in_cut_off_turns_tx(conn: &Connection, now: i64) -> Resu
     Ok(())
 }
 
+/// The turns of the messages that came while `turn` ran, in order.
+fn came_during(conn: &Connection, turn: &TurnId, sent: bool) -> Result<Vec<TurnId>, StoreError> {
+    let mut stmt = conn.prepare(
+        "SELECT id FROM bot_turns
+         WHERE conversation_id = (SELECT conversation_id FROM bot_turns WHERE id = ?1)
+           AND status = 'queued' AND during_turn_id IS NOT NULL AND (joined IS 'sent') = ?2
+           AND id <> ?1
+         ORDER BY rowid",
+    )?;
+    let turns = stmt.query_map(params![turn.as_str(), sent], |row| row_id(row, 0))?;
+    Ok(turns.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Puts the messages that no model has read below what `turn` wrote before it has to wait.
+pub(super) fn place_unread_last_tx(conn: &Connection, turn: &TurnId) -> Result<(), StoreError> {
+    for from in came_during(conn, turn, false)? {
+        place_last_tx(conn, &from)?;
+    }
+    Ok(())
+}
+
 /// Takes the messages that came while `turn` ran into it, now that it waits. Those that its model may have
 /// read (`joined = 'sent'`) go first, and the others can still change. Returns all of them.
 pub(super) fn take_along_waiting_tx(
@@ -107,18 +128,8 @@ pub(super) fn take_along_waiting_tx(
     sent: bool,
     now: i64,
 ) -> Result<Vec<BotConversationItem>, StoreError> {
-    let mut stmt = conn.prepare(
-        "SELECT id FROM bot_turns
-         WHERE conversation_id = (SELECT conversation_id FROM bot_turns WHERE id = ?1)
-           AND status = 'queued' AND during_turn_id IS NOT NULL AND (joined IS 'sent') = ?2
-           AND id <> ?1
-         ORDER BY rowid",
-    )?;
-    let waiting: Vec<TurnId> = stmt
-        .query_map(params![turn.as_str(), sent], |row| row_id(row, 0))?
-        .collect::<rusqlite::Result<_>>()?;
     let mut ids = Vec::new();
-    for from in waiting {
+    for from in came_during(conn, turn, sent)? {
         ids.extend(messages_conn(conn, &from)?.into_iter().map(|item| item.id));
         take_tx(conn, turn, &from, sent, now)?;
     }
