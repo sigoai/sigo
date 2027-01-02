@@ -2,6 +2,7 @@
 // owns what they wait for, and goes on with them once when it is over.
 import { z } from "zod";
 
+import { WAITS_FOR_ROOM_LINE } from "./conversation-copy.ts";
 import {
   BOT_CODING_PLANS,
   type BotCodingPlan,
@@ -21,7 +22,11 @@ export type WaitReason =
   | { readonly kind: "no_model" }
   | { readonly kind: "key_rejected" }
   | { readonly kind: "no_credit"; readonly providerName: string }
-  | { readonly kind: "paused" };
+  | { readonly kind: "paused" }
+  /** The conversation was full. Only messages that `asks` is about say so. */
+  | { readonly kind: "room" }
+  /** The Bot answered something else. Only messages that `asks` is about say so. */
+  | { readonly kind: "its_turn" };
 
 export interface HeldMessage {
   /** The item of the message. */
@@ -61,6 +66,8 @@ const waitReasonSchema: z.ZodType<WaitReason> = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("key_rejected") }),
   z.object({ kind: z.literal("no_credit"), providerName: z.string() }),
   z.object({ kind: z.literal("paused") }),
+  z.object({ kind: z.literal("room") }),
+  z.object({ kind: z.literal("its_turn") }),
 ]);
 
 export const botMessageWaitSchema: z.ZodType<BotMessageWait> = z.object({
@@ -124,6 +131,10 @@ export function waitReasonWords(reason: WaitReason, botName: string, now: number
       return `Waits until ${botName} has a model`;
     case "paused":
       return `Waits until you resume ${botName}`;
+    case "room":
+      return WAITS_FOR_ROOM_LINE;
+    case "its_turn":
+      return "Waits for its turn";
   }
 }
 

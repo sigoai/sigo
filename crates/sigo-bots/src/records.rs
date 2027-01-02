@@ -148,6 +148,10 @@ pub enum WaitReason {
         provider_name: String,
     },
     Paused,
+    /// The conversation was full. Only a message that asks first says so.
+    Room,
+    /// The Bot answered something else. Only a message that asks first says so.
+    ItsTurn,
 }
 
 impl WaitReason {

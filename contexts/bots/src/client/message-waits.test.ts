@@ -114,6 +114,7 @@ test("the words name what messages wait for, and the time when it is known", () 
   expect(words({ kind: "sign_in", codingPlan: "codex" })).toBe("Waits until you sign in to Codex");
   expect(words({ kind: "key_rejected" })).toBe("Waits until Iris has a model");
   expect(words({ kind: "paused" })).toBe("Waits until you resume Iris");
+  expect(words({ kind: "its_turn" })).toBe("Waits for its turn");
 
   const before = (resetsAt: number | null) =>
     limitBeforeItWaits(

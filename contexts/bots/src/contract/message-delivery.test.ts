@@ -290,6 +290,8 @@ test("a message on the computer says what it waits for and what can be done", ()
   expect(stillWantedWords(1, 7 * 3_600_000, waitedFor(limit, "Mac mini")).text).toBe(
     "Your message waited 7 hours for your Codex plan, which is back now.",
   );
+  expect(waitedFor({ kind: "room" }, "Mac mini")).toBe("room in this conversation");
+  expect(waitedFor({ kind: "its_turn" }, "Mac mini")).toBe("its turn");
   expect(stillWantedWords(1, 7 * 3_600_000, waitedFor({ kind: "paused" }, "Mac mini")).text).toBe(
     "Your message waited 7 hours for you to resume the Bot.",
   );
