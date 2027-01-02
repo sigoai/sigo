@@ -7,7 +7,7 @@ import { TellAboutTask } from "./tell-about-task.tsx";
 
 /** A message about the Task that the computer has and whose model is at its limit. */
 function heldByComputer() {
-  const act = vi.fn(async () => true);
+  const act = vi.fn(async () => "done");
   const said = {
     content: {
       activeTurn: null,
