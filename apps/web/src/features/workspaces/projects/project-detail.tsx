@@ -22,7 +22,7 @@ import { ProjectDeletedSlot } from "./project-deleted-slot.tsx";
 import { ProjectDetailActions, ProjectProperties } from "./project-detail-parts.tsx";
 import type { ProjectDetailSlotProps } from "./project-detail-slot-props.ts";
 import { ProjectDocumentsSlot, useProjectDocuments } from "./project-documents-slot.tsx";
-import { ProjectOutcomes } from "./project-outcomes.tsx";
+import { ProjectOutcomes, outcomeRow } from "./project-outcomes.tsx";
 import { ProjectAppearancePicker } from "./project-pickers.tsx";
 import { ProjectDraft, ProjectTextField } from "./project-text-field.tsx";
 import { ProjectIcon } from "./project-visuals.tsx";
@@ -69,7 +69,9 @@ function ProjectPage(
   const navigate = useNavigate();
   const page = useRef<HTMLDivElement>(null);
   const actions = useProjectOutcomes(metrics.outcomes, (id) => {
-    page.current?.querySelector<HTMLButtonElement>(`[data-project-row="${id}"]`)?.focus();
+    page.current
+      ?.querySelector<HTMLButtonElement>(`[data-project-row="${outcomeRow(id)}"]`)
+      ?.focus();
   });
   const { items } = useWorkspaceTasks(session);
   const [panel, setPanel] = useState<Panel | null | undefined>();

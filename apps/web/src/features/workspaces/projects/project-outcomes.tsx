@@ -25,6 +25,14 @@ import type { useProjectOutcomes } from "./use-project-outcomes.ts";
 
 type Draft = { kind: "add" } | { kind: "edit" | "task" | "evidence"; id: string };
 const unsorted = "Not sorted yet";
+
+export function outcomeRow(id: string) {
+  return "outcome:" + id;
+}
+
+function taskRow(id: string) {
+  return "task:" + id;
+}
 const rowClass =
   "flex min-h-8 min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-inner text-left focus-visible:ring-2 focus-visible:ring-line-focus";
 
@@ -36,13 +44,14 @@ function TaskLine({
   outcomes,
 }: {
   row: ProjectTask;
-  open: () => void;
+  open: (task: TaskRow, source: HTMLElement) => void;
   quiet: boolean;
   tabIndex: number;
   outcomes: ProjectDetailSlotProps["metrics"]["outcomes"];
 }) {
   const { canMutate, members } = useWorkspaceTasksSession();
   const { task, status, depth } = row;
+  const trigger = useRef<HTMLButtonElement>(null);
   const name = assigneeName(
     task.assignee,
     new Map(members.map((member) => [member.accountId, member.name])),
@@ -51,14 +60,15 @@ function TaskLine({
     <div className="group flex min-w-0 items-center gap-1 rounded-inner hover:bg-fill-faint">
       <button
         type="button"
-        data-project-row={task.id}
+        ref={trigger}
+        data-project-row={taskRow(task.id)}
         tabIndex={tabIndex}
         className={cn(
           rowClass,
           "text-body-lg",
           status?.category === "started" ? "text-fg" : "text-fg-muted",
         )}
-        onClick={open}
+        onClick={(event) => open(task, event.currentTarget)}
       >
         {depth > 0 && <span className="w-2 shrink-0" aria-hidden="true" />}
         <TaskStatusGlyph status={status} size="sm" />
@@ -70,7 +80,15 @@ function TaskLine({
           {name && <TaskAssigneeAvatar name={name} size="sm" />}
         </span>
       )}
-      {canMutate && <ProjectTaskMenu task={task} outcomes={outcomes} open={open} />}
+      {canMutate && (
+        <ProjectTaskMenu
+          task={task}
+          outcomes={outcomes}
+          open={() => {
+            if (trigger.current) open(task, trigger.current);
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -119,15 +137,18 @@ export function ProjectOutcomes({
     return { group, id, folded, waiting, hideWaiting, visible };
   });
   const activeGroup = groups.find(
-    (item) => item.id === active || item.group.open.some((row) => row.task.id === active),
+    (item) =>
+      outcomeRow(item.id) === active ||
+      item.group.open.some((row) => taskRow(row.task.id) === active),
   );
-  const activeId = activeGroup?.visible.some((row) => row.task.id === active)
+  const activeId = activeGroup?.visible.some((row) => taskRow(row.task.id) === active)
     ? active
-    : (activeGroup?.id ?? groups[0]?.id);
+    : outcomeRow(activeGroup?.id ?? groups[0]?.id ?? unsorted);
   const tabIndex = (id: string) => (id === activeId ? 0 : -1);
 
   function focusRow(id: string) {
-    const button = rows.current?.querySelector<HTMLButtonElement>(`[data-project-row="${id}"]`);
+    const buttons = rows.current?.querySelectorAll<HTMLButtonElement>("[data-project-row]");
+    const button = Array.from(buttons ?? []).find((row) => row.dataset.projectRow === id);
     (button ?? add.current)?.focus();
   }
 
@@ -157,7 +178,7 @@ export function ProjectOutcomes({
       },
       () => {
         onQueued();
-        finishDraft(input.id);
+        finishDraft(outcomeRow(input.id));
       },
     )?.confirmed;
   }
@@ -172,7 +193,7 @@ export function ProjectOutcomes({
       ...input,
       onQueued: () => {
         onQueued();
-        finishDraft(input.id);
+        finishDraft(taskRow(input.id));
       },
     }).confirmed;
   }
@@ -189,7 +210,7 @@ export function ProjectOutcomes({
     if (visible) next.add(id);
     else next.delete(id);
     setShowWaiting(next);
-    focusRow(id);
+    focusRow(outcomeRow(id));
   }
 
   function onKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
@@ -211,7 +232,7 @@ export function ProjectOutcomes({
         setWaiting(group.id, expand);
       } else {
         setFold(group.id, !expand);
-        focusRow(group.id);
+        focusRow(outcomeRow(group.id));
       }
     } else if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
       const menu = current
@@ -268,15 +289,15 @@ export function ProjectOutcomes({
                 label="Outcome"
                 initial={outcome.sentence}
                 onSave={(value, queued) => saveOutcome(value, queued, id)}
-                onCancel={() => finishDraft(id)}
+                onCancel={() => finishDraft(outcomeRow(id))}
               />
             ) : (
               <div className="group flex items-start gap-1">
                 <h2 className="m-0 min-w-0 flex-1">
                   <button
                     type="button"
-                    data-project-row={id}
-                    tabIndex={tabIndex(id)}
+                    data-project-row={outcomeRow(id)}
+                    tabIndex={tabIndex(outcomeRow(id))}
                     aria-expanded={!folded}
                     onClick={() => setFold(id, !folded)}
                     className={cn(rowClass, "w-full text-title leading-6 font-semibold")}
@@ -306,7 +327,7 @@ export function ProjectOutcomes({
               <EvidenceDialog
                 outcome={outcome}
                 documents={activeDocuments}
-                close={() => finishDraft(id)}
+                close={() => finishDraft(outcomeRow(id))}
               />
             )}
             {!folded && (
@@ -330,13 +351,8 @@ export function ProjectOutcomes({
                     row={row}
                     outcomes={outcomes}
                     quiet={quiet}
-                    tabIndex={tabIndex(row.task.id)}
-                    open={() => {
-                      const trigger = rows.current?.querySelector<HTMLElement>(
-                        `[data-project-row="${row.task.id}"]`,
-                      );
-                      if (trigger) openTask(row.task, trigger);
-                    }}
+                    tabIndex={tabIndex(taskRow(row.task.id))}
+                    open={openTask}
                   />
                 ))}
                 {waiting.length > 0 && (
@@ -359,7 +375,7 @@ export function ProjectOutcomes({
                   <ProjectDraft
                     label="Task title"
                     onSave={(value, queued) => saveTask(value, id, queued)}
-                    onCancel={() => finishDraft(id)}
+                    onCancel={() => finishDraft(outcomeRow(id))}
                   />
                 ) : (
                   canMutate &&

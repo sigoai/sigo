@@ -441,6 +441,24 @@ it("follows a task to its new Project when using its breadcrumb", async () => {
     project: projectLinkReference(other),
   });
 });
+it.each(['a"b', a.id])("opens the Task row and returns focus for ID %s", async (id) => {
+  const user = await page([{ ...first, id }]);
+  const taskRow = button("First Task");
+  const outcomeRow = button(/^A\s*Met$/);
+  outcomeRow.focus();
+  await user.keyboard("{ArrowDown}");
+  expect(taskRow).toHaveFocus();
+  expect(taskRow.tabIndex).toBe(0);
+  expect(outcomeRow.tabIndex).toBe(-1);
+  for (const open of [() => user.keyboard("{Enter}"), () => user.click(taskRow)]) {
+    await open();
+    const panel = await screen.findByRole("complementary", { name: "Task" });
+    expect(panel).toHaveTextContent("First Task");
+    await user.keyboard("{Escape}");
+    expect(taskRow).toHaveFocus();
+  }
+});
+
 it("restores the row after opening Task from its menu", async () => {
   const user = await page();
   button("First Task").focus();
