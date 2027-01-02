@@ -1,6 +1,6 @@
 ---
 name: deploy
-description: Deploy the Sigo static Web workbench, API Worker, and Relay Worker to Cloudflare, run post-deploy verification, and execute rollbacks. Use when deploying or updating Web, `sigo-server`, or `sigo-relay`, configuring `SIGO_WEB_ORIGIN` / `SIGO_SERVICE_ORIGIN` / `SIGO_RELAY_ORIGIN`, setting better-auth / OAuth / APNs secrets, troubleshooting cross-network 401/403/404/426 errors, or checking deploy readiness. Covers Web, API, Relay, and the self-host bundle; Host daemon, desktop/mobile packaging, and core ops are outside this skill.
+description: Deploy the Sigo static Web workbench, API Worker, and Relay Worker to Cloudflare, run post-deploy verification, and execute rollbacks. Use when deploying or updating Web, `sigo-server`, or `sigo-relay`, configuring `SIGO_WEB_ORIGIN` / `SIGO_SERVICE_ORIGIN` / `SIGO_RELAY_ORIGIN`, setting better-auth / OAuth / APNs secrets, troubleshooting cross-network 401/403/404/426 errors, or checking deploy readiness. Covers Web, API, Relay, and the self-host bundle; Host daemon, desktop/mobile packaging, and core ops are outside this skill. To release Web or the Service from this Mac without waiting for CI, use `release-local`.
 ---
 
 # Deploy — Web, API & Relay Rollout, Verification, and Rollback
@@ -11,7 +11,7 @@ Authoritative sources: [ADR-0040](../../../docs/adr/0040-separate-api-and-relay-
 
 - **Never execute remote actions by default.** Only deploy or roll back remote resources when the operator explicitly asks in the current session; otherwise run local checks and report gaps.
 - **Secrets belong to the operator.** Never generate-and-commit, read into logs/chat, or bundle secrets into build outputs. Keep secret files outside the repository with `chmod 600`.
-- **Official Service release and rollback go through [the Release workflow](https://github.com/sigoai/sigo/actions/workflows/release.yml)**. `ci.yml` calls it after `ci-ok` passes on a push to `main` (skipped for documentation-only pushes). A manual forward release dispatches the same workflow on `main` with `action=release` and the full candidate SHA.
+- **Official Service release and rollback go through [the Release workflow](https://github.com/sigoai/sigo/actions/workflows/release.yml)**. `ci.yml` calls it after `ci-ok` passes on a push to `main` (skipped for documentation-only pushes). A manual forward release dispatches the same workflow on `main` with `action=release` and the full candidate SHA. The one other way is [release-local](../release-local/SKILL.md), which releases from a maintainer's Mac without CI.
 - **External services cannot be proven locally.** Report unexecuted remote checks explicitly as unverified with missing prerequisites and next steps per [docs/agents/acceptance.md](../../../docs/agents/acceptance.md).
 
 ## Architecture & Config Map

@@ -123,6 +123,20 @@ describe("an official release", () => {
     );
   });
 
+  test("leaves out what production has already, unless a person asks for it again", () => {
+    const older = commit(4, 2, 2);
+    const newer = commit(4, 2, 2);
+    const skip = (candidate, live) => units(candidate, { live, skipReleased: true });
+    expect(skip(older, both(older))).toEqual({
+      units: [],
+      notice: `Already in production: service, web at ${older} or later.`,
+    });
+    expect(skip(older, both(newer)).units).toEqual([]);
+    expect(skip(newer, { service: newer, web: older }).units).toEqual(["web"]);
+    expect(skip(newer, both(older)).units).toEqual(["service", "web"]);
+    expect(units(older, { live: both(older) }).units).toEqual(["service", "web"]);
+  });
+
   test("releases the Service while the Desktop feed is down, and holds Web", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
     const down = await currentDesktop(dir, async () => new Response("", { status: 503 }));

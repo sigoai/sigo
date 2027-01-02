@@ -159,6 +159,8 @@ jobs:
           RELEASE_SHA: ${{ steps.candidate.outputs.sha }}
           RELEASE_SCOPE: ${{ github.event_name == 'workflow_dispatch' && inputs.scope || 'all' }}
           AHEAD_OF_DESKTOP: ${{ github.event_name == 'workflow_dispatch' && inputs.ahead-of-desktop }}
+          # A release from a Mac (ADR-0138) or of a later commit can be ahead of this push.
+          SKIP_RELEASED: ${{ github.event_name == 'push' }}
         run: node tooling/check/official-release-units.mjs
       - id: plan
         name: Plan release from production to the candidate

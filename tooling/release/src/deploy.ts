@@ -22,6 +22,7 @@ import {
   type Deployments,
 } from "./cloudflare.ts";
 import { observeShas } from "./deployments.ts";
+import type { ReleaseLock } from "./lock.ts";
 import { summary, setOutput } from "./output.ts";
 import {
   describeShas,
@@ -169,6 +170,7 @@ export async function deploy(
   release: string,
   artifact: string,
   authorization: Authorization,
+  lock: ReleaseLock,
   stagedToken?: string,
 ) {
   const origins = ORIGINS[env];
@@ -209,6 +211,7 @@ export async function deploy(
         `- WARNING: Manual release exception for ${sha}: production Workspace backups are "${await workspaceCoverage(env, token)}".`,
       );
     else await requireWorkspaceCoverage(env, token);
+    lock.assertHeld();
     wrangler(
       MIGRATIONS_DIRECTORY,
       ["d1", "migrations", "apply", "DB", "--remote", "--env", env],
@@ -227,6 +230,7 @@ export async function deploy(
   let verified: Baseline;
   try {
     for (const target of targets) {
+      lock.assertHeld();
       deployed.push(target);
       versions[target.name] = deployWorker(target, env, sha, release, artifact);
       await waitForSha(target.probe(origins), sha);

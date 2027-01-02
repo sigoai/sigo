@@ -12,28 +12,17 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import JSON5 from "json5";
 import { z } from "zod";
 
+import { currentOrigin, originSchema } from "./origin.ts";
 import { MIGRATIONS_DIRECTORY, shaSchema, TARGETS } from "./plan.ts";
 
 const MODE = "official-service";
 const MANIFEST = "release.json";
 export const digestSchema = z.string().regex(/^[0-9a-f]{64}$/u, "expected a SHA-256 digest");
-export const githubIdSchema = z.string().regex(/^[1-9][0-9]*$/u, "expected a positive GitHub ID");
-
-const originSchema = z.strictObject({
-  repository: z.literal("sigoai/sigo"),
-  ref: z.literal("refs/heads/main"),
-  workflowRef: z.enum([
-    "sigoai/sigo/.github/workflows/ci.yml@refs/heads/main",
-    "sigoai/sigo/.github/workflows/release.yml@refs/heads/main",
-  ]),
-  workflowSha: shaSchema,
-  run: githubIdSchema,
-  attempt: githubIdSchema,
-});
 
 const manifestSchema = z.strictObject({
   schema: z.literal(1),
@@ -42,17 +31,6 @@ const manifestSchema = z.strictObject({
   origin: originSchema,
   webOnly: z.boolean().optional(),
 });
-
-function githubOrigin(attempt: string | undefined) {
-  return originSchema.parse({
-    repository: process.env["GITHUB_REPOSITORY"],
-    ref: process.env["GITHUB_REF"],
-    workflowRef: process.env["GITHUB_WORKFLOW_REF"],
-    workflowSha: process.env["GITHUB_WORKFLOW_SHA"],
-    run: process.env["GITHUB_RUN_ID"],
-    attempt,
-  });
-}
 
 function tar(args: readonly string[]): string {
   const result = spawnSync("tar", args, {
@@ -266,7 +244,7 @@ export async function packArtifact(
   sha: string,
   webOnly = false,
 ) {
-  const origin = githubOrigin(process.env["GITHUB_RUN_ATTEMPT"]);
+  const origin = currentOrigin();
   const directory = mkdtempSync(join(tmpdir(), "sigo-release-pack-"));
   try {
     for (const target of TARGETS) {
@@ -329,12 +307,8 @@ export async function withVerifiedArtifact<T>(
     }
     const manifest = result.data;
     if (manifest.sha !== sha) throw new Error("Release archive candidate SHA mismatch");
-    const origin = githubOrigin(buildAttempt);
-    for (const key of ["workflowRef", "workflowSha", "run", "attempt"] as const) {
-      if (manifest.origin[key] !== origin[key]) {
-        throw new Error("Release archive trusted build origin mismatch");
-      }
-    }
+    if (!isDeepStrictEqual(manifest.origin, currentOrigin(buildAttempt)))
+      throw new Error("Release archive trusted build origin mismatch");
     const webOnly = manifest.webOnly ?? false;
     checkLayout(directory, sha, webOnly);
     return await use(directory, webOnly);

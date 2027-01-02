@@ -3,6 +3,7 @@
 use crate::ShellError;
 use crate::ShellIntent;
 use crate::binding_id::JsId;
+use crate::bindings::labels::text_label;
 use crate::menu_probe::MenuItemId;
 use crate::terminal_keys::TerminalScrollTarget;
 use nsh_core::prelude::{JsObject, PropEnum};
@@ -27,65 +28,24 @@ impl From<JsTerminalScrollTarget> for TerminalScrollTarget {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
-#[serde(rename_all = "lowercase")]
-pub enum TerminalOptionAsAlt {
-    #[serde(rename = "false")]
-    #[prop(rename = "false")]
-    Off,
-    Left,
-    Right,
-    #[serde(rename = "true")]
-    #[prop(rename = "true")]
-    Both,
-}
+text_label!(TerminalOptionAsAlt, otherwise Both {
+    "false" => Off,
+    "left" => Left,
+    "right" => Right,
+    "true" => Both,
+});
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
-#[serde(rename_all = "lowercase")]
-pub enum TerminalColorScheme {
-    Sigo,
-    Contrast,
-    Paper,
-    Theme,
-}
+text_label!(TerminalColorScheme, otherwise Theme {
+    "sigo" => Sigo,
+    "contrast" => Contrast,
+    "paper" => Paper,
+    "theme" => Theme,
+});
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, PropEnum)]
-#[serde(rename_all = "lowercase")]
-pub enum KeyboardAccess {
-    Input,
-    Output,
-}
-
-impl From<&str> for TerminalOptionAsAlt {
-    fn from(value: &str) -> Self {
-        match value {
-            "false" => Self::Off,
-            "left" => Self::Left,
-            "right" => Self::Right,
-            _ => Self::Both,
-        }
-    }
-}
-
-impl From<&str> for TerminalColorScheme {
-    fn from(value: &str) -> Self {
-        match value {
-            "sigo" => Self::Sigo,
-            "contrast" => Self::Contrast,
-            "paper" => Self::Paper,
-            _ => Self::Theme,
-        }
-    }
-}
-
-impl From<&str> for KeyboardAccess {
-    fn from(value: &str) -> Self {
-        match value {
-            "output" => Self::Output,
-            _ => Self::Input,
-        }
-    }
-}
+text_label!(KeyboardAccess, otherwise Input {
+    "input" => Input,
+    "output" => Output,
+});
 
 #[derive(Debug, JsObject)]
 #[prop(tag = "type", exact)]

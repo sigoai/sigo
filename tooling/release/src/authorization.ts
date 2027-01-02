@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 
 import { z } from "zod";
 
-import { digestSchema, githubIdSchema } from "./artifact.ts";
+import { digestSchema } from "./artifact.ts";
+import { currentOrigin, originSchema, runIdSchema } from "./origin.ts";
 import { releaseUnitSchema, shaSchema, shasSchema } from "./plan.ts";
 
 const baselineSnapshotSchema = z.discriminatedUnion("status", [
@@ -20,15 +21,14 @@ const releasePlanSchema = z.object({
 });
 
 const artifactSchema = z.object({
-  id: githubIdSchema,
+  id: runIdSchema,
   digest: digestSchema,
-  attempt: githubIdSchema,
+  attempt: runIdSchema,
 });
 const authorizationSchema = z.object({
   plan: releasePlanSchema,
   artifact: artifactSchema,
-  run: githubIdSchema,
-  workflow: shaSchema,
+  origin: originSchema,
 });
 
 export type Authorization = z.infer<typeof authorizationSchema>;
@@ -41,15 +41,11 @@ export function fingerprint(value: unknown) {
 
 export function authorize(planValue: unknown, artifact: ArtifactIdentity) {
   const plan = releasePlanSchema.parse(planValue);
-  if (artifact.attempt !== process.env["GITHUB_RUN_ATTEMPT"]) {
+  const origin = currentOrigin();
+  if (artifact.attempt !== origin.attempt) {
     throw new Error("The artifact must be built in this release attempt. Run a fresh release.");
   }
-  return authorizationSchema.parse({
-    plan,
-    artifact,
-    run: process.env["GITHUB_RUN_ID"],
-    workflow: process.env["GITHUB_WORKFLOW_SHA"],
-  });
+  return authorizationSchema.parse({ plan, artifact, origin });
 }
 
 export function readAuthorization(
@@ -60,6 +56,7 @@ export function readAuthorization(
 ): Authorization {
   if (!json) throw new Error("Release authorization is required");
   const authorization = authorizationSchema.parse(JSON.parse(json));
+  const origin = currentOrigin();
   if (
     authorization.plan.candidate !== sha ||
     [authorization.plan.skipWorkspaceDrillsFor, authorization.plan.acceptMissingCoverageFor].some(
@@ -67,10 +64,9 @@ export function readAuthorization(
         approved !== undefined &&
         (approved !== sha || process.env["GITHUB_EVENT_NAME"] !== "workflow_dispatch"),
     ) ||
-    authorization.run !== release ||
-    authorization.run !== process.env["GITHUB_RUN_ID"] ||
-    authorization.workflow !== process.env["GITHUB_WORKFLOW_SHA"] ||
-    artifact.attempt !== process.env["GITHUB_RUN_ATTEMPT"] ||
+    origin.run !== release ||
+    artifact.attempt !== origin.attempt ||
+    fingerprint(authorization.origin) !== fingerprint(origin) ||
     fingerprint(authorization.artifact) !== fingerprint(artifact)
   ) {
     throw new Error("Release authorization does not match the candidate, workflow, or artifact");

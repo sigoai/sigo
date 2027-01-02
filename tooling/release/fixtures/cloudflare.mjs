@@ -7,6 +7,7 @@ const baselinePath = join(directory, "baseline.json");
 const statePath = (environment) => join(directory, `${environment}.json`);
 const readEnvironment = (environment) => JSON.parse(readFileSync(statePath(environment), "utf8"));
 const record = (event) => appendFileSync(join(directory, "events"), `${event}\n`);
+const recordLock = (event) => appendFileSync(join(directory, "lock-events"), `${event}\n`);
 
 function wrangler() {
   const [, , exec, name, command, action, ...args] = process.argv;
@@ -89,6 +90,36 @@ function wrangler() {
   throw new Error(`Unexpected Wrangler operation: ${command}`);
 }
 
+/** The S3 API of R2 for one object: conditional writes, and ages as R2 reports them. */
+function lockObject(url, { method, headers, body }) {
+  if (!headers.Authorization.startsWith("AWS4-HMAC-SHA256 Credential=token-id/"))
+    return new Response(null, { status: 403 });
+  if (existsSync(join(directory, "lock-unavailable"))) return new Response(null, { status: 403 });
+  const key = basename(url.pathname);
+  const path = join(directory, key);
+  const held = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null;
+  if (method === "GET") {
+    if (!held) return new Response(null, { status: 404 });
+    return new Response(held.body, {
+      headers: {
+        etag: held.etag,
+        date: new Date().toUTCString(),
+        "last-modified": new Date(Date.now() - (held.ageMs ?? 0)).toUTCString(),
+      },
+    });
+  }
+  if (method === "DELETE") {
+    rmSync(path, { force: true });
+    recordLock(`unlock ${key}`);
+    return new Response(null, { status: 204 });
+  }
+  const allowed = headers["if-match"] ? held?.etag === headers["if-match"] : !held;
+  if (!allowed) return new Response(null, { status: 412 });
+  writeFileSync(path, JSON.stringify({ body, etag: `"${JSON.parse(body).token}"` }));
+  recordLock(`lock ${key}`);
+  return new Response(null, { status: 200 });
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   wrangler();
 } else {
@@ -99,6 +130,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 
   globalThis.fetch = async (value, options) => {
     const url = new URL(value);
+    if (url.pathname.endsWith("/tokens/verify")) {
+      // Like a token of a person: the account does not know it.
+      return url.pathname.includes("/accounts/")
+        ? new Response(null, { status: 401 })
+        : Response.json({ success: true, result: { id: "token-id", status: "active" } });
+    }
+    if (url.hostname.endsWith(".r2.cloudflarestorage.com")) return lockObject(url, options);
     if (
       url.hostname === "api.cloudflare.com" &&
       url.pathname.endsWith("/sigo-release-state/objects/production.json")

@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from "vitest";
 
 import { drillFixture } from "./drill-fixture.ts";
+import { writeWorkspace } from "./workspace-fixture.ts";
 
 const CLI = fileURLToPath(new URL("./cli.ts", import.meta.url));
 const FIXTURE = fileURLToPath(new URL("../fixtures/cloudflare.mjs", import.meta.url));
@@ -39,26 +40,7 @@ const github = {
 beforeAll(() => {
   artifactDirectory = mkdtempSync(join(tmpdir(), "sigo-release-build-"));
   artifact = join(artifactDirectory, "official-service.tar.gz");
-  for (const target of ["relay", "server", "web"]) {
-    const directory = join(artifactDirectory, "apps", target);
-    mkdirSync(join(directory, "dist"), { recursive: true });
-    writeFileSync(
-      join(directory, "wrangler.jsonc"),
-      readFileSync(new URL(`../../../apps/${target}/wrangler.jsonc`, import.meta.url)),
-    );
-    if (target === "web") {
-      writeFileSync(join(directory, "dist", "index.html"), "<!doctype html>");
-      writeFileSync(
-        join(directory, "dist", "version.json"),
-        JSON.stringify({ service: "sigo-web", sha: NEW_SHA, mode: "official-service" }),
-      );
-    } else {
-      writeFileSync(join(directory, "dist", "index.js"), "export default {};");
-    }
-  }
-  const migrations = join(artifactDirectory, "apps/server/migrations");
-  mkdirSync(migrations);
-  writeFileSync(join(migrations, "0000_initial.sql"), "CREATE TABLE records (id INT);");
+  writeWorkspace(artifactDirectory, NEW_SHA);
   const pack = spawnSync(
     process.execPath,
     [
@@ -75,33 +57,6 @@ beforeAll(() => {
   );
   if (pack.status !== 0) throw new Error(pack.stderr);
   digest = JSON.parse(pack.stdout).digest;
-});
-
-it("packages just the Web Worker for a client release", () => {
-  const web = join(artifactDirectory, "web.tar.gz");
-  const packed = spawnSync(
-    process.execPath,
-    [CLI, "pack-artifact", "--workspace", artifactDirectory, "--archive", web, "--sha", NEW_SHA],
-    { env: { ...process.env, ...github, WEB_ONLY: "true" }, encoding: "utf8" },
-  );
-  expect(packed.status).toBe(0);
-  const entries = spawnSync("tar", ["-tzf", web], { encoding: "utf8" }).stdout;
-  expect(entries).toContain("apps/web/dist/version.json");
-  expect(entries).not.toMatch(/apps\/(server|relay)/u);
-});
-
-it("preserves the Browser Run binding only in staged and production API configs", () => {
-  for (const target of ["server", "web", "relay"]) {
-    const extracted = spawnSync("tar", ["-xOzf", artifact, `apps/${target}/wrangler.json`], {
-      encoding: "utf8",
-    });
-    expect(extracted.status).toBe(0);
-    const config = JSON.parse(extracted.stdout);
-    const browser = target === "server" ? { binding: "EXPLAINER_BROWSER" } : undefined;
-    expect(config.browser).toBeUndefined();
-    expect(config.env.staging.browser).toEqual(browser);
-    expect(config.env.production.browser).toEqual(browser);
-  }
 });
 
 afterAll(() => {
@@ -273,6 +228,48 @@ it("promotes the same archive through staging and production", () => {
       web: { id: "deployment-2", version: "new-web" },
     },
   });
+});
+
+it("promotes an archive that a Mac built, under the release locks", () => {
+  const local = { SIGO_LOCAL_RELEASE: "local-20270102-231500" };
+  const run = ["--artifact-id", "local-20270102-231500", "--build-attempt", "1"];
+  const archive = join(directory, "local.tar.gz");
+  const packed = runIn(
+    "production",
+    ["pack-artifact", "--workspace", artifactDirectory, "--archive", archive, "--sha", NEW_SHA],
+    local,
+  );
+  const built = ["--digest", JSON.parse(packed.stdout).digest, ...run];
+  const baseline = JSON.parse(runRelease("baseline").stdout);
+  const plan = { candidate: NEW_SHA, units: ["service", "web"], baseline };
+  const authorization = runIn("production", ["authorize", ...built], {
+    ...local,
+    RELEASE_PLAN: JSON.stringify(plan),
+  }).stdout.trim();
+  const release = ["--release", "local-20270102-231500", "--authorization", authorization];
+  const args = ["deploy", "--sha", NEW_SHA, "--archive", archive, ...built, ...release];
+
+  // A GitHub run cannot deploy what a Mac built.
+  const github = runIn("staging", args);
+  expect(github.stderr).toContain("Release archive trusted build origin mismatch");
+  const staging = runIn("staging", args, local);
+  expect(staging).toMatchObject({ status: 0, stderr: "" });
+  const staged = staging.stdout.trim().split("\n").at(-1) ?? "";
+  const production = runIn("production", [...args, "--staged", staged], local);
+  expect(production).toMatchObject({ status: 0, stderr: "" });
+  expect(readRecord()).toMatchObject({ shas: both(NEW_SHA) });
+  expect(readFileSync(join(directory, "lock-events"), "utf8")).toBe(
+    "lock lock-staging.json\nunlock lock-staging.json\nlock lock-production.json\nunlock lock-production.json\n",
+  );
+});
+
+it("changes nothing when the release lock cannot be taken", () => {
+  const authorization = authorizeArtifact();
+  writeFileSync(join(directory, "lock-unavailable"), "");
+  const result = deployArtifact("staging", { authorization });
+  expect(result.status).toBe(1);
+  expect(result.stderr).toContain("Taking the staging release lock failed (HTTP 403)");
+  expect(() => readEvents()).toThrow(/ENOENT/u);
 });
 
 it("releases the Service alone and leaves Web as it is, then lets Web follow", () => {

@@ -34,6 +34,7 @@ macro_rules! text_label {
         }
     };
 }
+pub(super) use text_label;
 
 text_label!(AgentLabel, otherwise Idle {
     "Needs you" => NeedsYou,
