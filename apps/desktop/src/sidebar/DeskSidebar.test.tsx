@@ -96,6 +96,16 @@ test("sidebar rendered: Tasks has the red dot while somebody who mentioned you w
   await app.waitUntil(() => !app.shows("id:sidebar-tasks-dot"));
 });
 
+test("sidebar rendered: Tasks stays until the account is known to have no Workspace", async () => {
+  const app = await openSidebar();
+  await app.press("id:fixture-workspaces-none");
+  await app.waitUntil(() => !app.shows("id:sidebar-tasks"));
+  await app.press("id:fixture-workspaces-unread");
+  await app.waitFor("id:sidebar-tasks");
+  await app.press("id:sidebar-tasks");
+  await app.waitFor("label:Last action: openPage workspaces /?workspaces=open Workspaces");
+});
+
 test("sidebar rendered: the foot has the person with a menu, then Tasks and Settings", async () => {
   const app = await openSidebar();
   expect(app.shows("id:sidebar-sign-in")).toBe(false);

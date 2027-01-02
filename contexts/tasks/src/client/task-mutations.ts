@@ -35,7 +35,7 @@ import {
   type TaskRow,
   type TaskAssignee,
 } from "../contract.ts";
-import { taskDeletionRows } from "../domain/task-subtree.ts";
+import { selectTaskSubtree } from "../domain/task-subtree.ts";
 import { taskStatusesCollectionDescriptor, tasksCollectionDescriptor } from "./task-collections.ts";
 import { optimisticTaskLabelDiff, previewTaskLabelIds } from "./task-label-mutations.ts";
 
@@ -358,7 +358,7 @@ export function deleteTaskOptimistically(
   const mutationId = input.mutationId ?? uuidv7();
   const collection = session.getCollection(tasksCollectionDescriptor);
   const root = input.subtree ? collection.get(input.id) : undefined;
-  const ids = root ? taskDeletionRows(collection.list(), root).map(({ id }) => id) : [input.id];
+  const ids = root ? selectTaskSubtree(collection.list(), root).map(({ id }) => id) : [input.id];
   return session
     .mutate({
       mutationId,

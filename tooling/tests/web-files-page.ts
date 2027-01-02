@@ -100,9 +100,9 @@ export const changesSheet = (page: Page) => page.locator('[data-slot="changes-sh
 export const filePane = (page: Page) => page.locator('[data-slot="file-pane"]:visible');
 
 export async function showRail(page: Page, tab: "Files" | "Changes") {
-  if ((await rail(page).count()) === 0)
-    await page.getByRole("button", { name: "Show files" }).click();
-  await rail(page).getByRole("tab", { name: tab }).click();
+  const button = page.locator('[data-slot="tab-strip"]').getByRole("button", { name: tab });
+  if ((await button.getAttribute("aria-pressed")) !== "true") await button.click();
+  await expect(rail(page)).toBeVisible();
 }
 
 export async function expectAccessible(page: Page, selector: string) {

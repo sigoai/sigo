@@ -31,13 +31,13 @@ import {
 } from "../../ui/index.ts";
 import { KeyboardReturn } from "../../ui/keyboard-return.tsx";
 import { useNow } from "../../ui/lib/clock.tsx";
-import { useAccessTokensAvailable } from "../access-tokens/use-access-tokens.ts";
+import { useAccountSignIn } from "../account/account-transport.ts";
 import { useBotsSidebarHidden } from "../bots/bots-api.ts";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { useDocumentSearchSource } from "../documents/index.ts";
 import { useExplainerAccess } from "../explainers/explainer-availability.ts";
 import { useExplainerSearch } from "../explainers/explainer-discovery.tsx";
-import { explainerMatchLink } from "../explainers/explainer-links.ts";
+import { explainerLink, explainerMatchLink } from "../explainers/explainer-links.ts";
 import { executeShortcut } from "../keyboard/shortcut-registry.ts";
 import { useShortcut } from "../keyboard/shortcuts.ts";
 import { usePaletteAccount } from "../preferences/palette-account.ts";
@@ -141,7 +141,7 @@ function BrowserCommandPaletteBody({
   const memory = usePaletteMemory(paletteAccount);
   const now = useNow(true);
   const desktopHost = useDesktopHost();
-  const tokens = useAccessTokensAvailable();
+  const signedIn = useAccountSignIn().kind !== "signed_out";
   const memberships = useCachedWorkspaceMembershipList();
   const taskParentCommands = useStore(activeTaskParentCommands, (state) => state.commands);
   const { hidden: botsHidden, show: showBots } = useBotsSidebarHidden();
@@ -187,13 +187,24 @@ function BrowserCommandPaletteBody({
       ...places,
       ...shortcutItems,
       ...commandItems,
+      ...(explainerAccount
+        ? [
+            {
+              ref: { kind: "command" as const, commandId: "open-explainers" },
+              title: "Explainers",
+              searchTerms: ["Explainers"],
+              primaryCommand: "open-explainers",
+              enterable: false,
+            },
+          ]
+        : []),
       ...botPaletteItems(bots),
       ...tasks.items,
       ...labelSearch.items,
       ...baseWorkspaceItems,
       ...documentSearch.items,
       ...explainers,
-      ...(desktopHost ? [] : settingsPaletteItems(settingsSections({ local: false, tokens }))),
+      ...(desktopHost ? [] : settingsPaletteItems(settingsSections({ local: false, signedIn }))),
     ],
     taskSearch.items,
   );
@@ -243,6 +254,7 @@ function BrowserCommandPaletteBody({
   }
 
   function commandRun(commandId: string): (() => void) | undefined {
+    if (commandId === "open-explainers") return () => void navigate(explainerLink());
     if (commandId === "new-bot") return onNewBot;
     if (commandId === "show-bots") return showBots;
     if (isTaskParentCommand(commandId)) return taskParentCommands?.[commandId];

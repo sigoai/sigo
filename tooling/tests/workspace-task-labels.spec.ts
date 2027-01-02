@@ -404,6 +404,12 @@ async function verifyLabelSearch(browser: Browser, platform: ProjectPlatform) {
     const base = new URL(page.url());
     base.searchParams.delete("workspaces");
     base.searchParams.delete("tab");
+    // Start outside a Workspace. The fixture opens Projects, which the bare URL would restore.
+    await page.goto(new URL("/about.html", base).href);
+    await page.evaluate(() => {
+      for (const key of Object.keys(localStorage))
+        if (key.startsWith("sigo:last-location:")) localStorage.removeItem(key);
+    });
     await page.goto(base.href);
     await openPalette();
     const palette = page.locator("[data-command-palette]");
@@ -417,7 +423,8 @@ async function verifyLabelSearch(browser: Browser, platform: ProjectPlatform) {
     await captureProjectDesign(page, platform, "DeskPalette", { view: "labels-similar" });
 
     await search.fill("Type");
-    await expect(palette.getByText("No results found", { exact: true })).toBeVisible();
+    // Other results can match "Type" as a subsequence. The label group itself is not searchable.
+    await expect(labelRows.filter({ hasText: "Bug" })).toHaveCount(0);
     await search.fill("needs reproduction");
     const fullName = "Needs reproduction on a physical iPhone or iPad";
     await expect(labelRows.first()).toHaveAccessibleName(new RegExp(fullName));

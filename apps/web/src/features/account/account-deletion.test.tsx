@@ -11,7 +11,7 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import { DeleteAccountSection } from "./account-deletion.tsx";
+import { DeleteAccountMenu } from "./account-deletion.tsx";
 
 const navigateMock = vi.fn();
 
@@ -111,7 +111,7 @@ afterEach(() => {
   localStorage.clear();
 });
 
-describe("DeleteAccountSection", () => {
+describe("DeleteAccountMenu", () => {
   test("blocks deletion when owning multi-member Workspaces, shows transfer/delete actions and pending transfer guidance, and unblocks after resolving", async () => {
     const user = userEvent.setup();
     let workspaces: Workspace[] = [MULTI_WORKSPACE, SOLO_WORKSPACE, MEMBER_WORKSPACE];
@@ -181,7 +181,7 @@ describe("DeleteAccountSection", () => {
     });
 
     renderWithQuery(
-      <DeleteAccountSection
+      <DeleteAccountMenu
         service={SERVICE}
         name="Leen"
         environments={1}
@@ -189,7 +189,8 @@ describe("DeleteAccountSection", () => {
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "Delete account…" }));
+    await user.click(screen.getByRole("button", { name: "More" }));
+    await user.click(screen.getByRole("menuitem", { name: "Delete account…" }));
 
     const dialog = screen.getByRole("alertdialog", { name: "Delete account Leen?" });
     const list = await within(dialog).findByRole("list", { name: "Workspaces to resolve" });
@@ -297,7 +298,7 @@ describe("DeleteAccountSection", () => {
     });
 
     renderWithQuery(
-      <DeleteAccountSection
+      <DeleteAccountMenu
         service={SERVICE}
         name="Leen"
         environments={0}
@@ -305,7 +306,8 @@ describe("DeleteAccountSection", () => {
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "Delete account…" }));
+    await user.click(screen.getByRole("button", { name: "More" }));
+    await user.click(screen.getByRole("menuitem", { name: "Delete account…" }));
     const dialog = screen.getByRole("alertdialog", { name: "Delete account Leen?" });
     const deleteAccountButton = within(dialog).getByRole("button", { name: "Delete account" });
     await waitFor(() => {

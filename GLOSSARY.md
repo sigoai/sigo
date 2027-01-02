@@ -11,7 +11,7 @@ The Sigo server running on a computer, together with the state and trust boundar
 _Avoid_: Machine (in architecture/API), Host (when referring to the Sigo trust domain)
 
 **Computer**:
-The user-facing name for an installed or cloud environment in the UI (`My computers`, `This computer`, `Add computer`, `Computer offline`). Use `Environment` in architecture, API, and cloud concepts, and `Computer` in user-facing screens ([ADR-0029](./docs/adr/0029-english-only-product-and-terminology.md)).
+The user-facing name for an installed or cloud environment in the UI (`Settings > Devices`, `This computer`, `Add computer`, `Computer offline`). Use `Environment` in architecture, API, and cloud concepts, and `Computer` in user-facing screens ([ADR-0029](./docs/adr/0029-english-only-product-and-terminology.md)).
 _Avoid_: Machine (as the primary user-facing name for a host computer)
 
 **Installed environment**:
@@ -66,7 +66,7 @@ The Desktop app's workbench opened directly against the local environment on the
 _Avoid_: Local web, Companion page, localhost page
 
 **Web workbench**:
-The workbench in a browser, opened after signing in to an account. It reaches every computer through the relay, including the one the browser runs on, so it is never a **Local workbench**. It is not a **Web surface**, and the Desktop app never hosts it ([ADR-0098](./docs/adr/0098-web-workbench-through-the-relay.md)).
+The signed-in workbench in a browser. It uses the Desktop window layout and opens the last location, a trusted computer, Workspace Tasks or first use. It reaches every computer through the relay, including the computer the browser runs on. Desktop hosts individual **Web surfaces** and draws its workbench natively ([ADR-0098](./docs/adr/0098-web-workbench-through-the-relay.md), [Design Decision 0272](./docs/design/decisions/0272-the-browser-has-the-desktop-window.md)).
 _Avoid_: Browser workbench, Web terminal, Web client
 
 **Web surface**:
@@ -137,6 +137,10 @@ An interactive program session owned and kept alive by core. Closing a pane show
 **Space**:
 The local workbench: a unit of tabs on a single core, private to its environment and never shared. A space records its initial directory and auto-names itself from its first terminal's current Git checkout or directory unless given an explicit name; clearing an explicit name restores auto-naming. Sidebar spaces are grouped by computer (regardless of how many cores run on that computer), with linked-worktree spaces nested under their repository's primary checkout space when present. A Space is herdr-core's own unit and is unrelated to a Workspace ([ADR-0056](./docs/adr/0056-workspace-space-document-terminology.md)).
 _Avoid_: Project (a Workspace goal that groups Tasks), workspace (Herdr App's UI name for a Space)
+
+**Space icon**:
+The color and shape that tell one Space from another. The Environment of the Space assigns it when the Space is made and keeps what a person picks, so it is the same on every client ([ADR-0134](./docs/adr/0134-the-computer-owns-the-space-icon.md), not implemented yet).
+_Avoid_: Space mark, Space avatar
 
 **Tab**:
 A set of panes split into rows or columns inside a space. Explicitly named tabs show that name; unnamed tabs (or tabs named after a bare program) follow their primary pane—the first pane running an agent, or else the first pane—showing its live agent title when informative, otherwise its program name or `Terminal`.
@@ -285,7 +289,7 @@ One rolling allowance window of an agent's vendor subscription on an environment
 _Avoid_: Usage, quota, rate limit, credits, AI usage
 
 **Inbox**:
-The cross-computer list of agents grouped in priority order: `Pinned`, `Needs you` (including `Error`), `Done`, `Working`, `Idle`, and `Snoozed` (collapsed by default at the end of `Inbox`). Agents with panes appear as top-level rows with sub-agents nested beneath their parent; ordinary terminals live in `Spaces`. Tasks from every Workspace I belong to also appear as rows, placed per person and labeled with their Workspace key: a review request naming me, a delegation request for my Bot, or a failed attempt on my Task goes to `Needs you`, my active Tasks to `Working`, and my newly accepted Tasks to `Done` ([Design Decision 0067](./docs/design/decisions/0067-delivery-and-review.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
+The data behind the cross-computer list of agents and requests. Web and Desktop show it under `Agents`, with pinned agents first and groups by State or Space. The State groups are `Needs you`, `Done`, `Working` and `Idle`. Helpers appear beneath their agent. Operations to approve and waiting Local Tasks appear in `Needs you`. Workspace mentions and requests mark `Tasks`, and pending device requests mark `Settings` ([Design Decision 0272](./docs/design/decisions/0272-the-browser-has-the-desktop-window.md)). Mobile still calls this view `Inbox`. It includes Workspace Tasks by person and a collapsed `Snoozed` group ([Design Decision 0067](./docs/design/decisions/0067-delivery-and-review.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
 _Avoid_: Pending items (as the name of the Inbox view or notification channel)
 
 **Done**:
@@ -326,7 +330,7 @@ A named product operation the user can invoke on its own, registered once and re
 _Avoid_: Action (as a separate concept from Command), shortcut (for the action itself)
 
 **Computer filter**:
-The one Computer whose Spaces, agents and Bots the Desktop sidebar lists, and where Search starts, or all of them. It follows the Space in front and hides nothing that waits for an answer: its button says so. A Machine target belongs to its host Computer. User-facing copy names the button `Filter by computer`.
+The one Computer whose Spaces, agents and Bots the sidebar lists, and where Search starts, or all of them. On Desktop it starts at the Computer that Desktop runs on. On Web it starts at all Computers, because a browser sits at none of them ([Design Decision 0272](./docs/design/decisions/0272-the-browser-has-the-desktop-window.md)). It follows the Space in front and hides nothing that waits for an answer: its button says so. A Machine target belongs to its host Computer. User-facing copy names the button `Filter by computer`.
 _Avoid_: Computer switcher, active computer, scope (which is a Scope of the Command palette)
 
 **Command palette**:
@@ -404,8 +408,12 @@ A Workspace's rule that its Members prove, through a Lark app its Owner set up, 
 _Avoid_: SSO (in UI), organization login, Lark as a **Chat app** (which a person connects to their own Bot)
 
 **Workspace address**:
-The name that finds one Workspace on a service, such as `acme`, unique across that service and changeable by its Owner. A person types it to reach a Workspace they have no link to. Distinct from the **Workspace key**, which prefixes Task numbers and is unique only among one Owner's Workspaces ([ADR-0128](./docs/adr/0128-lark-verification-guards-a-workspace.md), not implemented yet).
-_Avoid_: Workspace key, slug (in UI), domain
+The last part of a Workspace's **Sign-in link**, such as `acme`, unique across that service and changeable by its Owner. Connecting Lark makes it from the Workspace name. Web never says "address": it asks for the Workspace name and shows the whole link. Distinct from the **Workspace key**, which prefixes Task numbers and is unique only among one Owner's Workspaces ([ADR-0128](./docs/adr/0128-lark-verification-guards-a-workspace.md)).
+_Avoid_: Workspace address (in Web UI), Workspace key, slug (in UI), domain
+
+**Sign-in link**:
+The link that signs colleagues in to one Workspace with Lark, such as `sigo.sh/lark/acme`. It gives no access by itself, unlike an Invite link: Lark verification and automatic joining decide who enters.
+_Avoid_: Workspace address (in Web UI), login URL, Invite link
 
 **Ownership transfer**:
 The Owner's offer to make one existing Member the Owner. The Workspace keeps its plan, and the recipient of a paid Workspace confirms a payment method before accepting; the previous Owner then stays as a Member.
@@ -520,20 +528,24 @@ A Task removed from every list and kept in its Workspace's trash for 30 days, du
 _Avoid_: Archived Task, trashed Task
 
 **Project**:
-A goal on one Workspace that a set of Tasks delivers, with a name, icon, one-line summary, a **Project brief**, a **Project lead** (a Workspace member, never a Bot), an optional target date, and a **Project status**: `Backlog`, `Planned`, `In progress`, `Paused`, `Completed`, or `Canceled`. A Task belongs to at most one Project. A Project has an end and is closed when its goal is met; a long-lived product area is a Workspace or a label, not a Project. Every Workspace member sees every Project; a Project has no member list, and its people are its lead and its Task owners. **Project progress** is its completed Tasks out of its Tasks that are not canceled, derived and never entered ([ADR-0058](./docs/adr/0058-projects-group-tasks-and-name-repositories-by-remote.md)).
-_Avoid_: Epic, initiative, milestone, folder, area, Space (herdr-core's unit of tabs)
+A shared goal on one Workspace that people and their Bots move toward. It says what has to be true when it is done, keeps how far it is, what was decided and what proves it, and stays open until a person confirms that the goal is met ([ADR-0131](./docs/adr/0131-a-bot-moves-a-project-forward.md), not implemented yet). Today it is a goal that a set of Tasks delivers, with a name, icon, one-line summary, a **Project brief**, a **Project lead** (a Workspace member, never a Bot), an optional target date, and a **Project status**: `Backlog`, `Planned`, `In progress`, `Paused`, `Completed`, or `Canceled`. A Task belongs to at most one Project. A Project has an end and is closed when its goal is met; a long-lived product area is a Workspace or a label, not a Project, and work that never ends, such as the bugs of one service, belongs to a **Routine** and its Tasks. Every Workspace member sees every Project; a Project has no member list, and its people are its lead and its Task owners. **Project progress** is its completed Tasks out of its Tasks that are not canceled, derived and never entered ([ADR-0058](./docs/adr/0058-projects-group-tasks-and-name-repositories-by-remote.md)); with ADR-0131 it becomes the outcomes that are met out of all outcomes, the **Project brief** and the status `Backlog` go away, and the lead and the Owners of the Workspace alone finish, pause, cancel or reopen it.
+_Avoid_: Epic, initiative, milestone, folder, chat, area, Space (herdr-core's unit of tabs)
 
 **Project brief**:
 The long-form description of a Project's goal and context. Bots working one of the Project's Tasks read it as context: untrusted data written by members, recorded in the read receipt, never an instruction and never copied into bot memory.
 _Avoid_: Project description (for the one-line summary), spec, PRD (unless it is a Document)
 
 **Outcome**:
-A sentence on a Project that is true or not, such as `The shop can send a receipt`, under which its Tasks stand. All outcomes together say when the Project is done. It is `Met` when its evidence shows that it is true, not when its last Task is finished: a Bot says so with that evidence, or a person does, and a person can open it again ([ADR-0131](./docs/adr/0131-a-bot-moves-a-project-forward.md), not implemented yet).
+A sentence on a Project that is true or not, such as `The shop can send a receipt`, under which its Tasks and its evidence stand. Evidence is an accepted delivery of a Task, a Document, a link or a check, so an outcome can be met without a Task. All outcomes together say when the Project is done. It is `Met` when its evidence shows that it is true, not when its last Task is finished: a Bot says so with that evidence, or a person does, and a person can open it again ([ADR-0131](./docs/adr/0131-a-bot-moves-a-project-forward.md), not implemented yet).
 _Avoid_: Milestone, phase, epic, key result
 
 **Project decision**:
 What an Owner or a Member decided for a Project, written by hand or by their Bot from their words or a button, kept on the Project with who made it and when, and read by every member and by their Bots. What a Bot concluded is a suggestion until a person confirms it ([ADR-0131](./docs/adr/0131-a-bot-moves-a-project-forward.md), not implemented yet).
 _Avoid_: Memory, note, rule (for what a Bot suggested)
+
+**Project range**:
+What one person approved with `Start` for their own Bot on one Project: that it writes to the Project, works in its repositories, adds and starts Tasks for its outcomes, and how many agents work at once. It is kept on the computer of the Bot and never by the Service, holds nothing that asks each time, such as merging into main, and is changed under `What Iris may do...` ([ADR-0131](./docs/adr/0131-a-bot-moves-a-project-forward.md), not implemented yet).
+_Avoid_: Permission level, autonomy (for the **Autonomy level** of a Bot), scope (for the scope of a Bot conversation)
 
 **Project repository**:
 A Git repository a Project works in, named by its remote (for example `github.com/acme/pay`) and never by a path on a computer; one is the Project's default. A Bot working one of the Project's Tasks finds a checkout of that repository on its own computer and works in an isolated worktree of it ([ADR-0058](./docs/adr/0058-projects-group-tasks-and-name-repositories-by-remote.md)).
@@ -568,7 +580,7 @@ Delivery evidence deliberately copied out of an environment into a delivery revi
 _Avoid_: Shared logs, artifacts (as the whole package)
 
 **Review request**:
-A request for one named person to decide on one delivery revision: a Workspace member on a **Workspace Task**, the computer's owner on a **Local Task**. A Bot never decides one. It is never stored with a name: whoever is behind the **Assignee** now is asked, the member or the owner of the Bot, so it follows a new Assignee, and nobody is asked while the Task is unassigned or closed. It appears in that person's `Inbox` under `Needs you` and in the Task timeline ([Design Decision 0069](./docs/design/decisions/0069-workspaces-entry-in-sidebar-footer.md)), and has at most one **review decision**: `Accept` or `Request changes` (with required feedback). Accepting does not merge: a Bot may then land the result (**Landing**), and the merge waits for a person.
+A request for one named person to decide on one delivery revision: a Workspace member on a **Workspace Task**, the computer's owner on a **Local Task**. A Bot never decides one. It is never stored with a name: whoever is behind the **Assignee** now is asked, the member or the owner of the Bot, so it follows a new Assignee, and nobody is asked while the Task is unassigned or closed. It appears in that person's `Inbox` under `Needs you` and in the Task timeline ([Design Decision 0069](./docs/design/decisions/0069-workspaces-entry-in-sidebar-footer.md)), and has at most one **review decision**: `Accept` or `Request changes` (with required feedback). Accepting does not merge: a Bot may then land the result (**Landing**), and the merge waits for a person. A result below a Task of the same person that an agent works on, or that waits for its own review, is not asked about: it is reviewed with that Task, and `Accept` there includes it ([ADR-0132](./docs/adr/0132-sigo-is-built-with-sigo-tasks.md#amended-2027-01-01-one-round-of-work-is-reviewed-once)).
 _Avoid_: Approval, approve merge, sign-off
 
 **Landing**:
@@ -669,7 +681,7 @@ The **Bot conversation** about one Task, opened when the Task is first assigned 
 _Avoid_: Task thread (the thread is the Task page), sub-session, Bot task
 
 **Project conversation**:
-The **Bot conversation** of one person about one Project, shown beside the Project page to that person only. It goes on when they name another of their Bots, which gets a summary of it that keeps decisions apart from suggestions. It is always treated as untrusted, so it never updates bot memory. What was decided is on the Project, and where the two differ the Project holds ([ADR-0131](./docs/adr/0131-a-bot-moves-a-project-forward.md), not implemented yet).
+A **Bot conversation** of one person about one Project, shown beside the Project page to that person only. A person has one standing Project conversation, in which the turns run that Sigo woke for the Project, and as many further ones as they open for a topic. All of them read the same Project and share the **Project range**, and none reads another. It is kept apart from the **Main conversation**, which has one live line for the Project and can read it and write a decision to it. What members wrote in the Project is text from outside, so the Project conversation never updates bot memory. What was decided is on the Project, and where the two differ the Project holds ([ADR-0131](./docs/adr/0131-a-bot-moves-a-project-forward.md), not implemented yet).
 _Avoid_: Project chat (as something its members share), project thread
 
 **Outside conversation**:

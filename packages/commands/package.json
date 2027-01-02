@@ -15,6 +15,11 @@
       "types": "./src/agent-commands.ts",
       "import": "./dist/agent-commands.js"
     },
+    "./agent-groups": {
+      "@sigo/source": "./src/agent-groups.ts",
+      "types": "./src/agent-groups.ts",
+      "import": "./dist/agent-groups.js"
+    },
     "./lending": {
       "@sigo/source": "./src/lending.ts",
       "types": "./src/lending.ts",

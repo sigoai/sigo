@@ -245,6 +245,18 @@ test("sidebar places: the own computer has no host name, and agents outside Spac
   expect(leads).toEqual(["acme-app", "This computer"]);
 });
 
+test("sidebar places: the computer in use keeps its Spaces visible when it goes offline", () => {
+  const spaces = { ...makeSpaces({}, { online: false }), activeEnvironmentId: "tokyo" };
+  const rows = places(spaces, inboxOf([]));
+  expect(rows.map(says)).toEqual(["This computer", "vps-tokyo [Offline]", "  api"]);
+
+  const computerFolds = [{ environmentId: "tokyo", open: false }];
+  expect(places(spaces, inboxOf([]), { computerFolds }).map(says)).toEqual([
+    "This computer",
+    "vps-tokyo [Offline]",
+  ]);
+});
+
 test("sidebar places: an offline computer waits folded, and opens to what it had", () => {
   const spaces = makeSpaces({}, { online: false });
   const row = places(spaces, inboxOf([])).at(-1);

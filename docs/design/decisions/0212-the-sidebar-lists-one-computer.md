@@ -9,6 +9,8 @@ date: 2026-12-26
 
 > 2026-12-26, decided by a maintainer in an interview. Boards: [DeskShell](../DeskShell.dc.html) (`computers`, `machines`), [DeskSidebarMenus](../DeskSidebarMenus.dc.html) and [DeskPalette](../DeskPalette.dc.html) (`range`, `only-elsewhere`).
 
+> Amended by [0272](./0272-the-browser-has-the-desktop-window.md) (2027-01-01): in the browser the filter starts at all computers, and no computer is `This computer`. On both clients an offline computer is open only while it is in use, or when a person opened it or it is the only one listed.
+
 ## Background
 
 The filter by computer of [0163](./0163-calmer-sidebar-spaces.md) left with the rebuild of the main window ([0168](./0168-main-window-one-tree-one-sheet.md)), and no decision said why. A person who works on one computer nearly all day had every agent of every computer in `Agents`, and Search mixed them too, although [ADR-0065](../../adr/0065-command-registry-and-command-palette.md) says that it starts as the sidebar. A Remote machine could not be folded, so its Spaces were always there.
@@ -37,7 +39,7 @@ P1 decides: most of the work is on one computer, so its list must not be read pa
 
 ## Not covered
 
-The browser: it runs on none of the computers, so what it should start with needs a decision of its own.
+Nothing. The browser was left open here and is settled by [0272](./0272-the-browser-has-the-desktop-window.md).
 
 ## Superseded old decisions
 

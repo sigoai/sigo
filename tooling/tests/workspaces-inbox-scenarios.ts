@@ -13,6 +13,15 @@ import type { WorkspacesApiDeps } from "./workspaces-fixture.ts";
 
 const reviewOut = process.env["SIGO_DESIGN_REVIEW_OUT"];
 
+/** The Tasks button opens the account's outstanding requests and outcomes, even without a Workspace. */
+async function openUpdates(page: Page) {
+  await page
+    .getByRole("complementary", { name: "Sidebar" })
+    .getByRole("link", { name: /^Tasks/ })
+    .click();
+  return page.getByRole("region", { name: "Workspace updates" });
+}
+
 export async function inviteeJoinsFromInboxScenario(
   { page, browser }: { page: Page; browser: Browser },
   deps: WorkspacesApiDeps,
@@ -41,7 +50,7 @@ export async function inviteeJoinsFromInboxScenario(
     expect(created.ok).toBe(true);
     const { id: workspaceId } = (await created.json()) as { id: string };
 
-    // Owner invites Mei (will Join from Inbox) and Alex (will Decline from Inbox).
+    // Owner invites Mei (will Join from Updates) and Alex (will Decline from Updates).
     const invited = await deps.api(
       service,
       owner.sessionToken,
@@ -55,7 +64,7 @@ export async function inviteeJoinsFromInboxScenario(
 
     const workbenchUrl = `${localEnv.href}?service=${encodeURIComponent(service.origin.origin)}`;
 
-    // Invitee (Mei) opens the workbench and sees the invitation in Inbox `Needs you`.
+    // Invitee (Mei) opens the workbench and sees the invitation in Updates.
     inviteeContext = await browser.newContext(
       reviewOut ? { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 } : undefined,
     );
@@ -64,8 +73,10 @@ export async function inviteeJoinsFromInboxScenario(
     await signInAs(inviteePage, service, mei.sessionToken);
     await inviteePage.goto(workbenchUrl, { waitUntil: "domcontentloaded" });
 
-    const inviteeSidebar = inviteePage.getByRole("complementary", { name: "Sidebar" });
-    const inviteRow = inviteeSidebar.getByRole("article", {
+    const tasks = inviteePage.getByRole("link", { name: "Tasks, someone waits for you" });
+    await expect(tasks).toBeVisible();
+    const inviteeUpdates = await openUpdates(inviteePage);
+    const inviteRow = inviteeUpdates.getByRole("article", {
       name: "Leen invited you to Payments",
     });
     await expect(inviteRow).toBeVisible();
@@ -83,6 +94,7 @@ export async function inviteeJoinsFromInboxScenario(
     await inviteRow.getByRole("button", { name: "Join", exact: true }).click();
     await expect(inviteePage.getByText("Welcome to Payments")).toBeVisible();
     await expect(inviteRow).toBeHidden();
+    await expect(tasks).toBeHidden();
     await expect(
       inviteePage.getByRole("button", { name: "Payments, switch Workspace" }),
     ).toBeVisible();
@@ -98,12 +110,12 @@ export async function inviteeJoinsFromInboxScenario(
       meiMembers.getByRole("listitem", { name: /^Mei, Member, joined .* via invitation$/ }),
     ).toContainText("You");
 
-    // Owner opens workbench and sees `Mei joined Payments` in Inbox `Done`; clicking it clears it.
+    // Owner opens workbench and sees `Mei joined Payments` in Updates; clicking it clears it.
     await localEnv.signIn(page);
     await signInAs(page, service, owner.sessionToken);
     await page.goto(workbenchUrl, { waitUntil: "domcontentloaded" });
-    const ownerSidebar = page.getByRole("complementary", { name: "Sidebar" });
-    const joinedRow = ownerSidebar.getByRole("article", { name: "Mei joined Payments" });
+    const ownerUpdates = await openUpdates(page);
+    const joinedRow = ownerUpdates.getByRole("article", { name: "Mei joined Payments" });
     await expect(joinedRow).toBeVisible();
     if (reviewOut) {
       mkdirSync(reviewOut, { recursive: true });
@@ -116,7 +128,9 @@ export async function inviteeJoinsFromInboxScenario(
     await expect(joinedRow).toBeHidden();
     await expect(page.getByRole("button", { name: "Payments, switch Workspace" })).toBeVisible();
 
-    // Owner removes Mei -> Mei refocuses window and sees `You were removed from Payments` in Inbox `Done`.
+    // Owner removes Mei -> Mei refocuses window and sees `You were removed from Payments` in Updates.
+    await meiDialog.getByRole("button", { name: "Close Workspace settings" }).click();
+    await expect(meiDialog).toBeHidden();
     const removed = await deps.api(
       service,
       owner.sessionToken,
@@ -127,7 +141,8 @@ export async function inviteeJoinsFromInboxScenario(
 
     await inviteePage.bringToFront();
     await inviteePage.evaluate(() => window.dispatchEvent(new Event("focus")));
-    const removedRow = inviteeSidebar.getByRole("article", {
+    await inviteePage.getByRole("button", { name: "Go to Workspaces" }).click();
+    const removedRow = inviteeUpdates.getByRole("article", {
       name: "You were removed from Payments",
     });
     await expect(removedRow).toBeVisible();
@@ -137,13 +152,14 @@ export async function inviteeJoinsFromInboxScenario(
     // Reload confirms the read state persisted on the Service.
     await inviteePage.reload({ waitUntil: "domcontentloaded" });
     await expect(
-      inviteeSidebar.getByRole("article", { name: "You were removed from Payments" }),
+      inviteeUpdates.getByRole("article", { name: "You were removed from Payments" }),
     ).toHaveCount(0);
 
-    // Alex declines silently from Inbox -> disappears and writes no notification for Leen.
+    // Alex declines silently from Updates -> disappears and writes no notification for Leen.
     await signInAs(inviteePage, service, alex.sessionToken);
     await inviteePage.goto(workbenchUrl, { waitUntil: "domcontentloaded" });
-    const alexInvite = inviteeSidebar.getByRole("article", {
+    await openUpdates(inviteePage);
+    const alexInvite = inviteeUpdates.getByRole("article", {
       name: "Leen invited you to Payments",
     });
     await expect(alexInvite).toBeVisible();
@@ -155,7 +171,7 @@ export async function inviteeJoinsFromInboxScenario(
       window.dispatchEvent(new Event("visibilitychange"));
       window.dispatchEvent(new Event("focus"));
     });
-    await expect(ownerSidebar.locator('[data-slot="inbox-workspace-notification"]')).toHaveCount(0);
+    await expect(ownerUpdates.locator('[data-slot="inbox-workspace-notification"]')).toHaveCount(0);
   } finally {
     await inviteeContext?.close();
     await localEnv?.dispose();
@@ -240,20 +256,20 @@ export async function nonMemberRequestsAccessScenario(
     await requesterPage.reload({ waitUntil: "domcontentloaded" });
     await expect(noAccessMain.getByRole("heading", { name: "Request sent" })).toBeVisible();
 
-    // Owner opens workbench -> sees request in Inbox `Needs you`, Share popover `Requests`, and Members `Pending`.
+    // Owner opens workbench -> sees request in Updates, Share popover `Requests`, and Members `Pending`.
     await localEnv.signIn(page);
     await signInAs(page, service, owner.sessionToken);
     await page.goto(`${workbenchUrl}&workspaces=${encodeURIComponent(workspaceId)}`, {
       waitUntil: "domcontentloaded",
     });
 
-    const ownerSidebar = page.getByRole("complementary", { name: "Sidebar" });
-    const inboxRequestRow = ownerSidebar.getByRole("article", {
+    const ownerUpdates = await openUpdates(page);
+    const requestRow = ownerUpdates.getByRole("article", {
       name: "Raj Patel asked to join Payments",
     });
-    await expect(inboxRequestRow).toBeVisible();
-    await expect(inboxRequestRow).toContainText("Helping on checkout retries");
-    await expect(inboxRequestRow.getByRole("button", { name: "Role: Member" })).toBeVisible();
+    await expect(requestRow).toBeVisible();
+    await expect(requestRow).toContainText("Helping on checkout retries");
+    await expect(requestRow.getByRole("button", { name: "Role: Member" })).toBeVisible();
 
     // Share popover shows Requests section above People with access.
     await page
@@ -280,11 +296,11 @@ export async function nonMemberRequestsAccessScenario(
     await expect(pendingRequests).toContainText("Raj Patel");
     await settingsDialog.getByRole("button", { name: "Close Workspace settings" }).click();
 
-    // Owner approves Raj directly from Inbox `Needs you`.
-    await inboxRequestRow.getByRole("button", { name: "Approve", exact: true }).click();
-    await expect(inboxRequestRow).toBeHidden();
+    // Owner approves Raj directly from Updates.
+    await requestRow.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(requestRow).toBeHidden();
 
-    // Requester refocuses/reopens the Task link -> now enters Payments directly and sees Done notification.
+    // Requester refocuses/reopens the Task link -> now enters Payments directly and sees the outcome in Updates.
     await requesterPage.bringToFront();
     await requesterPage.goto(taskLinkUrl, { waitUntil: "domcontentloaded" });
     await expect(
@@ -294,15 +310,15 @@ export async function nonMemberRequestsAccessScenario(
       "PAY-42",
     );
 
-    const requesterSidebar = requesterPage.getByRole("complementary", { name: "Sidebar" });
-    const approvedRow = requesterSidebar.getByRole("article", {
+    const requesterUpdates = await openUpdates(requesterPage);
+    const approvedRow = requesterUpdates.getByRole("article", {
       name: "Leen approved your request",
     });
     await expect(approvedRow).toBeVisible();
     await approvedRow.getByRole("button", { name: /Leen approved your request/ }).click();
     await expect(approvedRow).toBeHidden();
 
-    // Second non-member (Nora) opens a revoked `/join/<token>` link -> clicks enabled Request access -> Owner declines -> Nora sees Done notification.
+    // Second non-member (Nora) opens a revoked `/join/<token>` link -> clicks enabled Request access -> Owner declines -> Nora sees the outcome in Updates.
     const noraInviteRes = await deps.api(
       service,
       owner.sessionToken,
@@ -337,18 +353,19 @@ export async function nonMemberRequestsAccessScenario(
     await requestBtn.click();
     await expect(requesterPage.getByText(/Request sent\./)).toBeVisible();
 
-    // Owner declines Nora's request from Inbox -> Nora sees `Leen declined your request` in Done.
+    // Owner declines Nora's request from Updates -> Nora sees `Leen declined your request` in Updates.
     await page.bringToFront();
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-    const noraInboxRow = ownerSidebar.getByRole("article", {
+    const noraRequestRow = ownerUpdates.getByRole("article", {
       name: "Nora Kim asked to join Payments",
     });
-    await expect(noraInboxRow).toBeVisible();
-    await noraInboxRow.getByRole("button", { name: "Decline", exact: true }).click();
-    await expect(noraInboxRow).toBeHidden();
+    await expect(noraRequestRow).toBeVisible();
+    await noraRequestRow.getByRole("button", { name: "Decline", exact: true }).click();
+    await expect(noraRequestRow).toBeHidden();
 
     await requesterPage.goto(workbenchUrl, { waitUntil: "domcontentloaded" });
-    const declinedRow = requesterSidebar.getByRole("article", {
+    await openUpdates(requesterPage);
+    const declinedRow = requesterUpdates.getByRole("article", {
       name: "Leen declined your request",
     });
     await expect(declinedRow).toBeVisible();
@@ -455,7 +472,7 @@ export async function ownerTransfersOwnershipScenario(
     await waitingDialog.getByRole("button", { name: "Done" }).click();
     await expect(waitingDialog).toBeHidden();
 
-    // Recipient (Mei) sees the transfer in Inbox `Needs you`, opens it, reviews impact, and accepts.
+    // Recipient (Mei) sees the transfer in Updates, opens it, reviews impact, and accepts.
     recipientContext = await browser.newContext(
       reviewOut ? { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 } : undefined,
     );
@@ -464,8 +481,8 @@ export async function ownerTransfersOwnershipScenario(
     await signInAs(recipientPage, service, mei.sessionToken);
     await recipientPage.goto(workbenchUrl, { waitUntil: "domcontentloaded" });
 
-    const recipientSidebar = recipientPage.getByRole("complementary", { name: "Sidebar" });
-    const transferRow = recipientSidebar.getByRole("article", {
+    const recipientUpdates = await openUpdates(recipientPage);
+    const transferRow = recipientUpdates.getByRole("article", {
       name: "Leen wants you to own Payments",
     });
     await expect(transferRow).toBeVisible();
@@ -505,12 +522,12 @@ export async function ownerTransfersOwnershipScenario(
       "Leen transferred ownership to Mei",
     );
 
-    // Original Owner (Leen) receives the accepted notification in Inbox `Done` and is now a Member.
+    // Original Owner (Leen) receives the accepted notification in Updates and is now a Member.
     await page.bringToFront();
     await page.getByRole("button", { name: "Close Workspace settings" }).click();
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-    const ownerSidebar = page.getByRole("complementary", { name: "Sidebar" });
-    const acceptedNotif = ownerSidebar.getByRole("article", {
+    const ownerUpdates = await openUpdates(page);
+    const acceptedNotif = ownerUpdates.getByRole("article", {
       name: "Mei is now the Owner of Payments",
     });
     await expect(acceptedNotif).toBeVisible();

@@ -166,7 +166,7 @@ if (process.env.MOBILE_SITE_COMPUTER === "none") {
   await linkComputer();
 }
 
-/** Link via `sigo login` to the fake Account and start Host daemon so one online computer appears under "My computers". */
+/** Link via `sigo login` to the fake Account and start Host daemon so one online computer appears in the computer list. */
 async function linkComputer() {
   const bearer = await signInAsGitHubUser();
   const login = runLogin(env);

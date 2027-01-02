@@ -3,7 +3,6 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { cn } from "../../ui/index.ts";
 import { BrowserAccountServiceContext } from "../account/account-transport.ts";
-import { MyComputersPage } from "../computers/my-computers-page.tsx";
 import { ExplainersView } from "../explainers/explainers-view.tsx";
 import { WaitingReport } from "../workspaces/waiting-report.tsx";
 import { WorkspacesView } from "../workspaces/workspaces-view.tsx";
@@ -174,15 +173,8 @@ function DesktopWebTabContent({
     );
   }
 
-  return (
-    <DesktopPageCard>
-      <div className="min-h-0 flex-1 overflow-auto">
-        <DesktopAccountPage desktopHost={desktopHost} service={service}>
-          {(account) => <MyComputersPage service={service} name={account.user.name} />}
-        </DesktopAccountPage>
-      </div>
-    </DesktopPageCard>
-  );
+  // The initial tab and a dismissed dialog have no page of their own.
+  return null;
 }
 
 /** Where a tab is, as native hears it. */

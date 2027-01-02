@@ -19,17 +19,35 @@ Chat includes the `/` menu with the commands and skills that Claude Code, Codex,
 
 ## Allowed differences
 
-| Capability                           | Web              | Mobile            | Desktop           | Reason                                                                                                                                                        |
-| ------------------------------------ | ---------------- | ----------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Spaces, tabs, and splits editing     | Yes, wide window | No split editing  | Yes               | A phone shows one terminal at a time.                                                                                                                         |
-| Files rail and file Peek             | Yes              | Not required      | Yes               | These are large-screen tools.                                                                                                                                 |
-| Scratch, terminal Peek               | Yes              | Not required      | Yes               | These are large-screen tools.                                                                                                                                 |
-| Several accounts that stay signed in | No               | Yes, one in use   | No                | A phone goes between home and work ([decision 0243](./design/decisions/0243-the-phones-side-menu-and-several-accounts.md)).                                   |
-| Local use without an account         | No               | No                | Yes               | Only Desktop runs beside the local Host daemon.                                                                                                               |
-| Push notifications                   | Not planned      | Yes               | Local notices     | Mobile owns push delivery.                                                                                                                                    |
-| Shortcuts such as Command-W          | Other keys       | Hardware keyboard | Yes               | A page cannot safely claim keys the browser reserves.                                                                                                         |
-| Workspace Tasks and their comments   | Yes              | Not yet           | Yes, the Web page | Mobile has no page for a Workspace Task ([ADR-0112](./adr/0112-task-comments-threads-and-per-person-updates.md)).                                             |
-| Mentions in a Task: red dot and card | Yes              | Not yet           | Yes               | A mention lights `Workspaces` on every page. The card and `Updates` belong to the Workspace pages, which Desktop shows from the Web and Mobile does not have. |
+| Capability                           | Web              | Mobile            | Desktop           | Reason                                                                                                                                                   |
+| ------------------------------------ | ---------------- | ----------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Spaces, tabs, and splits editing     | Yes, wide window | No split editing  | Yes               | A phone shows one terminal at a time.                                                                                                                    |
+| Files rail and file Peek             | Yes              | Not required      | Yes               | These are large-screen tools.                                                                                                                            |
+| Scratch, terminal Peek               | Yes              | Not required      | Yes               | These are large-screen tools.                                                                                                                            |
+| Several accounts that stay signed in | No               | Yes, one in use   | No                | A phone goes between home and work ([decision 0243](./design/decisions/0243-the-phones-side-menu-and-several-accounts.md)).                              |
+| Local use without an account         | No               | No                | Yes               | Only Desktop runs beside the local Host daemon.                                                                                                          |
+| Push notifications                   | Not planned      | Yes               | Local notices     | Mobile owns push delivery.                                                                                                                               |
+| Shortcuts such as Command-W          | Other keys       | Hardware keyboard | Yes               | A page cannot safely claim keys the browser reserves.                                                                                                    |
+| Workspace Tasks and their comments   | Yes              | Not yet           | Yes, the Web page | Mobile has no page for a Workspace Task ([ADR-0112](./adr/0112-task-comments-threads-and-per-person-updates.md)).                                        |
+| Mentions in a Task: red dot and card | Yes              | Not yet           | Yes               | A mention marks `Tasks` in the sidebar. The card and `Updates` belong to the Workspace pages, which Desktop shows from the Web and Mobile does not have. |
+
+## The window on Web and Desktop
+
+Web and Desktop share the signed-in window layout, sidebar, tabs, menus and agent groups ([decision 0272](./design/decisions/0272-the-browser-has-the-desktop-window.md)). Web opens the last location, then a Space on the most recently online trusted computer, then Workspace Tasks, then first use, taking the first available destination. A trusted computer that is offline keeps its last known Spaces visible. The browser asks for approval only when a person chooses a computer. Settings holds the computer list, quota and account actions. The following differences are intentional.
+
+| What                                                 | Web                                       | Desktop                        | Reason                                        |
+| ---------------------------------------------------- | ----------------------------------------- | ------------------------------ | --------------------------------------------- |
+| Where the filter by computer starts                  | All computers                             | The computer that it runs on   | A browser sits at none of the computers.      |
+| Names of computers                                   | Always the real name                      | `This computer` for its own    | The same.                                     |
+| `General` in Settings                                | No                                        | Yes                            | It sets up the computer that Desktop runs on. |
+| Devices in Settings                                  | A page for each computer                  | The computer that it runs on   | Access belongs to one computer.               |
+| The dialog for a device that waits                   | Names the computer that is asked          | Is for the computer it runs on | A browser sits at none of the computers.      |
+| `Add phone…` in the menu of the person               | No                                        | Yes                            | A computer makes the code.                    |
+| Window controls, menu bar, app updates, native menus | No; the same menu entries are in the page | Yes                            | A page has none of them.                      |
+
+A local owner can list and restore revoked devices with `sigo device list` and `sigo device restore` on the computer. A trusted browser sees current devices and requests.
+
+Desktop keeps a Space icon on the Mac where it was chosen. Web assigns a mark locally. [ADR-0134](./adr/0134-the-computer-owns-the-space-icon.md) moves that choice to the computer in SIGO-1605.
 
 ## Bots
 

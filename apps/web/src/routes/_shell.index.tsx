@@ -12,7 +12,7 @@ import { explainerSearchSchema } from "../features/explainers/explainer-links.ts
 import { restoreLastLocation } from "../features/shell/restore-location.ts";
 import { workspaceBrowserSearchSchema } from "../features/workspaces/workspaces-links.ts";
 
-// My computers, Workspaces, Explainers, and Desktop Web surfaces (`/`).
+// First use, Workspaces, Explainers, and Desktop Web surfaces (`/`).
 // Hosted Web redirects to sign-in when unauthenticated; embedded Desktop Web surfaces request native sign-in via the bridge.
 export const Route = createFileRoute("/_shell/")({
   validateSearch: workspaceBrowserSearchSchema.extend(explainerSearchSchema.shape),

@@ -365,7 +365,7 @@ impl ComputersManager {
         Ok(self.snapshot())
     }
 
-    /// Opens the confirmation dialog to remove an offline non-self computer from `My computers` (`DP-045`).
+    /// Opens the confirmation dialog to remove an offline non-self computer from `Devices` (`DP-045`).
     pub fn request_remove_computer(
         &self,
         environment_id: &EnvironmentId,
@@ -489,7 +489,7 @@ impl ComputersManager {
         };
         let Some((name, status, own_computer)) = listed else {
             return Err(ComputerError::Notice(String::from(
-                "This computer is no longer available. Check My computers, then try again.",
+                "This computer is no longer available. Check Settings > Devices, then try again.",
             )));
         };
         if !own_computer && status != ComputerStatus::Online {
@@ -682,7 +682,7 @@ fn unreachable_computer(name: &str, status: ComputerStatus) -> String {
             format!("{name} has not approved this computer. Approve it on {name}, then try again.")
         }
         ComputerStatus::Refused => {
-            format!("{name} refused access. Ask for access again in My computers, then try again.")
+            format!("{name} refused access. Select it in the sidebar to ask for access again.")
         }
         ComputerStatus::UpdateComputer => {
             format!("{name} needs an update. Update Sigo on {name}, then try again.")

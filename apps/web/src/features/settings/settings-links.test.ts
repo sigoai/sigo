@@ -11,29 +11,21 @@ import {
 
 // Which settings sections each shell exposes and which opens by default: desktop (Host + local), local browser (local), and hosted Web (neither).
 
-const desktop = { host: true, local: true, tokens: false };
-const localBrowser = { host: false, local: true, tokens: false };
-const hosted = { host: false, local: false, tokens: false };
+const desktop = { host: true, local: true, tokens: false, signedIn: false };
+const localBrowser = { host: false, local: true, tokens: false, signedIn: false };
+const hosted = { host: false, local: false, tokens: false, signedIn: false };
 
 describe("settings sections", () => {
-  test("includes general only when connected to a local environment, and always includes plan and models", () => {
-    expect(settingsSections({ local: true, tokens: false })).toEqual([
-      "general",
+  test("lists Devices after Keyboard and keeps the account at the end", () => {
+    expect(settingsSections({ local: false, signedIn: true })).toEqual([
       "appearance",
       "keyboard",
-      "account",
-      "plan",
+      "devices",
       "models",
       "connectors",
-    ]);
-    expect(settingsSections({ local: false, tokens: false })).toEqual([
-      "appearance",
-      "keyboard",
       "account",
-      "plan",
-      "models",
-      "connectors",
     ]);
+    expect(settingsSections({ local: true, signedIn: false })).not.toContain("devices");
   });
 
   test("all three shells can open keyboard, plan, and models settings deep links", () => {
@@ -63,18 +55,10 @@ describe("settings sections", () => {
     expect(resolveSection("account", hosted)).toBe("account");
     expect(resolveSection("plan", hosted)).toBe("plan");
   });
-  test("lists Personal access tokens after models only when the account can manage tokens", () => {
-    expect(settingsSections({ local: false, tokens: true })).toEqual([
-      "appearance",
-      "keyboard",
-      "account",
-      "plan",
-      "models",
-      "connectors",
-      "tokens",
-    ]);
-    expect(settingsSections({ local: true, tokens: true }).at(-1)).toBe("tokens");
-    expect(settingsSections({ local: true, tokens: false })).not.toContain("tokens");
+  test("account pages remain reachable without separate navigation rows", () => {
+    expect(settingsSections({ local: false, signedIn: true })).not.toContain("tokens");
+    expect(resolveSection("devices", hosted)).toBe("appearance");
+    expect(resolveSection("devices", { ...hosted, signedIn: true })).toBe("devices");
   });
 
   test("tokens deep link opens only while signed in and falls back otherwise", () => {
@@ -88,19 +72,18 @@ describe("settings sections", () => {
 
 describe("settings page Palette items (SIGO-739)", () => {
   test("lists the shell's sections by their dialog names and matches the word Settings", () => {
-    const items = settingsPaletteItems(settingsSections({ local: false, tokens: true }));
+    const items = settingsPaletteItems(settingsSections({ local: false, signedIn: true }));
     expect(items.map(({ title }) => title)).toEqual([
       "Appearance",
-      "Shortcuts",
-      "Account and devices",
-      "Plan and usage",
+      "Keyboard",
+      "Devices",
       "Models",
       "Connectors",
-      "Personal access tokens",
+      "Account",
     ]);
     expect(items[1]).toEqual({
       ref: { kind: "settings-page", pageId: "keyboard" },
-      title: "Shortcuts",
+      title: "Keyboard",
       searchTerms: ["Settings"],
       primaryCommand: OPEN_SETTINGS_PAGE_COMMAND,
       enterable: false,

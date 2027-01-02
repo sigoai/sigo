@@ -103,7 +103,6 @@ export function computerMenu(
   { computer }: ComputerTarget,
   actions: SidebarActions,
   options: {
-    readonly serviceOrigin: string;
     readonly nowMs: number;
     /** This computer is the only one listed; `null` when there is no other. */
     readonly shownAlone: boolean | null;
@@ -123,7 +122,7 @@ export function computerMenu(
       },
       newSpaceUnavailableReason(computer),
     ),
-    { type: "separator" },
+    isSelf || options.shownAlone !== null ? { type: "separator" } : null,
     options.shownAlone === null
       ? null
       : {
@@ -136,17 +135,6 @@ export function computerMenu(
             ? actions.showAllComputers
             : () => actions.showComputer(environmentId),
         },
-    options.serviceOrigin
-      ? {
-          id: "computer-show",
-          label: "Show in My computers",
-          icon: "laptop",
-          onSelect: () =>
-            actions.openInBrowser(
-              `${options.serviceOrigin}/computers/${encodeURIComponent(environmentId)}`,
-            ),
-        }
-      : null,
     // Computer settings describe this computer only.
     isSelf
       ? {

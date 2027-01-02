@@ -1,3 +1,4 @@
+import { setAgentFold } from "@sigo/commands/agent-groups";
 import {
   type Accessor,
   computed,
@@ -187,12 +188,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
   const hasAgents = computed(() => listedAgents().length > 0);
 
   const setFold = (key: string, open: boolean) => {
-    const { unfolded, folded } = folds();
-    folds.set(
-      open
-        ? { unfolded: new Set([...unfolded, key]), folded: without(folded, key) }
-        : { unfolded: without(unfolded, key), folded: new Set([...folded, key]) },
-    );
+    folds.set(setAgentFold(folds(), key, open));
   };
   const foldRow = (row: SidebarRow, open: boolean) => {
     const { target } = row;
@@ -260,7 +256,6 @@ export function DeskSidebar(props: DeskSidebarProps) {
     agents,
     bots: () => ({ signedIn: signedIn(), hidden: props.bots?.().hiddenBotIds.length ?? 0 }),
     scratch: () => props.scratch?.(),
-    serviceOrigin: () => (signedIn() ? (props.webSurface?.().serviceOrigin ?? "") : ""),
     onNewBot: newBot,
     onOpenNewTerminal: props.onOpenNewTerminal,
     onRename: (key) => renamingKey.set(key),
@@ -376,7 +371,6 @@ export function DeskSidebar(props: DeskSidebarProps) {
         {() =>
           hasAgents() ? (
             <SidebarAgentList
-              agents={listedAgents}
               groups={groups}
               folds={folds}
               sort={sort}
@@ -418,7 +412,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
             actions.selectPage("workspaces");
             return;
           }
-          const first = props.bots?.().workspaces[0]?.route;
+          const first = props.bots?.().workspaces?.[0]?.route;
           actions.openPage("workspaces", first ?? "/?workspaces=open", "Workspaces");
         }}
       />

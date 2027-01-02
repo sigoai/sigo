@@ -1,3 +1,4 @@
+import { useAccountSignIn } from "../account/account-transport.ts";
 import { useOptionalEnvironmentContext } from "../environment/environment-context.ts";
 import {
   defaultSection,
@@ -14,7 +15,7 @@ export function useSettingsLink(section?: Exclude<SettingsSection, "tokens">) {
   const environment = useOptionalEnvironmentContext();
   const host = environment?.host ?? false;
   const local = environment?.localEnvironmentId !== undefined;
-  // These links never target `tokens`, so whether tokens are available does not change where they lead.
-  const shell = { host, local, tokens: false };
+  const signedIn = useAccountSignIn().kind !== "signed_out";
+  const shell = { host, local, tokens: false, signedIn };
   return settingsLink(section ? resolveSection(section, shell) : defaultSection(shell));
 }

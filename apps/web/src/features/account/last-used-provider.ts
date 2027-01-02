@@ -7,7 +7,7 @@ import { localPreferenceStorage } from "../preferences/local-preference-storage.
 
 export const LAST_USED_PROVIDER_STORAGE_KEY = "sigo:last-used-provider";
 
-export const lastUsedProviderSchema = z.enum(["github", "google"]);
+export const lastUsedProviderSchema = z.enum(["github", "google", "lark"]);
 export type LastUsedProvider = z.infer<typeof lastUsedProviderSchema>;
 
 const lastUsedProvidersSchema = z.record(z.string(), lastUsedProviderSchema);
@@ -53,7 +53,10 @@ export function readLastUsedProvider(service: URL | string): LastUsedProvider | 
 }
 
 /** Record the clicked OAuth provider locally per Service origin (never uploaded to the service). */
-export function saveLastUsedProvider(service: URL | string, provider: AccountProvider): void {
+export function saveLastUsedProvider(
+  service: URL | string,
+  provider: AccountProvider | "lark",
+): void {
   const origin = normalizeServiceOrigin(service);
   if (!origin) return;
   const parsed = lastUsedProviderSchema.safeParse(provider);

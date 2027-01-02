@@ -223,16 +223,30 @@ const decideFields: { taskId: z.ZodString; revision: z.ZodNumber } = {
   /** The revision that the person read. One that is no longer the newest is refused. */
   revision: z.number().int().positive(),
 };
+/** The most results below a Task that one `Accept` includes. Any more are asked about by themselves. */
+export const TASK_DELIVERY_INCLUDES_LIMIT = 500;
+const includesSchema: z.ZodOptional<z.ZodArray<z.ZodObject<typeof decideFields>>> = z
+  .array(z.strictObject(decideFields))
+  .max(TASK_DELIVERY_INCLUDES_LIMIT)
+  .optional();
+
 export const decideTaskDeliveryInputSchema: z.ZodDiscriminatedUnion<
   [
-    z.ZodObject<typeof decideFields & { decision: z.ZodLiteral<"accepted"> }>,
+    z.ZodObject<
+      typeof decideFields & { decision: z.ZodLiteral<"accepted">; includes: typeof includesSchema }
+    >,
     z.ZodObject<
       typeof decideFields & { decision: z.ZodLiteral<"changes_requested">; feedback: z.ZodString }
     >,
   ],
   "decision"
 > = z.discriminatedUnion("decision", [
-  z.strictObject({ ...decideFields, decision: z.literal("accepted") }),
+  z.strictObject({
+    ...decideFields,
+    decision: z.literal("accepted"),
+    /** The results of the Tasks below that the person saw and accepts with this one. */
+    includes: includesSchema,
+  }),
   z.strictObject({
     ...decideFields,
     decision: z.literal("changes_requested"),

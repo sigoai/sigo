@@ -142,7 +142,8 @@ test("Chat opens in a tab of a Space and keeps its text while another tab is in 
     .click({ timeout: 20_000 });
   const strip = page.getByRole("tablist", { name: "Tabs of work" });
   await expect(strip.getByRole("tab")).toHaveCount(2);
-  await page.getByRole("tab", { name: "Chat" }).click();
+  await page.getByRole("button", { name: "Show chat" }).click();
+  await expect(page.getByRole("button", { name: "Show terminal" })).toBeVisible();
   await expect(conversation(page).getByText("Answered.")).toBeVisible();
   await field(page).fill("half a message");
 

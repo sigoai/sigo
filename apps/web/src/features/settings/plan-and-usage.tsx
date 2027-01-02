@@ -215,7 +215,7 @@ export function PlanAndUsageView({
           <SettingsGroup>
             <SettingsRow
               label="Local environments are free forever"
-              description="Bots, terminals and Inbox on this computer don't count toward usage time. Sign in under Account and devices to use cloud computers."
+              description="Bots, terminals and Inbox on this computer don't count toward usage time. Sign in under Account to use cloud computers."
             />
           </SettingsGroup>
         </SettingsSection>

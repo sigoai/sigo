@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
 
+import { multiChunkPng } from "./clipboard-image-fixture.ts";
 import { cleanUp, startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
@@ -88,6 +89,21 @@ async function takeControl(box: Locator) {
   await expect(observing(box)).toHaveCount(0);
 }
 
+test("the pane menu inserts one chosen image path without pressing Enter", async ({ browser }) => {
+  const program = startProgram();
+  await writeSpaces(core.socketPath, [space("work", program.address)]);
+  const page = await openSpace(browser);
+  await expect(observing(page)).toBeVisible({ timeout: 20_000 });
+  await page.getByRole("button", { name: "Pane menu" }).click();
+  const choosing = page.waitForEvent("filechooser");
+  await page.getByRole("menuitem", { name: "Insert image…" }).click();
+  const picker = await choosing;
+  expect(picker.isMultiple()).toBe(false);
+  await picker.setFiles({ name: "image.png", mimeType: "image/png", buffer: multiChunkPng() });
+  await expect.poll(program.received).toMatch(/^'[^']+'$/);
+  await expect(input(page)).toBeFocused();
+});
+
 test("a split opens a shell beside the pane, and only the focused one gets the keys", async ({
   browser,
 }) => {
@@ -99,6 +115,20 @@ test("a split opens a shell beside the pane, and only the focused one gets the k
   await page.keyboard.type("one");
   await expect.poll(program.received).toBe("one");
 
+  await first.locator('[data-slot="pane-title"]').click({ button: "right" });
+  await expect(page.getByRole("menuitem")).toHaveText([
+    "Rename",
+    "Split right",
+    "Split down",
+    "Insert image…",
+    `Copy terminal ID (${program.address})`,
+    "More",
+    "Close",
+  ]);
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  await page.getByRole("textbox", { name: "Rename" }).fill("Release");
+  await page.keyboard.press("Enter");
+  await expect(first.locator('[data-slot="pane-title"]')).toHaveText("Release");
   await first.getByRole("button", { name: "Pane menu" }).click();
   await page.getByRole("menuitem", { name: "Split right" }).click();
   await expect(panes(page)).toHaveCount(2);
@@ -199,6 +229,11 @@ test("a narrow window shows the focused pane, and the splits come back with the 
   await expect(divider(page)).toHaveCount(0);
   await page.keyboard.type("b");
   await expect.poll(second.received).toBe("b");
+  await pane(page, "work-pane-1").getByRole("button", { name: "Pane menu" }).click();
+  await page.getByRole("menuitem", { name: "Show Python" }).click();
+  await expect(pane(page, "work-pane-0")).toBeVisible();
+  await pane(page, "work-pane-0").getByRole("button", { name: "Python" }).click({ timeout: 5_000 });
+  await expect(pane(page, "work-pane-1")).toBeVisible();
   // The other pane waits by name.
   await pane(page, "work-pane-1").getByRole("button", { name: "Python" }).click();
   await expect(pane(page, "work-pane-0")).toBeVisible();

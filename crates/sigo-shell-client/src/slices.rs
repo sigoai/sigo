@@ -806,7 +806,8 @@ pub struct SidebarBotsSlice {
     pub new_bot_route: String,
     /// Somebody who mentioned the person waits in a Workspace. Ordinary updates never set it.
     pub mention_waiting: bool,
-    pub workspaces: Vec<SidebarWorkspaceItemSlice>,
+    /// `None` until the Service answered, which is not the same as an account without one.
+    pub workspaces: Option<Vec<SidebarWorkspaceItemSlice>>,
     pub explainer_entry_visible: bool,
     pub explainer_count: u32,
     pub has_explainer_unread: bool,

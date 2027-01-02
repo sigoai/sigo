@@ -6,17 +6,19 @@ import {
   decideTaskDeliveryInputSchema,
   deliverTaskInputSchema,
   isStatusCategoryClosed,
+  selectIncludedResults,
   type DecideTaskDeliveryInput,
   type TaskDeliveryDecision,
   type TaskDeliveryResult,
   type TaskDeliveryRow,
 } from "../contract.ts";
 import {
-  askForReview,
   readCurrentTaskDelivery,
   readTaskDelivery,
   writeTaskDelivery,
 } from "./task-delivery-records.ts";
+import { askForReview, isBelow, toReviewTask } from "./task-review.ts";
+import { readTaskStatuses } from "./task-status-records.ts";
 import { applyTaskUpdate } from "./task-store-mutations.ts";
 import {
   buildDeletedTaskConflictError,
@@ -120,6 +122,39 @@ export function handleDecideTaskDelivery(
     input.data.decision === "accepted"
       ? { kind: "accepted", ...by }
       : { kind: "changes_requested", ...by, feedback: input.data.feedback };
+  // First, so that closing the Task above does not ask about them in between.
+  if (input.data.decision === "accepted") acceptIncluded(ctx, task, input.data.includes, decision);
+  return recordDecision(ctx, task, current, decision);
+}
+
+/**
+ * Accepts what the person saw below the Task. A result that changed since is left out, and is asked about
+ * by itself once the Task above is closed.
+ */
+function acceptIncluded(
+  ctx: WorkspaceMutationContext,
+  root: StoredTaskRow,
+  includes: Extract<DecideTaskDeliveryInput, { decision: "accepted" }>["includes"] = [],
+  decision: TaskDeliveryDecision,
+): void {
+  const statuses = readTaskStatuses(ctx.tx);
+  for (const { taskId, revision } of includes) {
+    const task = readStoredTask(ctx.tx, taskId);
+    if (!task || !isBelow(ctx.tx, root.id, taskId)) continue;
+    const delivery = readCurrentTaskDelivery(ctx.tx, taskId);
+    if (delivery?.revision !== revision) continue;
+    if (selectIncludedResults(toReviewTask(root), [toReviewTask(task)], statuses).length === 0)
+      continue;
+    recordDecision(ctx, task, delivery, decision);
+  }
+}
+
+function recordDecision(
+  ctx: WorkspaceMutationContext,
+  task: StoredTaskRow,
+  current: TaskDeliveryRow,
+  decision: TaskDeliveryDecision,
+): TaskDeliveryResult {
   const delivery = { ...current, decision };
   writeTaskDelivery(ctx, delivery);
   const updated = applyTaskUpdate(

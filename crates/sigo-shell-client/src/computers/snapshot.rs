@@ -36,7 +36,7 @@ pub struct ComputerInboxEntrySnapshot {
     pub space_name: String,
 }
 
-/// Acyclic view-model summary of one Computer in `My computers` and the sidebar.
+/// Acyclic view-model summary of one Computer in `Devices` and the sidebar.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ComputerEntrySnapshot {
     pub environment_id: EnvironmentId,

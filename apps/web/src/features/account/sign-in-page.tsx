@@ -1,16 +1,16 @@
-import { describeSignInConflict, type AccountProvider } from "@sigo/accounts/contract";
+import { describeSignInConflict } from "@sigo/accounts/contract";
 import { clearServiceAccountQueries } from "@sigo/accounts/headless";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi, useLocation } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { Alert, AlertDescription, Button, Skeleton } from "../../ui/index.ts";
+import type { LarkPageProblem } from "../workspaces/workspace-lark-login-copy.ts";
 import { WorkspaceLarkLogin } from "../workspaces/workspace-lark-login.tsx";
-import { AccountSessionExpired, probeService, signInHref } from "./account-api.ts";
+import { AccountSessionExpired } from "./account-api.ts";
 import { AccountAvatar, Brand, LaptopIcon, LockIcon } from "./account-chrome.tsx";
 import {
   readAccountNotice,
-  saveReturnPath,
   unreachedComputersMessage,
   useBrowserAccountSession,
   type AccountNotice,
@@ -18,15 +18,13 @@ import {
 import { MissingService } from "./account-states.tsx";
 import { DesktopUpdatePage } from "./desktop-update-page.tsx";
 import { larkAddressFlow } from "./lark-login.ts";
-import { saveLastUsedProvider, useLastUsedProvider } from "./last-used-provider.ts";
-import { leaveApp } from "./page-location.ts";
-import { clearRefusedProvider, saveRefusedProvider } from "./refused-provider.ts";
 import { selectedService } from "./service-choice.ts";
+import { serviceMetadataQuery } from "./service-metadata.ts";
 import { ServiceFooter, serviceProblemMessage } from "./service-switch.tsx";
-import { PROVIDERS } from "./sign-in-providers.tsx";
+import { SignInWays } from "./sign-in-ways.tsx";
 import { useSignOut } from "./sign-out.ts";
 
-// Sign-in page (WebPair board, route `/login`). After sign-in, returns to `returnPath` (original path from the guard) or falls back to "My computers".
+// Sign-in page (WebPair board, route `/login`). After sign-in, returns to `returnPath` (original path from the guard) or to the root route.
 
 type DesktopSignInApproval = {
   readonly cli: boolean;
@@ -87,7 +85,10 @@ export function SignInPage({
 }) {
   const path = returnPath ?? "/login";
   const pendingLark = larkAddressFlow(service, path);
-  const [lark, setLark] = useState(() => !!pendingLark);
+  // The page that asks for a Workspace name, and why going to Lark directly did not work.
+  const [lark, setLark] = useState<{ failed?: LarkPageProblem | undefined } | undefined>(() =>
+    pendingLark ? {} : undefined,
+  );
   const queryClient = useQueryClient();
   const [useAnotherAccount, setUseAnotherAccount] = useState(false);
   const [continueError, setContinueError] = useState<"expired" | "failed" | undefined>(undefined);
@@ -98,11 +99,7 @@ export function SignInPage({
     setUseAnotherAccount(true);
   });
 
-  const metadata = useQuery({
-    queryKey: ["service-metadata", service.origin],
-    queryFn: ({ signal }) => probeService(service, signal),
-    retry: false,
-  });
+  const metadata = useQuery(serviceMetadataQuery(service));
   const sessionQuery = useBrowserAccountSession(desktopSignIn ? service : undefined);
 
   // Security invariant (decision 0104): Desktop authorization is only minted in response to an explicit click on Continue as.
@@ -134,7 +131,6 @@ export function SignInPage({
     desktopSignIn !== undefined && !useAnotherAccount && sessionQuery.isPending;
   const isDesktopContinue = Boolean(signedInSession);
   const { heading, subtitle, secondNote } = signInCopy(desktopSignIn, isDesktopContinue);
-  const lastUsedProvider = useLastUsedProvider(service);
   const canUseLark = probe?.ok && probe.metadata.lark;
   if (lark && canUseLark) {
     return (
@@ -143,7 +139,8 @@ export function SignInPage({
         path={path}
         providers={probe.metadata.providers}
         result={pendingLark?.result}
-        onBack={() => setLark(false)}
+        failed={lark.failed}
+        onBack={() => setLark(undefined)}
       />
     );
   }
@@ -152,11 +149,6 @@ export function SignInPage({
     (typeof notice === "object" && notice.kind === "signed-out" ? notice.unreached : []);
   const conflict =
     typeof notice === "object" && notice.kind === "account-exists" ? notice.conflict : undefined;
-  // The ways that lead into the account come first.
-  const isKnown = (provider: AccountProvider) => conflict?.methods.includes(provider) ?? false;
-  const providers = probe?.ok
-    ? probe.metadata.providers.toSorted((a, b) => Number(isKnown(b)) - Number(isKnown(a)))
-    : [];
   return (
     <div className="flex min-h-dvh flex-col bg-surface-ground font-sans text-body text-fg antialiased">
       <header data-layout="plain">
@@ -275,63 +267,14 @@ export function SignInPage({
               </div>
             </div>
           ) : (
-            <div className="flex flex-col gap-2">
-              {metadata.isPending && <Skeleton className="h-10 w-full rounded-capsule" />}
-              {providers.map((provider) => {
-                const { label, icon, ...usual } = PROVIDERS[provider];
-                const variant = !conflict?.methods.length
-                  ? usual.variant
-                  : isKnown(provider)
-                    ? "primary"
-                    : "secondary";
-                return (
-                  <Button
-                    key={provider}
-                    type="button"
-                    variant={variant}
-                    size="large"
-                    leftIcon={icon}
-                    className={
-                      variant === "primary"
-                        ? "gap-2.5 text-body-lg font-semibold [&_svg]:size-4"
-                        : "gap-2.5 text-body-lg font-medium [&_svg]:size-4"
-                    }
-                    onClick={() => {
-                      saveLastUsedProvider(service, provider);
-                      if (conflict && isKnown(provider))
-                        saveRefusedProvider(service, conflict.provider);
-                      else clearRefusedProvider(service);
-                      // OAuth leaves this origin and returns to Web home; save returnPath so guards restore it.
-                      saveReturnPath(service, returnPath);
-                      leaveApp(signInHref(service, provider));
-                    }}
-                  >
-                    <span>{label}</span>
-                    {!conflict && lastUsedProvider === provider && (
-                      <span
-                        className={
-                          variant === "primary"
-                            ? "inline-flex h-5 items-center rounded-capsule bg-fg-on-primary/15 px-2 text-caption font-medium text-fg-on-primary"
-                            : "ring-hairline inline-flex h-5 items-center rounded-capsule bg-surface-card px-2 text-caption font-medium text-fg-muted ring-line"
-                        }
-                      >
-                        Last used
-                      </span>
-                    )}
-                  </Button>
-                );
-              })}
-              {canUseLark && (
-                <Button
-                  variant="secondary"
-                  size="large"
-                  className="text-body-lg font-medium"
-                  onClick={() => setLark(true)}
-                >
-                  Continue with Lark
-                </Button>
-              )}
-            </div>
+            <SignInWays
+              service={service}
+              providers={probe?.ok ? probe.metadata.providers : []}
+              pending={metadata.isPending}
+              conflict={conflict}
+              returnPath={returnPath}
+              lark={canUseLark ? { path, onEnterName: (failed) => setLark({ failed }) } : undefined}
+            />
           )}
           <ul className="m-0 flex list-none flex-col gap-2.5 border-t border-line-hair pt-4 pl-0 text-label leading-4.5 text-fg-muted">
             <li className="flex gap-2.5">

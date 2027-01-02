@@ -30,7 +30,7 @@ pub struct ComputerInboxEntrySnapshot {
     pub space_name: String,
 }
 
-/// Acyclic view-model summary of one Computer in `My computers` and the sidebar.
+/// Acyclic view-model summary of one Computer in `Devices` and the sidebar.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 pub struct ComputerEntrySnapshot {

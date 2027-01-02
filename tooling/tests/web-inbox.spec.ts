@@ -1,11 +1,4 @@
-import {
-  appendFileSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -14,9 +7,12 @@ import { z } from "zod";
 
 import { createTestAccount, type TestAccount } from "../../apps/server/test/accounts.ts";
 import { signInAs, startAccountSite, type AccountSite } from "./account-fixture.ts";
-import { cleanUp, coreRpc, layoutRpc, startCore } from "./core-fixture.ts";
+import { seedFailedTask } from "./bot-store-seed.ts";
+import { cleanUp, layoutRpc, startCore } from "./core-fixture.ts";
 import { runDevicesAsync, runSigoCapture } from "./host-daemon-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
+import { localOwnerFetch } from "./local-environment.ts";
+import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
 import { sidebarOf } from "./web-shell-page.ts";
 
 // The account Inbox in the browser workbench (SIGO-1281): three computers with real isolated cores behind the local
@@ -105,15 +101,12 @@ test.afterAll(async () => {
 
 const tell = (agent: string, command: string) =>
   appendFileSync(join(agents, `${agent}.in`), `${command}\n`);
-const typed = (agent: string) => readFileSync(join(agents, `${agent}.typed`), "utf8");
 
 const inboxOf = (page: Page) => sidebarOf(page).locator('[data-slot="sidebar-inbox"]');
 const group = (page: Page, label: string) =>
   inboxOf(page).getByRole("region", { name: label, exact: true });
 const row = (page: Page, agent: string) =>
   inboxOf(page).locator('[data-slot="inbox-row"]').filter({ hasText: agent });
-const card = (page: Page, agent: string) =>
-  page.getByRole("list", { name: "Needs you" }).getByRole("listitem", { name: agent });
 
 function access(computer: LinkedEnvironment) {
   const listed = runSigoCapture(computer.env, ["device", "list", "--json"]);
@@ -136,11 +129,6 @@ async function openComputer(page: Page, computer: LinkedEnvironment) {
     .click();
 }
 
-async function openHome(page: Page) {
-  await sidebarOf(page).getByRole("link", { name: "My computers" }).click();
-  await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible();
-}
-
 /** A signed-in browser on the first page that two computers trust, because the person opened both. */
 async function openBrowser(browser: Browser) {
   const page = await (await browser.newContext()).newPage();
@@ -152,85 +140,201 @@ async function openBrowser(browser: Browser) {
       { timeout: 20_000 },
     );
   }
-  await openHome(page);
+  await page.goto(site.entry);
   await expect(row(page, "alpha")).toBeVisible({ timeout: 20_000 });
   await expect(row(page, "delta")).toBeVisible({ timeout: 20_000 });
   return page;
 }
 
-test("agents of every trusted computer appear live, and one is answered on the first page", async ({
+test("renaming an agent on another computer changes the tab once", async ({ browser }) => {
+  const page = await openBrowser(browser);
+  try {
+    const read = async () =>
+      z
+        .object({ version: z.number() })
+        .parse((await layoutRpc(cores[0]!.socketPath, "doc.get")).result);
+    const before = await read();
+    await row(page, "alpha").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Rename" }).click();
+    const field = page.getByRole("textbox", { name: "Rename" });
+    await field.fill("Build");
+    await field.press("Enter");
+    await row(page, "alpha").click();
+    await expect(page.getByRole("tab", { name: "Build" })).toBeVisible({ timeout: 20_000 });
+    expect((await read()).version).toBe(before.version + 1);
+    await page.getByRole("tab", { name: "Build" }).click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Rename" }).click();
+    await field.fill("alpha");
+    await field.press("Enter");
+    await expect(page.getByRole("tab", { name: "alpha" })).toBeVisible();
+  } finally {
+    await page.context().close();
+  }
+});
+
+test("a waiting Local Task on another connected computer appears under Needs you", async ({
+  browser,
+}) => {
+  const state = join(root, "attic", "state");
+  const post = await localOwnerFetch(state, await attic.hostDaemon.origin);
+  const created = await post(BOT_API_PATHS.create, {
+    name: "Iris",
+    preset: "blank",
+    avatar: { seed: 1, tone: 1 },
+  });
+  const { bot } = z.object({ bot: z.object({ id: z.string() }) }).parse(await created.json());
+  seedFailedTask(state, { botId: bot.id, title: "Check the build", said: "The build failed." });
+  const page = await openBrowser(browser);
+  try {
+    await openComputer(page, studio);
+    await expect(page).toHaveURL(new RegExp(studio.target.environmentId));
+    await page.reload();
+    await expect(page).toHaveURL(new RegExp(studio.target.environmentId));
+    await expect(
+      group(page, "Needs you").getByRole("button", { name: /Check the build/ }),
+    ).toBeVisible({ timeout: 20_000 });
+    expect(access(guarded).pending).toHaveLength(0);
+  } finally {
+    await page.context().close();
+  }
+});
+
+test("filtering the sidebar hides an agent but keeps its notice after a reload", async ({
   browser,
 }) => {
   const page = await openBrowser(browser);
-  await page.evaluate(() => Reflect.set(window, "__samePage", true));
-  await expect(group(page, "Working").locator('[data-slot="inbox-row"]')).toHaveCount(4);
-  await expect(page.locator('[data-slot="home-inbox"]')).toContainText("Nothing needs you");
-
-  tell("alpha", "done");
-  await expect(group(page, "Done").locator('[data-slot="inbox-row"]')).toContainText("alpha");
+  const sidebar = sidebarOf(page);
+  const filter = sidebar.getByRole("button", { name: /^Filter by computer/ });
+  await expect(filter).toHaveAccessibleName("Filter by computer: All computers");
+  await expect(sidebar).not.toContainText("Inbox");
+  const sort = sidebar.getByRole("button", { name: "Group by: State" });
+  await sort.click();
+  await page.getByRole("menuitemradio", { name: "Space", exact: true }).click();
+  await expect(group(page, "studio")).toContainText("alpha");
+  await expect(group(page, "attic")).toContainText("delta");
+  await sidebar.getByRole("button", { name: "Group by: Space" }).click();
+  await page.getByRole("menuitemradio", { name: "State", exact: true }).click();
+  const name = await sidebar
+    .locator('[data-environment-id="' + studio.target.environmentId + '"]')
+    .getAttribute("aria-label");
+  await filter.click();
+  await page.getByRole("menuitemradio", { name: name! }).click();
+  await expect(row(page, "delta")).toHaveCount(0);
   tell("delta", "ask");
-  await expect(card(page, "delta")).toBeVisible({ timeout: 20_000 });
-  await expect(card(page, "delta")).toContainText("Run this command?");
-  await expect(card(page, "delta")).toContainText("touch probe.txt");
-  await expect(group(page, "Needs you").locator('[data-slot="inbox-row"]')).toContainText("delta");
-  await expect(inboxOf(page).getByLabel("1 item needs you")).toBeVisible();
-
-  const yes = card(page, "delta").getByRole("button", { name: "Yes, run command" });
-  await yes.click();
-  await expect(card(page, "delta")).toHaveCount(0);
-  await page.getByRole("button", { name: "Undo" }).click();
-  await expect(card(page, "delta")).toBeVisible();
-  await page.waitForTimeout(6_000);
-  expect(typed("delta")).toBe("");
-
-  await yes.click();
-  // The answer is not lost when another page comes in front while it can still be taken back.
-  await sidebarOf(page).getByRole("link", { name: "Workspaces", exact: true }).click();
-  await expect(page.getByText('Answered "Yes, run command"')).toBeVisible();
-  await expect.poll(() => typed("delta"), { timeout: 20_000 }).toBe("\r");
-  await expect(group(page, "Working").locator('[data-slot="inbox-row"]')).toHaveCount(3);
-  await expect(page.getByText('Answered "Yes, run command"')).toHaveCount(0);
-  expect(typed("delta")).toBe("\r");
-  expect(await page.evaluate(() => Reflect.get(window, "__samePage"))).toBe(true);
-  // Following Inboxes asked the third computer for nothing.
-  expect(access(guarded).pending).toEqual([]);
-
-  // What the computer cannot read as a question is answered in the chat, on the agent's own screen.
-  await openHome(page);
-  tell("delta", "unclear");
-  await expect(card(page, "delta")).toContainText("Pick one of these", { timeout: 20_000 });
-  await expect(card(page, "delta").getByRole("group", { name: "Options" })).toHaveCount(0);
-  await card(page, "delta").getByRole("button", { name: "Open" }).click();
-  await expect(page).toHaveURL(/layoutTab=delta-tab/);
+  await expect(filter.getByRole("img", { name: "1 needs you on other computers" })).toBeVisible();
+  await page.reload();
+  await expect(filter).toHaveAccessibleName("Filter by computer: " + name);
+  await expect(row(page, "delta")).toHaveCount(0);
+  await expect(filter.getByRole("img", { name: "1 needs you on other computers" })).toBeVisible({
+    timeout: 20_000,
+  });
+  await filter.click();
+  await page.getByRole("menuitemradio", { name: "All computers" }).click();
+  await expect(group(page, "Needs you")).toContainText("delta");
   tell("delta", "working");
   await page.context().close();
 });
 
-test("a question answered at the keyboard gives way to the next one, which the late answer does not reach", async ({
+test("a browser away for eight days follows the computers that still trust its keys", async ({
   browser,
 }) => {
   const page = await openBrowser(browser);
-  tell("delta", "chain");
-  await expect(card(page, "delta")).toContainText("touch probe.txt", { timeout: 20_000 });
-  // The page holds an answer before it sends it, so the keyboard is first although it comes second.
-  await card(page, "delta").getByRole("button", { name: "Yes, run command" }).click();
-  await expect(card(page, "delta")).toHaveCount(0);
-  const pressed = await coreRpc(cores[1]!.socketPath, "terminal.keys", {
-    terminal: addresses.get("delta"),
-    keys: ["2"],
-  });
-  expect(pressed.error).toBeUndefined();
-  await expect.poll(() => typed("delta").endsWith("2")).toBe(true);
-  const before = typed("delta");
-
-  await expect(card(page, "delta")).toContainText("touch second.txt", { timeout: 20_000 });
-  await expect(page.getByText(/^(Answered|Sending) "Yes, run command"/)).toHaveCount(0, {
+  // Age the display copies without moving the browser past the Service's fresh credential expiry.
+  await page.goto(new URL("/about.html", site.entry).href);
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const request = indexedDB.open("sigo.offline-snapshots.v1");
+        request.addEventListener("error", () => reject(request.error));
+        request.addEventListener("success", () => {
+          const db = request.result;
+          const tx = db.transaction("snapshot", "readwrite");
+          const cursor = tx.objectStore("snapshot").openCursor();
+          cursor.addEventListener("success", () => {
+            const row = cursor.result;
+            if (!row) return;
+            const { encoded, ...snapshot } = row.value;
+            const savedAt = Date.now() - 8 * 24 * 60 * 60 * 1000;
+            row.update({
+              ...snapshot,
+              savedAt,
+              encoded: JSON.stringify({ ...JSON.parse(encoded), savedAt }),
+            });
+            row.continue();
+          });
+          tx.addEventListener("complete", () => resolve());
+          tx.addEventListener("abort", () => reject(tx.error));
+          db.close();
+        });
+      }),
+  );
+  await page.goto(site.entry);
+  await expect(group(page, "Working").locator('[data-slot="inbox-row"]')).toHaveCount(4, {
     timeout: 20_000,
   });
-  expect(typed("delta")).toBe(before);
+  await expect(row(page, "alpha")).toBeVisible();
+  await expect(row(page, "delta")).toBeVisible();
+  await page.context().close();
+});
 
-  await card(page, "delta").getByRole("button", { name: "Yes, run command" }).click();
-  await expect.poll(() => typed("delta"), { timeout: 20_000 }).toBe(`${before}\r`);
+test("the sidebar shows an agent asking on another computer and opens its terminal", async ({
+  browser,
+}) => {
+  const page = await openBrowser(browser);
+  await expect(group(page, "Working").locator('[data-slot="inbox-row"]')).toHaveCount(4);
+  await expect(group(page, "Needs you")).toHaveCount(0);
+
+  tell("alpha", "done");
+  await expect(group(page, "Done").locator('[data-slot="inbox-row"]')).toContainText("alpha");
+  tell("delta", "ask");
+  const waiting = group(page, "Needs you");
+  await expect(waiting).toContainText("delta", { timeout: 20_000 });
+  await expect(waiting).toContainText("1");
+  await expect(row(page, "delta")).toHaveAttribute("title", /Run this command/);
+  await row(page, "delta").click();
+  await expect(page).toHaveURL(/layoutTab=delta-tab/);
+  await expect(row(page, "delta")).toHaveAttribute("aria-current", "page");
+  expect(access(guarded).pending).toEqual([]);
+  tell("delta", "working");
+  await expect(group(page, "Working")).toContainText("delta");
+  await page.context().close();
+});
+
+test("the range of selected agents acts as one across computers", async ({ browser }) => {
+  const page = await openBrowser(browser);
+  const agents = inboxOf(page).locator('[data-slot="inbox-row"]');
+  await expect(agents).toHaveCount(4);
+  const before = page.url();
+  await agents.first().click({ modifiers: ["Meta"] });
+  await agents.last().click({ modifiers: ["Shift"] });
+  const bar = page.getByRole("toolbar", { name: "Selected agents" });
+  await expect(bar).toContainText("4 selected");
+  await expect(page).toHaveURL(before);
+  await agents.nth(1).click({ modifiers: ["Meta"] });
+  await expect(bar).toContainText("3 selected");
+  await agents.first().click({ button: "right" });
+  await expect(page.getByRole("menuitem")).toHaveText([
+    "Pin",
+    "Mark as read",
+    "Remind in 1 hour",
+    "Delete 3…",
+  ]);
+  await page.getByRole("menuitem", { name: "Delete 3…" }).click();
+  await expect(page.getByRole("alertdialog")).toContainText("Delete 3 agents?");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await agents.first().click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Pin" }).click();
+  await expect(group(page, "Pinned")).toContainText("3");
+  await bar.getByRole("button", { name: "Clear selection" }).click();
+  await expect(bar).toHaveCount(0);
+  await group(page, "Pinned").getByRole("button").first().click();
+  for (const agent of ["alpha", "beta", "gamma", "delta"]) {
+    if (await group(page, "Pinned").getByText(agent, { exact: true }).count()) {
+      await row(page, agent).click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Unpin" }).click();
+      await expect(group(page, "Pinned").getByText(agent, { exact: true })).toHaveCount(0);
+    }
+  }
   await page.context().close();
 });
 
@@ -239,6 +343,8 @@ test("marks made in one browser show in another, and a row opens its terminal", 
 }) => {
   const first = await openBrowser(browser);
   const second = await openBrowser(browser);
+  await openComputer(first, studio);
+  await openComputer(second, studio);
   const menu = async (page: Page, agent: string, item: string) => {
     await row(page, agent).hover();
     await page.getByRole("button", { name: `More actions for ${agent}` }).click();
@@ -255,16 +361,15 @@ test("marks made in one browser show in another, and a row opens its terminal", 
   await expect(group(second, "Needs you")).toContainText("gamma", { timeout: 20_000 });
   const title = row(second, "gamma").locator('[data-slot="inbox-title"]');
   await expect(title).toHaveAttribute("data-unread", "true");
-  await menu(first, "gamma", "Mark as read");
+  await row(first, "gamma").click();
   await expect(title).not.toHaveAttribute("data-unread", "true");
   await menu(first, "gamma", "Remind in 1 hour");
   await expect(group(second, "Snoozed")).toBeVisible();
   await expect(group(second, "Needs you")).toHaveCount(0);
-  await group(second, "Snoozed").getByRole("button").first().click();
+  await expect(row(second, "gamma")).toBeVisible();
   await menu(second, "gamma", "Cancel reminder");
   await expect(group(first, "Needs you")).toContainText("gamma");
 
-  await row(first, "gamma").click();
   await expect(first).toHaveURL(/layoutTab=gamma-tab/);
   await expect(row(first, "gamma")).toHaveAttribute("aria-current", "page");
   // Another row of the same Space changes the tab: the page, and what it is connected to, stay.
@@ -283,7 +388,7 @@ test("marks made in one browser show in another, and a row opens its terminal", 
   await second.context().close();
 });
 
-test("a new browser is approved from the first page after comparing its code", async ({
+test("a new browser is approved for a background computer after comparing its code", async ({
   browser,
 }) => {
   const page = await openBrowser(browser);
@@ -292,7 +397,7 @@ test("a new browser is approved from the first page after comparing its code", a
   const [mine] = access(guarded).pending;
   expect((await runDevicesAsync(guarded.env, "approve", mine!.deviceId.slice(0, 12))).code).toBe(0);
   await expect(row(page, "epsilon")).toBeVisible({ timeout: 30_000 });
-  await openHome(page);
+  await openComputer(page, studio);
 
   const newcomer = await (await browser.newContext()).newPage();
   await signInAs(newcomer, site.service, owner.sessionToken);
@@ -301,21 +406,18 @@ test("a new browser is approved from the first page after comparing its code", a
   await expect(code).toBeVisible({ timeout: 20_000 });
   const shown = (await code.textContent())?.trim() ?? "";
 
-  const request = page
-    .locator('[data-slot="home-inbox"]')
-    .getByRole("status")
-    .filter({ hasText: "requests access" });
+  const request = page.getByRole("dialog", { name: /wants to connect to / });
   await expect(request).toContainText(shown, { timeout: 20_000 });
-  await expect(inboxOf(page).locator('[data-slot="inbox-request"]')).toHaveCount(1);
+  await expect(page.locator('[data-slot="settings-needs-you"]')).toBeVisible();
+  await expect(inboxOf(page).locator('[data-slot="inbox-request"]')).toHaveCount(0);
   await request.getByRole("button", { name: "Approve" }).click();
   await expect(
     newcomer.locator('[data-slot="computer-surface"][data-connected="true"]'),
   ).toBeVisible({ timeout: 30_000 });
-  // What was decided keeps its place and says how it ended until the person leaves the page.
-  const decided = page.getByRole("listitem", { name: /^New device on / });
-  await expect(decided).toContainText("Approved");
+  const decided = page.getByRole("dialog", { name: /is connected to / });
+  await decided.getByRole("button", { name: "Done" }).click();
   await expect(request).toHaveCount(0);
-  await expect(inboxOf(page).locator('[data-slot="inbox-request"]')).toHaveCount(0);
+  await expect(sidebarOf(page).locator('[data-slot="settings-needs-you"]')).toHaveCount(0);
   await newcomer.context().close();
   await page.context().close();
 });
@@ -331,7 +433,7 @@ test("a browser with a key and a copy, but no trust any more, shows no agents an
 
   await page.goto(site.entry);
   await expect(row(page, "alpha")).toBeVisible({ timeout: 20_000 });
-  await expect(inboxOf(page).getByText("It no longer trusts this browser")).toBeVisible({
+  await expect(sidebarOf(page).getByRole("group", { name: "attic" })).toContainText("No access", {
     timeout: 20_000,
   });
   await expect(inboxOf(page).getByText("delta")).toHaveCount(0);

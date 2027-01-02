@@ -10,7 +10,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { Button } from "../../ui/index.ts";
 import { environmentKey, type EnvironmentClient } from "../environment/environment-api.ts";
-import { HomeLink, PlaceUnavailable } from "./place-unavailable.tsx";
+import { DevicesLink, PlaceUnavailable } from "./place-unavailable.tsx";
 
 // Web is released on its own, before people update their computers, so it also serves a computer that
 // speaks an older Environment protocol (ADR-0098). Only the workbench needs the current version, and it asks here.
@@ -73,7 +73,7 @@ export function WorkbenchNeedsUpdate({
         heading={`Update Sigo on ${computer}`}
         detail="Its version is too old to open terminals in the browser. Update the Sigo app there, or run “sigo update” in a terminal on it. This page then opens by itself."
       >
-        <HomeLink />
+        <DevicesLink />
       </PlaceUnavailable>
     );
   if (progress === undefined)
@@ -83,7 +83,7 @@ export function WorkbenchNeedsUpdate({
         detail="Its version is too old to open terminals in the browser. Your terminals keep running while Sigo restarts there."
       >
         <Button onClick={start}>Update now</Button>
-        <HomeLink />
+        <DevicesLink />
       </PlaceUnavailable>
     );
   if (progress === "failed" || progress === "upToDate")
@@ -101,7 +101,7 @@ export function WorkbenchNeedsUpdate({
         }
       >
         <Button onClick={start}>Try again</Button>
-        <HomeLink />
+        <DevicesLink />
       </PlaceUnavailable>
     );
   return (
@@ -109,7 +109,7 @@ export function WorkbenchNeedsUpdate({
       heading={`Updating Sigo on ${computer}`}
       detail={<span role="status">{PROGRESS[progress]}</span>}
     >
-      <HomeLink />
+      <DevicesLink />
     </PlaceUnavailable>
   );
 }

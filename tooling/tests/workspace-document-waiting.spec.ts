@@ -8,7 +8,7 @@ import { startProjectAcceptance } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
 
 const waiting = (page: Page) => page.locator('[data-slot="waiting-mention"]');
-const icon = (page: Page) => page.getByRole("link", { name: /^Workspaces/ });
+const icon = (page: Page) => page.getByRole("link", { name: /^Tasks/ });
 
 test("a Guest opens a Document mention and returns from the linked Task", async ({ browser }) => {
   test.setTimeout(120_000);
@@ -42,7 +42,7 @@ test("a Guest opens a Document mention and returns from the linked Task", async 
     await writer.keyboard.press("Enter");
     await writer.getByRole("button", { name: "Comment", exact: true }).click();
     for (const device of [page, other]) {
-      await expect(icon(device)).toHaveAccessibleName("Workspaces, someone waits for you");
+      await expect(icon(device)).toHaveAccessibleName("Tasks, someone waits for you");
       await expect(waiting(device)).toHaveAccessibleName("Checkout runbook");
       await expect(waiting(device)).toContainText("Leen mentioned you in a Document");
       await expect(waiting(device)).toContainText("@Guest observer see PAY-1");
@@ -50,13 +50,12 @@ test("a Guest opens a Document mention and returns from the linked Task", async 
     await captureProjectDesign(page, "web", "DeskWorkspaceWaiting", { state: "document-mention" });
     await waiting(other).getByRole("button", { name: "Later" }).click();
     await expect(waiting(other)).toHaveCount(0);
-    await expect(icon(other)).toHaveAccessibleName("Workspaces, someone waits for you");
+    await expect(icon(other)).toHaveAccessibleName("Tasks, someone waits for you");
     await waiting(page).getByRole("button", { name: "Open" }).click();
     const comment = page.getByRole("article", { name: "Comment by Leen" });
     await expect(comment).toBeInViewport();
     await expect(comment).toBeFocused();
-    for (const device of [page, other])
-      await expect(icon(device)).toHaveAccessibleName("Workspaces");
+    for (const device of [page, other]) await expect(icon(device)).toHaveAccessibleName("Tasks");
     await page.getByRole("textbox", { name: "Reply" }).pressSequentially("Confirmed");
     await page.getByRole("button", { name: "Reply", exact: true }).click();
     await expect(
@@ -130,7 +129,7 @@ test("a Document mention in another Workspace says where and leads to the commen
     }).toPass({ timeout: 20_000 });
     await waiting(page).getByRole("button", { name: "Open" }).click();
     await expect(page.locator('[data-comment-id="crit"]')).toBeFocused();
-    await expect(icon(page)).toHaveAccessibleName("Workspaces");
+    await expect(icon(page)).toHaveAccessibleName("Tasks");
     await expect(waiting(page)).toHaveCount(0);
   } finally {
     await fixture.dispose();

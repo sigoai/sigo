@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:c7da5deb69cdb1a2`
+- Source hash: `sha256:6b41ae00a8b7a34a`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -33,6 +33,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `bots` | enum | signedOut / empty / populated / localOffline / quotaExhausted / unavailable / needsFix | "populated" |
 | `inboxUnavailable` | boolean | true / false | false |
 | `computers` | enum | this / other / all | "this" |
+| `reach` | enum | online / offline / notApproved / noneApproved / allOffline | "online" |
 | `machines` | enum | none / online / opened / offline / empty | "none" |
 | `computerUpdate` | enum | none / computer / app | "none" |
 | `update` | enum | none / downloading / ready / available | "none" |
@@ -61,7 +62,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `explainerEntry` | data | — | — |
 | `paneProps` | data | — | — |
 | `toast` | data | — | — |
-| `deviceWaiting` | data | — | — |
+| `deviceWaiting` | boolean | true / false | false |
 | `computerNotice` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
@@ -86,7 +87,12 @@ Manifest records (`docs/design/manifest.json`):
 | accountMenu=true / false, platform=desktop | desktop | partial | 1 |
 | bots=signedOut, platform=desktop | desktop | partial | 0 |
 | tucked=true / false, platform=desktop, width=wide, sidebarOver=false, keys=none | desktop | partial | 0 |
-| platform=web | web | partial | 13 |
+| platform=web | web | partial | 3 |
+| reach=online / offline / notApproved / noneApproved / allOffline, platform=web | web | partial | 1 |
+| computers=other / all, platform=web | web | partial | 0 |
+| width=narrow, sidebarOver=true / false, platform=web | web | partial | 0 |
+| accountMenu=true / false, platform=web | web | partial | 0 |
+| deviceWaiting=true / false, platform=web | web | partial | 0 |
 | width=medium / narrow, platform=desktop | desktop | partial | 0 |
 | width=narrow, sidebarOver=true, platform=desktop | desktop | partial | 0 |
 | keys=sidebar / list, platform=desktop | desktop | not-started | 0 |
@@ -202,6 +208,32 @@ State screenshots (run `pnpm design:render DeskShell` into `docs/design/export/D
 | platform=desktop, width=wide, sidebarOver=false, keys=none, tucked=false | light | `DeskShell/platform-desktop__width-wide__sidebarOver-false__keys-none__tucked-false.light.png` |
 | platform=web | dark | `DeskShell/platform-web.dark.png` |
 | platform=web | light | `DeskShell/platform-web.light.png` |
+| platform=web, reach=online | dark | `DeskShell/platform-web__reach-online.dark.png` |
+| platform=web, reach=online | light | `DeskShell/platform-web__reach-online.light.png` |
+| platform=web, reach=offline | dark | `DeskShell/platform-web__reach-offline.dark.png` |
+| platform=web, reach=offline | light | `DeskShell/platform-web__reach-offline.light.png` |
+| platform=web, reach=notApproved | dark | `DeskShell/platform-web__reach-notApproved.dark.png` |
+| platform=web, reach=notApproved | light | `DeskShell/platform-web__reach-notApproved.light.png` |
+| platform=web, reach=noneApproved | dark | `DeskShell/platform-web__reach-noneApproved.dark.png` |
+| platform=web, reach=noneApproved | light | `DeskShell/platform-web__reach-noneApproved.light.png` |
+| platform=web, reach=allOffline | dark | `DeskShell/platform-web__reach-allOffline.dark.png` |
+| platform=web, reach=allOffline | light | `DeskShell/platform-web__reach-allOffline.light.png` |
+| platform=web, computers=other | dark | `DeskShell/platform-web__computers-other.dark.png` |
+| platform=web, computers=other | light | `DeskShell/platform-web__computers-other.light.png` |
+| platform=web, computers=all | dark | `DeskShell/platform-web__computers-all.dark.png` |
+| platform=web, computers=all | light | `DeskShell/platform-web__computers-all.light.png` |
+| platform=web, width=narrow, sidebarOver=true | dark | `DeskShell/platform-web__width-narrow__sidebarOver-true.dark.png` |
+| platform=web, width=narrow, sidebarOver=true | light | `DeskShell/platform-web__width-narrow__sidebarOver-true.light.png` |
+| platform=web, width=narrow, sidebarOver=false | dark | `DeskShell/platform-web__width-narrow__sidebarOver-false.dark.png` |
+| platform=web, width=narrow, sidebarOver=false | light | `DeskShell/platform-web__width-narrow__sidebarOver-false.light.png` |
+| platform=web, accountMenu=true | dark | `DeskShell/platform-web__accountMenu-true.dark.png` |
+| platform=web, accountMenu=true | light | `DeskShell/platform-web__accountMenu-true.light.png` |
+| platform=web, accountMenu=false | dark | `DeskShell/platform-web__accountMenu-false.dark.png` |
+| platform=web, accountMenu=false | light | `DeskShell/platform-web__accountMenu-false.light.png` |
+| platform=web, deviceWaiting=true | dark | `DeskShell/platform-web__deviceWaiting-true.dark.png` |
+| platform=web, deviceWaiting=true | light | `DeskShell/platform-web__deviceWaiting-true.light.png` |
+| platform=web, deviceWaiting=false | dark | `DeskShell/platform-web__deviceWaiting-false.dark.png` |
+| platform=web, deviceWaiting=false | light | `DeskShell/platform-web__deviceWaiting-false.light.png` |
 | platform=desktop, width=medium | dark | `DeskShell/platform-desktop__width-medium.dark.png` |
 | platform=desktop, width=medium | light | `DeskShell/platform-desktop__width-medium.light.png` |
 | platform=desktop, width=narrow | dark | `DeskShell/platform-desktop__width-narrow.dark.png` |
@@ -385,7 +417,7 @@ Only semantic elements, control flow (if / each) and component references are ke
             - if `{{t.state}}`
               - component **StateMark**
           - if `{{t.on}}`
-            - button aria-label=“Close {{t.name}}” type=“button” title=“Close ⌘W”
+            - button aria-label=“Close {{t.name}}” type=“button” title=“{{closeTip}}”
               - svg
     - if `{{hasMoreTabs}}`
       - button aria-label=“{{moreTabsLabel}}” aria-expanded=“{{moreTabsOpen}}” type=“button” title=“{{moreTabsLabel}}”
@@ -401,7 +433,7 @@ Only semantic elements, control flow (if / each) and component references are ke
               - “{{m.name}}”
               - if `{{m.state}}`
                 - component **StateMark**
-    - button aria-label=“New in {{tabSpace}}” aria-expanded=“{{createOpen}}” type=“button” title=“New in {{tabSpace}} ⌘T”
+    - button aria-label=“New in {{tabSpace}}” aria-expanded=“{{createOpen}}” type=“button” title=“{{newTip}}”
       - svg
     - if `{{createOpen}}`
       - div role=“menu” aria-label=“New in {{tabSpace}}”
@@ -499,9 +531,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Settings ⌘,”
 - “Tabs of {{tabSpace}}”
 - “Close {{t.name}}”
-- “Close ⌘W”
 - “New in {{tabSpace}}”
-- “New in {{tabSpace}} ⌘T”
 - “Beside the panes”
 - “{{dv.a}}%”
 - “{{dv.b}}%”
@@ -584,6 +614,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “pnpm dev:web”
 - “Computer slowdown check”
 - “Audit terminal shortcuts”
+- “MacBook Pro is offline”
+- “This is how it looked 12 minutes ago. You can read it, and type again when it is back.”
 - “Explainers”
 - “Workspaces”
 - “Projects”
@@ -642,7 +674,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “vps-tokyo has a newer Sigo. Update Sigo on this computer”
 - “This computer”
 - “this computer”
+- “Not approved”
 - “Try”
+- “choose it to ask”
+- “offline for 3 days”
 - “New in”
 - “Paused”
 - “New Bot”
@@ -658,6 +693,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Idle”
 - “Without a tab”
 - “Bots”
+- “Agents that work on their own.”
 - “Sign in to create Bots”
 - “Spaces”
 - “The folders you work in.”
@@ -666,6 +702,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “on other computers”
 - “Inbox unavailable”
 - “Agents”
+- “They show again when a computer is online.”
 - “Whoever works in your Spaces.”
 - “Group by: Space”
 - “Group by: State”
@@ -695,6 +732,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M5 20h14M12 4v11M7 10l5 5 5-5”
 - “M5 12h14M13 6l6 6-6 6”
 - “M12 5v14M6 13l6 6 6-6”
+- “Close”
+- “Close ⌘W”
 - “more tabs”
 - “minmax(0, 1.4fr) minmax(0, 1fr)”
 - “minmax(0, 1fr)”

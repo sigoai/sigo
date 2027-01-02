@@ -227,7 +227,7 @@ export async function endAccountSession(service: URL, desktopHost?: DesktopHost)
   await clearWebService(service.origin);
 }
 
-/** Account computer quota and linked environments ("My computers"). */
+/** Account computer quota and linked environments. */
 export async function readAccountEnvironments(
   service: URL,
   signal?: AbortSignal,
@@ -248,7 +248,7 @@ export async function readAccountEnvironments(
   return listed;
 }
 
-/** "My computers": remove an offline computer, guarded by the link generation read from the list (decision 0103). */
+/** Remove an offline computer, guarded by the link generation read from the list (decision 0103). */
 export function removeAccountEnvironment(
   service: URL,
   environmentId: string,

@@ -14,9 +14,7 @@ import {
   COMPACT_CONFIRM_CLASS,
 } from "../../ui/index.ts";
 
-// Remove an offline computer from My computers (decision 0103, boards DeskDevices and WebEnvironments): shared by the
-// Desktop Settings list and the Web My computers page. The caller supplies the request; the confirm dialog and its
-// failure copy live here so both clients say the same thing.
+// Remove an offline computer from Settings > Devices (decision 0103, DeskDevices).
 
 /** A computer the account can remove: its listed link generation guards the request. */
 export interface RemovableComputer {
@@ -136,7 +134,8 @@ export function RemoveComputerDialog({ removal }: { removal: ComputerRemoval }) 
             Remove {target.name}?
           </AlertDialogTitle>
           <AlertDialogDescription className={COMPACT_CONFIRM_CLASS.description}>
-            It leaves My computers and frees a slot. To add it back, sign in on that computer again.
+            It leaves your account and frees a slot. Everything on it stays, and signing in there
+            adds it again.
           </AlertDialogDescription>
         </AlertDialogHeader>
         {error && (

@@ -3,7 +3,7 @@
 # Web · Lark on a narrow screen (WebLarkNarrow)
 
 - Source: [WebLarkNarrow.dc.html](../WebLarkNarrow.dc.html)
-- Source hash: `sha256:756fab8deedb1d82`
+- Source hash: `sha256:9efe0c42d3454b71`
 - Page title: Web · Lark on a narrow screen
 - Group: Desktop / Web
 - Preview size: 320 × 640
@@ -16,13 +16,15 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
-| `state` | enum | login / link / cancelled / address / remembered / checking / unknown / unavailable / limited / offline / mismatch / failed / expired / choice / suggest / existing / conflict / desktop / approve / cli | "login" |
+| `state` | enum | login / link / cancelled / address / remembered / checking / unknown / unavailable / limited / offline / mismatch / failed / expired / choice / suggest / existing / conflict / desktop / approve / cli / returning / longName / opening / unfinished / signedIn | "login" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | state=login / link / cancelled / address / remembered / checking / unknown / unavailable / limited / offline / mismatch / failed / expired / choice / suggest / existing / conflict / desktop / approve / cli | web | partial | 4 |
+| state=returning / longName | web | partial | 1 |
+| state=opening / unfinished / signedIn | web | partial | 0 |
 
 State screenshots (run `pnpm design:render WebLarkNarrow` into `docs/design/export/WebLarkNarrow/`, 2×, not committed):
 
@@ -68,6 +70,16 @@ State screenshots (run `pnpm design:render WebLarkNarrow` into `docs/design/expo
 | state=approve | light | `WebLarkNarrow/state-approve.light.png` |
 | state=cli | dark | `WebLarkNarrow/state-cli.dark.png` |
 | state=cli | light | `WebLarkNarrow/state-cli.light.png` |
+| state=returning | dark | `WebLarkNarrow/state-returning.dark.png` |
+| state=returning | light | `WebLarkNarrow/state-returning.light.png` |
+| state=longName | dark | `WebLarkNarrow/state-longName.dark.png` |
+| state=longName | light | `WebLarkNarrow/state-longName.light.png` |
+| state=opening | dark | `WebLarkNarrow/state-opening.dark.png` |
+| state=opening | light | `WebLarkNarrow/state-opening.light.png` |
+| state=unfinished | dark | `WebLarkNarrow/state-unfinished.dark.png` |
+| state=unfinished | light | `WebLarkNarrow/state-unfinished.light.png` |
+| state=signedIn | dark | `WebLarkNarrow/state-signedIn.dark.png` |
+| state=signedIn | light | `WebLarkNarrow/state-signedIn.light.png` |
 
 ## Shared components
 

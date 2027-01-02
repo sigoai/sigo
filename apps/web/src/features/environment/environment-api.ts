@@ -59,6 +59,7 @@ function createClient(
     target.via === "relay" ? remoteConnection(target, target.account, lifetime) : undefined;
   let attachment: Promise<WebChannelAttachment> | undefined;
   let attached: WebChannelAttachment | undefined;
+  let cloud = false;
   let foreground = false;
   let routes = 0;
   let calls = 0;
@@ -78,11 +79,12 @@ function createClient(
   }
 
   /** What keeps the channel while nobody has the computer in front and no call holds it. */
-  function background(): ChannelDemand {
-    return inboxes > 0 ? "inbox" : "recent";
+  function background(intent: PrewarmIntent = "recent"): ChannelDemand {
+    if (cloud) return "idle";
+    return inboxes > 0 ? "inbox" : intent;
   }
 
-  async function attach(demand: ChannelDemand): Promise<WebChannelAttachment> {
+  async function attach(intent?: PrewarmIntent): Promise<WebChannelAttachment> {
     assertAccess();
     if (target.via === "local") {
       throw new EnvironmentUpdateRequired("update_client");
@@ -93,6 +95,7 @@ function createClient(
       connection.credential(),
     ]);
     assertAccess();
+    cloud = environment.origin?.kind === "cloud";
     const accountId = channelAccountId(token, target.service.origin);
     if (!accountId) throw new RemoteAccessRefused("not_in_account");
     let firstAttempt = true;
@@ -144,13 +147,14 @@ function createClient(
         }),
       },
       false,
-      demand,
+      // The person may have left while the account supplied the credentials.
+      foreground ? wanted() : background(intent),
     );
   }
 
-  function acquire(demand: ChannelDemand) {
+  function acquire(intent?: PrewarmIntent) {
     assertAccess();
-    attachment ??= attach(demand)
+    attachment ??= attach(intent)
       .then((next) => {
         if (lifetime?.aborted) {
           next.detach();
@@ -169,19 +173,18 @@ function createClient(
 
   async function channel() {
     foreground = true;
-    const next = await acquire(wanted());
+    const next = await acquire();
     if (foreground) next.demand?.(wanted());
     return next;
   }
 
   function prewarm(intent: PrewarmIntent) {
-    if (target.via !== "relay" || foreground || lifetime?.aborted) return;
-    const demand = () => (inboxes > 0 ? "inbox" : intent);
+    if (target.via !== "relay" || foreground || cloud || lifetime?.aborted) return;
     void Promise.resolve()
       .then(() => {
         if (!foreground)
-          return acquire(demand()).then((next) => {
-            if (!foreground) next.demand?.(demand());
+          return acquire(intent).then((next) => {
+            if (!foreground) next.demand?.(background(intent));
           });
       })
       .catch(() => undefined);

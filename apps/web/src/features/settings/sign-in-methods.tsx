@@ -1,5 +1,5 @@
 import type { SignInMethodsList } from "@sigo/accounts/contract";
-import { workspaceAddressSchema } from "@sigo/workspaces/contract";
+import { workspaceAddressFrom } from "@sigo/workspaces/contract";
 import { useMutation } from "@tanstack/react-query";
 import { useLocation, useNavigate, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
@@ -11,7 +11,6 @@ import {
   DialogDescription,
   DialogFooter,
   DialogTitle,
-  Input,
   SettingsGroup,
   SettingsRow,
 } from "../../ui/index.ts";
@@ -23,7 +22,7 @@ import {
   LarkProblem,
   switchLarkAccount,
 } from "../account/lark-login.ts";
-import { settingsLink } from "./settings-links.ts";
+import { LarkNameInput } from "../account/lark-name-input.tsx";
 import {
   addMethod,
   MethodProblem,
@@ -41,28 +40,12 @@ const errors: Record<string, string> = {
     "The method was added. Another account uses that email, so your email stayed the same.",
   identity_taken:
     "That sign-in belongs to another account. Use a different account with this provider.",
-  unavailable: "Check the Workspace address or ask the Owner to confirm Lark is set up.",
+  unavailable: "Check the Workspace name or ask the Owner for the sign-in link.",
   sign_in_again: "Sign in again before changing your methods.",
   last_method: "Add another method before you remove this one.",
   changed: "Your methods changed on another device. Review the list before removing a method.",
   failed: "Sign-in did not finish. Add the method again.",
 };
-
-export function SignInMethodsLink({ service }: { service: URL }) {
-  const { query } = useMethods(service);
-  const navigate = useNavigate();
-  if (!query.data) return null;
-  return (
-    <Button
-      variant="secondary"
-      size="small"
-      className="self-start"
-      onClick={() => void navigate(settingsLink("methods", true))}
-    >
-      Sign-in methods
-    </Button>
-  );
-}
 
 function MethodDialog({
   selection,
@@ -80,7 +63,7 @@ function MethodDialog({
   pending: boolean;
 }) {
   const [address, setAddress] = useState<string>();
-  const parsed = workspaceAddressSchema.safeParse(address);
+  const target = address && workspaceAddressFrom(address);
   const add = selection === "add";
   const multipleLark = methods.methods.filter((item) => item.provider === "lark").length > 1;
   const confirmationLabel = (method: Method) =>
@@ -144,28 +127,24 @@ function MethodDialog({
           methods.larkAddress &&
           (address === undefined ? (
             <Button variant="secondary" disabled={pending} onClick={() => setAddress("")}>
-              Continue with Lark by address
+              Use another Workspace
             </Button>
           ) : (
             <form
               className="flex flex-col gap-2"
               onSubmit={(event) => {
                 event.preventDefault();
-                if (parsed.success && !pending) onAdd({ address: parsed.data });
+                if (target && !pending) onAdd({ address: target });
               }}
             >
-              <Input
-                label="Workspace address"
+              <LarkNameInput
+                autoFocus
                 value={address}
-                autoCapitalize="none"
-                spellCheck={false}
                 disabled={pending}
-                error={
-                  address && !parsed.success && "Check the address or ask the Workspace Owner."
-                }
-                onChange={(event) => setAddress(event.target.value)}
+                error={address && !target ? "Check the name or paste the sign-in link." : undefined}
+                onChange={setAddress}
               />
-              <Button type="submit" loading={pending} disabled={!parsed.success}>
+              <Button type="submit" loading={pending} disabled={!target}>
                 Continue with Lark
               </Button>
             </form>

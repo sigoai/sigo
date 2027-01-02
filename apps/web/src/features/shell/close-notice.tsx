@@ -5,7 +5,7 @@ import { useState } from "react";
 
 import { NoticeButton, NoticeCard } from "../../ui/index.ts";
 import { computerLink } from "../environment/computer-links.ts";
-import { useShortcut } from "../keyboard/shortcuts.ts";
+import { useShortcut, useShortcutHint } from "../keyboard/shortcuts.ts";
 
 /** What was just closed or opened again (MainUndoClose board, decision 0184). */
 export interface ShownCloseNotice {
@@ -33,6 +33,7 @@ export const closeNoticeStore = createStore<{ readonly notice: ShownCloseNotice 
 export function CloseNotice() {
   const notice = useStore(closeNoticeStore, (state) => state.notice);
   const navigate = useNavigate();
+  const keys = useShortcutHint("reopen-closed");
   const [failed, setFailed] = useState<ShownCloseNotice>();
   async function undo(shown: ShownCloseNotice) {
     const { environmentId, coreId } = shown;
@@ -65,7 +66,7 @@ export function CloseNotice() {
           className="pointer-events-auto"
         >
           {notice.undo && (
-            <NoticeButton aria-label="Undo close" onClick={() => void undo(notice)}>
+            <NoticeButton keys={keys} aria-label="Undo close" onClick={() => void undo(notice)}>
               Undo
             </NoticeButton>
           )}

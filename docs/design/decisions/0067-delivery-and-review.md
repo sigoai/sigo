@@ -70,6 +70,7 @@ Boards: [`TaskResult`](../TaskResult.dc.html), [`DeskTaskDetail`](../DeskTaskDet
 - **What is not met or not verified comes first,** is never folded, and is counted beside `Accept`: "1 of 3 items is not verified. Accept includes it."
 - **`Accept` and `Request changes...` are the next step of the page,** in the one place where every state of a Task asks for something. It keeps its room below what is read. `Cmd Enter` works while the card has the focus, as on every card.
 - **Whoever has the Task reviews it.** There is no picker. A teammate sees whom it waits for and can take it with `Review it myself`; when nobody has the Task, the page offers `Assign to me` and `Assign to...`. Guests read.
+- **One round of work is reviewed once.** While an agent works on a Task above, or its result waits, the page of a Sub-task says "r1 is reviewed with PAY-40", opens that Task, and keeps `Request changes...`. It has no `Accept`. On the Task above, the card says how many Sub-tasks `Accept` also settles and names those with items that are not met or not verified.
 - **After `Request changes` the card gives the command for the next agent,** and goes once one has started. The feedback stands above the result until there is a newer one.
 - **What was written is never lost.** It stays on the device until it is sent. When a newer revision came first, it is back in its field with the reason.
 - **A newer result never takes the place of the one that is looked at.** The card says that it came in and has one button, `Show r3`. Only then can it be decided.

@@ -266,6 +266,18 @@ function DeskSidebarFixture() {
         class="absolute top-0 left-2 w-2 h-2"
         onPress={() => bots.set({ ...bots(), mentionWaiting: !bots().mentionWaiting })}
       />
+      <View
+        testID="fixture-workspaces-unread"
+        accessible
+        class="absolute top-0 left-4 w-2 h-2"
+        onPress={() => bots.set(makeFixtureBotsSlice("populated", "unread", false, false, false))}
+      />
+      <View
+        testID="fixture-workspaces-none"
+        accessible
+        class="absolute top-0 left-6 w-2 h-2"
+        onPress={() => bots.set(makeFixtureBotsSlice("populated", "off", false, false, false))}
+      />
       <QuestionDialog />
     </View>
   );

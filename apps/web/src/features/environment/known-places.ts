@@ -13,7 +13,7 @@ import {
   isEnvironmentSignedOut,
   useEnvironmentProjectionSnapshots,
 } from "./environment-projection.ts";
-import { computerLayoutsQuery, readSavedSpaces } from "./layout-watch.ts";
+import { computerLayoutsQuery, readSavedSpaces, type FollowedLayouts } from "./layout-watch.ts";
 import type { SeenSpaces } from "./seen-spaces.ts";
 import { placeSpaces, type PlacedSpace } from "./use-computer-places.ts";
 
@@ -26,6 +26,7 @@ export interface KnownPlaces {
   readonly environmentId: string;
   readonly cores: TerminalDirectory["cores"];
   readonly spaces: readonly PlacedSpace[];
+  readonly layouts: FollowedLayouts["layouts"];
 }
 
 interface SavedPlaces {
@@ -81,6 +82,11 @@ export function useKnownPlaces(
   return clients.map(({ target }, index) => {
     const cores = coresOf[index] ?? [];
     const seen = followed[index]?.data?.spaces ?? saved[index]?.data?.spaces ?? {};
-    return { environmentId: target.environmentId, cores, spaces: placeSpaces(cores, seen) };
+    return {
+      environmentId: target.environmentId,
+      cores,
+      spaces: placeSpaces(cores, seen),
+      layouts: followed[index]?.data?.layouts,
+    };
   });
 }

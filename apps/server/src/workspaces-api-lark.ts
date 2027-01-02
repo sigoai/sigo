@@ -23,6 +23,7 @@ import {
 import {
   invitationTokenSchema,
   larkAccessListSchema,
+  larkAddressSchema,
   larkTargetSchema,
   isInviteLinkToken,
   workspaceIdSchema,
@@ -107,7 +108,9 @@ export async function handleLark(context: Context): Promise<Response | undefined
     return unavailable();
   if (browser || request.method !== "GET") {
     const bucket = login ? "lark-login" : browser ? "lark-browser" : "lark-settings";
-    if (!(await accounts.consumeRateLimit(request, { bucket, max: 30, windowSeconds: 60 }))) {
+    // A company signs in from one address. Both browser steps need a single-use proof to do anything.
+    const max = browser ? 300 : 30;
+    if (!(await accounts.consumeRateLimit(request, { bucket, max, windowSeconds: 60 }))) {
       return rateLimitedResponse(cors, request);
     }
   }
@@ -233,12 +236,29 @@ export async function handleLark(context: Context): Promise<Response | undefined
     }
     if ("address" in link) {
       const target = await larkAddressTarget(db, link.address);
+      // Someone signed in keeps the Account they have open. Linking still asks for a recent sign-in.
+      const account = await accounts.authenticateAppSession(request);
       if (!browser)
         return cors.apply(
           request,
-          json(target ? { available: true, name: target.name } : { available: false }),
+          json(
+            larkAddressSchema.parse(
+              target
+                ? {
+                    available: true,
+                    name: target.name,
+                    ...(account && {
+                      workspace: {
+                        id: target.target,
+                        member: !!(await findWorkspace(db, account, target.target)),
+                      },
+                    }),
+                  }
+                : { available: false },
+            ),
+          ),
         );
-      const result = target && (await launch(target.target, target.connection, browser));
+      const result = target && (await launch(target.target, target.connection, browser, account));
       return cors.apply(
         request,
         result && target ? json({ ...result, name: target.name }) : unavailable(),

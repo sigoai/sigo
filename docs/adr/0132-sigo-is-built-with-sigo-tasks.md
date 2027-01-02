@@ -155,3 +155,18 @@ Parts 1 and 3 raise the sync contract together, to version 8, because neither wa
 - `GLOSSARY.md` has the terms, marked where they are not implemented.
 - A backup counts the files of a revision with those of descriptions and comments. A rebuild has to know `task_deliveries` and keep the references of the kind `task_delivery`.
 - **Design Decisions to revise with their boards:** [0065](../design/decisions/0065-task-first-class.md) (an agent outside of a terminal), [0067](../design/decisions/0067-delivery-and-review.md) (findings of a person's agent) and [0072](../design/decisions/0072-task-properties-relations-subtasks.md) (when a blocker lets go).
+
+## Amended 2027-01-01: one round of work is reviewed once
+
+An agent that worked through a Task with 17 open Sub-tasks would have asked its person 17 times, and once more for the whole. None of the first answers let anything go on, because a delivered blocker is enough under one top-level Task (P1).
+
+- **A result is reviewed with the topmost open Task above it that is in a round and has the same person.** A Task is in a round while an agent works on it, or while it has a result that is not accepted. So it stays one question while changes to the whole are made. Every other result is asked about by itself, as before.
+- **This is derived and never stored (P2).** One rule in `contexts/tasks/src/domain/task-review.ts` serves the Service and the page. There is no setting, and Sigo does not look at which skill the agent runs.
+- **When the round ends without a result,** or a Task leaves it by a move, a new Assignee or a restore, the person is asked about what was delivered meanwhile.
+- **`Accept` names the results below that the person saw,** each with its revision. The Service accepts those in the same write and leaves out one that has a newer revision, is worked on again, is closed, has another person or is not below the Task. What is left out is asked about by itself, so nobody accepts what they did not see (P4).
+- **`Request changes` still works on one Sub-task** while the whole is in work. It holds again what has not started.
+- **The Task row counts the items that are not met or not verified,** because the results of Sub-tasks are not on the device until their page is opened. `unmet` and the named results are optional fields, so the sync contract keeps its version ([ADR-0090](./0090-versioned-workspace-sync-contract.md)).
+
+The cost is that a Sub-task that went wrong can be noticed later. The card of the whole names the Sub-tasks with open items for that reason.
+
+Rejected: never asking about a Sub-task, because one that is worked on alone would wait unnoticed. A setting, because it is one more decision for the person. Letting an agent accept, because accepting stays with a person.

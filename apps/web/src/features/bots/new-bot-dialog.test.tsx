@@ -117,6 +117,18 @@ describe("NewBotDialogView (DeskBotNew dialog)", () => {
     expect(screen.getByRole("button", { name: "Create Bot" })).toBeEnabled();
   });
 
+  test("an offline computer offers Cloud creation without submitting a local Bot", () => {
+    const computer = { name: "MacBook Pro", online: false };
+    const onSubmit = vi.fn();
+    const { rerender } = render(dialogView({ computer, submit: { onSubmit } }));
+    const create = screen.getByRole("button", { name: "Create Bot" });
+    expect(create).toBeDisabled();
+    fireEvent.keyDown(screen.getByLabelText("Name"), { key: "Enter", metaKey: true });
+    expect(onSubmit).not.toHaveBeenCalled();
+    rerender(dialogView({ computer, draft: { runtime: "cloud" }, submit: { onSubmit } }));
+    expect(create).toBeEnabled();
+  });
+
   test("Computer offers the own computer and the Cloud computer, each with what it means", () => {
     const onRuntimeChange = vi.fn();
     const { rerender } = render(dialogView({ draft: { onRuntimeChange } }));
@@ -259,7 +271,7 @@ test("NewBotDialog hands the created Bot to its caller and leaves closing and na
   const session = {
     client: {
       target: { via: "local", environmentId: "env-local" },
-      rpc: await serveCreateBot(),
+      rpc: serveCreateBot(),
     } as unknown as EnvironmentClient,
     host: true,
     environmentId: "env-local",

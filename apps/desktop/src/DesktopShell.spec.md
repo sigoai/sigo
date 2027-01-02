@@ -37,12 +37,14 @@ The one main window ([DeskShell.dc.html](../../../docs/design/DeskShell.dc.html)
 - `bots`: signedOut / empty / populated / localOffline / quotaExhausted / unavailable / needsFix
 - `inboxUnavailable`: true / false
 - `computers`: this / other / all
+- `reach`: online / offline / notApproved / noneApproved / allOffline (only `platform=web`)
 - `machines`: none / online / opened / offline / empty
 - `computerUpdate`: none / computer / app
 - `update`: none / downloading / ready / available
 - `workspaces`: off / solo / shared
 - `tabs`: several / one / many / list
 - `accountMenu`: true / false
+- `deviceWaiting`: true / false
 - `agentSort`: need / space
 - `tucked`: true / false
 - `width`: wide / medium / narrow
@@ -69,6 +71,7 @@ Full screen has no window controls, so Search and the sidebar button start at th
 | `bots`             | `SidebarBotsGroup`, `SidebarUnavailable`, `buildBotRows`                  | From `SigoProjection.sidebarBots()`                                             |
 | `inboxUnavailable` | `SidebarUnavailable`                                                      | From `SigoProjection.sidebarInbox().problem`                                    |
 | `computers`        | `SidebarSpacesHead`, `sidebar-filter.ts`                                  | `shownEnvironmentId` of the Spaces slice, which `SidebarChromeController` keeps |
+| `reach`            | Not used                                                                  | Only the browser draws it (`platform=web`, decision 0272)                       |
 | `machines`         | `DeskSidebar` (`buildPlaceRows`)                                          | One row for each Remote machine, with its Spaces under it while it is open      |
 | `computerUpdate`   | `DeskSidebar` (`resolveComputerUpdate`)                                   | From the status of the Computer: `update_computer` or `update_app`              |
 | `update`           | `FootUpdateButton`                                                        | The next version of Sigo at the foot, from the updater snapshot (decision 0260) |

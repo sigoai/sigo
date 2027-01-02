@@ -16,7 +16,7 @@ body{margin:0}
 .scene{position:relative;width:100%;height:900px;overflow:hidden;color:var(--fg);font-family:var(--font-sans);font-size:13px;line-height:20px;-webkit-font-smoothing:antialiased}
 .scrim{position:absolute;inset:0;z-index:8;background:color-mix(in oklch,transparent,var(--fill-scrim) 40%)}
 .ask{position:absolute;left:50%;top:50%;z-index:9;transform:translate(-50%,-50%);width:480px;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;padding:40px 32px 24px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line);text-align:center}
-.ask h2{margin:24px 0 0;font-size:22px;line-height:28px;font-weight:600;letter-spacing:-.01em}
+.ask h2{margin:24px 0 0;text-wrap:balance;font-size:22px;line-height:28px;font-weight:600;letter-spacing:-.01em}
 .ask p{margin:6px 0 0;font-size:15px;line-height:22px;color:var(--fg-muted)}
 .ask .code{margin-top:20px;font:600 40px/48px var(--font-mono);letter-spacing:.05em;margin-right:-.05em}
 .ask button{font:inherit;border:0}
@@ -42,9 +42,10 @@ body{margin:0}
 </helmet>
 <!-- A phone, browser or computer signed in to this account and wants to connect (decision 0268). It is asked in the middle of the main window, large, wherever the person is in Sigo, and a notification of macOS says the same while Sigo is not in front.
      Nothing that is typed answers it: no button has the focus and Return does nothing, because a terminal may have the keyboard at that moment. Close and Esc put it aside; it waits in Settings, under Devices, with the red dot on the gear.
+     In a browser that the computer trusts it is the same dialog, and it names the computer, because a browser sits at none of them (decision 0272). A server has no screen, so a browser is the easiest place to answer for it. An answer on one client closes it on the others.
      While Add phone is open, that page shows the request instead (DeskAddPhone) -->
 <div class="{{themeClass}} scene">
-  <dc-import name="DeskShell" theme="{{theme}}" device-waiting="{{waits}}" hint-size="100%,900px"></dc-import>
+  <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" device-waiting="{{waits}}" hint-size="100%,900px"></dc-import>
   <div class="scrim" aria-hidden="true"></div>
   <section class="ask" role="dialog" aria-modal="true" aria-labelledby="ask-title" aria-describedby="ask-body">
     <sc-if value="{{open}}" hint-placeholder-val="{{ true }}"><button type="button" class="close" aria-label="Close"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button></sc-if>
@@ -52,7 +53,8 @@ body{margin:0}
       <svg width="44" height="64" viewBox="0 0 44 64" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="34" height="60" rx="8"></rect><path d="M18 8h8"></path></svg>
       <sc-if value="{{open}}" hint-placeholder-val="{{ true }}"><span><b></b><b></b><b></b></span></sc-if>
       <sc-if value="{{connected}}" hint-placeholder-val="{{ false }}"><svg class="ok" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"></path></svg></sc-if>
-      <svg width="92" height="64" viewBox="0 0 92 64" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 50V12a6 6 0 0 1 6-6h54a6 6 0 0 1 6 6v38M3 54h86a7 7 0 0 1-7 6H10a7 7 0 0 1-7-6z"></path></svg>
+      <sc-if value="{{server}}" hint-placeholder-val="{{ false }}"><svg width="72" height="64" viewBox="0 0 72 64" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="6" width="64" height="24" rx="6"></rect><rect x="4" y="34" width="64" height="24" rx="6"></rect><path d="M15 18h.01M15 46h.01M44 18h13M44 46h13"></path></svg></sc-if>
+      <sc-if value="{{laptop}}" hint-placeholder-val="{{ true }}"><svg width="92" height="64" viewBox="0 0 92 64" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 50V12a6 6 0 0 1 6-6h54a6 6 0 0 1 6 6v38M3 54h86a7 7 0 0 1-7 6H10a7 7 0 0 1-7-6z"></path></svg></sc-if>
     </div>
     <h2 id="ask-title">{{title}}</h2>
     <p id="ask-body">{{text}}</p>
@@ -65,15 +67,17 @@ body{margin:0}
   </section>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["waiting","connecting","connected"],"default":"waiting"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["waiting","connecting","connected"],"default":"waiting"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"computer":{"editor":"enum","options":["mac","server"],"default":"mac"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     // connecting: Approve was pressed and the phone has not answered yet
     const state = this.props.state ?? 'waiting', connected = state === 'connected', busy = state === 'connecting';
+    // computer, only in the browser: which one is asked. Desktop asks for the one it runs on and does not name it
+    const platform = this.props.platform ?? 'desktop', server = platform === 'web' && this.props.computer === 'server', to = platform === 'web' ? ' to ' + (server ? 'vps-tokyo' : 'MacBook Pro') : '';
     return {
-      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', waits: connected ? '' : 'true', connected, open: !connected, busy, busyText: String(busy), approve: busy ? 'Connecting…' : 'Approve',
-      title: connected ? 'iPhone is connected' : 'iPhone wants to connect', text: connected ? 'What needs you now reaches you there too.' : 'Approve only if its screen shows this code.',
+      platform, server, laptop: !server, theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', waits: connected ? '' : 'true', connected, open: !connected, busy, busyText: String(busy), approve: busy ? 'Connecting…' : 'Approve',
+      title: connected ? 'iPhone is connected' + to : 'iPhone wants to connect' + to, text: connected ? 'What needs you now reaches you there too.' : 'Approve only if its screen shows this code.',
       steps: ['Signed in', 'Approve here', 'Connected'].map((name, i) => { const at = connected ? 3 : busy ? 2 : 1; return { name: i === 1 && at > 1 ? 'Approved' : name, n: i < at ? '' : String(i + 1), done: i < at, current: i === at ? 'step' : 'false', cls: i < at ? 'done' : i === at ? 'now' : '' }; })
     };
   }

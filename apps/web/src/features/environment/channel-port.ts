@@ -86,11 +86,13 @@ export const operationOutput = z.discriminatedUnion("kind", [
  * How much an attachment wants its computer. `current`: a person has it in front, so it may ask for
  * approval. `call`: requests run on it, but nobody asked to open it, so it never asks. `inbox`: it
  * stays connected in the background for its Inbox, and serves calls once connected; it never asks.
+ * `idle`: the attachment stays available, but it holds no connection.
  */
 const demandSchema = z.enum([
   "current",
   "call",
   "inbox",
+  "idle",
   "recent",
   "pointer",
   "focus",

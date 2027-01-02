@@ -14,12 +14,14 @@ import { iconButtonClass } from "../shell/sidebar/sidebar-row.ts";
 import { LendIcon } from "./lend-icon.tsx";
 import { useLoanAction } from "./lending-context.ts";
 
-function useTerminalLoanAction(reference: TerminalReference) {
+export function useTerminalLoanAction(reference: TerminalReference | null) {
   const inboxes = use(AccountInboxContext)?.inboxes;
-  const entry = inboxes
-    ?.find(({ computer }) => computer.id === reference.environmentId)
-    ?.inbox?.entries.find((shown) => sameTerminalReference(shown.reference, reference));
-  return useLoanAction(entry);
+  const entry =
+    reference &&
+    inboxes
+      ?.find(({ computer }) => computer.id === reference.environmentId)
+      ?.inbox?.entries.find((shown) => sameTerminalReference(shown.reference, reference));
+  return useLoanAction(entry ?? undefined);
 }
 
 /** The item of a pane menu. Nothing when the terminal has no agent. */

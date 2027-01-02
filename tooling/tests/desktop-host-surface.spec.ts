@@ -252,7 +252,7 @@ test("host: desktop never touches token localStorage, never shows Web login, and
       },
     });
 
-    await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible();
+    await expect(page.locator('[data-slot="desktop-web-tab"][data-active="true"]')).toBeVisible();
     expect(await bridge.readTokenStorageAudit()).toEqual([]);
   } finally {
     await site.dispose();

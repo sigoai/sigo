@@ -1,3 +1,4 @@
+import { helperFoldLabel } from "@sigo/commands/agent-groups";
 import {
   type Accessor,
   computed,
@@ -244,7 +245,7 @@ export function SidebarTreeRow(props: SidebarTreeRowProps) {
   const computer = computed(() => isComputer(row()));
   /** A click on an agent opens it, so its helpers fold with a button of their own. */
   const foldsHelpers = computed(() => row().target.kind === "agent" && row().expanded !== null);
-  const foldLabel = computed(() => (row().expanded ? "Hide helpers" : "Show helpers"));
+  const foldLabel = computed(() => helperFoldLabel(row().expanded === true));
   const lead = computed(() => row().lead);
   const showAdd = computed(
     () => row().addLabel !== "" && !props.renaming() && (computer() || hovered()),

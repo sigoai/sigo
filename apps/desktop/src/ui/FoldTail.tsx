@@ -1,3 +1,4 @@
+import { foldTailLabel } from "@sigo/commands/agent-groups";
 import { Canvas, token, View, split } from "nsh";
 
 import { movesWhile, useWave } from "./dot-motion.ts";
@@ -13,15 +14,7 @@ export interface FoldTailProps {
   readonly testID?: string;
 }
 
-/** What a folded level says, or nothing: "2 need you, 1 working". */
-export function foldTailLabel(needs: number, working: number): string {
-  return [
-    needs > 0 ? `${needs} ${needs === 1 ? "needs" : "need"} you` : "",
-    working > 0 ? `${working} working` : "",
-  ]
-    .filter(Boolean)
-    .join(", ");
-}
+export { foldTailLabel } from "@sigo/commands/agent-groups";
 
 /**
  * The halftone at the end of a folded row (`DeskShell.dc.html`, decision 0179). Its color is the

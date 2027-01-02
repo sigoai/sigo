@@ -295,7 +295,11 @@ test("changes a comment, undoes it, and follows a link into a folded thread @des
     await expect.poll(unread).toEqual([]);
 
     // Behind another tab the Task stays unread, although it is there with its full size.
-    await client.webviewOpenTab({ tabId: "computers", route: "/", title: "My computers" });
+    await client.webviewOpenTab({
+      tabId: "explainers",
+      route: "/?explainers=open",
+      title: "Explainers",
+    });
     const behind = `document.querySelector('[data-tab-id="updates"]')`;
     await expect.poll(() => read(`${behind}?.dataset.active`)).toBe("false");
     await say("behind", "Said behind another tab.", {

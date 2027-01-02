@@ -76,7 +76,7 @@ const WORKSPACE_HOME = [
 const WORKSPACE_CONSUMERS = [
   // Lark sign-in resolves a Workspace address, then opens the Workspace after authentication.
   /^contexts\/accounts\/src\/infrastructure\/lark-(?:login|mobile)\.ts$/,
-  /^apps\/web\/src\/features\/account\/(?:lark-address|lark-login|sign-in-page)\.tsx?$/,
+  /^apps\/web\/src\/features\/account\/(?:lark-address|lark-link-page|lark-login|sign-in-page)\.tsx?$/,
   /^apps\/web\/src\/features\/settings\/sign-in-methods\.tsx$/,
   // Explainer sharing relates Account-owned pages to one Workspace (ADR-0075).
   /^contexts\/terminals\/src\/(?:operation-approval|client\/proto-inbox-codec)\.ts$/,
@@ -90,11 +90,10 @@ const WORKSPACE_CONSUMERS = [
   /^apps\/server\/src\/(?:account-cleanup|api|api-dispatch|api-route-policies|api-sweep|index|schema)\.ts$/,
   /^apps\/self-host\/src\/index\.ts$/,
   /^apps\/web\/src\/routes\/(?:_shell\.index|join\.\$token|_shell\.computers\.\$environmentId)\.tsx$/,
-  /^apps\/web\/src\/features\/computers\/(?:computers-home|computer-surface|my-computers-page)\.tsx$/,
+  /^apps\/web\/src\/features\/computers\/(?:computers-home|computer-surface)\.tsx$/,
   /^apps\/web\/src\/features\/shell\/(?:browser-command-palette\.tsx|web-shell\.tsx|palette-(?:groups|links)\.ts)$/,
   /^apps\/web\/src\/features\/shell\/(?:last|restore)-location\.ts$/,
   /^apps\/web\/src\/features\/shell\/sidebar\/(?:account-row|inbox-section)\.tsx$/,
-  /^apps\/web\/src\/features\/inbox\/home-inbox\.tsx$/,
   /^apps\/web\/src\/features\/desktop-host\/desktop-(?:web-tab-pool(?:-state)?|host-bridge-sync|palette-search)\.tsx?$/,
   /^packages\/desktop-bridge\/src\/(?:types|senders)\.ts$/,
   /^apps\/desktop\/src\/sidebar\/(?:bots-fixture-data\.ts|(?:SidebarFooter|DeskSidebar)\.tsx)$/,

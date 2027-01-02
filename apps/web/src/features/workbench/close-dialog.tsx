@@ -13,35 +13,43 @@ import { KeyboardReturn } from "../../ui/keyboard-return.tsx";
 
 /** Asks once before a close that ends an agent at work (decision 0184). */
 export function CloseDialog({
-  what,
+  title,
+  action,
+  busy = false,
+  disabled = false,
   question,
   onAnswer,
 }: {
-  what: "pane" | "tab";
+  title: string;
+  action: string;
+  busy?: boolean;
+  disabled?: boolean;
   question: string;
   onAnswer: (close: boolean) => void;
 }) {
   return (
-    <AlertDialog open onOpenChange={(open) => !open && onAnswer(false)}>
+    <AlertDialog open onOpenChange={(open) => !open && !busy && onAnswer(false)}>
       <AlertDialogContent className={COMPACT_CONFIRM_CLASS.content}>
         <KeyboardReturn />
         <AlertDialogHeader className={COMPACT_CONFIRM_CLASS.header}>
-          <AlertDialogTitle className={COMPACT_CONFIRM_CLASS.title}>
-            Close this {what}?
-          </AlertDialogTitle>
+          <AlertDialogTitle className={COMPACT_CONFIRM_CLASS.title}>{title}</AlertDialogTitle>
           <AlertDialogDescription className={COMPACT_CONFIRM_CLASS.description}>
             {question}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter className={COMPACT_CONFIRM_CLASS.footer}>
-          <AlertDialogCancel className="bg-fill-strong font-medium">Cancel</AlertDialogCancel>
+          <AlertDialogCancel disabled={busy} className="bg-fill-strong font-medium">
+            Cancel
+          </AlertDialogCancel>
           <Button
             type="button"
             variant="destructive"
+            loading={busy}
+            disabled={disabled}
             className="font-semibold"
             onClick={() => onAnswer(true)}
           >
-            Close {what}
+            {action}
           </Button>
         </AlertDialogFooter>
       </AlertDialogContent>

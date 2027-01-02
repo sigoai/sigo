@@ -38,7 +38,7 @@ pub(super) async fn dispatch(
                         id,
                         -32602,
                         format!(
-                            "invalid openTerminal params: {err}. Refresh My computers and choose the terminal again."
+                            "invalid openTerminal params: {err}. Reopen the computer and choose the terminal again."
                         ),
                         None,
                     );

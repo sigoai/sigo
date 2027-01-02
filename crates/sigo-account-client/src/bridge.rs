@@ -189,7 +189,7 @@ async fn handle_sensitive_request(
             let Ok(environment_id) = link.environment_id.parse() else {
                 return sensitive_account_action_response::Outcome::Error(map_sensitive_error(
                     AccountError::InvalidRequest(
-                        "Refresh My computers and select the computer again.".into(),
+                        "Open Settings > Devices and select the computer again.".into(),
                     ),
                 ));
             };

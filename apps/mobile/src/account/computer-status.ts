@@ -1,4 +1,4 @@
-/** Status line for My computers rows: relay with E2EE when online, rough elapsed time when offline. */
+/** Status line for the computer list rows: relay with E2EE when online, rough elapsed time when offline. */
 export function computerStatus(
   computer: { online: boolean; lastSeenAt: Date | null },
   now: number,

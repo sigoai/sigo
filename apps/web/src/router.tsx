@@ -99,5 +99,7 @@ declare module "@tanstack/react-router" {
     tabId?: string;
     /** One-time notice carried to `/login`; still validated as external input on read (`readAccountNotice`). */
     accountNotice?: AccountNotice;
+    /** This visit to a Workspace's sign-in link already opened Lark, so coming back waits for a press. */
+    wentToLark?: boolean;
   }
 }

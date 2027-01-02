@@ -50,12 +50,11 @@ function signedIn() {
   return queryClient;
 }
 
-test("shows My computers without its rows inside the shell once the session is known", async () => {
+test("shows the sidebar while the list is pending, before offering a next step", async () => {
   openHome(signedIn());
   await act(() => vi.advanceTimersByTimeAsync(500));
-  expect(screen.getByRole("heading", { name: "My computers" })).toBeVisible();
+  expect(screen.queryByRole("heading")).toBeNull();
   expect(screen.getByRole("complementary", { name: "Sidebar" })).toBeInTheDocument();
-  expect(document.querySelector('[data-slot="my-computers-pending"]')).not.toBeNull();
   expect(document.querySelector('[data-slot="loading-mark"]')).toBeNull();
 });
 

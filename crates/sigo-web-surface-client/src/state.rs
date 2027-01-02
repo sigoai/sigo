@@ -501,7 +501,7 @@ impl State {
             self.effects.push(Effect::OpenSettings(section));
             return false;
         }
-        // `/` is My computers, which only a browser needs: here Settings has it. A page that goes
+        // The bare root is empty in the embedded surface. A page that goes
         // back there is done (New Bot was dismissed), so what was open before it is shown again.
         let was_elsewhere = |tab: &Tab| &tab.tab_id == tab_id && tab.route != "/";
         if !peek && route == "/" && self.snapshot.open_tabs.iter().any(was_elsewhere) {

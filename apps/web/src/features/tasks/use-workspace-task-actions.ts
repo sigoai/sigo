@@ -7,7 +7,7 @@ import {
   deleteTaskOptimistically,
   resolveTaskByIdentifier,
   restoreTaskOptimistically,
-  taskDeletionRows,
+  selectTaskSubtree,
   tasksCollectionDescriptor,
   updateTaskOptimistically,
   type CreateTaskOptimisticallyHandle,
@@ -152,7 +152,7 @@ export function useWorkspaceTaskActions({
     if (!canMutate || !session) return;
     const mutationId = uuidv7();
     const ref = formatTaskRef(task, workspaceKey);
-    const rows = taskDeletionRows(session.getCollection(tasksCollectionDescriptor).list(), task);
+    const rows = selectTaskSubtree(session.getCollection(tasksCollectionDescriptor).list(), task);
     const subTaskCount = rows.length - 1;
     const message = (count: number) =>
       count === 0

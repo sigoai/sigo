@@ -13,6 +13,7 @@ export const settingsSectionSchema = z.enum([
   "general",
   "appearance",
   "keyboard",
+  "devices",
   "account",
   "methods",
   "plan",
@@ -26,17 +27,15 @@ export type SettingsSection = z.infer<typeof settingsSectionSchema>;
 export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsSection, string>> = {
   general: "General",
   appearance: "Appearance",
-  keyboard: "Shortcuts",
-  account: "Account and devices",
+  keyboard: "Keyboard",
+  devices: "Devices",
+  account: "Account",
   methods: "Sign-in methods",
-  plan: "Plan and usage",
+  plan: "Plan",
   models: "Models",
   connectors: "Connectors",
   tokens: "Personal access tokens",
 };
-
-/** Read after Settings entries whose dot points at This computer. */
-export const COMPUTER_NOTICE = "this computer needs attention";
 
 /** Primary Command of a settings page Palette item: open Settings on that section. */
 export const OPEN_SETTINGS_PAGE_COMMAND = "open-settings-page";
@@ -66,17 +65,23 @@ export interface ShellTraits {
   readonly host: boolean;
   readonly local: boolean;
   readonly tokens: boolean;
+  readonly signedIn: boolean;
 }
 
-/** Sections visible to a shell, in navigation order; `tokens` is listed only while the session can manage tokens. */
+/** Top-level pages in navigation order. Plan, methods and tokens are reached from Account. */
 export function settingsSections({
   local,
-  tokens,
-}: Pick<ShellTraits, "local" | "tokens">): readonly SettingsSection[] {
-  const sections: SettingsSection[] = local
-    ? ["general", "appearance", "keyboard", "account", "plan", "models", "connectors"]
-    : ["appearance", "keyboard", "account", "plan", "models", "connectors"];
-  return tokens ? [...sections, "tokens"] : sections;
+  signedIn,
+}: Pick<ShellTraits, "local" | "signedIn">): readonly SettingsSection[] {
+  return [
+    ...(local ? ["general" as const] : []),
+    "appearance",
+    "keyboard",
+    ...(signedIn ? ["devices" as const] : []),
+    "models",
+    "connectors",
+    "account",
+  ];
 }
 
 /** Default section when opening Settings: "general" on desktop, "appearance" in browsers (including local browser). */
@@ -86,7 +91,8 @@ export function defaultSection(shell: ShellTraits): SettingsSection {
 
 /** Falls back to the default section if the requested section does not belong to this shell. */
 export function resolveSection(requested: SettingsSection, shell: ShellTraits): SettingsSection {
-  if (requested === "methods") return requested;
+  if (requested === "methods" || requested === "plan" || (requested === "tokens" && shell.tokens))
+    return requested;
   return settingsSections(shell).includes(requested) ? requested : defaultSection(shell);
 }
 

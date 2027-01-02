@@ -151,7 +151,7 @@ test("a combined Service with separate Web creates independent browser and Deskt
       const web = new URL("/", webOrigin);
       web.searchParams.set("service", service.origin.origin);
       await page.goto(web.href);
-      await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible();
+      await expect(page.getByRole("complementary", { name: "Sidebar" })).toBeVisible();
       const webSession = await page.evaluate(
         (key) => localStorage.getItem(key),
         `sigo-account:${service.origin.origin}`,

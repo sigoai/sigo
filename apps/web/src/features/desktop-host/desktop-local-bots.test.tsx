@@ -80,6 +80,28 @@ const signedIn = (): NativeToWebInit["payload"] => ({
 
 const botPage = () => document.querySelector('[data-slot="desktop-bot-surface"]');
 
+function sessionRequests() {
+  return vi
+    .mocked(fetch)
+    .mock.calls.filter(([input]) => new Request(input).url.endsWith("/api/auth/get-session"))
+    .length;
+}
+
+test("the initial Desktop tab stays empty after the shell prefetch fails", async () => {
+  const desktop = renderDesktop(signedIn, () => Promise.reject(new TypeError("offline")));
+  await waitFor(() =>
+    expect(desktop.queryClient.getQueryState(accountQueryKeys.session(SERVICE))?.status).toBe(
+      "error",
+    ),
+  );
+  await waitFor(() => {
+    const tab = document.querySelector('[data-slot="desktop-web-tab"][data-route="/"]');
+    expect(tab).toBeEmptyDOMElement();
+  });
+  expect(sessionRequests()).toBe(1);
+  expect(screen.queryByText(UNREACHABLE)).toBeNull();
+});
+
 test("a Bot opens while the Service never answers", async () => {
   const desktop = renderDesktop(signedIn);
   await desktop.open("bot", BOT);
@@ -94,19 +116,20 @@ test("a Bot opens while native has no token to give yet", async () => {
 });
 
 test("an unreachable Service fails the page of the account alone, and Retry asks it again", async () => {
-  const service = vi.fn<typeof fetch>(() => Promise.reject(new TypeError("offline")));
-  const desktop = renderDesktop(signedIn, service);
+  const desktop = renderDesktop(signedIn, () => Promise.reject(new TypeError("offline")));
+  await desktop.open("workspaces", "/?workspaces=open");
   expect(await screen.findByText(UNREACHABLE)).toBeVisible();
 
   await desktop.open("bot", BOT);
   await waitFor(() => expect(botPage()).not.toBeNull());
-  await desktop.open("computers", "/");
+  await desktop.open("workspaces", "/?workspaces=open");
   expect(await screen.findByText(UNREACHABLE)).toBeVisible();
   expect(botPage()).not.toBeNull();
 
-  const asked = service.mock.calls.length;
+  const asked = sessionRequests();
+  expect(asked).toBeGreaterThan(0);
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
-  await waitFor(() => expect(service.mock.calls.length).toBeGreaterThan(asked));
+  await waitFor(() => expect(sessionRequests()).toBeGreaterThan(asked));
 });
 
 test("native without an account asks to sign in, also in the tab of a Bot", async () => {

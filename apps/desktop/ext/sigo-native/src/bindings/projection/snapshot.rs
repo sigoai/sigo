@@ -566,7 +566,8 @@ pub struct SidebarBotsSliceVm {
     pub hidden_bot_ids: Vec<JsId<BotId>>,
     pub new_bot_route: String,
     pub mention_waiting: bool,
-    pub workspaces: Vec<SidebarWorkspaceItemSliceVm>,
+    /// Absent until the Service answered, which is not the same as an account without one.
+    pub workspaces: Option<Vec<SidebarWorkspaceItemSliceVm>>,
     pub footer_attention_dot: bool,
     #[serde(flatten)]
     pub explainer: SidebarExplainerVm,

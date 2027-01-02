@@ -97,7 +97,8 @@ export function follows(owner: Attachment) {
   const { binding } = owner;
   return (
     foreground(owner) ||
-    (!owner.activity.signal.aborted &&
+    (owner.demand !== "idle" &&
+      !owner.activity.signal.aborted &&
       (binding.warm || (owner.demand === "inbox" && hasForeground(binding))))
   );
 }
@@ -113,7 +114,7 @@ export function servesCalls(
 }
 
 /** The seat that a demand takes among the connected computers. */
-export function seatOf(demand: ChannelDemand) {
+export function seatOf(demand: Exclude<ChannelDemand, "idle">) {
   if (demand === "call") return "current";
   return demand === "inbox" ? "standing" : demand;
 }
