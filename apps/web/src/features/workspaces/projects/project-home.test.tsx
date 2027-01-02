@@ -142,6 +142,43 @@ async function openEvidence(user: ReturnType<typeof userEvent.setup>, kind: stri
   await user.selectOptions(screen.getByLabelText("Evidence type"), kind);
 }
 
+it("shows both repository orders when adding a repository changes the default", async () => {
+  const user = await page([first], [a, b], undefined, [
+    {
+      id: crypto.randomUUID(),
+      projectId: project.id,
+      kind: "repositories",
+      actorAccountId: "acc-zio",
+      actorName: "Zio",
+      fromValue: JSON.stringify(["github.com/acme/pay", "github.com/acme/ledger"]),
+      toValue: JSON.stringify([
+        "github.com/acme/ledger",
+        "github.com/acme/pay",
+        "github.com/acme/receipts",
+      ]),
+      createdAt: NOW,
+    },
+  ]);
+  await user.click(button("Project actions"));
+  await user.click(screen.getByRole("menuitem", { name: "Activity" }));
+  const activity = await screen.findByRole("complementary", { name: "Activity" });
+  expect(within(activity).getByRole("listitem")).toHaveTextContent(
+    "from github.com/acme/pay (default), github.com/acme/ledger to github.com/acme/ledger (default), github.com/acme/pay, github.com/acme/receipts",
+  );
+});
+
+it("returns focus to Project actions when Escape restores About", async () => {
+  const user = await page();
+  const trigger = button("Project actions");
+  await user.click(trigger);
+  await user.click(screen.getByRole("menuitem", { name: "Activity" }));
+  const activity = await screen.findByRole("complementary", { name: "Activity" });
+  await waitFor(() => expect(activity).toHaveFocus());
+  await user.keyboard("{Escape}");
+  expect(screen.getByRole("complementary", { name: "About this Project" })).toBeVisible();
+  expect(trigger).toHaveFocus();
+});
+
 it("keeps the short PR label while distinguishing link targets and removal controls", async () => {
   const base = "https://github.com/acme/pay/pull/412";
   const suffixes = ["", "#issuecomment-1", "#issuecomment-2", "?diff=split#files"];

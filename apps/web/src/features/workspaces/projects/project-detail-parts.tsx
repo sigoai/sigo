@@ -1,6 +1,6 @@
 import { PROJECT_STATUS_LABELS, type WorkspaceProject } from "@sigo/workspaces/contract";
 import { Ban, History, Link2, MoreHorizontal, Pause, Pencil, Trash2 } from "lucide-react";
-import { useRef } from "react";
+import { useRef, type Ref } from "react";
 
 import {
   Button,
@@ -33,9 +33,11 @@ export function ProjectDetailActions({
   updateProject,
   editName,
   openActivity,
+  triggerRef,
 }: Pick<ProjectDetailSlotProps, "project" | "updateProject"> & {
   editName: () => void;
   openActivity: () => void;
+  triggerRef: Ref<HTMLButtonElement>;
 }) {
   const onClose = useRef<(() => void) | null>(null);
   const { deleteProject } = useProjectLifecycleActions();
@@ -50,7 +52,13 @@ export function ProjectDetailActions({
       {pin && <ProjectPinButton pin={pin} />}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="small" iconOnly aria-label="Project actions">
+          <Button
+            ref={triggerRef}
+            variant="ghost"
+            size="small"
+            iconOnly
+            aria-label="Project actions"
+          >
             <MoreHorizontal aria-hidden="true" />
           </Button>
         </DropdownMenuTrigger>

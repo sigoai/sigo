@@ -79,6 +79,7 @@ function ProjectPage(
   const trigger = useRef<HTMLElement | null>(null);
   const returnFocus = useRef(false);
   const about = useRef<HTMLButtonElement>(null);
+  const actionsMenu = useRef<HTMLButtonElement>(null);
   const nameButton = useRef<HTMLButtonElement>(null);
   const side = useRef<HTMLElement>(null);
   const shown = panel === undefined ? (wide ? "About" : null) : panel;
@@ -175,7 +176,8 @@ function ProjectPage(
             project={project}
             updateProject={updateProject}
             editName={() => nameButton.current?.click()}
-            openActivity={() => openPanel("Activity", about.current)}
+            triggerRef={actionsMenu}
+            openActivity={() => openPanel("Activity", actionsMenu.current)}
           />
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto">

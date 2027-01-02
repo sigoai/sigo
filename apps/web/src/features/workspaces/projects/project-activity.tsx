@@ -61,19 +61,20 @@ function outcomeChange(fromValue: string | null, toValue: string | null) {
   return changes.join(". ");
 }
 
+function repositoryOrder(repositories: string[]) {
+  return repositories.map((repo, index) => (index === 0 ? `${repo} (default)` : repo)).join(", ");
+}
+
 function repositoryChange(fromValue: string | null, toValue: string | null) {
   const previous = parseValue(repositoryListSchema, fromValue) ?? [];
   const current = parseValue(repositoryListSchema, toValue) ?? [];
-  const added = current.filter((repository) => !previous.includes(repository));
-  const removed = previous.filter((repository) => !current.includes(repository));
-  const changes = [
-    ...(added.length > 0 ? [`Added ${added.join(", ")}`] : []),
-    ...(removed.length > 0 ? [`Removed ${removed.join(", ")}`] : []),
-  ];
-  return (
-    changes.join(" and ") ||
-    `Reordered repositories from ${previous.join(", ")} to ${current.join(", ")}`
-  );
+  if (previous.every((repository, index) => current[index] === repository)) {
+    return `Added ${current.slice(previous.length).join(", ")}`;
+  }
+  if (current.every((repository, index) => previous[index] === repository)) {
+    return `Removed ${previous.slice(current.length).join(", ")}`;
+  }
+  return `Changed repositories from ${repositoryOrder(previous)} to ${repositoryOrder(current)}`;
 }
 
 function formatProjectEvent(event: ProjectEvent, memberNames: ReadonlyMap<string, string>) {
