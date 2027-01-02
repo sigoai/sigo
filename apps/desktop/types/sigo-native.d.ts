@@ -3507,10 +3507,7 @@ export interface SigoShortcutsModule {
   setSettingsState(open: boolean, section: string): Promise<ShortcutsSnapshot>;
   /** Syncs Shortcut Diagnostic capture field state (`DP-117`). */
   syncDiagnosticState(update: DiagnosticStateUpdate): Promise<ShortcutsSnapshot>;
-  /**
-   * Opens the native Command palette (`scope`: `""`, `"all"`, `"commands"`, `"spaces"`) with `query`
-   * already typed.
-   */
+  /** Opens the native Command palette (`scope`: `""`, `"all"`, `"commands"`, `"spaces"`) with `query` already typed. */
   openPalette(scope: string, restorePaneId: string, query: string): Promise<ShortcutsSnapshot>;
   /** Opens or closes the `DeskNewTerminal` dialog for `target_space_id` (sidebar `+`, native menu, and Command palette `New terminal`). */
   setNewTerminalDialogState(open: boolean, targetSpaceId: string): Promise<ShortcutsSnapshot>;
