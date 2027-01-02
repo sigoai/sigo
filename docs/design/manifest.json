@@ -12821,8 +12821,21 @@
         "width": "wide"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-list.tsx#ProjectList"
+      },
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "rowMenu"
+          },
+          "what": "The Web sidebar shows the pinned Project with its colored icon. The menu opens at the pointer and the list still shows the current columns.",
+          "reason": "The browser uses the shared Project icon and context menu. SIGO-1623 covers the final list columns. Bot work indicators come with the Project Bot flow.",
+          "ticket": "SIGO-1622"
+        }
+      ],
+      "fixture": "e2e:tooling/tests/project-pins.spec.ts#Project pins follow the account across devices, pages and Project restoration"
     },
     {
       "board": "DeskProjectDetail",
@@ -19404,7 +19417,18 @@
       "target": {
         "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
       },
-      "status": "not-started"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "guest"
+          },
+          "what": "The guest sees the Project without a pin button.",
+          "reason": "A Guest can read the Project. Pins require a Workspace Member or Owner.",
+          "ticket": "SIGO-1622"
+        }
+      ],
+      "fixture": "e2e:tooling/tests/project-pins.spec.ts#Project pins follow the account across devices, pages and Project restoration"
     },
     {
       "board": "DeskProjectHome",
@@ -19453,7 +19477,7 @@
           "state": {
             "state": "menu|finished|paused|canceled"
           },
-          "what": "The browser keeps the Workspace bar and sidebar. About shows status and Document actions. The page uses the actual Project, its lead and its record.",
+          "what": "The browser keeps the Workspace bar and sidebar. About shows status and Document actions. The page menu includes the pin control and uses the actual Project, its lead and its record.",
           "reason": "The Web shell stays available. Lifecycle cards give the current state without attributing the change to the reader. Activity holds the author and time.",
           "ticket": "SIGO-1620"
         }
@@ -19478,7 +19502,7 @@
           "state": {
             "state": "memberMenu"
           },
-          "what": "The browser keeps the Workspace bar and sidebar. About shows status and Document actions. The page uses the actual Project, its lead and its record.",
+          "what": "The browser keeps the Workspace bar and sidebar. About shows status and Document actions. The page menu includes the pin control and uses the actual Project, its lead and its record.",
           "reason": "The Web shell stays available. Lifecycle cards give the current state without attributing the change to the reader. Activity holds the author and time.",
           "ticket": "SIGO-1620"
         }
@@ -19548,7 +19572,7 @@
     {
       "board": "DeskProjectHome",
       "state": {
-        "state": "decisionNew|decisionMenu|decisionTaken|activity",
+        "state": "decisionNew|decisionMenu|decisionTaken",
         "pinned": "false",
         "width": "wide",
         "text": "100"
@@ -19557,7 +19581,42 @@
       "target": {
         "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/project-home.spec.ts#Members write and take back decisions in About and Guests read the finished Project",
+      "exceptions": [
+        {
+          "state": {
+            "state": "decisionNew|decisionMenu|decisionTaken"
+          },
+          "what": "The page uses the Workspace sidebar, hand-written Project controls, status picker and Document actions. The bottom card offers New Bot.",
+          "reason": "The hand-written flow keeps the existing Web shell and Project controls. Bot planning and the conversation come later."
+        }
+      ]
+    },
+    {
+      "board": "DeskProjectHome",
+      "state": {
+        "state": "activity",
+        "pinned": "false",
+        "width": "wide",
+        "text": "100"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/project-home.spec.ts#Project Activity keeps the original values and excludes Task changes for Guests",
+      "exceptions": [
+        {
+          "state": {
+            "state": "activity"
+          },
+          "what": "The Guest view has the Workspace sidebar and no Bot conversation. Activity shows the old and new values, the actor and the full date and time.",
+          "reason": "Guests can inspect the same Project history. Showing the time distinguishes changes made on the same day. Bot conversations come later.",
+          "ticket": "SIGO-1619"
+        }
+      ]
     },
     {
       "board": "DeskProjectHome",
@@ -19626,27 +19685,11 @@
         },
         {
           "state": {
-            "state": "outcomeMenu|reopened|taskMenu|unsorted"
+            "state": "evidence"
           },
-          "what": "Outcomes have no evidence rows or Add evidence menu item.",
-          "reason": "The evidence collection and controls ship together.",
+          "what": "The hand-written page uses the Workspace bar, the New Bot action, the current About controls and a remove button on hover. Evidence rows show the link destination and check result.",
+          "reason": "The review uses the current Workspace shell. The lifecycle controls arrive in their own Task. A member can remove each manual item directly.",
           "ticket": "SIGO-1617"
-        },
-        {
-          "state": {
-            "state": "byHand|outcomeMenu|reopened|taskMenu|unsorted"
-          },
-          "what": "About has no Decisions section.",
-          "reason": "Decision history and edits require the shared record.",
-          "ticket": "SIGO-1618"
-        },
-        {
-          "state": {
-            "state": "byHand|outcomeMenu|reopened|taskMenu|unsorted"
-          },
-          "what": "The header has no pin button.",
-          "reason": "Pins need an account-private collection.",
-          "ticket": "SIGO-1622"
         },
         {
           "state": {
@@ -19696,22 +19739,6 @@
           "what": "About shows a read-only status and the existing Document actions.",
           "reason": "The status follows the first Task and lifecycle actions. A Workspace member can still create and move Documents here.",
           "ticket": "SIGO-1620"
-        },
-        {
-          "state": {
-            "state": "made"
-          },
-          "what": "About has no Decisions section.",
-          "reason": "Decision history and edits require the shared record.",
-          "ticket": "SIGO-1618"
-        },
-        {
-          "state": {
-            "state": "made"
-          },
-          "what": "The header has no pin button.",
-          "reason": "Pins need an account-private collection.",
-          "ticket": "SIGO-1622"
         },
         {
           "state": {

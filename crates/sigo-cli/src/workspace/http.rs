@@ -1,18 +1,20 @@
+use sigo_workspace_replica::{PROJECT_EVIDENCE_COLLECTION, project_evidence, valid_evidence};
+
 use super::{
     CatalogData, CliError, DocumentId, DocumentListData, DocumentViewData, ErrorCode,
     FailureContext, GET_DOCUMENT_QUERY, GET_TASK_CONTEXT_QUERY, GUEST_REFUSAL_MESSAGE,
-    LIST_DOCUMENTS_QUERY, LIVE_HTTP_TIMEOUT, MutationData, PROJECT_OUTCOMES_COLLECTION,
-    PROJECTS_COLLECTION, Path, ProjectListData, ProjectOutcome, ProjectViewData, ReplicaMutation,
-    ResolvedAccount, ResolvedTask, ServiceClient, ServiceError, TASK_DELIVERIES_COLLECTION,
-    TASK_LABELS_COLLECTION, TASK_RELATIONS_COLLECTION, TASK_STATUSES_COLLECTION, TASKS_COLLECTION,
-    TaskCommentThreadView, TaskDelivery, TaskFilters, TaskGraph, TaskId, TaskListData, TaskListRow,
-    TaskProjectContext, TaskRow, TaskStatusRow, TaskTable, TaskViewData, Value, Workspace,
-    WorkspaceDocument, WorkspaceDocumentListItem, WorkspaceId, WorkspaceMember,
-    WorkspaceMutateInput, WorkspaceOperation, WorkspaceProject, WorkspacePullOutput,
-    WorkspaceQueryInput, WorkspaceReply, calculate_project_progress, json,
-    matching_workspace_projects, project_outcomes, read_workspace_default, resolve_account,
-    resolve_task_status, save_workspace_default, service_failure, sort_workspace_projects,
-    unconfirmed_service_write,
+    LIST_DOCUMENTS_QUERY, LIVE_HTTP_TIMEOUT, MutationData, PROJECT_DECISIONS_COLLECTION,
+    PROJECT_OUTCOMES_COLLECTION, PROJECTS_COLLECTION, Path, ProjectDecision, ProjectListData,
+    ProjectOutcome, ProjectViewData, ReplicaMutation, ResolvedAccount, ResolvedTask, ServiceClient,
+    ServiceError, TASK_DELIVERIES_COLLECTION, TASK_LABELS_COLLECTION, TASK_RELATIONS_COLLECTION,
+    TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskCommentThreadView, TaskDelivery, TaskFilters,
+    TaskGraph, TaskId, TaskListData, TaskListRow, TaskProjectContext, TaskRow, TaskStatusRow,
+    TaskTable, TaskViewData, Value, Workspace, WorkspaceDocument, WorkspaceDocumentListItem,
+    WorkspaceId, WorkspaceMember, WorkspaceMutateInput, WorkspaceOperation, WorkspaceProject,
+    WorkspacePullOutput, WorkspaceQueryInput, WorkspaceReply, calculate_project_progress, json,
+    matching_workspace_projects, project_decisions, project_outcomes, read_workspace_default,
+    resolve_account, resolve_task_status, save_workspace_default, service_failure,
+    sort_workspace_projects, unconfirmed_service_write,
 };
 
 fn find_live_workspace(
@@ -462,6 +464,9 @@ async fn read_project_view(
     };
     let mut projects = Vec::new();
     let mut outcomes = Vec::new();
+    let mut evidence = Vec::new();
+    let mut tasks = Vec::new();
+    let mut decisions = Vec::new();
     for col in collections {
         match col.collection.as_str() {
             PROJECTS_COLLECTION => {
@@ -471,7 +476,10 @@ async fn read_project_view(
                     }
                 }
             }
+            PROJECT_DECISIONS_COLLECTION => decisions.extend(rows::<ProjectDecision>(col.items)?),
             PROJECT_OUTCOMES_COLLECTION => outcomes.extend(rows::<ProjectOutcome>(col.items)?),
+            PROJECT_EVIDENCE_COLLECTION => evidence.extend(col.items),
+            TASKS_COLLECTION => tasks.extend(rows::<TaskRow>(col.items)?),
             _ => {}
         }
     }
@@ -491,12 +499,26 @@ async fn read_project_view(
             "sigo project view",
         ));
     }
+    if !decisions.iter().all(ProjectDecision::valid) {
+        return Err(CliError::new(
+            ErrorCode::Failed,
+            "Could not read Project decisions.",
+            "sigo project view",
+        ));
+    }
+    let decisions = project_decisions(&project.id, decisions);
     let outcomes = project_outcomes(&project.id, outcomes);
     let progress = calculate_project_progress(&outcomes);
+    if !evidence.iter().all(|row| valid_evidence(row, true)) {
+        return Err(unreadable());
+    }
+    let evidence = project_evidence(&project.id, &outcomes, evidence, tasks);
     Ok(WorkspaceReply::ProjectView(Box::new(ProjectViewData {
         workspace,
         project,
         outcomes,
+        evidence,
+        decisions,
         progress: Some(progress),
         cache: None,
     })))

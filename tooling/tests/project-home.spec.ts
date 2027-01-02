@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { createEnvironment, link } from "../../apps/server/test/environments.ts";
 import {
   projectLinkReference,
   projectMutationResultSchema,
@@ -42,6 +43,244 @@ async function moveTask(page: Page, title: string, outcome: string) {
   await page.getByRole("menuitem", { name: "Move to..." }).hover();
   await page.getByRole("menuitem", { name: outcome, exact: true }).click();
 }
+
+test("Project Activity keeps the original values and excludes Task changes for Guests", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const fixture = await startProjectAcceptance(browser);
+  try {
+    const send = (type: string, payload: object) =>
+      fixture.client.mutate({ type, payload, mutationId: crypto.randomUUID() });
+    const projectId = crypto.randomUUID();
+    const outcomeId = crypto.randomUUID();
+    const initial = await send("projects.create", {
+      id: projectId,
+      name: "Payments rewrite",
+      summary: "All payments use the new ledger.",
+      leadAccountId: fixture.owner.accountId,
+      targetDate: "2027-01-09",
+      repositories: ["github.com/acme/pay"],
+    });
+    await send("projects.update", {
+      id: projectId,
+      name: "Payments v2",
+      summary: "All card payments use the new ledger.",
+      leadAccountId: fixture.member.accountId,
+      targetDate: "2027-01-16",
+      repositories: ["github.com/acme/pay", "github.com/acme/ledger"],
+    });
+    await send("projects.addOutcome", {
+      projectId,
+      id: outcomeId,
+      sentence: "Safari payments work",
+    });
+    await send("projects.addDecision", {
+      projectId,
+      id: crypto.randomUUID(),
+      text: "Refunds and disputes stay on the old ledger for now",
+    });
+    await send("projects.updateOutcome", {
+      projectId,
+      id: outcomeId,
+      sentence: "Safari and Apple Pay work as well as Chrome",
+    });
+    const taskId = crypto.randomUUID();
+    await send("tasks.create", { id: taskId, projectId, outcomeId, title: "Check Safari" });
+    await send("tasks.update", { id: taskId, statusId: "status_accepted" });
+    const project = projectMutationResultSchema.parse(initial.result).project;
+    const page = await fixture.openGuest();
+    await page.goto(fixture.workspaceUrl(page.url(), projectLinkReference(project)));
+    await expect(page.getByRole("heading", { name: "Payments v2" })).toBeVisible();
+    await expect(page.getByRole("complementary", { name: "Activity" })).toHaveCount(0);
+    const about = page.getByRole("complementary", { name: "About this Project" });
+    await expect(about).toBeVisible();
+    const position = await about.boundingBox();
+    await openProjectActivity(page);
+    const activity = page.getByRole("complementary", { name: "Activity" });
+    await expect(activity).toBeFocused();
+    await expect(about).toHaveCount(0);
+    expect(await activity.boundingBox()).toEqual(position);
+    const rows = activity.getByRole("listitem");
+    await expect(rows).toHaveCount(14);
+    await expect(rows.first()).toContainText(
+      "Changed the outcome from Safari payments work to Safari and Apple Pay work as well as Chrome",
+    );
+    await expect(activity).toContainText("Changed the name from Payments rewrite to Payments v2");
+    await expect(activity).toContainText(
+      "Changed the goal from All payments use the new ledger. to All card payments use the new ledger.",
+    );
+    await expect(activity).toContainText("Changed the lead from Leen to Mei");
+    await expect(activity).toContainText("Moved the target from 2027-01-09 to 2027-01-16");
+    await expect(activity).toContainText("Added github.com/acme/ledger");
+    await expect(activity).toContainText("Refunds and disputes stay on the old ledger for now");
+    await expect(activity).not.toContainText("PAY-1");
+    await expect(activity).not.toContainText("Check Safari");
+    for (const row of await rows.all()) {
+      await expect(row).toContainText("Leen");
+      await expect(row.locator("time")).toHaveAttribute(
+        "datetime",
+        /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/,
+      );
+    }
+    await homeShot(page, "activity");
+    await page.keyboard.press("Escape");
+    await expect(about).toBeVisible();
+    await expect(activity).toHaveCount(0);
+  } finally {
+    await fixture.dispose();
+  }
+});
+
+test("A met outcome shows evidence and follows accepted deliveries when a Task moves", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const fixture = await startProjectAcceptance(browser);
+  try {
+    const send = (type: string, payload: object, mutationId = crypto.randomUUID()) =>
+      fixture.client.mutate({ type, payload, mutationId });
+    const projectId = crypto.randomUUID();
+    const outcomeId = crypto.randomUUID();
+    const other = crypto.randomUUID();
+    const sentence = "European cards pass 3-D Secure without a second redirect";
+    const result = await send("projects.create", {
+      id: projectId,
+      name: "Payments v2",
+      summary:
+        "All card payments move to the new ledger, so no payment is booked twice and European cards are paid without leaving the page. The old checkout is switched off on January 16.",
+      targetDate: "2027-01-16",
+      leadAccountId: fixture.member.accountId,
+      repositories: ["github.com/acme/pay", "github.com/acme/ledger"],
+    });
+    const project = projectMutationResultSchema.parse(result.result).project;
+    await send("projects.addOutcome", {
+      projectId,
+      id: other,
+      sentence: "Every card payment settles through the new ledger",
+    });
+    const safari = crypto.randomUUID();
+    await send("projects.addOutcome", {
+      projectId,
+      id: safari,
+      sentence: "Safari and Apple Pay work as well as Chrome",
+    });
+    await send("projects.addOutcome", { projectId, id: outcomeId, sentence });
+    await send("tasks.create", {
+      id: crypto.randomUUID(),
+      projectId,
+      outcomeId: other,
+      title: "Refund flow for partial captures",
+      assignee: { kind: "member", accountId: fixture.owner.accountId },
+    });
+    await send("tasks.create", {
+      id: crypto.randomUUID(),
+      projectId,
+      outcomeId: safari,
+      title: "Safari checkout fixes",
+      assignee: { kind: "member", accountId: fixture.member.accountId },
+      statusId: "status_in_progress",
+    });
+    const documentId = crypto.randomUUID();
+    await send("documents.create", { id: documentId, projectId, title: "Checkout runbook" });
+    await send("projects.updateOutcome", {
+      projectId,
+      id: outcomeId,
+      note: "Tried with test cards of four banks. All stayed on the page.",
+    });
+    const page = await fixture.openMember();
+    await page.goto(fixture.workspaceUrl(page.url(), projectLinkReference(project)));
+    const group = page.getByRole("region", { name: sentence });
+    const add = async (kind: string) => {
+      await outcomeAction(page, sentence, "Add evidence...");
+      const dialog = page.getByRole("dialog", { name: "Add evidence" });
+      await dialog.getByLabel("Evidence type").selectOption(kind);
+      return dialog;
+    };
+    const document = await add("document");
+    await document.getByLabel("Document", { exact: true }).selectOption(documentId);
+    await button(page, "Add evidence").click();
+    await expect(group.getByRole("link", { name: "Checkout runbook" })).toBeVisible();
+    const url = "https://github.com/acme/pay/pull/412";
+    const linked = await add("link");
+    await linked.getByLabel("Link", { exact: true }).fill(url);
+    await button(page, "Add evidence").click();
+    await expect(group.getByRole("link", { name: "acme/pay · PR 412" })).toHaveAttribute(
+      "href",
+      url,
+    );
+    const check = await add("check");
+    await check.getByLabel("Command").fill("pnpm test 3ds");
+    await check.getByLabel("Result summary").fill("12 tests passed");
+    await button(page, "Add evidence").click();
+    await outcomeAction(page, sentence, "Mark as met");
+    await expect(group).toContainText("Met");
+    await expect(group).toContainText("12 tests passed");
+    await homeShot(page, "evidence");
+    const guest = await fixture.openGuest();
+    await guest.goto(fixture.workspaceUrl(guest.url(), projectLinkReference(project)));
+    await expect(guest.getByRole("region", { name: sentence })).toContainText("12 tests passed");
+    await expect(guest.getByRole("button", { name: /Remove evidence/ })).toHaveCount(0);
+    for (const label of ["Checkout runbook", "acme/pay · PR 412", "pnpm test 3ds"]) {
+      const remove = button(page, `Remove evidence: ${label}`);
+      await remove.hover({ timeout: 5000 });
+      await remove.click({ timeout: 5000 });
+    }
+    await expect(group.getByRole("list", { name: "Evidence" })).toHaveCount(0);
+    await openProjectActivity(guest);
+    const activity = guest.getByRole("complementary", { name: "Activity" });
+    for (const action of ["Added evidence", "Removed evidence"]) {
+      const row = activity
+        .getByRole("listitem")
+        .filter({ hasText: action })
+        .filter({ hasText: "12 tests passed" });
+      await expect(row).toContainText("Mei");
+      await expect(row).toContainText(sentence);
+    }
+    await send("documents.delete", { id: documentId });
+    await expect(guest.getByText("Checkout runbook", { exact: true })).toHaveCount(0);
+    const removed = activity
+      .getByRole("listitem")
+      .filter({ hasText: "Removed evidence" })
+      .filter({ hasText: "Checkout runbook" });
+    await expect(removed).toContainText(sentence);
+    const parentTaskId = crypto.randomUUID();
+    const taskId = crypto.randomUUID();
+    await send("tasks.create", { id: parentTaskId, title: "Verify cards", projectId, outcomeId });
+    await send("tasks.create", { id: taskId, parentTaskId, title: "Verify 3-D Secure" });
+    const computer = createEnvironment();
+    expect((await link(fixture.service, fixture.owner, computer, "MacBook Pro")).status).toBe(200);
+    const workId = crypto.randomUUID();
+    await send(
+      "tasks.startWork",
+      { taskId, environmentId: computer.id, agentName: "Codex", startedAt: Date.now() },
+      workId,
+    );
+    await send("tasks.deliver", {
+      taskId,
+      workId,
+      environmentId: computer.id,
+      summary: "All cards passed",
+      findings: [],
+      checks: [],
+      pullRequest: null,
+      files: [],
+      source: { kind: "no_repository" },
+    });
+    await expect(group.getByRole("list", { name: "Evidence" })).toHaveCount(0);
+    await send("tasks.decideDelivery", { taskId, revision: 1, decision: "accepted" });
+    const delivery = page.getByRole("button", { name: /Verify 3-D Secure.*r1/ });
+    await expect(group.getByRole("list", { name: "Evidence" })).toContainText("Verify 3-D Secure");
+    await expect(delivery).toBeVisible();
+    await send("tasks.update", { id: parentTaskId, outcomeId: other });
+    await expect(group.getByRole("list", { name: "Evidence" })).toHaveCount(0);
+    await expect(
+      page.getByRole("region", { name: "Every card payment settles through the new ledger" }),
+    ).toContainText("Verify 3-D Secure");
+  } finally {
+    await fixture.dispose();
+  }
+});
 
 test("Members write outcomes and Tasks where they stand and Guests see the same record", async ({
   browser,
@@ -155,9 +394,11 @@ test("Members write outcomes and Tasks where they stand and Guests see the same 
         .getByRole("button", { name: /Add|Edit|New Bot|Task actions|Outcome actions/ }),
     ).toHaveCount(0);
     await openProjectActivity(guest);
-    await expect(guest.getByRole("complementary", { name: "Activity" })).toContainText(
-      "Mei reopened",
-    );
+    const activity = guest.getByRole("complementary", { name: "Activity" });
+    await expect(
+      activity.getByRole("listitem").filter({ hasText: "Reopened" }).first(),
+    ).toContainText("Mei");
+    await expect(activity).toContainText(`Changed the outcome from ${second} to ${renamed}`);
     await guest.keyboard.press("Escape");
     await expect(guest.getByRole("complementary", { name: "About this Project" })).toBeVisible();
     await outcomeAction(page, renamed, "Remove");
@@ -188,6 +429,115 @@ test("Members write outcomes and Tasks where they stand and Guests see the same 
     await expect(button(page, "About")).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("heading", { name: "Projects", exact: true })).toBeVisible();
+  } finally {
+    await fixture.dispose();
+  }
+});
+
+test("Members write and take back decisions in About and Guests read the finished Project", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const fixture = await startProjectAcceptance(browser);
+  try {
+    const projectId = crypto.randomUUID();
+    const result = await fixture.client.mutate({
+      mutationId: crypto.randomUUID(),
+      type: "projects.create",
+      payload: {
+        id: projectId,
+        name: "Instant payouts",
+        summary: "Merchants get their money the same day.",
+        leadAccountId: fixture.member.accountId,
+      },
+    });
+    const project = projectMutationResultSchema.parse(result.result).project;
+    const remaining = "Payouts in euros first";
+    await fixture.client.mutate({
+      mutationId: crypto.randomUUID(),
+      type: "projects.addDecision",
+      payload: { id: crypto.randomUUID(), projectId, text: remaining },
+    });
+    const page = await fixture.openMember();
+    const url = fixture.workspaceUrl(page.url(), projectLinkReference(project));
+    await page.goto(url);
+    const decisions = page.getByRole("region", { name: "Decisions" });
+    const add = button(page, "Add a decision");
+    const field = page.getByRole("textbox", { name: "What was decided?" });
+    await expect(decisions).toContainText("Leen");
+    await expect(button(page, `Decision actions: ${remaining}`)).toBeVisible();
+    await add.click();
+    await expect(field).toBeFocused();
+    await field.fill("One payout a day, at 18:00");
+    await homeShot(page, "decisionNew");
+    await field.press("Escape");
+    await expect(add).toBeFocused();
+    await expect(field).toHaveCount(0);
+    await expect(decisions).not.toContainText("One payout a day");
+    await add.click();
+    const original = "Write to the ledger only through its client";
+    await field.fill(original);
+    await field.press("Enter");
+    await expect(decisions).toContainText(original);
+    await expect(decisions).toContainText("Mei");
+    await expect(decisions.locator("time").first()).toHaveAttribute(
+      "datetime",
+      /^\d{4}-\d{2}-\d{2}/,
+    );
+    await button(page, `Decision actions: ${original}`).focus();
+    await page.keyboard.press("Enter");
+    await homeShot(page, "decisionMenu");
+    await page.getByRole("menuitem", { name: "Edit" }).click();
+    await expect(field).toHaveValue(original);
+    const changed = "退款以银行到账时间为准";
+    await field.fill(changed);
+    await field.press("Enter");
+    await button(page, `Decision actions: ${changed}`).click();
+    await page.getByRole("menuitem", { name: "Take back" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(decisions).not.toContainText(changed);
+    await expect(button(page, "Undo")).toBeVisible();
+    await homeShot(page, "decisionTaken");
+    await button(page, "Undo").click();
+    await expect(decisions).toContainText(changed);
+    await button(page, `Decision actions: ${changed}`).click();
+    await page.getByRole("menuitem", { name: "Take back" }).click();
+    await openProjectActivity(page);
+    await expect(
+      page
+        .getByRole("complementary", { name: "Activity" })
+        .getByRole("listitem")
+        .filter({
+          hasText: `Took back the decision ${changed}`,
+        })
+        .first(),
+    ).toContainText("Mei");
+    await page.keyboard.press("Escape");
+    const latest = "Daily payouts at 18:00";
+    await add.click();
+    await field.fill(latest);
+    await field.press("Enter");
+    await expect(decisions).toContainText(latest);
+    await expect
+      .poll(async () => {
+        const current = await fixture.client.pull({ sinceSeq: 0 });
+        return JSON.stringify(current);
+      })
+      .toContain(latest);
+    await fixture.client.mutate({
+      mutationId: crypto.randomUUID(),
+      type: "projects.update",
+      payload: { id: projectId, status: "completed" },
+    });
+    const guest = await fixture.openGuest();
+    await guest.goto(url);
+    const guestDecisions = guest.getByRole("region", { name: "Decisions" });
+    await expect(guestDecisions).toContainText(remaining);
+    await expect(guestDecisions).toContainText(latest);
+    await expect(guestDecisions).not.toContainText(changed);
+    await expect(guestDecisions.getByRole("button")).toHaveCount(0);
+    await openProjectActivity(guest);
+    await expect(guest.getByRole("complementary", { name: "Activity" })).toContainText(changed);
   } finally {
     await fixture.dispose();
   }

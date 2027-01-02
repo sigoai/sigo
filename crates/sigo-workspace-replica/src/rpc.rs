@@ -327,6 +327,20 @@ where
                 .iter()
                 .map(project_outcome_to_proto)
                 .collect(),
+            evidence_json: snapshot
+                .evidence
+                .iter()
+                .map(serde_json::Value::to_string)
+                .collect(),
+            decisions_json: snapshot
+                .decisions
+                .iter()
+                .map(|row| {
+                    serde_json::to_string(row)
+                        .map_err(|_| ReplicaError::failed("Invalid Project decision."))
+                })
+                .collect::<Result<_, _>>()
+                .map_err(into_trailer)?,
             progress: Some(project_progress_to_proto(snapshot.progress)),
             cache: Some(cache_to_proto(snapshot.cache)),
         })

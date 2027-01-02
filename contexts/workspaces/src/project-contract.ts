@@ -232,6 +232,18 @@ const projectRecordSchema = z.strictObject({
   deletedByName: z.string().nullable(),
 });
 
+export const pinnedProjectSchema: z.ZodObject<
+  {
+    id: z.ZodUUID;
+    name: z.ZodString;
+    shortId: z.ZodString;
+    icon: z.ZodNullable<z.ZodString>;
+    color: typeof workspaceColorSchema;
+  },
+  z.core.$strict
+> = projectRecordSchema.pick({ id: true, name: true, shortId: true, icon: true, color: true });
+export type PinnedProject = z.infer<typeof pinnedProjectSchema>;
+
 /** Validates a Project already normalized for consumers, including the CLI JSON Schema. */
 export const canonicalWorkspaceProjectSchema: z.ZodType<WorkspaceProject> = projectRecordSchema;
 
@@ -251,6 +263,12 @@ export const workspaceProjectSchema: z.ZodType<WorkspaceProject> = projectRecord
   .transform((project) => ({ ...project, shortId: project.shortId ?? projectShortId(project.id) }));
 
 const projectEventKinds = [
+  "decision_added",
+  "decision_updated",
+  "decision_taken_back",
+  "decision_restored",
+  "evidence_added",
+  "evidence_removed",
   "outcome_met",
   "outcome_reopened",
   "outcome_updated",
@@ -261,6 +279,7 @@ const projectEventKinds = [
   "lead",
   "target_date",
   "name",
+  "goal",
   "repositories",
   "deleted",
   "restored",

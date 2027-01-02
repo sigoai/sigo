@@ -28,7 +28,7 @@ Manifest records (`docs/design/manifest.json`):
 | state=list / closed / empty / guest, platform=web | web | partial | 0 |
 | state=list, platform=desktop, width=small | desktop | not-started | 0 |
 | state=list, platform=web, width=small | web | not-started | 0 |
-| state=moving / rowMenu / chinese, platform=desktop, width=wide | desktop | not-started | 0 |
+| state=moving / rowMenu / chinese, platform=desktop, width=wide | desktop | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskProjectList` into `docs/design/export/DeskProjectList/`, 2×, not committed):
 

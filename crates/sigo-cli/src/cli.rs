@@ -587,6 +587,8 @@ enum ExplainerCommand {
 
 #[derive(Debug, Subcommand)]
 enum ProjectCommand {
+    /// List, add, edit or take back a decision.
+    Decision(crate::project::DecisionArgs),
     /// Add, edit, move, mark, reopen or delete an outcome.
     Outcome(crate::project::OutcomeArgs),
     /// Confirm that the Project is finished.
@@ -599,12 +601,14 @@ enum ProjectCommand {
     Reopen(crate::project::LifecycleArgs),
     /// Continue a paused Project.
     Continue(crate::project::LifecycleArgs),
+    /// List, add or remove evidence on an outcome.
+    Evidence(crate::project::EvidenceArgs),
     /// List Projects from the local replica.
     List {
         #[arg(long)]
         workspace: Option<String>,
     },
-    /// Show a Project, its outcomes and progress.
+    /// Show a Project, its outcomes, progress and decisions.
     View {
         project: Option<String>,
         #[arg(long)]

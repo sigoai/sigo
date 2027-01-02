@@ -7,6 +7,18 @@ import {
   UPDATE_PROJECT_MUTATION,
 } from "../project-contract.ts";
 import {
+  PROJECT_DECISIONS_COLLECTION,
+  ADD_DECISION_MUTATION,
+  UPDATE_DECISION_MUTATION,
+  TAKE_BACK_DECISION_MUTATION,
+  RESTORE_DECISION_MUTATION,
+} from "../project-decision-contract.ts";
+import {
+  ADD_EVIDENCE_MUTATION,
+  REMOVE_EVIDENCE_MUTATION,
+  PROJECT_EVIDENCE_COLLECTION,
+} from "../project-evidence-contract.ts";
+import {
   projectLinkLookupSchema,
   projectLinkReference,
   RESOLVE_PROJECT_LINK_QUERY,
@@ -20,7 +32,18 @@ import {
   ADD_OUTCOME_MUTATION,
   PROJECT_OUTCOMES_COLLECTION,
 } from "../project-outcome-contract.ts";
+import {
+  PINNED_PROJECTS_QUERY,
+  PROJECT_PINS_COLLECTION,
+  SET_PROJECT_PIN_MUTATION,
+} from "../project-pin-contract.ts";
 import { PROJECTS_SYNC_CONTRACT } from "../project-sync-contract.ts";
+import {
+  addDecision,
+  changeDecision,
+  readProjectDecisions,
+} from "./workspace-project-decisions.ts";
+import { changeEvidence, readProjectEvidence } from "./workspace-project-evidence.ts";
 import { clearProjectLead, purgeExpiredProjects } from "./workspace-project-lifecycle.ts";
 import {
   publishPlannedProjects,
@@ -33,6 +56,7 @@ import {
   handleUpdateProject,
 } from "./workspace-project-mutations.ts";
 import { addOutcome, changeOutcome, readProjectOutcomes } from "./workspace-project-outcomes.ts";
+import { readPinnedProjects, readProjectPins, setProjectPin } from "./workspace-project-pins.ts";
 import {
   projectColumns,
   readProjectEvents,
@@ -211,9 +235,57 @@ export function createProjectsWorkspaceModule(
           name: "move_project_bodies_to_documents",
           sql: (tx) => moveProjectBodies(tx, importDocument),
         },
+        {
+          version: 11,
+          name: "add_project_evidence",
+          sql: `
+            CREATE TABLE project_evidence (
+              id TEXT PRIMARY KEY,
+              outcome_id TEXT NOT NULL REFERENCES project_outcomes(id),
+              created_at INTEGER NOT NULL,
+              value TEXT NOT NULL
+            );
+            CREATE INDEX project_evidence_outcome_idx ON project_evidence (outcome_id);
+          `,
+        },
+        {
+          version: 12,
+          name: "add_project_decisions",
+          sql: `
+            CREATE TABLE project_decisions (
+              id TEXT PRIMARY KEY,
+              project_id TEXT NOT NULL REFERENCES projects(id),
+              text TEXT NOT NULL,
+              author_account_id TEXT NOT NULL,
+              created_at INTEGER NOT NULL,
+              taken_back_at INTEGER
+            );
+            CREATE INDEX project_decision_time_idx ON project_decisions (project_id, created_at DESC, id DESC);
+          `,
+        },
+        {
+          version: 13,
+          name: "add_project_pins",
+          sql: `
+            CREATE TABLE project_pins (
+              account_id TEXT NOT NULL,
+              project_id TEXT NOT NULL REFERENCES projects(id),
+              id TEXT NOT NULL UNIQUE,
+              PRIMARY KEY (account_id, project_id)
+            );
+            CREATE INDEX project_pins_project_idx ON project_pins (project_id);
+          `,
+        },
       ],
     },
     mutations: {
+      [SET_PROJECT_PIN_MUTATION]: setProjectPin,
+      [ADD_EVIDENCE_MUTATION]: (ctx, raw) => changeEvidence(ctx, raw, true),
+      [REMOVE_EVIDENCE_MUTATION]: (ctx, raw) => changeEvidence(ctx, raw, false),
+      [ADD_DECISION_MUTATION]: addDecision,
+      [UPDATE_DECISION_MUTATION]: (ctx, raw) => changeDecision(ctx, raw, "decision_updated"),
+      [TAKE_BACK_DECISION_MUTATION]: (ctx, raw) => changeDecision(ctx, raw, "decision_taken_back"),
+      [RESTORE_DECISION_MUTATION]: (ctx, raw) => changeDecision(ctx, raw, "decision_restored"),
       [DELETE_OUTCOME_MUTATION]: (ctx, raw) => changeOutcome(ctx, raw, "outcome_deleted"),
       [MOVE_OUTCOME_MUTATION]: (ctx, raw) => changeOutcome(ctx, raw, "outcome_moved"),
       [UPDATE_OUTCOME_MUTATION]: (ctx, raw) => changeOutcome(ctx, raw, "outcome_updated"),
@@ -227,6 +299,8 @@ export function createProjectsWorkspaceModule(
         handleProjectLifecycle(ctx, payload, "restored"),
     },
     queries: {
+      [PINNED_PROJECTS_QUERY]: ({ store, actorAccountId }) =>
+        readPinnedProjects(store, actorAccountId),
       [RESOLVE_PROJECT_LINK_QUERY]: ({ store }, input) => {
         const lookup = projectLinkLookupSchema.parse(input);
         const row =
@@ -236,9 +310,12 @@ export function createProjectsWorkspaceModule(
         return row ? projectLinkReference(readStoredProject(row)) : null;
       },
     },
-    readSnapshot: (tx) => [
+    readSnapshot: (tx, _key, accountId) => [
+      { collection: PROJECT_PINS_COLLECTION, items: readProjectPins(tx, accountId) },
       { collection: PROJECTS_COLLECTION, items: readProjects(tx) },
+      { collection: PROJECT_EVIDENCE_COLLECTION, items: readProjectEvidence(tx) },
       { collection: PROJECT_OUTCOMES_COLLECTION, items: readProjectOutcomes(tx) },
+      { collection: PROJECT_DECISIONS_COLLECTION, items: readProjectDecisions(tx) },
       { collection: PROJECT_EVENTS_COLLECTION, items: readProjectEvents(tx) },
     ],
     onAlarm: purgeExpiredProjects,

@@ -223,9 +223,11 @@ test("Deleted Project link, restore permissions, Undo, and associated content", 
       await deleted.getByRole("button", { name: "Restore", exact: true }).click();
       await page.getByRole("button", { name: "Project actions" }).click();
       await page.getByRole("menuitem", { name: "Activity" }).click();
-      await expect(page.getByRole("complementary", { name: "Activity" })).toContainText(
-        "Leen restored the Project",
-      );
+      const restored = page
+        .getByRole("complementary", { name: "Activity" })
+        .getByRole("listitem")
+        .filter({ hasText: "Restored the Project" });
+      await expect(restored).toContainText("Leen");
       await page.keyboard.press(`${mod}+z`);
       await expect(deleted).toBeVisible();
       await deleted.getByRole("button", { name: "Restore", exact: true }).click();

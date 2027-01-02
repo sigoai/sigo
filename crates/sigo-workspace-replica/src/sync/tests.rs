@@ -79,6 +79,21 @@ fn valid_row(collection: &str) -> Value {
             "icon": null, "status": "planned", "leadAccountId": null, "targetDate": null,
             "repositories": [], "createdAt": 1, "updatedAt": 1
         }),
+        "project_evidence" => json!({
+            "id": "660a1cdc-c11b-4c1f-98ac-ba8c680e45fb",
+            "projectId": "660a1cdc-c11b-4c1f-98ac-ba8c680e45f9",
+            "outcomeId": "660a1cdc-c11b-4c1f-98ac-ba8c680e45fa",
+            "kind": "link", "url": "https://example.org", "createdBy": "acct-1", "createdAt": 1
+        }),
+        "project_pins" => json!({
+            "id": "660a1cdc-c11b-4c1f-98ac-ba8c680e45fb",
+            "projectId": "660a1cdc-c11b-4c1f-98ac-ba8c680e45f9"
+        }),
+        "project_decisions" => json!({
+            "id": "660a1cdc-c11b-4c1f-98ac-ba8c680e45fa",
+            "projectId": "660a1cdc-c11b-4c1f-98ac-ba8c680e45f9",
+            "text": "Pay daily", "authorAccountId": "acct-1", "createdAt": 1, "takenBackAt": null
+        }),
         "project_outcomes" => json!({
             "id": "660a1cdc-c11b-4c1f-98ac-ba8c680e45fa",
             "projectId": "660a1cdc-c11b-4c1f-98ac-ba8c680e45f9",

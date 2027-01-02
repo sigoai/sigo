@@ -1,8 +1,4 @@
-import {
-  PROJECT_STATUS_LABELS,
-  projectLinkReference,
-  type WorkspaceProject,
-} from "@sigo/workspaces/contract";
+import { PROJECT_STATUS_LABELS, type WorkspaceProject } from "@sigo/workspaces/contract";
 import { Ban, History, Link2, MoreHorizontal, Pause, Pencil, Trash2 } from "lucide-react";
 import { useRef } from "react";
 
@@ -17,17 +13,19 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../../../ui/index.ts";
-import { pageHrefOr } from "../../account/page-location.ts";
-import {
-  buildWorkspaceResourceShareUrl,
-  copyTextToClipboard,
-} from "../../tasks/task-detail-helpers.ts";
 import { formatShortDueDate } from "../../tasks/task-glyphs.tsx";
 import { TaskDueDatePicker, ProjectLeadPicker } from "../../tasks/task-pickers.tsx";
 import { useWorkspaceTasksSession } from "../../tasks/workspace-tasks-sync-context.tsx";
 import type { ProjectDetailSlotProps } from "./project-detail-slot-props.ts";
 import { repositorySuggestions } from "./project-model.ts";
+import {
+  ProjectPinButton,
+  ProjectPinMenuItem,
+  usePinnedProjectIds,
+  useProjectPin,
+} from "./project-pin.tsx";
 import { ProjectRepositories } from "./project-repositories.tsx";
+import { useCopyProjectLink } from "./use-copy-project-link.ts";
 import { mayManageProject, useProjectLifecycleActions } from "./workspace-projects.ts";
 
 export function ProjectDetailActions({
@@ -39,87 +37,76 @@ export function ProjectDetailActions({
   editName: () => void;
   openActivity: () => void;
 }) {
-  const editOnClose = useRef(false);
+  const onClose = useRef<(() => void) | null>(null);
   const { deleteProject } = useProjectLifecycleActions();
   const context = useWorkspaceTasksSession();
-  const { workspace, serviceOrigin, showInfoToast, canMutate } = context;
+  const { canMutate } = context;
   const active = project.status === "planned" || project.status === "in_progress";
   const canManage = mayManageProject(project, context);
-  async function copyLink() {
-    const href = new URL(pageHrefOr("https://sigo.sh/"));
-    const service = href.searchParams.get("service");
-    const base = new URL("/", href);
-    if (service) base.searchParams.set("service", service);
-    const url = buildWorkspaceResourceShareUrl(
-      base.href,
-      workspace.id,
-      { kind: "project", id: projectLinkReference(project) },
-      { serviceOrigin },
-    );
-    try {
-      const copied = await copyTextToClipboard(url);
-      if (copied) {
-        showInfoToast(`Copied link to ${project.name}`);
-        return;
-      }
-    } catch {
-      // The clipboard can be unavailable or denied by the browser.
-    }
-    showInfoToast("Could not copy the Project link.");
-  }
+  const pin = useProjectPin(project.id, usePinnedProjectIds().has(project.id));
+  const copyLink = useCopyProjectLink(project);
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="small" iconOnly aria-label="Project actions">
-          <MoreHorizontal aria-hidden="true" />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="end"
-        aria-label="Project actions"
-        onCloseAutoFocus={(event) => {
-          if (!editOnClose.current) return;
-          editOnClose.current = false;
-          event.preventDefault();
-          editName();
-        }}
-      >
-        <DropdownMenuItem onSelect={() => void copyLink()}>
-          <Link2 aria-hidden="true" /> Copy link
-        </DropdownMenuItem>
-        {canMutate && (
+    <>
+      {pin && <ProjectPinButton pin={pin} />}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="small" iconOnly aria-label="Project actions">
+            <MoreHorizontal aria-hidden="true" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="end"
+          aria-label="Project actions"
+          onCloseAutoFocus={(event) => {
+            const action = onClose.current;
+            if (!action) return;
+            onClose.current = null;
+            event.preventDefault();
+            action();
+          }}
+        >
+          <DropdownMenuItem onSelect={() => void copyLink()}>
+            <Link2 aria-hidden="true" /> Copy link
+          </DropdownMenuItem>
+          {canMutate && (
+            <DropdownMenuItem
+              onSelect={() => {
+                onClose.current = editName;
+              }}
+            >
+              <Pencil aria-hidden="true" /> Change name and icon…
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem
             onSelect={() => {
-              editOnClose.current = true;
+              onClose.current = openActivity;
             }}
           >
-            <Pencil aria-hidden="true" /> Change name and icon…
+            <History aria-hidden="true" /> Activity
           </DropdownMenuItem>
-        )}
-        <DropdownMenuItem onSelect={openActivity}>
-          <History aria-hidden="true" /> Activity
-        </DropdownMenuItem>
-        {canManage && (
-          <>
-            {active && (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onSelect={() => updateProject({ status: "paused" })}>
-                  <Pause aria-hidden="true" /> Pause Project
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => updateProject({ status: "canceled" })}>
-                  <Ban aria-hidden="true" /> Cancel Project
-                </DropdownMenuItem>
-              </>
-            )}
-            <DropdownMenuSeparator />
-            <DropdownMenuItem variant="destructive" onSelect={() => deleteProject(project.id)}>
-              <Trash2 aria-hidden="true" /> Delete
-            </DropdownMenuItem>
-          </>
-        )}
-      </DropdownMenuContent>
-    </DropdownMenu>
+          {pin && <ProjectPinMenuItem pin={pin} />}
+          {canManage && (
+            <>
+              {active && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={() => updateProject({ status: "paused" })}>
+                    <Pause aria-hidden="true" /> Pause Project
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => updateProject({ status: "canceled" })}>
+                    <Ban aria-hidden="true" /> Cancel Project
+                  </DropdownMenuItem>
+                </>
+              )}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" onSelect={() => deleteProject(project.id)}>
+                <Trash2 aria-hidden="true" /> Delete
+              </DropdownMenuItem>
+            </>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </>
   );
 }
 

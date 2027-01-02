@@ -28,14 +28,23 @@ import { createTasksWorkspaceModule } from "./server.ts";
 const projectId = "660a1cdc-c11b-4c1f-98ac-ba8c680e45f9";
 const accountId = "owner";
 
-async function createHarness() {
+async function createHarness(projectVersion = Infinity) {
+  const module = createProjectsWorkspaceModule();
+  const migrations = [];
+  for (const set of [module.migrations].flatMap((sets) => sets ?? [])) {
+    migrations.push({
+      ...set,
+      migrations: set.migrations.filter((migration) => migration.version <= projectVersion),
+    });
+  }
+  const projects = { ...module, migrations };
   const store = openNodeSqliteStore(":memory:");
   let now = 100;
   const kernel = new WorkspaceStoreKernel({
     verifyOutgoing: true,
     store,
     now: () => now,
-    modules: [createTasksWorkspaceModule(), createProjectsWorkspaceModule()],
+    modules: [createTasksWorkspaceModule(), projects],
   });
   await kernel.applyRosterSnapshot({
     workspaceId: "workspace",
@@ -58,7 +67,7 @@ async function createHarness() {
 it.each([6, 7])(
   "refreshes Projects, Activity and receipts from migration %i without losing Tasks",
   async (version) => {
-    const { store, kernel: before } = await createHarness();
+    const { store, kernel: before } = await createHarness(version);
     const deletedId = "660a1cdc-c11c-4c1f-98ac-ba8c680e45fa";
     const create = {
       accountId,
@@ -91,15 +100,6 @@ it.each([6, 7])(
         type: DELETE_PROJECT_MUTATION,
         payload: { id: deletedId },
       });
-      // Restore the old schema as well as its migration markers.
-      store.exec(`
-        ALTER TABLE project_outcomes DROP COLUMN note;
-        ALTER TABLE projects ADD COLUMN brief_markdown TEXT NOT NULL DEFAULT '';
-      `);
-      store.run(
-        "DELETE FROM schema_migrations WHERE namespace = 'projects' AND version > ?",
-        version,
-      );
       if (version === 6)
         store.exec(`
       UPDATE projects SET status = 'backlog';

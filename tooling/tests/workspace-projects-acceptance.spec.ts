@@ -11,6 +11,8 @@ import {
 } from "@playwright/test";
 
 import {
+  ADD_DECISION_MUTATION,
+  ADD_EVIDENCE_MUTATION,
   ADD_OUTCOME_MUTATION,
   MARK_MET_MUTATION,
   workspaceProjectSchema,
@@ -184,8 +186,12 @@ async function verifyCompletion(
   await member.context().setOffline(false);
   await openProjectActivity(member);
   await openProjectActivity(owner);
-  await expect(activity(member)).toContainText("Sigo moved to In progress");
-  await expect(activity(owner)).toContainText("Sigo moved to In progress");
+  for (const page of [member, owner]) {
+    const started = activity(page)
+      .getByRole("listitem")
+      .filter({ hasText: "Moved to In progress" });
+    await expect(started).toContainText("Sigo");
+  }
 
   await member.getByRole("button", { name: "Close Activity" }).click();
   await owner.getByRole("button", { name: "Close Activity" }).click();
@@ -197,6 +203,25 @@ async function verifyCompletion(
     mutationId: crypto.randomUUID(),
     payload: outcome,
   });
+  const decision = "Post refunds through LedgerClient";
+  const evidence = "12 checks passed";
+  await fixture.client.mutate({
+    type: ADD_EVIDENCE_MUTATION,
+    mutationId: crypto.randomUUID(),
+    payload: {
+      id: crypto.randomUUID(),
+      projectId: project.id,
+      outcomeId: outcome.id,
+      kind: "check",
+      command: "pnpm test ledger",
+      summary: evidence,
+    },
+  });
+  await fixture.client.mutate({
+    type: ADD_DECISION_MUTATION,
+    mutationId: crypto.randomUUID(),
+    payload: { id: crypto.randomUUID(), projectId: project.id, text: decision },
+  });
   const banner = (page: Page) => page.getByText("Is this what you wanted?", { exact: true });
   const complete = (page: Page) =>
     page.getByRole("button", { name: "Finish Project", exact: true });
@@ -207,7 +232,8 @@ async function verifyCompletion(
   await member.context().setOffline(true);
   await expect(member.locator(offlineStatus)).toContainText("Offline");
   await openProjectActivity(member);
-  await expect(activity(member)).toContainText("Mei completed PAY-1");
+  await expect(activity(member)).toContainText("Marked The ledger handles card payments as met");
+  await expect(activity(member)).not.toContainText("PAY-1");
   await member.context().setOffline(false);
   await expect(member.locator(offlineStatus)).toHaveCount(0);
   await member.getByRole("button", { name: "Close Activity" }).click();
@@ -245,6 +271,8 @@ async function verifyCompletion(
       member.getByText("The ledger handles card payments", { exact: true }),
     ).toBeVisible();
     await expect(member.getByText("1 finished", { exact: true })).toBeVisible();
+    await expect(member.getByRole("list", { name: "Evidence" })).toContainText(evidence);
+    await expect(member.getByText(decision, { exact: true })).toBeVisible();
     await expect(owner.getByRole("button", { name: back, exact: true })).toBeVisible();
     expect(member.url()).toBe(url);
     await member.getByRole("button", { name: back, exact: true }).click();
@@ -256,7 +284,9 @@ async function verifyCompletion(
   await expect(status("Completed")).toBeVisible();
   await expect(banner(owner)).toHaveCount(0);
   await openProjectActivity(owner);
-  await expect(activity(owner)).toContainText("Mei moved to Completed");
+  await expect(
+    activity(owner).getByRole("listitem").filter({ hasText: "Moved to Completed" }),
+  ).toContainText("Mei");
 }
 
 async function verifyDeletion(
@@ -305,10 +335,11 @@ async function verifyDeletion(
 
   await restore(owner).click();
   await openProjectActivity(owner);
-  await expect(activity(owner).getByRole("listitem").first()).toContainText(
-    "Leen restored the Project",
-  );
-  await expect(activity(owner)).toContainText("Mei deleted the Project");
+  await expect(activity(owner).getByRole("listitem").first()).toContainText("Restored the Project");
+  await expect(activity(owner).getByRole("listitem").first()).toContainText("Leen");
+  await expect(
+    activity(owner).getByRole("listitem").filter({ hasText: "Deleted the Project" }),
+  ).toContainText("Mei");
   await expect(member.getByRole("heading", { name: renamed, exact: true })).toBeVisible();
   await expect(
     member.getByRole("group", { name: "Project properties" }).getByRole("button"),

@@ -106,7 +106,7 @@ fn is_unicode_format(ch: char) -> bool {
     )
 }
 
-fn has_control_or_format(s: &str) -> bool {
+pub(crate) fn has_control_or_format(s: &str) -> bool {
     s.chars().any(|ch| ch.is_control() || is_unicode_format(ch))
 }
 

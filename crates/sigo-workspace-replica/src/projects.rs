@@ -13,6 +13,11 @@ pub const DELETE_OUTCOME_MUTATION: &str = "projects.deleteOutcome";
 pub const MARK_MET_MUTATION: &str = "projects.markMet";
 pub const REOPEN_OUTCOME_MUTATION: &str = "projects.reopenOutcome";
 
+pub const ADD_DECISION_MUTATION: &str = "projects.addDecision";
+pub const UPDATE_DECISION_MUTATION: &str = "projects.updateDecision";
+pub const TAKE_BACK_DECISION_MUTATION: &str = "projects.takeBackDecision";
+pub const RESTORE_DECISION_MUTATION: &str = "projects.restoreDecision";
+
 pub const CREATE_PROJECT_MUTATION: &str = "projects.create";
 pub const UPDATE_PROJECT_MUTATION: &str = "projects.update";
 pub const DELETE_PROJECT_MUTATION: &str = "projects.delete";
@@ -508,4 +513,72 @@ pub fn calculate_project_progress(outcomes: &[ProjectOutcome]) -> ProjectProgres
     }
 }
 
-// ---- Protobuf conversions ----
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectDecision {
+    pub id: String,
+    pub project_id: ProjectId,
+    pub text: String,
+    pub author_account_id: AccountId,
+    pub created_at: i64,
+    pub taken_back_at: Option<i64>,
+}
+
+fn valid_decision_text(text: &str) -> bool {
+    !text.trim().is_empty()
+        && text.trim().encode_utf16().count() <= 300
+        && crate::project_validation::is_valid_project_summary(text)
+}
+
+impl ProjectDecision {
+    pub fn valid(&self) -> bool {
+        is_strict_uuid(&self.id)
+            && is_strict_uuid(self.project_id.as_str())
+            && valid_decision_text(&self.text)
+            && crate::project_validation::is_valid_account_id(self.author_account_id.as_str())
+            && self.created_at >= 0
+            && self.taken_back_at.is_none_or(|time| time >= 0)
+    }
+}
+
+pub fn project_decisions(
+    project_id: &ProjectId,
+    mut rows: Vec<ProjectDecision>,
+) -> Vec<ProjectDecision> {
+    rows.retain(|row| row.project_id == *project_id && row.taken_back_at.is_none());
+    rows.sort_by(|a, b| {
+        b.created_at
+            .cmp(&a.created_at)
+            .then_with(|| b.id.cmp(&a.id))
+    });
+    rows
+}
+
+pub(crate) fn validate_decision_mutation(
+    mutation_type: &str,
+    obj: &serde_json::Map<String, serde_json::Value>,
+) -> Result<(), crate::mutations::ReplicaValidationError> {
+    use crate::mutations::{ReplicaValidationError, validate_uuid_field};
+    validate_uuid_field(obj, "projectId", true)?;
+    validate_uuid_field(obj, "id", true)?;
+    let with_text = matches!(
+        mutation_type,
+        ADD_DECISION_MUTATION | UPDATE_DECISION_MUTATION
+    );
+    if with_text
+        && !obj
+            .get("text")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(valid_decision_text)
+    {
+        return Err(ReplicaValidationError::Invalid("text"));
+    }
+    for key in obj.keys() {
+        match key.as_str() {
+            "id" | "projectId" => (),
+            "text" if with_text => (),
+            _ => return Err(ReplicaValidationError::UnexpectedField(key.clone())),
+        }
+    }
+    Ok(())
+}

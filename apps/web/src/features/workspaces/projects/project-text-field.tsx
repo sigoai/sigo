@@ -95,7 +95,7 @@ export function ProjectDraft({
   onSave,
   onCancel,
 }: {
-  label: "Outcome" | "Task title" | "What is missing?";
+  label: "Outcome" | "Task title" | "What is missing?" | "What was decided?";
   initial?: string;
   noteDraft?: { value: string; change: (value: string) => void };
   onSave: (value: string) => boolean;
@@ -106,6 +106,7 @@ export function ProjectDraft({
   const setDraft = noteDraft?.change ?? setLocalDraft;
   const focusField = useCallback((node: HTMLTextAreaElement | null) => node?.focus(), []);
   const note = label === "What is missing?";
+  const decision = label === "What was decided?";
   const submit = () => {
     if (draft.trim()) onSave(draft.trim());
   };
@@ -116,10 +117,16 @@ export function ProjectDraft({
         value={draft}
         rows={1}
         ref={focusField}
-        placeholder={note ? undefined : label === "Outcome" ? "What should be true?" : "Task title"}
+        placeholder={
+          note || decision ? undefined : label === "Outcome" ? "What should be true?" : "Task title"
+        }
         className={cn(
           "min-h-9 resize-none rounded-inner bg-fill-faint py-1.5 ring-2 ring-line-focus",
-          label === "Outcome" ? "text-title font-semibold" : "text-body-lg",
+          decision
+            ? "min-h-14 rounded-row text-body"
+            : label === "Outcome"
+              ? "text-title font-semibold"
+              : "text-body-lg",
         )}
         onChange={(event) => setDraft(event.target.value)}
         onKeyDown={(event) => {

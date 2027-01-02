@@ -6,11 +6,12 @@ import { useState } from "react";
 import { Button, SplitSidebar, type SplitSidebarSection } from "../../../ui/index.ts";
 import { SigoMark } from "../../account/brand-icons.tsx";
 import { rowKey } from "../../inbox/inbox-rows.tsx";
+import { useProjectSection } from "../../workspaces/project-section.tsx";
 import type { ShellLocalTasks } from "../use-shell-local-tasks.tsx";
 import { AccountRow } from "./account-row.tsx";
 import { ComputerBranch, type PlaceInFront } from "./computer-branch.tsx";
 import { useInboxSection } from "./inbox-section.tsx";
-import { iconButtonClass, ownPageOnly } from "./sidebar-row.ts";
+import { iconButtonClass, ownPageOnly, spaceRowClass } from "./sidebar-row.ts";
 
 /** What the page beside the sidebar shows. */
 export type PageInFront =
@@ -33,6 +34,7 @@ export function SearchButton({ onSearch }: { onSearch: () => void }) {
 
 /** Places above, what needs you below, the account at the bottom (rule M3, DeskShell board). */
 export function Sidebar({
+  accountId,
   service,
   computers,
   onRetryComputers,
@@ -43,6 +45,7 @@ export function Sidebar({
   localTasks,
   onSearch,
 }: {
+  accountId: string;
   service: URL;
   /** Undefined until the account's list arrives. */
   computers: AccountEnvironments["environments"] | undefined;
@@ -57,6 +60,7 @@ export function Sidebar({
   localTasks: ShellLocalTasks;
   onSearch: () => void;
 }) {
+  const projects = useProjectSection(accountId, spaceRowClass);
   const terminal = inFront.kind === "computer" ? inFront.terminal : undefined;
   const inbox = useInboxSection(
     inFront.kind === "computer" && terminal
@@ -83,6 +87,7 @@ export function Sidebar({
       <SplitSidebar
         aria-label="Bots, Spaces and Inbox"
         leading={botsSection}
+        middle={projects}
         top={{
           slot: "sidebar-spaces",
           title: "Spaces",

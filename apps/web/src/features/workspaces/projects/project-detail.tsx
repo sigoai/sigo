@@ -17,6 +17,7 @@ import { WorkspaceTaskCapture } from "../../tasks/workspace-task-bar-controls.ts
 import { useWorkspaceTasksSession } from "../../tasks/workspace-tasks-sync-context.tsx";
 import { projectLink, projectsLink, workspacesLink } from "../workspaces-links.ts";
 import { ProjectActivity } from "./project-activity.tsx";
+import { ProjectDecisions } from "./project-decisions.tsx";
 import { ProjectDeletedSlot } from "./project-deleted-slot.tsx";
 import { ProjectDetailActions, ProjectProperties } from "./project-detail-parts.tsx";
 import type { ProjectDetailSlotProps } from "./project-detail-slot-props.ts";
@@ -285,6 +286,7 @@ function ProjectPage(
               ) : (
                 <>
                   <ProjectProperties {...props} />
+                  <ProjectDecisions key={project.id} {...props} />
                   <ProjectDocumentsSlot {...props} items={documents} documents={projectDocuments} />
                 </>
               )}

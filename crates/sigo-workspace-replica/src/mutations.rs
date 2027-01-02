@@ -3,18 +3,21 @@ use crate::comments::{
     TaskCommentThread, is_agent_name, validate_post_comment,
 };
 use crate::deliveries::{TASK_DELIVERIES_COLLECTION, TaskDelivery};
+use crate::project_evidence::{ADD_EVIDENCE_MUTATION, REMOVE_EVIDENCE_MUTATION, valid_evidence};
 use crate::project_validation::{is_strict_uuid, validate_project_mutation};
 use crate::projects::{
-    ADD_OUTCOME_MUTATION, CREATE_PROJECT_MUTATION, DELETE_OUTCOME_MUTATION,
-    DELETE_PROJECT_MUTATION, MARK_MET_MUTATION, MOVE_OUTCOME_MUTATION, ProjectOutcome,
-    REOPEN_OUTCOME_MUTATION, RESTORE_PROJECT_MUTATION, UPDATE_OUTCOME_MUTATION,
-    UPDATE_PROJECT_MUTATION, WorkspaceProject,
+    ADD_DECISION_MUTATION, ADD_OUTCOME_MUTATION, CREATE_PROJECT_MUTATION, DELETE_OUTCOME_MUTATION,
+    DELETE_PROJECT_MUTATION, MARK_MET_MUTATION, MOVE_OUTCOME_MUTATION, ProjectDecision,
+    ProjectOutcome, REOPEN_OUTCOME_MUTATION, RESTORE_DECISION_MUTATION, RESTORE_PROJECT_MUTATION,
+    TAKE_BACK_DECISION_MUTATION, UPDATE_DECISION_MUTATION, UPDATE_OUTCOME_MUTATION,
+    UPDATE_PROJECT_MUTATION, WorkspaceProject, validate_decision_mutation,
 };
 use crate::relations::{ChangeTaskRelations, TaskRelation, TaskRelationRow, validate_relations};
 use crate::types::{
     CHANGE_TASK_RELATIONS_MUTATION, CREATE_DOCUMENT_MUTATION, CREATE_MANY_TASKS_MUTATION,
     CREATE_TASK_MUTATION, DOCUMENTS_COLLECTION, MAX_CREATE_TASK_BATCH_SIZE, MOVE_TASK_MUTATION,
-    PROJECT_EVENTS_COLLECTION, PROJECT_OUTCOMES_COLLECTION, PROJECTS_COLLECTION,
+    PROJECT_DECISIONS_COLLECTION, PROJECT_EVENTS_COLLECTION, PROJECT_EVIDENCE_COLLECTION,
+    PROJECT_OUTCOMES_COLLECTION, PROJECT_PINS_COLLECTION, PROJECTS_COLLECTION,
     TASK_LABELS_COLLECTION, TASK_RELATIONS_COLLECTION, TASK_STATUSES_COLLECTION, TASKS_COLLECTION,
     TaskAssignee, TaskLabel, TaskPriority, TaskRow, TaskStatusRow, UPDATE_TASK_MUTATION,
     WorkspaceDocumentListItem, is_replica_collection, is_valid_iso_date,
@@ -371,7 +374,44 @@ pub fn parse_replica_entity(
                 data_json: value.to_string(),
             }))
         }
-        PROJECT_EVENTS_COLLECTION => {
+        PROJECT_DECISIONS_COLLECTION => {
+            let decision = ProjectDecision::deserialize(&value).map_err(|source| {
+                ReplicaValidationError::Row {
+                    what: "decision row",
+                    source,
+                }
+            })?;
+            if !decision.valid() {
+                return Err(ReplicaValidationError::Rule("invalid decision row"));
+            }
+            Ok(Some(ReplicaEntity {
+                collection: collection.to_owned(),
+                id: decision.id,
+                number: None,
+                data_json: value.to_string(),
+            }))
+        }
+        PROJECT_PINS_COLLECTION => {
+            let pin = value
+                .as_object()
+                .ok_or(ReplicaValidationError::Rule("invalid Project pin"))?;
+            validate_uuid_field(pin, "id", true)?;
+            validate_uuid_field(pin, "projectId", true)?;
+            let id = pin
+                .get("id")
+                .and_then(Value::as_str)
+                .ok_or(ReplicaValidationError::Invalid("id"))?;
+            Ok(Some(ReplicaEntity {
+                collection: collection.to_owned(),
+                id: id.to_owned(),
+                number: None,
+                data_json: value.to_string(),
+            }))
+        }
+        PROJECT_EVIDENCE_COLLECTION if !valid_evidence(&value, true) => {
+            Err(ReplicaValidationError::Rule("invalid Project evidence"))
+        }
+        PROJECT_EVIDENCE_COLLECTION | PROJECT_EVENTS_COLLECTION => {
             let id = value
                 .get("id")
                 .and_then(Value::as_str)
@@ -521,12 +561,32 @@ pub fn validate_replica_mutation(mutation: &ReplicaMutation) -> Result<(), Repli
             }
             Ok(())
         }
+        ADD_EVIDENCE_MUTATION | REMOVE_EVIDENCE_MUTATION => {
+            if mutation.mutation_type == ADD_EVIDENCE_MUTATION
+                && valid_evidence(&mutation.payload, false)
+            {
+                return Ok(());
+            }
+            if mutation.mutation_type == REMOVE_EVIDENCE_MUTATION && obj.len() == 3 {
+                for key in ["id", "projectId", "outcomeId"] {
+                    validate_uuid_field(obj, key, true)?;
+                }
+                return Ok(());
+            }
+            Err(ReplicaValidationError::Rule(
+                "Choose a Document, an HTTP link or a check with a result.",
+            ))
+        }
         ADD_OUTCOME_MUTATION
         | UPDATE_OUTCOME_MUTATION
         | MOVE_OUTCOME_MUTATION
         | DELETE_OUTCOME_MUTATION
         | MARK_MET_MUTATION
         | REOPEN_OUTCOME_MUTATION => validate_outcome_mutation(&mutation.mutation_type, obj),
+        ADD_DECISION_MUTATION
+        | UPDATE_DECISION_MUTATION
+        | TAKE_BACK_DECISION_MUTATION
+        | RESTORE_DECISION_MUTATION => validate_decision_mutation(&mutation.mutation_type, obj),
         CREATE_PROJECT_MUTATION
         | UPDATE_PROJECT_MUTATION
         | DELETE_PROJECT_MUTATION
@@ -685,7 +745,7 @@ fn validate_outcome_mutation(
     Ok(())
 }
 
-fn validate_uuid_field(
+pub(crate) fn validate_uuid_field(
     obj: &serde_json::Map<String, Value>,
     key: &'static str,
     required: bool,

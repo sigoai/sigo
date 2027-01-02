@@ -404,6 +404,7 @@ impl ExplainerCommand {
 impl ProjectCommand {
     async fn run(self, output: &mut OutputWriter<'_>) -> Result<(), CliError> {
         match self {
+            ProjectCommand::Decision(args) => project::run_decision(args, output).await,
             ProjectCommand::Outcome(args) => project::run_outcome(args, output).await,
             ProjectCommand::Finish(args) => {
                 project::run_lifecycle(args, project::Lifecycle::Finish, output).await
@@ -420,6 +421,7 @@ impl ProjectCommand {
             ProjectCommand::Continue(args) => {
                 project::run_lifecycle(args, project::Lifecycle::Continue, output).await
             }
+            ProjectCommand::Evidence(args) => project::run_evidence(args, output).await,
             ProjectCommand::List { workspace } => {
                 project::run_list(workspace.as_deref(), output).await
             }

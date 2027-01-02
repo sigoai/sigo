@@ -130,7 +130,7 @@ export function NewProject({
           <p id="project-help" className="mt-2 mb-6 text-center text-body-lg text-fg-muted">
             The Project starts with this. You make its Tasks, or a Bot of yours plans them later.
           </p>
-          <div className="bg-surface-popover w-full rounded-panel shadow-composer focus-within:shadow-composer-focus">
+          <div className="w-full rounded-panel bg-surface-popover shadow-composer focus-within:shadow-composer-focus">
             <Textarea
               ref={focusField}
               aria-labelledby="project-question"
