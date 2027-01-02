@@ -151,7 +151,7 @@ it("alerts after ten minutes and records a release-blocking incident after fifte
   expect((await env.POINTS.list({ prefix: "v1/staging/late/incidents/" })).objects).toHaveLength(1);
 });
 it("expires only the old point and keeps the next complete baseline", async () => {
-  const { refreshCoverage } = await import("../src/workspace-backup-scheduler.ts");
+  const { auditHistory, refreshCoverage } = await import("../src/workspace-backup-scheduler.ts");
   const env = await fixture();
   const point = {
     ...capture(),
@@ -168,13 +168,14 @@ it("expires only the old point and keeps the next complete baseline", async () =
     publishWorkspacePoint(env, point, async () => []),
   );
   expect(result.ready).toBe(true);
+  await auditHistory(env, "w3");
   expect(await env.POINTS.head(root + old + "/manifest")).toBeNull();
   expect((await verifiedWorkspacePoint(env, "w3", point.pointId)).tables).toEqual([
     { name: "ws_tasks", rows: 0 },
   ]);
 });
-it("keeps an intact recovery point when the audit cannot read its storage", async () => {
-  const { refreshCoverage } = await import("../src/workspace-backup-scheduler.ts");
+it("keeps the verified point and audit cursor when history storage is unavailable", async () => {
+  const { auditHistory, refreshCoverage } = await import("../src/workspace-backup-scheduler.ts");
   const env = await fixture();
   const id = "read-failure";
   const point = {
@@ -200,16 +201,22 @@ it("keeps an intact recovery point when the audit cannot read its storage", asyn
       },
     }),
   };
-  await expect(refreshCoverage(unavailable, id, Date.now(), async () => saved)).rejects.toThrow(
+  await refreshCoverage(env, id, Date.now(), async () => saved);
+  await expect(auditHistory(unavailable, id)).rejects.toThrow(
     "Workspace backup storage unavailable",
   );
+  expect(await (await points.get(root + "status"))?.json()).toEqual({
+    pointId: saved.pointId,
+    capturedAt: saved.capturedAt,
+    cursor: "",
+  });
   expect(await points.head(root + point.pointId + "/withdrawn")).toBeNull();
   const restored = await verifiedWorkspacePoint(env, id, point.pointId);
   expect(restored.pointId).toBe(point.pointId);
 });
 
 it("excludes private edit keys and permanently withdraws damaged history during a sweep", async () => {
-  const { refreshCoverage } = await import("../src/workspace-backup-scheduler.ts");
+  const { auditHistory, refreshCoverage } = await import("../src/workspace-backup-scheduler.ts");
   const env = await fixture();
   const id = "redacted";
   const point = {
@@ -232,7 +239,7 @@ it("excludes private edit keys and permanently withdraws damaged history during 
   const slice = (await env.POINTS.list({ prefix: root + "pages/" })).objects[0];
   if (!slice) throw new Error("Missing page");
   await env.POINTS.delete(slice.key);
-  await refreshCoverage(env, id, Date.now(), async () => null);
+  await auditHistory(env, id);
   await expect(verifiedWorkspacePoint(env, id, point.pointId)).rejects.toThrow(
     "Recovery point withdrawn",
   );
