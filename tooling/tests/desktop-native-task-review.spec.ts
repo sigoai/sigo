@@ -47,17 +47,19 @@ test("reads and reviews a Task with native keys and an input method @desktop-nat
     const { client } = desktop;
     // Only a session of a person links a computer.
     const sessionToken = await signInOnWeb(site.service, github);
-    const { user } = z.object({ user: z.object({ id: z.string() }) }).parse(
-      await (
-        await site.service.fetch("/api/auth/get-session", {
-          headers: { Authorization: `Bearer ${sessionToken}` },
-        })
-      ).json(),
-    );
+    const { user } = z
+      .object({ user: z.object({ id: z.string(), name: z.string(), email: z.string() }) })
+      .parse(
+        await (
+          await site.service.fetch("/api/auth/get-session", {
+            headers: { Authorization: `Bearer ${sessionToken}` },
+          })
+        ).json(),
+      );
     const agent = await deliveries({
       client: service,
       service: site.service,
-      owner: { accountId: user.id, sessionToken },
+      owner: { accountId: user.id, name: user.name, email: user.email, sessionToken },
       workspace,
     });
     const files = [
