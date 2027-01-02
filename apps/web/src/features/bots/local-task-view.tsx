@@ -8,6 +8,7 @@ import {
   type CoreTerminalRef,
   type LocalTask,
   type LocalTaskResultRow,
+  type MessageWait,
   type TaskWorkRef,
 } from "@sigo/bots/contract";
 import {
@@ -64,6 +65,7 @@ export function LocalTaskView({
   task,
   computerName,
   offline,
+  waitsFor,
   livePreview,
   onBack,
   onTell,
@@ -88,6 +90,8 @@ export function LocalTaskView({
   readonly onCorrect: LocalTaskCards["answer"];
   readonly computerName: string;
   readonly offline: boolean;
+  /** What keeps a message on this device while it is offline. */
+  readonly waitsFor: MessageWait;
   readonly livePreview: Pick<ReturnType<typeof useLivePreview>, "busyAttemptId" | "open">;
   readonly onBack: () => void;
   /** Leads to the message field, with the first words of a message about the Task. */
@@ -104,6 +108,7 @@ export function LocalTaskView({
   const actions = useTaskActions(target, bot.id, newOperationId);
   const said = useTaskConversation(target, bot.id, conversation, task, {
     online: !offline,
+    waitsFor,
     newOperationId,
     reading: usePersonLooks(),
   });

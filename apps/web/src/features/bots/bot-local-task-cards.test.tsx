@@ -241,6 +241,7 @@ function showCards(first: Answer, { onTask = false }: { readonly onTask?: boolea
             onCorrect={tasks.answer}
             computerName="Studio"
             offline={offline}
+            waitsFor={{ kind: "computer" }}
             livePreview={idleLivePreview}
             onBack={vi.fn()}
             onTell={vi.fn()}

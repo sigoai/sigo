@@ -231,6 +231,7 @@ function BotHomePageOf({
           onCorrect={tasks.answer}
           computerName={tasks.place.computer}
           offline={offline}
+          waitsFor={tasks.place.waitsFor}
           livePreview={props.livePreview}
           onBack={onBack}
           onTell={write}

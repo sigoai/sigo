@@ -68,6 +68,7 @@ export function BotChatHome({
         onCorrect: localTasks.answer,
         computer: computerName,
         offline: !live,
+        waitsFor: conv.waitsFor,
         link,
         onTell: (words) => home.leave(() => onWrite(words)),
         onShowInChat: (id) => home.leave(() => onShowTask(id)),
