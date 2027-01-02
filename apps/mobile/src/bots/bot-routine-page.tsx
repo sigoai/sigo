@@ -1,7 +1,13 @@
-import type { BotDecisionAnswer, BotDecisionCardView, BotSummary } from "@sigo/bots/contract";
+import type {
+  BotDecisionAnswer,
+  BotDecisionCardView,
+  BotSummary,
+  MemoryReceipt,
+} from "@sigo/bots/contract";
 import type { BotActionTarget } from "@sigo/bots/headless";
 import type { RoutineSummary } from "@sigo/routines/contract";
 import { routineStartBlock } from "@sigo/routines/headless";
+import type { ComponentProps } from "react";
 import { Text, View } from "react-native";
 
 import { backItem } from "../page-header/page-header.ts";
@@ -39,6 +45,7 @@ function BotRoutinePage({
   blocked,
   onWrite,
   onModel,
+  memory,
   answering,
   onAnswer,
   problem,
@@ -58,6 +65,7 @@ function BotRoutinePage({
   readonly blocked: "model" | "paused" | "quota" | undefined;
   readonly onWrite: (words: string) => void;
   readonly onModel: () => void;
+  readonly memory: ComponentProps<typeof BotRoutineConversation>["memory"];
   readonly answering: boolean;
   readonly onAnswer: (card: BotDecisionCardView, answer: BotDecisionAnswer) => void;
   readonly problem: string | undefined;
@@ -114,6 +122,7 @@ function BotRoutinePage({
             draftTarget={draftTarget}
             waitsFor={waitsFor}
             onChangeModel={onModel}
+            memory={memory}
             onShow={() =>
               show({
                 kind: "detail",
@@ -146,6 +155,7 @@ export function useBotRoutinePages({
   block,
   write,
   answerCard,
+  undoMemory,
   problem,
 }: {
   readonly view: RoutineView;
@@ -160,6 +170,7 @@ export function useBotRoutinePages({
   readonly block: BotBlock | undefined;
   readonly write: (words?: string) => void;
   readonly answerCard: (card: BotDecisionCardView, answer: BotDecisionAnswer) => Promise<void>;
+  readonly undoMemory: (receipt: MemoryReceipt) => Promise<void>;
   readonly problem: BotChatProblem | null;
 }) {
   const { taken, page: routine } = view;
@@ -233,6 +244,14 @@ export function useBotRoutinePages({
         onModel={() => {
           showRoutine(undefined);
           home.open({ page: "model" });
+        }}
+        memory={{
+          documents: state.documents,
+          onOpen: () => {
+            showRoutine(undefined);
+            home.open({ page: "memory" });
+          },
+          onUndo: live ? (receipt) => void undoMemory(receipt) : undefined,
         }}
         answering={conv.answeringCardId !== null}
         onAnswer={(card, answer) => void answerCard(card, answer)}

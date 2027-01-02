@@ -147,14 +147,15 @@ pub fn reconcile_on_startup(mut state: BotDurableState, now: UnixMs) -> Vec<Turn
             continue;
         }
 
-        let user_item = state
+        // What the owner said while it worked can have joined it.
+        let mut said: Vec<_> = state
             .items
             .iter()
             .filter(|item| {
                 item.turn_id.as_ref() == Some(&turn.progress.id) && item.kind == "user_message"
             })
-            .min_by_key(|item| item.seq)
-            .cloned();
+            .collect();
+        said.sort_by_key(|item| item.seq);
         let uncertain_notice = if uncertain_names.is_empty() {
             String::new()
         } else {
@@ -193,18 +194,15 @@ pub fn reconcile_on_startup(mut state: BotDurableState, now: UnixMs) -> Vec<Turn
             );
             obj.insert("meta".to_owned(), "Not finished".into());
         }
-        if let Some(item) = user_item.as_ref()
+        if let Some(item) = said.first()
             && let Some(obj) = payload.as_object_mut()
         {
             obj.insert("retryItemId".to_owned(), Value::String(item.id.to_string()));
-            let quote: String = item
-                .payload
-                .get("text")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .chars()
-                .take(4000)
+            let words: Vec<_> = said
+                .iter()
+                .filter_map(|item| item.payload.get("text").and_then(Value::as_str))
                 .collect();
+            let quote: String = words.join("\n\n").chars().take(4000).collect();
             obj.insert("quote".to_owned(), Value::String(quote));
         }
         let intent_hash = compute_intent_hash(&serde_json::json!({

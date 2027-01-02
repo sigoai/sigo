@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 use sigo_types::id::{ConversationId, MemoryNoteId, TurnId};
 
-use super::likeness::{holds, words};
+use super::likeness::{Words, holds, words};
 use super::notes::{self, Removed};
 
 /// So much of a forgotten note makes a text say it again.
@@ -15,6 +15,8 @@ const SAYS_AGAIN: usize = 7;
 const ASKED_FOR: usize = 5;
 /// The changes that a client can still show with `Undo` or `Undone:`. Older ones keep their line.
 const TOLD_CHANGES: usize = 200;
+/// How many notes that left the memory are looked for in a conversation, the last ones.
+const LOOKED_FOR: usize = 100;
 
 /// One change of one note. Without `before` the note is new, and without `after` it is gone.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,14 +69,69 @@ impl Forgotten {
         if self.words == text {
             return true;
         }
-        let (said, mine) = (words(text), words(&self.words));
+        Wording::of(&self.words, self.instead.as_ref()).is_in(&words(text))
+    }
+}
+
+/// The words by which a note that left the file is known.
+struct Wording {
+    mine: Words,
+    telling: Words,
+}
+
+impl Wording {
+    fn of(note: &str, instead: Option<&String>) -> Self {
+        let mine = words(note);
         // After `Fridays` became `Thursdays`, only `Fridays` tells the old note from the new one.
-        let telling = match &self.instead {
+        let telling = match instead {
             Some(instead) => mine.difference(&words(instead)).cloned().collect(),
             None => mine.clone(),
         };
-        holds(&said, &mine, SAYS_AGAIN) && holds(&said, &telling, SAYS_AGAIN)
+        Self { mine, telling }
     }
+
+    fn is_in(&self, said: &Words) -> bool {
+        holds(said, &self.mine, SAYS_AGAIN) && holds(said, &self.telling, SAYS_AGAIN)
+    }
+}
+
+/// The notes that left the memory and that a sentence of `texts` still says, in the order in which they
+/// left it. One that the file says again is none of them.
+pub(super) fn gone_and_said<'a>(
+    changes: &'a [MemoryChange],
+    memory: &str,
+    texts: impl Iterator<Item = &'a str>,
+) -> Vec<&'a str> {
+    let mut gone: Vec<(&str, Wording)> = Vec::new();
+    for change in changes.iter().rev() {
+        let Some(before) = &change.before else {
+            continue;
+        };
+        if gone.iter().any(|(note, _)| note == before) {
+            continue;
+        }
+        gone.push((before, Wording::of(before, change.after.as_ref())));
+        if gone.len() == LOOKED_FOR {
+            break;
+        }
+    }
+    if gone.is_empty() {
+        return Vec::new();
+    }
+    let notes = there(memory);
+    let now: Vec<Words> = notes.iter().map(|note| words(note)).collect();
+    gone.retain(|(note, wording)| {
+        !notes.contains(*note) && !now.iter().any(|now| wording.is_in(now))
+    });
+    let ends = |c: char| {
+        matches!(
+            c,
+            '\n' | '.' | '!' | '?' | ';' | '\u{3002}' | '\u{ff01}' | '\u{ff1f}' | '\u{ff1b}'
+        )
+    };
+    let said: Vec<Words> = texts.flat_map(|text| text.split(ends)).map(words).collect();
+    gone.retain(|(_, wording)| said.iter().any(|said| wording.is_in(said)));
+    gone.into_iter().rev().map(|(note, _)| note).collect()
 }
 
 /// What a client shows of the changes that the Bot made.
@@ -315,6 +372,35 @@ mod tests {
         )]);
         assert_eq!(log.forgotten_at("We release on Fridays"), Some(1));
         assert_eq!(log.forgotten_at("Release on Thursdays at 10"), None);
+    }
+
+    #[test]
+    fn a_note_that_left_is_found_where_a_sentence_still_says_it() {
+        let changes = [
+            change(1, "a", None, Some("Ken is away until January 12")),
+            change(
+                2,
+                "b",
+                Some("Release on Fridays"),
+                Some("Release on Thursdays"),
+            ),
+            change(3, "a", Some("Ken is away until January 12"), None),
+            change(4, "c", Some("Use tabs"), None),
+            change(5, "d", Some("Ada reviews"), None),
+        ];
+        let memory = "- Release on Thursdays\n- Always use tabs\n";
+        let said = |text| gone_and_said(&changes, memory, [text].into_iter());
+        assert_eq!(
+            said(
+                "They use tabs. Ken will be away until January 12, and they release on Thursdays."
+            ),
+            ["Ken is away until January 12"]
+        );
+        assert_eq!(
+            said("The owner said: release on Fridays"),
+            ["Release on Fridays"]
+        );
+        assert!(said("Ken likes tea until late. January is away").is_empty());
     }
 
     #[test]

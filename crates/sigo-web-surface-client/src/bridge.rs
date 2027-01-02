@@ -316,6 +316,10 @@ impl BridgeRouter {
                 changes,
                 sync_stopped,
             } => port.unsynced_changes(changes, sync_stopped).await,
+            BridgeIncoming::ReportKeptMessages { count } => {
+                self.surface
+                    .post_from(generation, Command::KeptMessages(count));
+            }
             BridgeIncoming::RequestDesktopUpdate => port.request_update().await,
             BridgeIncoming::PaletteSearchResponse { items, .. } => port.palette_results(items),
             BridgeIncoming::Empty { request_id } => {

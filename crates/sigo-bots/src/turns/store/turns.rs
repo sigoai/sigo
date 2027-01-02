@@ -428,6 +428,26 @@ impl TurnStore {
             .await
     }
 
+    /// What the owner said in the turn `turn`, in order.
+    pub(in crate::turns) async fn messages_of_turn(
+        &self,
+        turn: &TurnId,
+    ) -> Result<Vec<BotConversationItem>, StoreError> {
+        let turn = turn.clone();
+        self.sqlite
+            .read_async(move |conn| {
+                let mut stmt = conn.prepare(&format!(
+                    "SELECT {} FROM bot_conversation_items
+                     WHERE conversation_id = (SELECT conversation_id FROM bot_turns WHERE id = ?1)
+                       AND turn_id = ?1 AND kind = 'user_message' ORDER BY seq",
+                    crate::store::item_columns()
+                ))?;
+                let items = stmt.query_map([turn.as_str()], map_item_row)?;
+                Ok(items.collect::<rusqlite::Result<_>>()?)
+            })
+            .await
+    }
+
     /// Adds a message that no model is asked about: nothing of it arrived, and the owner has to see why.
     /// Its turn is over from the start. `None` when it is there already, or the conversation is not.
     pub(crate) async fn insert_unanswered_message(

@@ -199,6 +199,12 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
     openId: routine?.hit.conversationId,
     onConversation: setRoutine,
   };
+  const memory = {
+    documents,
+    onOpen: () => home.show({ page: "memory" }),
+    onUndo: canReadLive ? handlers.handleUndoMemory : undefined,
+    undoing: handlers.undoing,
+  };
   const openOutside = (id: string) => home.show({ page: "outside", id });
   const write = (draft?: string) => {
     setRoutine(undefined);
@@ -293,6 +299,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
             online={canReadLive}
             bot={bot}
             selection={routine}
+            memory={memory}
             skills={skills}
             onAnswer={handlers.handleAnswerCard}
             answering={answerDecision.isPending}
@@ -331,12 +338,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
               ...standing.hindered,
               conversation,
               cardsById,
-              memory: {
-                documents,
-                onOpen: () => home.show({ page: "memory" }),
-                onUndo: canReadLive ? handlers.handleUndoMemory : undefined,
-                undoing: handlers.undoing,
-              },
+              memory,
               earlier: {
                 has: hasEarlierMessages,
                 loading: loadingEarlier,

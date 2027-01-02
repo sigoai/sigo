@@ -42,6 +42,8 @@ pub(crate) struct FakeConnectors {
     linear: Mutex<Linear>,
     /// Nobody is signed in to Notion until this is set.
     notion: Mutex<bool>,
+    /// The service takes its time with an approved action.
+    slow: Mutex<bool>,
 }
 
 /// How the Bot stands with Linear.
@@ -59,6 +61,10 @@ impl FakeConnectors {
     /// `settle_connection_waits`, as the Runtime does.
     pub(crate) fn set(&self, linear: Linear) {
         *self.linear.lock().unwrap() = linear;
+    }
+
+    pub(crate) fn be_slow(&self, slow: bool) {
+        *self.slow.lock().unwrap() = slow;
     }
 
     pub(crate) fn connect_notion(&self) {
@@ -182,6 +188,9 @@ impl ConnectorsPort for FakeConnectors {
                     text: "<untrusted_content>remote error text</untrusted_content>".to_owned(),
                     tainted: true,
                 }));
+            }
+            while *self.slow.lock().unwrap() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
             }
             let text = format!("{} finished", request.tool_name);
             self.executed.lock().unwrap().push(request);

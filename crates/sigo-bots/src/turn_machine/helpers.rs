@@ -54,7 +54,7 @@ pub(crate) fn make_item(
             "item",
             &format!(
                 "{}:{seq}:{kind}:{}:{created_at}",
-                state.bot_id,
+                state.conversation_id,
                 state.items.len()
             ),
         ),
@@ -88,7 +88,8 @@ pub(crate) fn make_card(
         "card",
         &format!(
             "{}:{}:{}:{}:{}",
-            state.bot_id,
+            // Two conversations can ask the same in one millisecond.
+            state.conversation_id,
             kind,
             intent_hash,
             state.cards.len(),

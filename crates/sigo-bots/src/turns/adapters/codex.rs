@@ -577,8 +577,10 @@ mod tests {
     #[test]
     fn what_was_shown_stays_and_is_said_once() {
         const CUT: &str = "<cut>";
+        /// The parts of a message as they came, and the whole one.
+        type Written<'a> = (&'a [&'a str], &'a str);
         // The parts of each message in turn, and the whole one unless it was cut off.
-        let cases: [(&str, &[(&[&str], &str)]); 9] = [
+        let cases: [(&str, &[Written<'_>]); 9] = [
             ("One two", &[(&["One", " two"], "One two")]),
             ("One two", &[(&["One"], "One two")]),
             ("One.\n\nTwo.", &[(&[], "One."), (&["Two", "."], "Two.")]),

@@ -575,7 +575,11 @@ impl SigoWebViewComponent {
             web_surface.unmounted();
         }
 
-        // Keep WebKit cold until a Web surface opens or an account-backed palette query arrives.
+        // Keep WebKit cold until a Web surface opens, an account-backed palette query arrives, or the page
+        // has messages of its owner to send.
+        if let Some(web_surface) = state.borrow().container.ivars().web() {
+            web_surface.mounted();
+        }
         Self { state, alive }
     }
 

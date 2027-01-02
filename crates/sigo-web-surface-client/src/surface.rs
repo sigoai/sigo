@@ -1,6 +1,7 @@
 use crate::{
     Command, PageZoomLevel, Snapshot, WebHostEffect, WebHostEvent,
     appearance::{load_persisted_appearance, persist_appearance},
+    kept_messages,
     state::{Effect, State},
 };
 use sigo_platform::worker::OwnedWorker;
@@ -46,6 +47,7 @@ impl WebSurface {
             theme: saved.theme,
             density: saved.density,
             page_zoom: saved.page_zoom,
+            kept: kept_messages::load(&data_dir),
             ..initial
         };
         let (tx, snapshot) = watch::channel(initial.clone());
@@ -82,7 +84,7 @@ impl WebSurface {
                         Effect::PicturePage => port.picture_page(),
                         Effect::Zoom(level) => port.zoom(level),
                         Effect::OpenSettings(section) => port.open_settings(section),
-                        Effect::SaveAppearance => {
+                        Effect::Save => {
                             let path = data_dir.clone();
                             let latest = tx.subscribe();
                             // A full queue already has a write that reads the latest snapshot.
@@ -94,9 +96,10 @@ impl WebSurface {
                                     current.density.as_str(),
                                     current.page_zoom,
                                 );
+                                kept_messages::save(&path, current.kept.as_ref());
                             }) && error.kind() != std::io::ErrorKind::WouldBlock
                             {
-                                tracing::warn!(%error, "could not save Web appearance");
+                                tracing::warn!(%error, "could not save the state of the Web surface");
                             }
                         }
                     }
@@ -301,6 +304,24 @@ mod tests {
         resume.send(()).unwrap();
         disk.run(|| ()).await.unwrap();
         assert_eq!(load_persisted_appearance(&dir).page_zoom.percent(), 130);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn the_number_of_kept_messages_is_there_at_the_next_start() {
+        let dir = std::env::temp_dir().join(format!("sigo-web-kept-{}", std::process::id()));
+        let signed_in = || Snapshot {
+            account_id: Some("ada".parse().unwrap()),
+            ..Snapshot::default()
+        };
+        let surface = WebSurface::new(dir.clone(), signed_in(), Arc::new(View));
+        surface.apply(Command::KeptMessages(3));
+        surface.appearance_worker().run(|| ()).await.unwrap();
+        let again = WebSurface::new(dir.clone(), signed_in(), Arc::new(View));
+        assert_eq!(again.snapshot().kept_messages(), 3);
+        again.apply(Command::KeptMessages(0));
+        again.appearance_worker().run(|| ()).await.unwrap();
+        assert_eq!(kept_messages::load(&dir), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

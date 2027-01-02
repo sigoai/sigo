@@ -88,6 +88,7 @@ test("a private Routine shows the reply and its question with a scoped reply fie
           },
         }}
         waitsFor={{ kind: "computer" }}
+        memory={{ documents: [], onOpen: vi.fn(), onUndo: undefined }}
         computerName="Studio"
         onChangeModel={vi.fn()}
         onShow={vi.fn()}
@@ -164,4 +165,78 @@ test("a private Routine shows the reply and its question with a scoped reply fie
   expect(screen.queryByText("Said in the Main conversation.")).toBeNull();
   // The stream says that no turn runs here any more.
   expect(screen.queryByRole("button", { name: "Stop Iris" })).toBeNull();
+});
+
+test("a Routine that had nothing to report says what it changed in Memory", async () => {
+  const scope = { botId: iris.id, conversationId: "conv_quiet" };
+  const reply = vi.fn(() => ({
+    items: [
+      {
+        ...scope,
+        id: "activity_1",
+        kind: "activity_summary",
+        seq: 2,
+        createdAt: 2,
+        payloadJson: JSON.stringify({
+          turnId: "turn_1",
+          label: "Worked for 3s",
+          durationMs: 3000,
+          entries: [{ kind: "memory_receipt", id: "change_1", after: "Ken is away", createdAt: 2 }],
+        }),
+      },
+    ],
+    compactedThroughSeq: 0,
+  }));
+  const onUndo = vi.fn();
+  const memory = {
+    kind: "memory" as const,
+    fileName: "MEMORY.md" as const,
+    content: "- Ken is away",
+    updatedAt: 2,
+    updatedBy: "bot" as const,
+    undoableChanges: ["change_1"],
+    undoneChanges: [],
+  };
+  render(
+    <QueryClientProvider client={createTestQueryClient()}>
+      <RoutineConversation
+        target={homeTasks([], reply).target}
+        conversation={createBotConversationStore(iris.id)}
+        bot={iris}
+        skills={[]}
+        online
+        onAnswer={vi.fn()}
+        block={undefined}
+        answering={false}
+        cards={[]}
+        memory={{ documents: [memory], onOpen: vi.fn(), onUndo }}
+        selection={{
+          name: "Triage",
+          hit: {
+            ...scope,
+            id: "hit_1",
+            routineId: "rtn_1",
+            turnId: "turn_1",
+            triggerKind: "schedule",
+            triggerSummary: "Weekdays",
+            manual: false,
+            scheduledFor: 1,
+            createdAt: 1,
+            finishedAt: 2,
+            tainted: false,
+            pushSuppressedReason: null,
+            state: { kind: "nothingToReport" },
+          },
+        }}
+        waitsFor={{ kind: "computer" }}
+        computerName="Studio"
+        onChangeModel={vi.fn()}
+        onShow={vi.fn()}
+      />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText("Ken is away")).toBeVisible();
+  expect(screen.getByText(/Remembered:/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Undo: Ken is away" }));
+  expect(onUndo).toHaveBeenCalledWith(expect.objectContaining({ id: "change_1" }));
 });

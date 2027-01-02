@@ -277,3 +277,34 @@ fn a_page_gets_the_latest_step_of_an_update_when_it_loads() {
     web.apply(step(50));
     assert_eq!(delivered(&mut web), 1);
 }
+
+#[test]
+fn kept_messages_are_of_one_account_and_go_with_its_session() {
+    let account = |id: Option<&'static str>| Command::Account {
+        service_origin: String::new(),
+        id: id.map(AccountId::from_static),
+    };
+    let mut web = State::new(Snapshot::default());
+    assert!(!web.apply(Command::KeptMessages(1)), "nobody is signed in");
+
+    web.apply(account(Some("ada")));
+    web.apply(Command::KeptMessages(2));
+    web.apply(Command::KeptMessages(2));
+    let (snapshot, effects) = web.settle();
+    assert_eq!(snapshot.kept_messages(), 2);
+    assert!(matches!(effects.as_slice(), [Effect::Save]));
+
+    // At the next start the count is there before the account is.
+    let mut again = State::new(Snapshot {
+        account_id: None,
+        ..snapshot
+    });
+    assert_eq!(again.settle().0.kept_messages(), 0);
+    again.apply(account(Some("ada")));
+    assert_eq!(again.settle().0.kept_messages(), 2);
+
+    web.apply(account(None));
+    let (snapshot, effects) = web.settle();
+    assert_eq!(snapshot.kept, None);
+    assert!(matches!(effects.as_slice(), [Effect::Save]));
+}

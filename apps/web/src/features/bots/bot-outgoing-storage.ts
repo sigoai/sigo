@@ -10,6 +10,21 @@ import type { BotDraftScope } from "./bot-draft-storage.ts";
 const BOT_OUTGOING_PREFIX = "sigo:bot-outgoing:v1:";
 
 const stores = new Map<string, OutgoingMessages>();
+const watchers = new Set<() => void>();
+
+function changed(): void {
+  for (const watcher of watchers) watcher();
+}
+
+/** Tells when a message of any Bot is kept or goes, in this window or in another one. */
+export function watchKeptMessages(watcher: () => void): () => void {
+  watchers.add(watcher);
+  window.addEventListener("storage", watcher);
+  return () => {
+    watchers.delete(watcher);
+    window.removeEventListener("storage", watcher);
+  };
+}
 
 /** Runs `work` in one tab at a time. A tab that closes or crashes gives the name free. */
 async function aloneInBrowser(name: string, work: () => Promise<void>): Promise<boolean> {
@@ -37,8 +52,14 @@ export function botOutgoing(
   if (known) return known;
   const store = createOutgoingMessages({
     read: () => localPreferenceStorage.getItem(name),
-    write: (raw) => localPreferenceStorage.setItem(name, raw),
-    remove: () => localPreferenceStorage.removeItem(name),
+    write: (raw) => {
+      localPreferenceStorage.setItem(name, raw);
+      changed();
+    },
+    remove: () => {
+      localPreferenceStorage.removeItem(name);
+      changed();
+    },
     subscribe: (listener) =>
       localPreferenceStorage.subscribe?.(name, listener) ?? (() => undefined),
     alone: (conversationId, work) => aloneInBrowser(`${name}:${conversationId}`, work),
@@ -73,6 +94,11 @@ export function botsWithKeptMessages(origin: string, environmentId: string): rea
   );
 }
 
+/** The computers that this browser keeps messages for. */
+export function computersWithKeptMessages(origin: string): readonly string[] {
+  return [...new Set(keptKeys(origin).map(({ environmentId }) => environmentId))];
+}
+
 /** How many messages are deleted when this browser signs out of a Service. */
 export function countKeptMessages(origin: string): number {
   return keptKeys(origin).reduce(
@@ -101,4 +127,5 @@ export function forgetBotOutgoing(scope: BotDraftScope): void {
   } catch {
     // Storage that cannot be listed has nothing to clean up.
   }
+  changed();
 }

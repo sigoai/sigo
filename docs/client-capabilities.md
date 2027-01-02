@@ -83,7 +83,7 @@ Every client takes words while the computer of the Bot, the Cloud computer or it
 | ---------------------------------------------- | --------------------------------- | ---------------------------------------- | ----------------------------------------- |
 | Kept until the computer has it, over a restart | Yes, in this browser              | Yes, on this phone                       | Yes, on this Mac, for a Bot elsewhere too |
 | `Edit`, `Cancel`, `Undo`                       | Yes                               | Yes, also in the menu of the message     | Yes, the Web page                         |
-| Sent without opening the Bot                   | Yes, while a page of Sigo is open | Yes, while the app is open               | No, the page of the Bot has to be open    |
+| Sent without opening the Bot                   | Yes, while a page of Sigo is open | Yes, while the app is open               | Yes, while the window of Sigo is open     |
 | Sent while closed or in the background         | No                                | No                                       | No                                        |
 | Says before sign-out how many are deleted      | Yes                               | Yes, also before another account is used | No; they are deleted without a question   |
 

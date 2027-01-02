@@ -335,18 +335,15 @@ function keptFor(
   }
 }
 
-function keptWords(
-  kept: MessageKept,
-  { device, sentWhileOpen }: { readonly device: string; readonly sentWhileOpen: string },
-): string {
+function keptWords(kept: MessageKept, device: string): string {
   switch (kept) {
     case "computer":
       return "";
     case "device":
       // Neither a phone nor a closed browser sends it reliably in the background, so the line says when it goes.
-      return ` Kept ${keptOn(device)} and sent while ${sentWhileOpen} is open.`;
+      return ` Kept ${keptOn(device)} and sent while Sigo is open.`;
     case "nowhere":
-      return ` There is no room to keep it ${keptOn(device)}, so leave ${sentWhileOpen} open.`;
+      return ` There is no room to keep it ${keptOn(device)}, so leave Sigo open.`;
   }
 }
 
@@ -391,14 +388,13 @@ function waitWords(
     readonly computerName: string;
     readonly kept: MessageKept;
     readonly device: string;
-    readonly sentWhileOpen: string;
   },
 ): string {
   switch (wait.kind) {
     case "computer":
     case "connection":
     case "cloud_time":
-      return `Waits for ${keptFor(wait, computerName)}.${keptWords(kept, place)}`;
+      return `Waits for ${keptFor(wait, computerName)}.${keptWords(kept, place.device)}`;
     case "room":
       return WAITS_FOR_ROOM_LINE;
     case "answer":
@@ -420,7 +416,6 @@ export function messageLook(
     late,
     shows = "line",
     device,
-    sentWhileOpen = "Sigo",
   }: {
     readonly botName: string;
     readonly computerName: string;
@@ -433,8 +428,6 @@ export function messageLook(
     readonly shows?: WaitingPlace | undefined;
     /** As in `this iPhone`. */
     readonly device: string;
-    /** What has to be open for it to go, when that is not any page of Sigo. */
-    readonly sentWhileOpen?: string | undefined;
   },
 ): MessageLook {
   switch (delivery.state) {
@@ -460,7 +453,7 @@ export function messageLook(
       // Another model answers at once. What else a message waits for has a card with the ways on.
       const actions = wait.kind === "limit" ? (["use_another_model", ...change] as const) : change;
       const line = {
-        text: waitWords(wait, { botName, computerName, kept, device, sentWhileOpen }),
+        text: waitWords(wait, { botName, computerName, kept, device }),
       };
       return { filled: begun, change, line: { ...line, actions: online ? actions : change } };
     }

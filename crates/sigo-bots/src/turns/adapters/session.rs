@@ -206,16 +206,24 @@ impl CliSession {
     }
 
     /// Gets ready for a turn that may come, without a model. Nothing happens for a CLI that has a
-    /// process for each turn.
-    pub(crate) async fn prepare(&mut self, resume: Option<&CliSessionId>) -> std::io::Result<()> {
+    /// process for each turn. Returns the session that Codex writes to from now on, which has no turn
+    /// yet that could tell of it. Claude Code writes none before its first turn.
+    pub(crate) async fn prepare(
+        &mut self,
+        resume: Option<&CliSessionId>,
+    ) -> std::io::Result<Option<CliSessionId>> {
         if !self.launch.is_codex() && !self.launch.streams_input() {
-            return Ok(());
+            return Ok(None);
         }
         let nothing = Prompt::nothing();
         let running = Running::start(&self.launch, &self.servers, resume, &nothing).await?;
+        let opened = match &running {
+            Running::Codex { thread, .. } => Some(thread.id.clone()),
+            Running::Process(_) => None,
+        };
         self.running = Some(running);
         self.id = resume.cloned();
-        Ok(())
+        Ok(opened)
     }
 
     /// Hands a turn to the CLI. `prompt` is what the session `resume` does not hold yet, or everything

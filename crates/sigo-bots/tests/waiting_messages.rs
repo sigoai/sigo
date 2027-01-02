@@ -684,6 +684,48 @@ async fn a_memory_that_changes_while_a_message_waits_is_learned_once() {
     assert!(!fourth.contains("<system>") && !fourth.contains("memory_update"));
 }
 
+/// A recap keeps the words of a note that was taken out since. Nothing else tells the new session.
+#[tokio::test]
+async fn a_note_that_left_the_memory_does_not_come_back_with_a_recap() {
+    let talk = Talk::new().await;
+    let remembers = async |notes: &str| {
+        let saved = talk.state.save_document(SaveBotDocumentRequest {
+            bot_id: talk.bot.clone(),
+            kind: "memory".to_owned(),
+            content: format!("# Memory\n\n{notes}"),
+        });
+        saved.await.unwrap();
+    };
+    remembers("- Ken is away until January 12\n- Ada reviews\n").await;
+    talk.say("First").await;
+    talk.reads_at_last(&["> First", "Done."]).await;
+
+    let db = rusqlite::Connection::open(talk.root.join("state/bots.sqlite")).unwrap();
+    db.execute(
+        "INSERT OR REPLACE INTO bot_compaction_mirror (bot_id, conversation_id, compaction_epoch,
+            summary, constraints_json, compacted_through_seq, tainted, updated_at)
+         SELECT bot_id, conversation_id, 1,
+            'They talked about the team. Ken is away until January 12. Ada reviews.', '[]', MAX(seq), 0, 5
+         FROM bot_conversation_items WHERE conversation_id = ?1",
+        [&talk.bot],
+    )
+    .unwrap();
+    remembers("- Ada reviews\n").await;
+    talk.say("Second").await;
+    let second = talk.prompted(2).await;
+    assert!(second.contains("<system>") && second.contains("They talked about the team."));
+    let (_, told) = second.split_once("no longer hold").unwrap();
+    assert!(told.contains("- Ken is away until January 12\n"), "{told}");
+    assert!(!told.contains("- Ada reviews"), "{told}");
+    talk.reads_at_last(&["> First", "Done.", "> Second", "Done."])
+        .await;
+
+    // The session has read it.
+    talk.say("Third").await;
+    let third = talk.prompted(3).await;
+    assert!(!third.contains("<system>") && !third.contains("no longer hold"));
+}
+
 #[tokio::test]
 async fn stopping_half_done_work_keeps_it_and_the_message_after_it() {
     let talk = Talk::new().await;
@@ -1321,4 +1363,63 @@ async fn a_message_without_room_waits_for_what_its_summary_met() {
     })
     .await;
     assert!(talk.prompted(6).await.contains("They said First."));
+}
+
+/// A program may have read what joined its turn, so nobody sends that again by itself. The owner reads in one
+/// card which messages have no answer, and one press has all of them answered.
+#[tokio::test]
+async fn a_crash_leaves_one_question_for_all_that_was_said_in_the_turn() {
+    let mut talk = Talk::new().await;
+    talk.next_run(&json!([{ "wait": "never" }]));
+    let first = talk.say("Look at the build").await;
+    talk.prompted(1).await;
+    let second = talk.say("And at the tests").await;
+    talk.state.shutdown();
+    talk.state.close().await;
+    let db = rusqlite::Connection::open(talk.root.join("state/bots.sqlite")).unwrap();
+    // As a crash leaves it after the program took the second message.
+    db.execute(
+        "UPDATE bot_conversation_items
+         SET turn_id = ?1, payload_json = json_set(payload_json, '$.turnId', ?1) WHERE id = ?2",
+        [&first.turn_id, &second.id],
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE bot_turn_messages SET turn_id = ?1, seq = 2 WHERE turn_id = ?2",
+        [&first.turn_id, &second.turn_id],
+    )
+    .unwrap();
+    db.execute("DELETE FROM bot_turns WHERE id = ?1", [&second.turn_id])
+        .unwrap();
+    db.execute(
+        "UPDATE bot_turns SET status = 'running', finished_at = NULL WHERE id = ?1",
+        [&first.turn_id],
+    )
+    .unwrap();
+    talk.restart().await;
+
+    let cards = talk.cards().await;
+    assert_eq!(cards.len(), 1, "{cards:?}");
+    let payload = &cards[0]["payload"];
+    assert_eq!(payload["cause"], "interrupted");
+    assert_eq!(payload["quote"], "Look at the build\n\nAnd at the tests");
+    a_moment().await;
+    assert_eq!(talk.prompts().len(), 1, "nothing is sent by itself");
+
+    let answer = sigo_protocol::bots::v1::AnswerDecisionCardRequest {
+        bot_id: talk.bot.clone(),
+        card_id: cards[0]["id"].as_str().unwrap().to_owned(),
+        expected_version: 1,
+        answer_json: r#"{"decision":"retry"}"#.to_owned(),
+        device_label: "Test".to_owned(),
+    };
+    talk.state.turns.answer_decision(answer).await.unwrap();
+    let prompt = talk.prompted(2).await;
+    let asked = prompt.trim_end();
+    assert!(
+        asked.contains("Look at the build\n\nAnd at the tests"),
+        "{prompt}"
+    );
+    talk.reads_at_last(&["> Look at the build", "> And at the tests", "Done."])
+        .await;
 }
