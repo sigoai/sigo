@@ -115,6 +115,8 @@ test.describe("native NSH desktop external links and local files @desktop-native
     mkdirSync(folder);
     const notes = join(folder, "notes.txt");
     writeFileSync(notes, "hello\n");
+    const page = join(folder, "design.html");
+    writeFileSync(page, "<!doctype html><p>hello</p>\n");
     const output = join(root, "links.out");
     const links = [
       osc8("mailto:a@b.c", "MAIL"),
@@ -122,7 +124,7 @@ test.describe("native NSH desktop external links and local files @desktop-native
       osc8("javascript:alert(1)", "SCRIPT"),
       osc8("file:///etc/passwd", "FILE"),
       osc8("data:text/html,hi", "DATA"),
-      `\x1b]7;${pathToFileURL(folder).href}\x07notes.txt`,
+      `\x1b]7;${pathToFileURL(folder).href}\x07notes.txt design.html`,
     ].join(" ");
     const run = await coreRpc(coreSocket, "terminal.run", {
       argv: ["python3", "-u", "-c", PRINT_ON_CHANGE, output],
@@ -202,6 +204,11 @@ test.describe("native NSH desktop external links and local files @desktop-native
     await choose("file-peek-more-actions", "Reveal in Finder");
     await expect.poll(localFileOpens).toEqual([[notes], ["-R", notes]]);
     await clickView(client, "file-peek-close");
+
+    // A page goes to the browser without File Peek.
+    await commandClick("design.html");
+    await expect.poll(async () => (await localFileOpens()).at(-1)).toEqual([page]);
+    expect(await ux.filePeek()).toMatchObject({ peek: { open: false } });
 
     // Claude Code takes the mouse and prints files as `file:` links. Command still belongs to Sigo.
     const missing = "/tmp/sigo-no-such-file.txt";

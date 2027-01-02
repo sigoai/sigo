@@ -1,4 +1,4 @@
-// Finding words in a text, whatever their case or width (Design Decision 0279, ADR-0065). The Task rule of
+// Finding words in a text, whatever their case or width (Design Decision 0281, ADR-0065). The Task rule of
 // `@sigo/tasks` and the palette matcher both use these, so a list and the palette cannot disagree.
 
 /** UTF-16 offsets into the text as it is shown, not into its folded form. */

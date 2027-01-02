@@ -57,6 +57,10 @@ A phone, computer, or browser that an environment has explicitly trusted to obse
 Another core linked from the local core via `hc machine`, shown as a target under the host computer in layouts and terminal catalogs. It inherits the host environment's device authorization rather than approving Sigo devices separately or appearing in the account's computer list ([ADR-0024](./docs/adr/0024-machine-target-inherits-host-authorization.md)). User-facing UI refers to it as **Remote machine** to avoid colliding with `Computer` ([ADR-0029](./docs/adr/0029-english-only-product-and-terminology.md)).
 _Avoid_: Remote computer, second environment, sub-core, bare "Machine"
 
+**Default core**:
+The `herdr-core` that `hc` and Herdr App use on a computer when nobody names another. Sigo uses it unless the person chose a different core, shares its Spaces and terminals with them, and sets it up when it is missing ([ADR-0137](./docs/adr/0137-sigo-sets-up-the-default-core.md)).
+_Avoid_: Sigo's core, embedded core, main core
+
 **AI workbench**:
 Sigo's product category: one place to run, supervise, and answer coding agents in `herdr-core` terminals across a user's computers and devices ([ADR-0055](./docs/adr/0055-ai-workbench-positioning.md)). A **workbench** is its large-screen surface, with Spaces, tabs, and panes: the Desktop app window or the **Web workbench**. Mobile is a surface of the AI workbench without being a workbench.
 _Avoid_: ADE, agent development environment, IDE
@@ -485,7 +489,7 @@ A named way to look at the Tasks of a Workspace: which ones show, and how they a
 _Avoid_: Saved filter, board, perspective, smart list
 
 **Find in view**:
-Narrowing the Tasks that the open **Task view** or Project Task list already shows to those that match some text, without leaving it. It respects the filters, is never part of the Task view, and normally ends when another Task view is opened. Distinct from the **Command palette**, which UI copy names `Search` and which looks across every Workspace ([Design Decision 0279](./docs/design/decisions/0279-find-in-view.md)).
+Narrowing the Tasks that the open **Task view** or Project Task list already shows to those that match some text, without leaving it. It respects the filters, is never part of the Task view, and normally ends when another Task view is opened. Distinct from the **Command palette**, which UI copy names `Search` and which looks across every Workspace ([Design Decision 0281](./docs/design/decisions/0281-find-in-view.md)).
 _Avoid_: Search (for this), filter (for the text), quick filter
 
 **Kanban column**:

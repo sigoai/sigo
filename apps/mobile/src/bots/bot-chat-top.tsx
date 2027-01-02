@@ -1,6 +1,6 @@
 // What stands above the message field of a Bot (IOSBotChat board, decision 0225), one thing at a time: what the Bot or
-// one of its agents asks, then which terminal to lend, then whether old messages are still wanted, else what keeps the Bot
-// from working, else the model it needs. An offline computer comes back by itself, so it is a line and no card (0277).
+// one of its agents asks, then a result, then which terminal to lend, then whether old messages are still wanted, else what
+// keeps the Bot from working, else the model it needs. An offline computer comes back by itself, so it is a line and no card (0277).
 import {
   agentOf,
   failureWords,
@@ -17,13 +17,16 @@ import type {
   BotActionTarget,
   BotAsk,
   BotReply,
+  LivePreviewTarget,
   LocalTaskAnswer,
+  ReviewChangesRef,
   WaitingQuestion,
 } from "@sigo/bots/headless";
 import type { CliSubscriptionKind } from "@sigo/model-access/contract";
 import { modelAccessOverviewQueryOptions } from "@sigo/model-access/headless";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
+import { KeyboardController } from "react-native-keyboard-controller";
 
 import { mobileDeviceLabel } from "../environment/device-label.ts";
 import {
@@ -37,10 +40,13 @@ import { FoldedQuestion } from "../ui/patterns/chat-thread/ChatBottomCard.tsx";
 import { ChatNote, type ChatNoteButton } from "../ui/patterns/chat-thread/ChatNote.tsx";
 import { useAfter } from "../ui/patterns/chat-thread/useAfter.ts";
 import { NEW_CARD_MS } from "../ui/patterns/request-card/useChatAnswer.ts";
+import { previewOf } from "./bot-local-task-cards.tsx";
 import { BotModelFixCard } from "./bot-model-fix-card.tsx";
 import { BotProposalCard } from "./bot-proposal-card.tsx";
-import { StillWantedNote } from "./bot-waiting-field.tsx";
+import { FieldAbout, StillWantedNote } from "./bot-waiting-field.tsx";
 import type { ConnectorCards } from "./connectors/use-connector-cards.tsx";
+import { LocalTaskCard } from "./local-task-card.tsx";
+import type { WaitingResult } from "./use-waiting-result.ts";
 
 /** What keeps the Bot from working, whatever is written to it. */
 export type BotBlock = "quota" | "offline" | "paused";
@@ -61,6 +67,8 @@ export interface BotChatTopProps {
   readonly target: BotActionTarget | undefined;
   /** What waits for the owner; the card shows the first. */
   readonly ask: BotAsk | undefined;
+  /** A result to look at, when nothing is asked before it (decision 0279). */
+  readonly result: WaitingResult | undefined;
   /** Whether messages that waited for hours are still wanted. */
   readonly question: WaitingQuestion | undefined;
   /** Terminals that the Bot offers to look after. */
@@ -86,15 +94,28 @@ export interface BotChatTopProps {
   /** Opens the question `Start fresh?` about the conversation that a card came from. */
   readonly onStartFresh: (card: BotDecisionCardView) => void;
   readonly onOpenOutside: (id: string) => void;
+  readonly onOpenChanges: (changes: ReviewChangesRef) => void;
+  readonly onOpenPreview: (preview: LivePreviewTarget) => void;
+  /** Goes to the message field, which takes what should change. */
+  readonly onRequestChanges: () => void;
+  /** Leads to the result that took the place of the shown one. */
+  readonly onShowNewer: (() => void) | undefined;
   readonly onSignIn: (codingPlan: CliSubscriptionKind) => void;
   readonly onResume: () => void;
   readonly onViewPlans: (() => void) | undefined;
   readonly onMoveBackToLocal: (() => void) | undefined;
 }
 
-/** `typing`: the keyboard is up, so an ask is one line until it is down again. */
-export function botChatTop(props: BotChatTopProps, reply: BotReply, typing: boolean): ReactNode {
-  const { ask, block, bot, modelReadiness, proposal } = props;
+/**
+ * `typing`: the keyboard is up, so an ask is one line until it is down again. `changing`: the words in the field say what
+ * should change about the result.
+ */
+export function botChatTop(
+  props: BotChatTopProps,
+  reply: BotReply,
+  { typing, changing }: { readonly typing: boolean; readonly changing: boolean },
+): ReactNode {
+  const { ask, block, bot, modelReadiness, proposal, result } = props;
   if (block === "quota") {
     const { resetTimeLabel, onMoveBackToLocal, onViewPlans } = props;
     return (
@@ -113,6 +134,12 @@ export function botChatTop(props: BotChatTopProps, reply: BotReply, typing: bool
     if (typing) return <FoldedQuestion text={askWords(ask, bot.name, reply.steps.step)} />;
     return <Ask key={ask.key} {...props} ask={ask} reply={reply} />;
   }
+  if (result)
+    return typing ? (
+      <WrittenResult title={result.task.title} changing={changing} />
+    ) : (
+      <Result {...props} result={result} reply={reply} />
+    );
   if (proposal)
     return typing ? (
       <FoldedQuestion text={proposal.view.title} />
@@ -213,6 +240,47 @@ function Ask({
       botName={bot.name}
       place={place}
       onAnswer={onAnswer}
+    />
+  );
+}
+
+function Result({
+  result,
+  reply: { answerTask },
+  bot,
+  ...props
+}: BotChatTopProps & { readonly result: WaitingResult; readonly reply: BotReply }) {
+  return (
+    <LocalTaskCard
+      key={result.key}
+      card={result}
+      botName={bot.name}
+      place={{ kind: "bottom" }}
+      onAnswer={(answer) => answerTask(result, answer)}
+      onOpenOutside={props.onOpenOutside}
+      onOpenChanges={props.onOpenChanges}
+      onOpenPreview={previewOf(result, props.onOpenPreview)}
+      onRequestChanges={props.onRequestChanges}
+      onShowNewer={props.onShowNewer}
+    />
+  );
+}
+
+/** While the person writes, a result is one line. It says so when the words ask for changes. */
+function WrittenResult({
+  title,
+  changing,
+}: {
+  readonly title: string;
+  readonly changing: boolean;
+}) {
+  if (!changing) return <FoldedQuestion text={title} />;
+  return (
+    <FieldAbout
+      text={`Changes to ${title}`}
+      clear="Do not request changes"
+      testID="bot-chat-changes-to"
+      onClear={() => void KeyboardController.dismiss()}
     />
   );
 }

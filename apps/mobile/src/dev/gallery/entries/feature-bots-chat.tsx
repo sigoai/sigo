@@ -39,6 +39,7 @@ const MICROPHONE: VoiceDictationBackend = {
 const TOP = {
   bot: IRIS,
   target: undefined,
+  result: undefined,
   proposal: undefined,
   askProblem: undefined,
   busy: false,
@@ -58,6 +59,10 @@ const TOP = {
   onOpenModel: noop,
   onStartFresh: noop,
   onOpenOutside: noop,
+  onOpenChanges: noop,
+  onOpenPreview: noop,
+  onRequestChanges: noop,
+  onShowNewer: undefined,
   onSignIn: noop,
   onResume: noop,
   onViewPlans: undefined,
@@ -149,8 +154,6 @@ function Bottom({ asks = NO_ASKS, draft: first = "", onStop, after, field, offli
       }}
       waits={false}
       waitsFor={{ kind: "computer" }}
-      changesTo={undefined}
-      onChangesTo={noop}
       onSend={noop}
       onReplyCard={noop}
       onStop={onStop}
@@ -314,7 +317,7 @@ export const botConversationGalleryEntry: GalleryEntry = {
               ]}
             />
             <BotTimelineGap />
-            <BotNowLine words="Checking the result" since={undefined} />
+            <BotNowLine words="Checking the result" since={undefined} avatar={IRIS.avatar} />
           </View>
         </GalleryAttachments>
       ),
@@ -332,7 +335,7 @@ export const botNowGalleryEntry: GalleryEntry = {
       label: `state=${state}`,
       render: () => (
         <View className="py-4">
-          <BotNowLine words={words} since={Date.now() - seconds * 1000} />
+          <BotNowLine words={words} since={Date.now() - seconds * 1000} avatar={IRIS.avatar} />
         </View>
       ),
     }),

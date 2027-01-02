@@ -3,7 +3,7 @@
 # Component · BotReply what a Bot does, writes and remembers (BotReply)
 
 - Source: [BotReply.dc.html](../BotReply.dc.html)
-- Source hash: `sha256:4f482058456bdb9e`
+- Source hash: `sha256:18c30882abe136a8`
 - Page title: Component · Bot reply
 - Group: Shared components
 - Preview size: 680 × 170
@@ -19,6 +19,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `platform` | enum | desk / ios / android | "desk" |
 | `state` | enum | thinking / step / stepLong / writing / stopped / withdrawn / remembered / corrected / forgot / undone / rememberedMany / summaryFailed | "writing" |
 | `width` | enum | wide / narrow | "wide" |
+| `who` | data | — | — |
 | `bare` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
@@ -137,7 +138,7 @@ State screenshots (run `pnpm design:render BotReply` into `docs/design/export/Bo
 
 ## Shared components
 
-Does not reference shared components.
+- **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{mark}}, state=working, size=22)
 
 ## Token
 
@@ -153,6 +154,8 @@ Only semantic elements, control flow (if / each) and component references are ke
     - if `{{fresh}}` “{{fresh}}”
 - if `{{step}}`
   - p role=“status”
+    - if `{{mark}}`
+      - component **MarkIcon**
     - “{{step}}”
     - if `{{time}}` “{{time}}”
 - each `{{notes}}` as `n`

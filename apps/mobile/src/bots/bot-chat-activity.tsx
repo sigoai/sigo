@@ -5,14 +5,19 @@ import {
   memoryReceiptText,
   type BotActivityEntry,
   type BotNow,
+  type BotSummary,
 } from "@sigo/bots/contract";
 import { useBotNow } from "@sigo/bots/headless";
 import { useElapsed } from "@sigo/conversations/headless";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
+import Animated, { FadeIn } from "react-native-reanimated";
 
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
-import { Icon, WorkingText } from "../ui/index.ts";
+import { motionDurations } from "../ui/foundation/motionTokens.ts";
+import { BotAvatar, Icon, WorkingText } from "../ui/index.ts";
+
+const WORDS_IN = FadeIn.duration(motionDurations.words);
 
 /** Answers from before Local Tasks are history here; newer ones have a card of their own. */
 function formatActivityEntryLabel(entry: BotActivityEntry): string {
@@ -31,28 +36,45 @@ function formatActivityEntryDetail(entry: BotActivityEntry): string | undefined 
   return undefined;
 }
 
-/** What the Bot does now (BotReply `state=thinking|step|stepLong`). Nothing of it is left behind. */
+/**
+ * What the Bot does now (BotReply `state=thinking|step|stepLong`), the last line of its chat. Nothing of it is left behind,
+ * and it leaves while the reply is being written (decisions 0277 and 0279).
+ */
 export function BotLiveActivity({
+  avatar,
   conversation,
   turnId,
 }: {
+  readonly avatar: BotSummary["avatar"];
   readonly conversation: BotConversationStore;
   readonly turnId: string;
 }) {
   const now = useBotNow(conversation, turnId);
-  return now ? <BotNowLine {...now} /> : null;
+  return now ? <BotNowLine {...now} avatar={avatar} /> : null;
 }
 
-export function BotNowLine({ words, since }: BotNow) {
+export function BotNowLine({
+  words,
+  since,
+  avatar,
+}: BotNow & {
+  /** The mark of the Bot, which moves while it works. */
+  readonly avatar: BotSummary["avatar"];
+}) {
   return (
     <View
       testID="bot-now"
       accessible
       accessibilityLabel={words}
       accessibilityLiveRegion="polite"
-      className="flex-row items-center gap-[8px] px-[16px]"
+      className="min-h-[32px] flex-row items-center gap-[8px] px-[4px]"
     >
-      <WorkingText>{words}</WorkingText>
+      <View className="mr-[2px]">
+        <BotAvatar seed={avatar.seed} tone={avatar.tone} size="sm" working />
+      </View>
+      <Animated.View key={words} entering={WORDS_IN} className="shrink">
+        <WorkingText>{words}</WorkingText>
+      </Animated.View>
       {since !== undefined && <BotStepTime since={since} />}
     </View>
   );

@@ -36,6 +36,7 @@ import { useState } from "react";
 
 import { mobileDeviceLabel } from "../environment/device-label.ts";
 import { botDrafts, useForgetDeletedBotDrafts } from "../terminal-drafts.ts";
+import { withAnswerOnItsWay, withReplyOnItsWay } from "./answer-on-its-way.ts";
 import type { RoutineSelection } from "./bot-routine-conversation.tsx";
 import { mobileBotTarget } from "./mobile-bot-target.ts";
 import { useBotLocalTasks, type BotLocalTasks } from "./use-bot-local-tasks.ts";
@@ -93,7 +94,8 @@ export interface BotConversationActions {
     expectedVersion: number,
     answer: BotDecisionAnswer,
   ) => Promise<Awaited<ReturnType<typeof answerDecisionCard>>>;
-  readonly replyCard: (cardId: string, text: string) => Promise<void>;
+  /** `operationId` is the row of the message that the words become. */
+  readonly replyCard: (cardId: string, text: string, operationId: string) => Promise<void>;
   readonly updateBotAction: (action: "pause" | "resume") => Promise<void>;
   readonly updatePolicy: (input: Omit<UpdateBotPolicyRequest, "botId">) => Promise<void>;
   readonly saveDocument: (kind: BotDocumentKind, content: string) => Promise<void>;
@@ -178,10 +180,26 @@ export function useBotConversation({
     refetchInterval: 15000,
   });
   const reports = useRoutineConversations(target, botId, live, list.data?.routines);
-  const { bot, decisionCards } = conversation.view;
+  const { answerDecision, replyDecision } = mutations;
+  const sentAnswer = answerDecision.isPending
+    ? answerDecision.variables
+    : replyDecision.isPending
+      ? {
+          cardId: replyDecision.variables.cardId,
+          answer: { kind: "text" as const, text: replyDecision.variables.text },
+        }
+      : undefined;
+  const view: BotConversationViewState = {
+    ...conversation.view,
+    decisionCards: withAnswerOnItsWay(
+      conversation.view.decisionCards,
+      sentAnswer && { ...sentAnswer, answeredBy: mobileDeviceLabel().name },
+    ),
+  };
+  const { bot, decisionCards } = view;
   const mainId = bot?.ownerConversationId;
   const linked = decisionCards.find(({ id }) => id === decision);
-  const cardIn = linked && conversationOfCard(linked, conversation.view);
+  const cardIn = linked && conversationOfCard(linked, view);
   const cardSide = requested === undefined && cardIn !== mainId ? cardIn : undefined;
   const waitsFor = useMessageWait(quotaExhausted);
   const draftTarget = { serviceOrigin: service.origin, environmentId, botId };
@@ -216,15 +234,15 @@ export function useBotConversation({
   return {
     state: aside
       ? {
-          ...conversation.view,
+          ...view,
           items: owner.content?.items ?? [],
           activeTurn: owner.content?.activeTurn ?? null,
         }
-      : conversation.view,
+      : view,
     open,
     wordsBack,
     loadingConversation: aside && open?.kind !== "new" && !owner.content,
-    cards: cardsOfConversation(here, conversation.view),
+    cards: cardsOfConversation(here, view),
     cardSide,
     failedSummary:
       here !== undefined && conversations.find(({ id }) => id === here)?.summaryFailed
@@ -236,7 +254,7 @@ export function useBotConversation({
         : undefined,
     conversations: botConversationListView(conversations, {
       openId: side?.id ?? (reading ? mainId : undefined),
-      waiting: waitingConversations(standing, conversation.view, localTasks.cards),
+      waiting: waitingConversations(standing, view, localTasks.cards),
       working: new Set(working),
     }),
     working,
@@ -250,7 +268,11 @@ export function useBotConversation({
       conversation.failure ??
       (aside && owner.failed && !owner.content ? CONVERSATION_NOT_READ : null),
     retry: owner.failed && !conversation.failure ? owner.retry : conversation.retry,
-    outgoing: owner.outgoing,
+    outgoing: withReplyOnItsWay(
+      owner.outgoing,
+      replyDecision.isPending ? replyDecision.variables : undefined,
+      { conversationId: here, items: owner.content?.items ?? [], now },
+    ),
     waitsFor,
     stopping: owner.stop.isPending,
     answeringCardId: mutations.answerDecision.isPending
@@ -280,8 +302,8 @@ export function useBotConversation({
         void list.refetch();
       return result;
     },
-    async replyCard(cardId, text) {
-      await mutations.replyDecision.mutateAsync({ cardId, text: text.trim() });
+    async replyCard(cardId, text, operationId) {
+      await mutations.replyDecision.mutateAsync({ cardId, text: text.trim(), operationId });
     },
     async updateBotAction(action) {
       await mutations.updateBot.mutateAsync({ action });

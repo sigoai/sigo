@@ -1,5 +1,6 @@
 // A message of the owner in a Bot's chat: what came with it, its words, and what became of it (decision 0277).
 import {
+  messageKey,
   messageLook,
   type OwnerMessageItem,
   type BotMessageDelivery,
@@ -60,6 +61,7 @@ export function BotOwnerMessage({
       )}
       <View className="w-full">
         <BotMessage
+          id={"kind" in item ? messageKey(item) : item.operationId}
           look={messageLook(delivery, {
             botName,
             computerName,

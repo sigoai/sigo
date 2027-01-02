@@ -95,7 +95,7 @@ export function ChatBottom(props: ChatBottomProps) {
   const { padding } = useChatBottomInset();
   const [cardHeight, setCardHeight] = useState(0);
   const room = useRoomOverCard(cardHeight);
-  const { part: upper, waits = false, divider } = useUpperPart(props, typing);
+  const { part: upper, id: upperId, waits = false, divider } = useUpperPart(props, typing);
   const result = !upper && !typing && props.result;
   const picking = picks.files.length > 0 || picks.commands !== undefined;
   const nextStep = !typing && !result && props.nextStep;
@@ -116,6 +116,7 @@ export function ChatBottom(props: ChatBottomProps) {
       }
       light={waits && !picking && !nextStep}
       upper={upper ?? (result || null)}
+      upperId={upperId ?? (result ? "result" : undefined)}
       divider={divider}
       problem={compose.problem || speech?.problem}
       onLayout={(event) => setCardHeight(event.nativeEvent.layout.height)}
@@ -166,12 +167,14 @@ function takesMessages(connection: ChatConnection): boolean {
 
 interface UpperPart {
   readonly part: ReactNode;
+  /** What it is about. A question folded to one line while the person writes is still the same one. */
+  readonly id?: string;
   /** The person has to answer here, so the light is over the card. */
   readonly waits?: boolean;
   readonly divider?: boolean;
 }
 
-const note = (part: ReactNode): UpperPart => ({ part });
+const note = (id: string, part: ReactNode): UpperPart => ({ id, part });
 
 /** What stands over the message field: one thing, the one that needs the person first. */
 function useUpperPart(props: ChatBottomProps, typing: boolean): UpperPart {
@@ -184,6 +187,7 @@ function useUpperPart(props: ChatBottomProps, typing: boolean): UpperPart {
 
   if (unsent)
     return note(
+      "unsent",
       <ChatNote
         title="The terminal has text that was not sent"
         text={`\u201c${unsent.text}\u201d`}
@@ -195,6 +199,7 @@ function useUpperPart(props: ChatBottomProps, typing: boolean): UpperPart {
     );
   if (offline && connection !== "live")
     return note(
+      "offline",
       <ChatNote
         title={`${computer} is offline`}
         text="Its agents keep running. Your message stays here until you can send it."
@@ -202,6 +207,7 @@ function useUpperPart(props: ChatBottomProps, typing: boolean): UpperPart {
     );
   if (connection === "failed")
     return note(
+      "failed",
       <ChatNote
         title="This conversation did not load"
         text=""
@@ -210,6 +216,7 @@ function useUpperPart(props: ChatBottomProps, typing: boolean): UpperPart {
     );
   if (waitsLong)
     return note(
+      "slow",
       <ChatNote
         title={`Still waiting for ${computer}`}
         text="It may be asleep or have a weak connection. The chat opens as soon as it replies."
@@ -218,9 +225,11 @@ function useUpperPart(props: ChatBottomProps, typing: boolean): UpperPart {
     );
   if (request) {
     const { question } = answering;
-    if (typing && question) return { part: <FoldedQuestion text={question.text} />, waits: true };
+    if (typing && question)
+      return { id: request.id, part: <FoldedQuestion text={question.text} />, waits: true };
     const count = question?.options.length ?? 0;
     return {
+      id: request.id,
       part:
         fontScale > 1.5 ? (
           // With text this large the question alone can fill the screen, so all of it scrolls.
@@ -247,14 +256,17 @@ function useUpperPart(props: ChatBottomProps, typing: boolean): UpperPart {
   }
   if (panel)
     return {
+      id: panel.id,
       part: <ChatPanelView panel={panel} agentName={agentName} press={pressOf(props)} />,
       waits: panel.secret,
     };
-  if (answered) return { part: <AnsweredRequest answered={answered} />, divider: false };
+  if (answered)
+    return { id: "answered", part: <AnsweredRequest answered={answered} />, divider: false };
   if (typing || !state) return { part: null };
   const { tasks, background } = state.status;
   if (!tasks && !background) return { part: null };
   return note(
+    "work",
     <ChatWork
       tasks={tasks}
       background={background}

@@ -42,6 +42,11 @@ type ActionMutation<
   Variables = Parameters<T>[0],
 > = UseMutationResult<Awaited<ReturnType<T>>, Error, Variables>;
 
+/** Words that answer a card. With an `operationId` the caller knows the row of the message that they become. */
+type CardReply = Omit<Parameters<BotActions["reply"]>[0], "operationId"> & {
+  readonly operationId?: string;
+};
+
 /** What is done to the Bot itself. `useOwnerConversation` sends and stops in one of its conversations. */
 export interface BotMutations {
   readonly updateBot: ActionMutation<typeof updateBot, BotChange>;
@@ -53,10 +58,7 @@ export interface BotMutations {
   /** Sums up the older messages of the conversation with this ID. The list says when it worked. */
   readonly sumUp: ActionMutation<typeof compactBotContext, string>;
   readonly answerDecision: ActionMutation<BotActions["answer"]>;
-  readonly replyDecision: ActionMutation<
-    BotActions["reply"],
-    Omit<Parameters<BotActions["reply"]>[0], "operationId">
-  >;
+  readonly replyDecision: ActionMutation<BotActions["reply"], CardReply>;
   readonly updatePolicy: ActionMutation<
     typeof updateBotPolicy,
     Omit<UpdateBotPolicyRequest, "botId">
@@ -171,8 +173,7 @@ export function useBotMutations(
     }),
     replyDecision: useMutation({
       ...policy,
-      mutationFn: (input: Omit<Parameters<BotActions["reply"]>[0], "operationId">) =>
-        actions.reply({ ...input, operationId: operationId() }),
+      mutationFn: (input: CardReply) => actions.reply({ operationId: operationId(), ...input }),
     }),
     updatePolicy: useMutation({
       ...policy,

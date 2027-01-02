@@ -22,14 +22,14 @@ body{margin:0}
 <div data-state="{{state}}" class="{{themeClass}}" style="{{s.root}}">
   <div style="{{s.reply}}">
     <sc-if value="{{words}}" hint-placeholder-val="{{ true }}"><p style="{{s.words}}">{{words}}<sc-if value="{{fresh}}" hint-placeholder-val="{{ false }}"> <span style="{{s.fresh}}">{{fresh}}</span></sc-if></p></sc-if>
-    <!-- One step at a time, with a light that goes through it. The time is there from the fifth second -->
-    <sc-if value="{{step}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.step}}"><span style="{{s.light}}">{{step}}</span><sc-if value="{{time}}" hint-placeholder-val="{{ true }}"><span style="font-variant-numeric: tabular-nums">{{time}}</span></sc-if></p></sc-if>
+    <!-- One step at a time, with a light that goes through it. The time is there from the fifth second. On the phone the mark of the Bot moves beside it, and nowhere else on the page (decision 0279) -->
+    <sc-if value="{{step}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.step}}"><sc-if value="{{mark}}" hint-placeholder-val="{{ false }}"><dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="{{mark}}" state="working" size="22" hint-size="22px,22px"></dc-import></sc-if><span style="{{s.light}}">{{step}}</span><sc-if value="{{time}}" hint-placeholder-val="{{ true }}"><span style="font-variant-numeric: tabular-nums">{{time}}</span></sc-if></p></sc-if>
     <!-- What really changed in Memory, from the file and not from what the Bot says. The words open Memory -->
     <sc-for list="{{notes}}" as="n" hint-placeholder-count="1"><div style="{{s.note}}"><span style="{{s.noteText}}"><sc-if value="{{n.lead}}" hint-placeholder-val="{{ true }}"><span style="{{n.leadStyle}}">{{n.lead}}</span> </sc-if><sc-if value="{{n.old}}" hint-placeholder-val="{{ false }}"><s style="{{s.old}}">{{n.old}}</s> </sc-if>{{n.text}}<sc-if value="{{n.action}}" hint-placeholder-val="{{ true }}"> <button type="button" class="br-quiet" style="{{s.action}}">{{n.action}}</button></sc-if></span></div></sc-for>
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"state":{"editor":"enum","options":["thinking","step","stepLong","writing","stopped","withdrawn","remembered","corrected","forgot","undone","rememberedMany","summaryFailed"],"default":"writing"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"bare":{"editor":null},"$preview":{"width":680,"height":170}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"state":{"editor":"enum","options":["thinking","step","stepLong","writing","stopped","withdrawn","remembered","corrected","forgot","undone","rememberedMany","summaryFailed"],"default":"writing"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"who":{"editor":null},"bare":{"editor":null},"$preview":{"width":680,"height":170}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark', platform = this.props.platform ?? 'desk', phone = platform !== 'desk', ios = platform === 'ios';
@@ -57,14 +57,14 @@ class Component extends DCLogic {
     const inset = phone ? 'padding: 0 16px;' : '';
     return {
       state, themeClass: (phone ? (ios ? 'si-' : 'sa-') : 'sd-') + (theme === 'light' ? 'light' : 'dark'),
-      words: view.words ?? '', fresh: view.fresh ?? '', step: view.step ?? '', time: view.time ?? '', notes: view.notes ?? [],
+      words: view.words ?? '', fresh: view.fresh ?? '', step: view.step ?? '', mark: phone ? this.props.who ?? 'iris' : '', theme, platform, time: view.time ?? '', notes: view.notes ?? [],
       s: {
         root: 'box-sizing: border-box; width: ' + (narrow ? '360px' : '100%') + '; color: var(--fg); font-family: ' + font + '; ' + text + ' -webkit-font-smoothing: antialiased;' + (bare ? '' : ' min-height: 100vh; padding: 20px; background: ' + (phone ? 'var(--surface-canvas)' : 'var(--surface-pane)') + ';'),
         reply: 'display: flex; flex-direction: column; align-items: flex-start; gap: ' + (phone ? 8 : 6) + 'px;',
         // On the phone a withdrawn answer loses its ground, as a message that is not with the Bot has none
         words: 'margin: 0; text-wrap: pretty;' + (bubble ? ' box-sizing: border-box; max-width: 308px; padding: 10px 16px; border-radius: 22px; ' + (gone ? 'box-shadow: inset 0 0 0 1px var(--line-control);' : 'background: var(--surface-card-plain);') : '') + (gone ? ' color: var(--fg-muted); text-decoration: line-through; text-decoration-thickness: 1px;' : ''),
         fresh: 'background: linear-gradient(90deg, var(--fg), color-mix(in oklch, transparent, var(--fg) 22%)); -webkit-background-clip: text; background-clip: text; color: transparent;',
-        step: 'margin: 0; display: flex; align-items: center; gap: 8px; ' + inset + (phone ? ' font-size: 15px; line-height: 20px;' : ' font-size: 14px; line-height: 20px;') + ' color: var(--fg-muted);',
+        step: 'margin: 0; display: flex; align-items: center; gap: ' + (phone ? '10px; padding: 0 4px;' : '8px;') + (phone ? ' font-size: 15px; line-height: 20px;' : ' font-size: 14px; line-height: 20px;') + ' color: var(--fg-muted);',
         light: 'background: linear-gradient(100deg, var(--fg-muted) 18%, var(--fg) 46%, var(--fg-muted) 74%); -webkit-background-clip: text; background-clip: text; color: transparent;',
         note: 'max-width: 100%; box-sizing: border-box; display: flex; align-items: baseline; gap: ' + (phone ? 4 : 2) + 'px; ' + inset + ' ' + small + ' color: var(--fg-muted);', noteText: 'min-width: 0; text-wrap: pretty;',
         old: 'text-decoration-thickness: 1px; margin-right: 4px;',

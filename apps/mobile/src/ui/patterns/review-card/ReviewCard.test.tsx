@@ -22,6 +22,7 @@ vi.mock("react-native", async () => {
       ),
     Image: "Image",
     Pressable: "Pressable",
+    useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1, scale: 3 }),
     StyleSheet: { hairlineWidth: 0.5 },
     Text: "Text",
     TextInput: "TextInput",
@@ -30,6 +31,9 @@ vi.mock("react-native", async () => {
 });
 const clipboard = vi.hoisted(() => ({ setStringAsync: vi.fn(async () => true) }));
 vi.mock("expo-clipboard", () => clipboard);
+vi.mock("react-native-reanimated", async () =>
+  (await import("../../../test/reanimated.ts")).createReanimatedMock(),
+);
 vi.mock("react-native-svg", () => ({ default: "Svg", Circle: "Circle", Path: "Path" }));
 vi.mock("../../primitives/icon/Icon.tsx", () => ({ Icon: "Icon" }));
 vi.mock("../../primitives/bot-avatar/BotAvatar.tsx", () => ({ BotAvatar: "BotAvatar" }));

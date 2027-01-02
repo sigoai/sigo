@@ -13,7 +13,8 @@ What a Bot itself asks for, on the phone: a question, a guardrail, a turn withou
 - `Approve` and `Decline` share a row. Steps with longer words stand one under the other, the filled one first.
 - Options are rows as wide as the card, each with all its words.
 - While the keyboard is up, it is one line with the question (`FoldedQuestion`). A press puts the keyboard away.
-- Settled: one line in the text with the result and the question. It opens the card again without buttons. Cards about a task from before Local Tasks (`delivery`, and `error` that is not of a turn) always are such a line.
+- A question that was answered is what was said (decision [0279](../../../../../../docs/design/decisions/0279-the-phone-answers-at-once.md)): the question as a gray bubble that opens the rest of it, and the answer as a black one. Words of the owner are a message of their own, so only the question stands here. `Answered on …` stands under it when it was not here.
+- Any other card, settled: one line in the text with the result and the question. It opens the card again without buttons. Cards about a task from before Local Tasks (`delivery`, and `error` that is not of a turn) always are such a line.
 
 ## Variants
 

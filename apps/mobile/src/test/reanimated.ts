@@ -30,6 +30,7 @@ export function createReanimatedMock(options: { sharedValue?: "writable" | "froz
     },
     FadeIn: { duration: () => "FadeIn" },
     FadeOut: { duration: () => "FadeOut" },
+    LinearTransition: { duration: () => ({ easing: () => "LinearTransition" }) },
     LayoutAnimationConfig: ({ children }: { children?: unknown }) => children,
     css: { keyframes: (definitions: object) => ({ keyframes: definitions }) },
     cubicBezier: () => "cubicBezier",

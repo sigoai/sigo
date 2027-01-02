@@ -1,10 +1,11 @@
 // The answers an agent offers, as soft blocks with all their words, all alike (rules A2, A5, T11). The number that
 // chooses one stands in it only while a keyboard is attached. Several answers are ticked and leave with Send (rule A19).
 import type { ChatOption } from "@sigo/daemon-protocol";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
 
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
 import { Icon } from "../../primitives/icon/Icon.tsx";
+import { Press } from "../../primitives/press/Press.tsx";
 import { useChatLook } from "../chat-thread/useChatLook.ts";
 import type { ChatAnswering } from "./useChatAnswer.ts";
 
@@ -76,7 +77,7 @@ function OptionRow({
   const { tap } = useChatLook();
   const { id, label, description } = option;
   return (
-    <Pressable
+    <Press
       testID={`request-option-${id}`}
       accessibilityRole={ticked === undefined ? "button" : "checkbox"}
       accessibilityLabel={digit === undefined ? label : `${label}, key ${digit}`}
@@ -100,6 +101,6 @@ function OptionRow({
         <Text className="text-title font-normal text-fg">{label}</Text>
         {description !== "" && <Text className="text-body text-fg-muted">{description}</Text>}
       </View>
-    </Pressable>
+    </Press>
   );
 }

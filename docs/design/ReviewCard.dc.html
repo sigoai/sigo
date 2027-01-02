@@ -44,6 +44,8 @@ body{margin:0}
       <time style="{{s.time}}">18m</time>
       <sc-if value="{{closes}}" hint-placeholder-val="{{ false }}"><button type="button" class="rc-quiet" aria-label="Details of this Task" style="{{s.close}} margin-right: -6px;"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.700"></circle><circle cx="12" cy="12" r="1.700"></circle><circle cx="19" cy="12" r="1.700"></circle></svg></button><button type="button" class="rc-quiet" aria-label="Close" style="{{s.close}}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button></sc-if>
     </header></sc-if>
+    <!-- On the phone what is read scrolls by itself, so the two answers are always in reach of the thumb (decision 0279) -->
+    <div style="{{s.read}}">
     <!-- What it looks like now comes first: it is understood before anything is read -->
     <sc-if value="{{shots}}" hint-placeholder-val="{{ false }}">
       <div role="group" aria-label="Pictures" style="{{s.shots}}">
@@ -88,14 +90,16 @@ body{margin:0}
           </li>
         </sc-for>
       </ul>
-      <!-- What is not met or not verified is never folded; many items that are met are -->
-      <sc-if value="{{more}}" hint-placeholder-val="{{ false }}"><button type="button" aria-expanded="false" class="rc-quiet" style="{{s.more}}">{{more}}<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"></path></svg></button></sc-if>
+      <!-- What is not met or not verified is never folded; many items that are met are. On the phone they always are, as one line with their sign -->
+      <sc-if value="{{more}}" hint-placeholder-val="{{ false }}"><button type="button" aria-expanded="false" class="rc-quiet" style="{{s.more}}"><sc-if value="{{moreMet}}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--status-done)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-right: 6px"><path d="M20 6 9 17l-5-5"></path></svg></sc-if>{{more}}<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"></path></svg></button></sc-if>
     </sc-if>
     <sc-if value="{{noList}}" hint-placeholder-val="{{ false }}"><p style="{{s.none}}">{{noList}}</p></sc-if>
 
     <!-- Work in a Lent terminal: Sigo cannot tell whose edits these are (decision 0209) -->
     <sc-if value="{{lentNote}}" hint-placeholder-val="{{ false }}"><p style="{{s.lentNote}}">{{lentNote}}</p></sc-if>
     <sc-if value="{{noRepository}}" hint-placeholder-val="{{ false }}"><p style="{{s.none}}">No repository: changes not captured</p></sc-if>
+    <sc-if value="{{changesInside}}" hint-placeholder-val="{{ false }}"><button type="button" disabled="{{off}}" style="{{s.more}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-right: 6px"><path d="M7 3h7l4 4v14H7zM14 3v4h4"></path></svg>{{changesInside}}<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="m9 6 6 6-6 6"></path></svg></button></sc-if>
+    </div>
 
     <sc-if value="{{note}}" hint-placeholder-val="{{ false }}">
       <label style="{{s.noteLabel}}">What should change?
@@ -109,7 +113,7 @@ body{margin:0}
     <sc-if value="{{hasFoot}}" hint-placeholder-val="{{ true }}">
       <footer style="{{s.foot}}">
         <sc-if value="{{buttons}}" hint-placeholder-val="{{ true }}">
-          <span role="group" aria-label="Actions" style="{{s.buttons}}"><sc-for list="{{buttons}}" as="b" hint-placeholder-count="2"><button type="button" disabled="{{b.disabled}}" aria-keyshortcuts="{{b.shortcut}}" style="{{b.style}}">{{b.text}}<sc-if value="{{b.key}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="font-size: 12px; opacity: .6">{{b.key}}</span></sc-if></button></sc-for></span>
+          <span role="group" aria-label="Actions" style="{{s.buttons}}"><sc-for list="{{buttons}}" as="b" hint-placeholder-count="2"><button type="button" disabled="{{b.disabled}}" aria-keyshortcuts="{{b.shortcut}}" style="{{b.style}}"><sc-if value="{{b.tick}}" hint-placeholder-val="{{ false }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-right: 6px"><path d="M20 6 9 17l-5-5"></path></svg></sc-if>{{b.text}}<sc-if value="{{b.key}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="font-size: 12px; opacity: .6">{{b.key}}</span></sc-if></button></sc-for></span>
         </sc-if>
         <sc-if value="{{changes}}" hint-placeholder-val="{{ true }}"><button type="button" class="rc-quiet" disabled="{{off}}" style="{{s.quiet}} {{s.changes}}">{{changes}}<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="m9 6 6 6-6 6"></path></svg></button></sc-if>
         <sc-if value="{{quiet}}" hint-placeholder-val="{{ false }}"><span style="{{s.quiets}}"><sc-for list="{{quiet}}" as="q" hint-placeholder-count="1"><button type="button" class="rc-quiet" style="{{s.quiet}}">{{q}}</button></sc-for></span></sc-if>
@@ -156,16 +160,18 @@ body{margin:0}
   </sc-if>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"place":{"editor":"enum","options":["chat","needsYou","home"],"default":"chat"},"state":{"editor":"enum","options":["open","note","sending","notSent","offline","offlineNotSent","superseded","resolved","resolvedOnBranch","resolvedInFolder","changesRequested","resolvedElsewhere","supersededLine","changes","leftover","discard","loading","changesLoading","changesFailed"],"default":"open"},"checks":{"editor":"enum","options":["met","unverified","notMet","many","secondRound","none"],"default":"unverified"},"repository":{"editor":"boolean","default":true},"lent":{"editor":"boolean","default":false},"pictures":{"editor":"boolean","default":false},"asked":{"editor":"boolean","default":false},"focused":{"editor":"boolean","default":false},"when":{"editor":null},"revision":{"editor":null},"$preview":{"width":680,"height":1000}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"place":{"editor":"enum","options":["chat","needsYou","home"],"default":"chat"},"state":{"editor":"enum","options":["open","note","sending","accepted","notSent","offline","offlineNotSent","superseded","resolved","resolvedOnBranch","resolvedInFolder","changesRequested","resolvedElsewhere","supersededLine","changes","leftover","discard","loading","changesLoading","changesFailed"],"default":"open"},"checks":{"editor":"enum","options":["met","unverified","notMet","many","secondRound","none"],"default":"unverified"},"repository":{"editor":"boolean","default":true},"lent":{"editor":"boolean","default":false},"pictures":{"editor":"boolean","default":false},"asked":{"editor":"boolean","default":false},"focused":{"editor":"boolean","default":false},"bare":{"editor":null},"when":{"editor":null},"revision":{"editor":null},"$preview":{"width":680,"height":1000}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     const platform = this.props.platform ?? 'desk';
     const phone = platform !== 'desk', ios = platform === 'ios';
+    // bare: on the phone an open Review stands in the one card at the bottom of the conversation, above the message field, like everything that waits for the owner (decision 0279). It has no frame of its own there
+    const bare = this.props.bare === true || this.props.bare === 'true';
     const strong = platform === 'android' ? 500 : 600, tap = ios ? 50 : 48;
     // chat: in the Bot conversation. needsYou: opened from its row in Agents, over the page. home: on the phone's Home
     const place = this.props.place ?? 'chat', away = place !== 'chat';
-    // note: Request changes was pressed. sending: Accept was pressed. notSent: the answer did not leave (rule A14). offline: the computer that keeps the Task cannot be reached; offlineNotSent: it went away while an answer was on its way.
+    // note: Request changes was pressed. sending: Accept was pressed. accepted: the computer took it; the phone shows the tick for 0.6 seconds before the card folds into the field. On the phone only the pressed button is there from the press on. notSent: the answer did not leave (rule A14). offline: the computer that keeps the Task cannot be reached; offlineNotSent: it went away while an answer was on its way.
     // resolvedOnBranch: accepted, and Sigo put the result on a new branch (ADR-0104). resolvedInFolder: it could not, so the line says in which folder of the computer the result is, and why; nothing is left to decide. resolvedElsewhere names no device: Sigo does not record it.
     // superseded: r2 arrived while r1 was on the screen; supersededLine: r1 afterwards. resolved, changesRequested, resolvedElsewhere: answered here or on another device.
     // changes: the diff is open. leftover: the Worktree holds more than r1; discard: Discard changes was pressed
@@ -181,7 +187,7 @@ class Component extends DCLogic {
     const settled = ['resolved', 'resolvedOnBranch', 'resolvedInFolder', 'changesRequested', 'resolvedElsewhere', 'supersededLine'].includes(state);
     const reading = state === 'loading', diffOpen = ['changes', 'changesLoading', 'changesFailed'].includes(state);
     const own = diffOpen || reading || state === 'leftover' || state === 'discard';
-    const gray = state === 'superseded', offline = state === 'offline' || state === 'offlineNotSent', sending = state === 'sending';
+    const gray = state === 'superseded', offline = state === 'offline' || state === 'offlineNotSent', sending = state === 'sending', took = state === 'accepted';
     const focused = (this.props.focused === true || this.props.focused === 'true') && !phone && state === 'open';
     const mono = phone ? "'JetBrains Mono', monospace" : 'var(--font-mono)';
     const font = ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : phone ? 'Roboto, system-ui, sans-serif' : 'var(--font-sans)';
@@ -197,13 +203,15 @@ class Component extends DCLogic {
       quietText,
       mark: phone ? 26 : 22, cross: surface,
       root: 'box-sizing: border-box; width: 100%; max-width: ' + (phone ? 390 : 680) + 'px; font-family: ' + font + '; ' + z.mid + ' color: ' + (gray ? 'var(--fg-muted)' : 'var(--fg)') + '; -webkit-font-smoothing: antialiased; '
-        + (settled ? '' : 'display: flex; flex-direction: column; padding: ' + (phone ? '16px 18px 18px' : '18px 22px 16px') + '; border-radius: ' + (ios ? '26px' : phone ? '24px' : 'var(--radius-panel)') + '; background: ' + surface + ';' + (phone ? ' box-shadow: 0 0 0 .5px var(--line-glass), var(--elevation-overlay);' : '')
+        + (settled ? '' : bare ? 'display: flex; flex-direction: column; padding: 18px 18px 14px;' : 'display: flex; flex-direction: column; padding: ' + (phone ? '16px 18px 18px' : '18px 22px 16px') + '; border-radius: ' + (ios ? '26px' : phone ? '24px' : 'var(--radius-panel)') + '; background: ' + surface + ';' + (phone ? ' box-shadow: 0 0 0 .5px var(--line-glass), var(--elevation-overlay);' : '')
           + (phone ? '' : ' box-shadow: ' + (place === 'needsYou' ? 'var(--elevation-overlay), 0 0 0 .5px var(--line)' : focused ? 'var(--elevation-composer-focus)' : 'var(--elevation-composer)') + ';')),
       line: 'width: 100%; box-sizing: border-box; min-height: ' + (ios ? 44 : phone ? 48 : 32) + 'px; display: flex; align-items: center; gap: 8px; margin: 0; padding: 0; border: 0; border-radius: var(--radius-row, 10px); background: transparent; color: ' + quietText + '; font: inherit; text-align: left;',
       lineBody: 'flex: 1; min-width: 0; display: flex; align-items: baseline; ' + (phone ? 'flex-wrap: wrap; gap: 0 8px; padding: 6px 0;' : 'gap: 8px;'),
       lineResult: 'flex: none; font-weight: 500; color: var(--fg-muted);', lineTitle: 'flex: 1; ' + one,
       result: 'display: flex; align-items: center; gap: 12px; margin: ' + (phone ? '4px 0 0' : '2px 0 0') + '; ' + z.mid + ' color: var(--fg-muted);',
       lineNote: (phone && state === 'resolvedElsewhere' ? 'flex: 1 0 100%; ' : 'flex: none; ') + z.small,
+      // Title, items and pictures of one Review fit; a long one scrolls here
+      read: phone ? 'display: flex; flex-direction: column; flex: none; max-height: 470px; overflow: hidden;' : 'display: contents;',
       head: 'display: flex; align-items: center; gap: 10px; color: ' + quietText + ';' + (phone ? ' min-height: 20px;' : ''),
       who: 'flex: 1; min-width: 0; display: flex; ' + (phone ? 'flex-direction: column;' : 'align-items: baseline; gap: 8px;'),
       whoName: (phone ? 'font-size: 15px; line-height: 20px; ' : '') + 'flex: none; font-weight: ' + strong + '; color: var(--fg);',
@@ -224,7 +232,7 @@ class Component extends DCLogic {
       checkMark: 'flex: none; margin-top: ' + (phone ? 2 : 1) + 'px;', checkBody: 'flex: 1; min-width: 0; display: flex; flex-direction: column;',
       how: z.mid + ' color: var(--fg-muted); overflow-wrap: anywhere;',
       whole: 'margin: 8px 0 0; padding: 10px 12px; border-radius: var(--radius-row, 10px); background: var(--fill-faint); color: var(--fg); font-family: ' + mono + '; font-size: ' + (phone ? 13 : 12) + 'px; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere;',
-      more: 'align-self: flex-start; min-height: ' + (phone ? tap : 32) + 'px; display: flex; align-items: center; gap: 6px; margin-left: ' + (phone ? 30 : 20) + 'px; padding: 0 8px; border: 0; border-radius: var(--radius-row, 10px); background: transparent; color: var(--fg-muted); font: inherit; ' + z.body,
+      more: 'align-self: flex-start; min-height: ' + (phone ? tap : 32) + 'px; display: flex; align-items: center; gap: 6px; margin-left: ' + (phone ? 0 : 20) + 'px; padding: 0 ' + (phone ? 0 : 8) + 'px; border: 0; border-radius: var(--radius-row, 10px); background: transparent; color: var(--fg-muted); font: inherit; ' + z.body,
       lentNote: 'margin: 4px 0 0; ' + z.mid + ' color: var(--fg-muted);',
       none: 'margin: 16px 0 0; ' + z.body + ' color: var(--fg-muted);',
       small: 'flex: none; height: ' + (ios ? 44 : phone ? 48 : 28) + 'px; padding: 0 ' + (phone ? 18 : 12) + 'px; border: 0; border-radius: var(--radius-capsule, 999px); background: ' + (phone ? 'var(--fill-strong)' : 'var(--fill-regular)') + '; color: var(--fg); font: inherit; font-size: ' + (phone ? 15 : 12) + 'px; font-weight: ' + (phone ? strong : 500) + '; white-space: nowrap;',
@@ -240,9 +248,9 @@ class Component extends DCLogic {
       noteField: 'box-sizing: border-box; width: 100%; height: ' + (phone ? 76 : 64) + 'px; resize: none; padding: ' + (phone ? '12px 14px' : '10px 12px') + '; border: 0; border-radius: ' + (phone ? '14px' : 'var(--radius-row)') + '; outline: none; background: var(--fill-faint); box-shadow: 0 0 0 2px var(--line-focus); color: var(--fg); font: inherit; font-weight: 400; ' + z.body,
       problem: 'margin: 12px 0 0; ' + z.mid + ' color: var(--danger);',
       effect: 'margin: 12px 0 0; ' + z.small + ' color: ' + quietText + ';',
-      foot: 'display: flex; ' + (phone ? 'flex-direction: column; gap: 4px; padding-top: 16px;' : 'align-items: center; gap: 8px; padding-top: 18px;'),
+      foot: 'display: flex; ' + (phone ? 'flex-direction: column; gap: 4px; padding-top: 12px;' : 'align-items: center; gap: 8px; padding-top: 18px;'),
       // On the desk the buttons are at the right end, as in the card at the bottom of the conversation, and what only leads elsewhere is at the left
-      buttons: 'display: flex; gap: 8px;' + (phone ? ' flex-direction: column;' : ' order: 1; margin-left: auto; margin-right: -4px;'),
+      buttons: 'display: flex; gap: 8px;' + (phone ? '' : ' order: 1; margin-left: auto; margin-right: -4px;'),
       quiets: 'display: flex; ' + (phone ? 'justify-content: space-between; margin: 0 -10px -10px;' : ''),
       quiet: (phone ? 'height: ' + (ios ? 44 : 48) + 'px; font-size: 16px; font-weight: 500; color: var(--fg-muted);' : 'height: 30px; font: inherit; color: var(--fg-muted);') + ' flex: none; padding: 0 10px; border: 0; border-radius: var(--radius-row, 10px); background: transparent; white-space: nowrap;',
       diffHead: 'display: flex; align-items: center; gap: 12px; ' + z.body, diffTitle: 'margin: 0; font-size: ' + (phone ? 20 : 17) + 'px; line-height: 26px; font-weight: ' + strong + ';',
@@ -253,13 +261,13 @@ class Component extends DCLogic {
     };
     const button = (tone, off) => {
       const [bg, fg] = off ? [phone ? 'var(--fill-strong)' : 'var(--fill-regular)', 'var(--fg-disabled)'] : { main: ['var(--fill-primary)', 'var(--fg-on-primary)'], danger: ['var(--danger)', 'var(--fg-on-danger)'], plain: ['transparent', 'var(--fg-muted)'], second: [phone ? 'var(--fill-strong)' : 'var(--fill-regular)', 'var(--fg)'] }[tone];
-      return (phone ? 'width: 100%; min-height: ' + tap + 'px; padding: 0 18px; justify-content: center; font: inherit; font-size: ' + (ios ? 17 : 16) + 'px; line-height: 22px; font-weight: ' + strong + ';' : 'height: 32px; flex: none; gap: 8px; padding: 0 14px; font: inherit; font-size: 13px; line-height: 18px; font-weight: 500;')
+      return (phone ? 'flex: 1 1 auto; min-height: ' + tap + 'px; padding: 0 18px; justify-content: center; font: inherit; font-size: ' + (ios ? 17 : 16) + 'px; line-height: 22px; font-weight: ' + strong + ';' : 'height: 32px; flex: none; gap: 8px; padding: 0 14px; font: inherit; font-size: 13px; line-height: 18px; font-weight: 500;')
         + ' display: flex; align-items: center; border: 0; border-radius: var(--radius-capsule, 999px); white-space: nowrap; background: ' + bg + '; color: ' + fg + ';';
     };
 
     // Words shared with the phone (rules/sample-data.md). A Local Task has no number, so its name stands alone (ADR-0103)
     const title = 'Fix Safari pay click';
-    const item = (result, text, how, below, whole) => ({ whole: whole ?? '', met: result === 'Met', unverified: result === 'Not verified', notMet: result === 'Not met', result, text, how: result === 'Met' && !whole ? '' : how, below: whole ? below ?? '' : phone ? below ?? '' : '', beside: whole || phone ? '' : below ?? '',
+    const item = (result, text, how, below, whole) => ({ whole: whole ?? '', met: result === 'Met', unverified: result === 'Not verified', notMet: result === 'Not met', result, text, how: result === 'Met' && !whole ? '' : how, below: whole || phone ? below ?? '' : '', beside: whole || phone ? '' : below ?? '',
       style: result === 'Met' ? '' : 'font-weight: ' + strong + ';' });
     const failed = item('Not met', 'The label fits in German on a narrow phone', 'Does not work yet: 1 of 6 tests failed.');
     const unproven = item('Not verified', 'VoiceOver reads the button label and the price', 'Nobody checked this. Try it yourself.', pictures ? 'Try it' : '');
@@ -275,8 +283,8 @@ class Component extends DCLogic {
     // Nobody has to count versions: there is the result of now, and what it replaced
     const line = !settled ? null : { done: !['changesRequested', 'supersededLine'].includes(state), result: { resolved: 'Accepted', resolvedOnBranch: 'Accepted', resolvedInFolder: 'Accepted', changesRequested: 'You asked for changes', resolvedElsewhere: 'Accepted on another device', supersededLine: 'Replaced by a newer one' }[state], title };
     const noting = state === 'note';
-    const names = gray ? null : noting ? [['Request changes', 'main'], ['Cancel', 'plain']] : [[sending ? 'Accepting…' : 'Accept', 'main'], ['Request changes…', 'second']];
-    const buttons = names && names.map(([text, tone], i) => ({ text, disabled: offline || sending, style: button(tone, offline || sending), key: !i && !phone && (focused || noting) ? '⌘⏎' : '', shortcut: i ? '' : 'Meta+Enter' }));
+    const names = gray ? null : noting ? [['Request changes', 'main'], ['Cancel', 'plain']] : [[sending ? 'Accepting…' : took ? 'Accepted' : 'Accept', 'main'], ...(phone && (sending || took) ? [] : [['Request changes…', 'second']])];
+    const buttons = names && names.map(([text, tone], i) => ({ text, tick: took && !i, disabled: offline || sending || took, style: button(tone, offline || sending), key: !i && !phone && (focused || noting) ? '⌘⏎' : '', shortcut: i ? '' : 'Meta+Enter' }));
     // On the desk the filled button is at the right end, as in every dialog
     if (buttons && !phone) buttons.reverse();
     const quiet = noting || gray ? null : place === 'home' ? ['Later', 'Open chat'] : place === 'needsYou' ? ['Open chat'] : null;
@@ -309,9 +317,10 @@ class Component extends DCLogic {
       card: settled || own ? null : { what: 'Review · Cloud computer', title, about: 'Safari held the click back. The button now reacts to the press itself, and to the keyboard.' },
       notice: gray ? { title: 'There is a newer result', text: 'This one can no longer be accepted.', button: 'Show it' }
         : offline ? { title: 'Computer offline', text: (state === 'offlineNotSent' ? 'Your answer was not sent. ' : '') + 'The Cloud computer keeps this Task. You can accept it when the computer is back. What you see is from 4 minutes ago.', button: '' } : null,
-      checks: gray ? null : checks, more: !gray && list === 'many' ? '24 more are met' : '', noList: !gray && list === 'none' ? 'This Task has no checklist, so nothing was checked against one.' : '',
+      // The phone shows what is not proven and one line for the rest, so the count is said once
+      checks: gray ? null : phone && checks ? checks.filter((c) => !c.met) : checks, moreMet: phone, more: gray || !checks ? '' : phone ? { met: 'All 3 checked', many: '24 checked' }[list] ?? '2 checked' : list === 'many' ? '24 more are met' : '', noList: !gray && list === 'none' ? 'This Task has no checklist, so nothing was checked against one.' : '',
       shots: pictures && !gray ? [{ label: 'Safari', video: false }, { label: 'Chrome', video: false }, { label: 'Recording, 0:42', video: true }] : null,
-      count: gray ? '' : count, changes: repository && !noting && !gray ? '6 files changed' : '', noRepository: !repository,
+      count: gray || phone ? '' : count, changes: repository && !noting && !gray && !phone ? '6 files changed' : '', changesInside: repository && !noting && !gray && phone ? '6 files changed' : '', noRepository: !repository,
       lentNote: lent && repository ? 'Counted from when you lent the terminal. Your own edits since then may be among them.' : '',
       note: noting ? 'Show the total on the button too, so VoiceOver reads it.' : '',
       problem: state === 'notSent' ? 'Not sent. The Cloud computer did not reply.' : '',

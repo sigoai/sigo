@@ -331,11 +331,10 @@ impl BotsServiceState {
     }
 
     pub(crate) async fn details(&self, bot_id: &BotId) -> Result<BotDetails, BotError> {
-        let Some(bot) = self.core.bot_store.get_bot(bot_id).await? else {
+        let Some((bot, cards)) = self.turns.turn_store().bot_with_cards(bot_id).await? else {
             return Err(BotError::NotFound);
         };
         let documents = self.build_documents(bot_id, &bot).await?;
-        let cards = self.turns.turn_store().list_decision_cards(bot_id).await?;
         let decision_cards_json: Vec<String> = cards
             .iter()
             .filter_map(|c| serde_json::to_string(c).ok())

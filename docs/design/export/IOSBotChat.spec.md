@@ -3,7 +3,7 @@
 # iOS · Bot session (IOSBotChat)
 
 - Source: [IOSBotChat.dc.html](../IOSBotChat.dc.html)
-- Source hash: `sha256:e36024162d683fc3`
+- Source hash: `sha256:c71c864e472d2f4f`
 - Page title: iOS · Bot chat
 - Group: iOS
 - Preview size: 390 × 844
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `state` | enum | seen / guardrail / longText / outsideText / notSent / question / agentAsks / agentGuardrail / agentTerminal / review / reviewEnd / reviewNote / reviewOffline / superseded / leftover / waits / failure / answered / answeredElsewhere / working / tasksMixed / tasksAway / typing / mention / botAsked / botAnswered / botOffline / fromBot / routine / routineOpen / routineWorking / routineReplied / routineAsks / routineFailed / modelError / interrupted / paused / asleep / outOfTime / noModel / signIn / limitReached / keyRejected / first / loading / loadingSlow / connecting / offline / failed / update / gone / tasks / tasksEmpty / taskDetails / task / taskFiles / taskFilesAwaited / taskFilesGone / settings / settingsFix / asks / about / skills / limits / rules / routines / routinesTrouble / routinesEmpty / model / modelPlan / modelSaving / modelLoading / modelProblem / fresh / freshStarting / freshAnswering / freshDeciding / freshOffline / freshOutdated / freshUnconfirmed / freshDone / reconnect / reconnectWaiting / reconnectNotSignedIn / reconnected / turnOn / turnedOn / connect / viaTelegram / proposal / remembered / madeRoutine / newBot / newBotMade / newBotOpened / outside / outsideEmpty / outsideOffline / picture / pictures / picturesTen / pictureOpen / pictureRemove / file / skipped / viaLark / cannotSee / onItsWay / removedByYou / removedForRoom / notMoved / awayPictures / attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee / plus / unread / conversations / conversationsOne / conversationsUnread / conversationsArchived / conversationsMenu / new / side / sideWaits / sideArchived / sideMenu / sideRename / sideDelete / sent / thinking / progress / writing / next / stopped / withdrawn / limitBefore / waitSeveral / waitMenu / waitEdit / waitCanceled / asleepBefore / turnWaits / stillWanted / messageNotSent / summaryFailed / full / corrected / forgot | "guardrail" |
+| `state` | enum | seen / guardrail / longText / outsideText / notSent / question / agentAsks / agentGuardrail / agentTerminal / review / reviewLong / reviewAccepted / reviewNote / reviewOffline / superseded / leftover / waits / failure / replied / answered / answeredElsewhere / working / tasksMixed / tasksAway / typing / mention / botAsked / botAnswered / botOffline / fromBot / routine / routineOpen / routineWorking / routineReplied / routineAsks / routineFailed / modelError / interrupted / paused / asleep / outOfTime / noModel / signIn / limitReached / keyRejected / first / loading / loadingSlow / connecting / offline / failed / update / gone / tasks / tasksEmpty / taskDetails / task / taskFiles / taskFilesAwaited / taskFilesGone / settings / settingsFix / asks / about / skills / limits / rules / routines / routinesTrouble / routinesEmpty / model / modelPlan / modelSaving / modelLoading / modelProblem / fresh / freshStarting / freshAnswering / freshDeciding / freshOffline / freshOutdated / freshUnconfirmed / freshDone / reconnect / reconnectWaiting / reconnectNotSignedIn / reconnected / turnOn / turnedOn / connect / viaTelegram / proposal / remembered / madeRoutine / newBot / newBotMade / newBotOpened / outside / outsideEmpty / outsideOffline / picture / pictures / picturesTen / pictureOpen / pictureRemove / file / skipped / viaLark / cannotSee / onItsWay / removedByYou / removedForRoom / notMoved / awayPictures / attached / uploading / uploadingSent / notAdded / tooBig / tooMany / noSpace / attachedCannotSee / plus / unread / conversations / conversationsOne / conversationsUnread / conversationsArchived / conversationsMenu / new / side / sideWaits / sideArchived / sideMenu / sideRename / sideDelete / sent / thinking / progress / writing / next / stopped / withdrawn / limitBefore / waitSeveral / waitMenu / waitEdit / waitCanceled / asleepBefore / turnWaits / stillWanted / messageNotSent / summaryFailed / full / corrected / forgot | "guardrail" |
 | `bot` | data | — | — |
 | `w` | data | — | — |
 | `h` | data | — | — |
@@ -28,7 +28,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, state=guardrail / answered / answeredElsewhere / tasks / taskDetails | ios | partial | 1 |
+| platform=ios, state=guardrail / replied / answered / answeredElsewhere / tasks / taskDetails | ios | partial | 1 |
 | platform=ios, state=loading / loadingSlow / connecting / offline / failed / update / gone | ios | partial | 0 |
 | platform=ios, state=noModel / signIn / limitReached / keyRejected | ios | partial | 0 |
 | platform=ios, state=model / modelPlan / modelSaving / modelLoading / modelProblem | ios | partial | 0 |
@@ -38,11 +38,11 @@ Manifest records (`docs/design/manifest.json`):
 | platform=ios, state=reconnect / reconnectWaiting / reconnectNotSignedIn / reconnected / turnOn / turnedOn / connect | ios | partial | 0 |
 | platform=android, state=reconnect / turnOn / connect | android | partial | 0 |
 | platform=android, state=guardrail / question | android | partial | 0 |
-| platform=ios, state=review / reviewEnd / reviewNote / reviewOffline / superseded / leftover / failure | ios | partial | 0 |
+| platform=ios, state=review / reviewLong / reviewAccepted / reviewNote / reviewOffline / superseded / leftover / failure | ios | partial | 0 |
 | platform=ios, state=asks | ios | partial | 0 |
 | platform=ios, state=waits | ios | partial | 0 |
 | platform=android, state=waits | android | partial | 0 |
-| platform=android, state=review / reviewEnd / reviewNote / reviewOffline / superseded / leftover / failure | android | partial | 0 |
+| platform=android, state=review / reviewLong / reviewAccepted / reviewNote / reviewOffline / superseded / leftover / failure | android | partial | 0 |
 | platform=android, state=asks | android | partial | 0 |
 | platform=ios, state=proposal / outside / outsideEmpty / outsideOffline | ios | partial | 0 |
 | platform=ios, state=viaTelegram | ios | partial | 0 |
@@ -112,6 +112,8 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | --- | --- | --- |
 | platform=ios, state=guardrail | dark | `IOSBotChat/platform-ios__state-guardrail.dark.png` |
 | platform=ios, state=guardrail | light | `IOSBotChat/platform-ios__state-guardrail.light.png` |
+| platform=ios, state=replied | dark | `IOSBotChat/platform-ios__state-replied.dark.png` |
+| platform=ios, state=replied | light | `IOSBotChat/platform-ios__state-replied.light.png` |
 | platform=ios, state=answered | dark | `IOSBotChat/platform-ios__state-answered.dark.png` |
 | platform=ios, state=answered | light | `IOSBotChat/platform-ios__state-answered.light.png` |
 | platform=ios, state=answeredElsewhere | dark | `IOSBotChat/platform-ios__state-answeredElsewhere.dark.png` |
@@ -208,8 +210,10 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | platform=android, state=question | light | `IOSBotChat/platform-android__state-question.light.png` |
 | platform=ios, state=review | dark | `IOSBotChat/platform-ios__state-review.dark.png` |
 | platform=ios, state=review | light | `IOSBotChat/platform-ios__state-review.light.png` |
-| platform=ios, state=reviewEnd | dark | `IOSBotChat/platform-ios__state-reviewEnd.dark.png` |
-| platform=ios, state=reviewEnd | light | `IOSBotChat/platform-ios__state-reviewEnd.light.png` |
+| platform=ios, state=reviewLong | dark | `IOSBotChat/platform-ios__state-reviewLong.dark.png` |
+| platform=ios, state=reviewLong | light | `IOSBotChat/platform-ios__state-reviewLong.light.png` |
+| platform=ios, state=reviewAccepted | dark | `IOSBotChat/platform-ios__state-reviewAccepted.dark.png` |
+| platform=ios, state=reviewAccepted | light | `IOSBotChat/platform-ios__state-reviewAccepted.light.png` |
 | platform=ios, state=reviewNote | dark | `IOSBotChat/platform-ios__state-reviewNote.dark.png` |
 | platform=ios, state=reviewNote | light | `IOSBotChat/platform-ios__state-reviewNote.light.png` |
 | platform=ios, state=reviewOffline | dark | `IOSBotChat/platform-ios__state-reviewOffline.dark.png` |
@@ -228,8 +232,10 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 | platform=android, state=waits | light | `IOSBotChat/platform-android__state-waits.light.png` |
 | platform=android, state=review | dark | `IOSBotChat/platform-android__state-review.dark.png` |
 | platform=android, state=review | light | `IOSBotChat/platform-android__state-review.light.png` |
-| platform=android, state=reviewEnd | dark | `IOSBotChat/platform-android__state-reviewEnd.dark.png` |
-| platform=android, state=reviewEnd | light | `IOSBotChat/platform-android__state-reviewEnd.light.png` |
+| platform=android, state=reviewLong | dark | `IOSBotChat/platform-android__state-reviewLong.dark.png` |
+| platform=android, state=reviewLong | light | `IOSBotChat/platform-android__state-reviewLong.light.png` |
+| platform=android, state=reviewAccepted | dark | `IOSBotChat/platform-android__state-reviewAccepted.dark.png` |
+| platform=android, state=reviewAccepted | light | `IOSBotChat/platform-android__state-reviewAccepted.light.png` |
 | platform=android, state=reviewNote | dark | `IOSBotChat/platform-android__state-reviewNote.dark.png` |
 | platform=android, state=reviewNote | light | `IOSBotChat/platform-android__state-reviewNote.light.png` |
 | platform=android, state=reviewOffline | dark | `IOSBotChat/platform-android__state-reviewOffline.dark.png` |
@@ -730,20 +736,22 @@ State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/
 ## Shared components
 
 - **BotMessage** (theme={{theme}}, platform={{platform}}, bare={{ true }}, state={{m.msg}}, words={{m.words}})
-- **BotReply** (theme={{theme}}, platform={{platform}}, bare={{ true }}, state={{m.reply}})
+- **BotReply** (theme={{theme}}, platform={{platform}}, bare={{ true }}, state={{m.reply}}, who={{who.mark}})
 - **BotAttachments** (theme={{theme}}, platform={{platform}}, bare={{ true }}, state={{m.att}}, computer={{attComputer}})
 - **BotBlocks** (theme={{theme}}, platform={{platform}}, bare={{ true }}, block={{m.block}})
 - **BotDecisionCard** (theme={{theme}}, platform={{platform}}, kind={{m.card}}, state={{m.state}}, cause={{m.cause}})
 - **BotProposalCard** (theme={{theme}}, platform={{platform}}, state=created)
 - **ReviewCard** (theme={{theme}}, platform={{platform}}, state={{m.review}}, checks={{m.checks}}, pictures={{m.pictures}})
+- **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{who.mark}}, state=working, size=22)
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{n.who}}, size=24, quiet={{n.quiet}})
 - **TabLight** (theme={{theme}}, count=62)
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{k}}, size=20)
 - **BotDecisionCard** (bare={{ true }}, theme={{theme}}, platform={{platform}}, kind={{asked.card}}, state={{asked.state}}, cause={{asked.cause}})
+- **ReviewCard** (bare={{ true }}, theme={{theme}}, platform={{platform}}, state={{judged.review}}, checks={{judged.checks}}, pictures={{judged.pictures}})
 - **BotProposalCard** (bare={{ true }}, theme={{theme}}, platform={{platform}}, state=open)
 - **BotAttachments** (theme={{theme}}, platform={{platform}}, bare={{ true }}, state={{tray}}, computer={{attComputer}})
 - **StateMark** (theme={{theme}}, platform={{platform}}, size=16, state={{r.mark}})
-- **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{who.mark}}, state={{mood}}, quiet={{resting}}, size=32)
+- **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{who.mark}}, quiet={{resting}}, size=32)
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{who.mark}}, size=56)
 - **MarkIcon** (theme={{theme}}, platform={{platform}}, who=iris, size=64)
 - **BotLendCard** (theme={{theme}}, platform={{platform}}, state=nobody)
@@ -793,7 +801,9 @@ Only semantic elements, control flow (if / each) and component references are ke
       - if `{{m.review}}`
         - component **ReviewCard**
       - if `{{m.working}}`
-        - p role=“status” “{{m.working}}”
+        - p role=“status”
+          - component **MarkIcon**
+          - “{{m.working}}”
     - if `{{said}}`
       - p role=“status” “{{said}}”
   - if `{{loading}}`
@@ -831,6 +841,8 @@ Only semantic elements, control flow (if / each) and component references are ke
           - button type=“button” “{{b.text}}”
     - if `{{asked}}`
       - component **BotDecisionCard**
+    - if `{{judged}}`
+      - component **ReviewCard**
     - if `{{offer}}`
       - component **BotProposalCard**
     - if `{{about}}`
@@ -1107,6 +1119,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “How is it going?”
 - “One of these needs a moment from you. The rest goes on by itself.”
 - “Update Vite to 7.2, please.”
+- “Fixing Safari”
 - “Adding the index”
 - “I found it in”
 - “. Safari holds the click back until the payment window is ready.”
@@ -1401,7 +1414,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Try it in Safari 16 too, @”
 - “Keep the old page for tests”
 - “Or write what you need now”
-- “What should be different?”
+- “What should change?”
 - “Or say what to change”
 - “Or say what to do instead”
 - “Or answer in your own words”

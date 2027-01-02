@@ -3,10 +3,26 @@ import { useShallow, useStore } from "@sigo/state/react";
 import { createStreamingTextSmoother } from "@sigo/streaming-render";
 import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
-import { useReducedMotion } from "react-native-reanimated";
+import Animated, { useReducedMotion } from "react-native-reanimated";
 
+import { motionDurations, motionEasings } from "../ui/foundation/motionTokens.ts";
 import { BotReplyBubble } from "./bot-reply-bubble.tsx";
 import { useForeground } from "./use-foreground.ts";
+
+const SMALL = { opacity: 0, transform: [{ scale: 0.86 }] };
+const WHOLE = { opacity: 1, transform: [{ scale: 1 }] };
+/** The first words come out of the place of the line that said what the Bot does (decision 0279). */
+const GROWS = {
+  transformOrigin: "left bottom",
+  animationName: { from: SMALL, to: WHOLE },
+  animationDuration: motionDurations.bubbleGrow,
+  animationTimingFunction: motionEasings.settle,
+} as const;
+/** With reduced motion it only fades in. */
+const FADES = {
+  ...GROWS,
+  animationName: { from: { opacity: SMALL.opacity }, to: { opacity: WHOLE.opacity } },
+} as const;
 
 interface LiveReplyProps {
   readonly turnId: string;
@@ -56,6 +72,7 @@ function LiveTextPart({
   const snapshot = useStore(conversation.store, ({ replyBaselines }) =>
     replyBaselines.get(turnId)?.get(partId),
   );
+  const still = useReducedMotion();
   const immediate = !active || snapshot?.completed === true;
   const [visible, setVisible] = useState({ text, snapshot, fresh: 0 });
   const cursor = useRef<
@@ -102,10 +119,12 @@ function LiveTextPart({
   const whole = immediate || visible.snapshot !== snapshot || !text.startsWith(visible.text);
   const rendered = whole ? text : visible.text;
   return rendered ? (
-    <BotReplyBubble
-      text={rendered}
-      streaming={!snapshot?.completed}
-      fresh={whole ? 0 : visible.fresh}
-    />
+    <Animated.View style={still ? FADES : GROWS}>
+      <BotReplyBubble
+        text={rendered}
+        streaming={!snapshot?.completed}
+        fresh={whole ? 0 : visible.fresh}
+      />
+    </Animated.View>
   ) : null;
 }

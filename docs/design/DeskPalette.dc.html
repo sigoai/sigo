@@ -148,7 +148,7 @@ class Component extends DCLogic {
           row(icon('splitRight'), 'Focus pane left', 'Requires a pane to the left', { off: true, plain: true })] },
         { label: 'sigo', rows: [act('edit', 'New agent\u2026'), act('shell', 'Terminal', '\u2318T'), act('window', 'New terminal\u2026'), act('plus', 'New worktree\u2026'), act('branch', 'Open worktree\u2026')] }
       ],
-      // A Task found only by the name of a label comes after those found by number or title, and shows that label (decision 0279)
+      // A Task found only by the name of a label comes after those found by number or title, and shows that label (decision 0281)
       'labels-mixed': () => [{ rows: [row(label('label-blue'), 'Checkout', 'Payments', { end: '3 open Tasks' }), row(task, 'PAY-40 Safari checkout fixes', 'Payments', { end: 'Task' }), row(task, 'PAY-46 Apple Pay on web checkout', 'Payments', { end: 'Task' }), row(task, 'PAY-37 Checkout button redesign', 'Payments', { end: 'Task' }), row(task, 'PAY-39 Refund flow for partial captures', 'Payments', { tag: ['Checkout', 'label-blue'], end: 'Task' }), row(task, 'PAY-34 Check the pay window with pop-ups blocked', 'Payments', { tag: ['Checkout', 'label-blue'], end: 'Task' })] }],
       'labels-similar': () => [{ rows: [row(label('label-red'), 'Bug', 'Payments', { end: '4 open Tasks' }), row(label('label-yellow'), 'Bugs', 'Design Crit', { end: 'No open Tasks' }), row(label('label-violet'), 'Bug that needs reproduction on a physical iPhone or iPad', 'Payments', { end: '1 open Task' })] }],
       'labels-empty': () => [{ label: ' ', about: 'Nothing here is called \u201cStripe v2\u201d.', rows: [] }],

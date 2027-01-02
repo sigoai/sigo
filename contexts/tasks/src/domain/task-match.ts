@@ -9,7 +9,7 @@ import {
 
 import type { TaskRow } from "../contract/tasks.ts";
 
-// The one rule for finding a Task by text (Design Decision 0279, ADR-0065). Every word of the query must
+// The one rule for finding a Task by text (Design Decision 0281, ADR-0065). Every word of the query must
 // appear, in any order, in the number, the title and the names of the labels taken together. A Task that
 // needs its description for that is in the second circle and counted apart. The Command palette asks the same
 // of a Task's title and labels, with the same words (`wordMatch` in `@sigo/commands`).

@@ -77,7 +77,10 @@ vi.mock("../../modules/hardware-keyboard/index.ts", () => ({ HardwareKeyboardNat
 // Dictation is a native module; tests cannot dictate unless they pass their own backend.
 vi.mock("../../modules/voice-dictation/index.ts", () => ({ VoiceDictationNative: null }));
 
-// Haptics are a native module: Chat's Jump to latest one per tap.
+// The press look needs Reanimated, which most tests have no double for; it is a plain Pressable to them.
+vi.mock("../ui/primitives/press/Press.tsx", () => ({ Press: "Pressable" }));
+
+// Haptics are a native module.
 vi.mock("expo-haptics", () => ({
   impactAsync: vi.fn(async () => undefined),
   selectionAsync: vi.fn(async () => undefined),

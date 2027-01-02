@@ -52,7 +52,7 @@ export function BotTimelineGap() {
 }
 
 export function BotChatTimeline({
-  scroll: { list, timeline, barInset = 0 },
+  scroll: { list, timeline, barInset = 0, onLayout },
   conversation,
   computerName,
   items,
@@ -77,6 +77,7 @@ export function BotChatTimeline({
     readonly timeline: ReturnType<typeof useBotTimelineScroll<BotTimelineItem>>;
     /** Height of the translucent iOS bar content scrolls behind; 0 when laid out below the bar. */
     readonly barInset?: number;
+    readonly onLayout?: () => void;
   };
   readonly conversation: BotConversationActions;
   readonly computerName: string;
@@ -150,7 +151,7 @@ export function BotChatTimeline({
       return (
         <View className="gap-3">
           <BotLiveReply {...liveTurn} active={active} />
-          <BotLiveActivity {...liveTurn} />
+          {state.bot && <BotLiveActivity {...liveTurn} avatar={state.bot.avatar} />}
         </View>
       );
     }
@@ -325,7 +326,7 @@ export function BotChatTimeline({
           onScrollEndDrag={timeline.onUserScrollEnd}
           onMomentumScrollBegin={timeline.onUserMomentumBegin}
           onMomentumScrollEnd={timeline.onUserScrollEnd}
-          onLayout={timeline.onLayout}
+          onLayout={onLayout}
           onScrollToIndexFailed={timeline.onScrollToIndexFailed}
           keyboardShouldPersistTaps="handled"
           ItemSeparatorComponent={BotTimelineGap}

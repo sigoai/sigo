@@ -268,6 +268,19 @@ describe("TerminalsScreen", () => {
     expect(shows(renderer, "inbox-entry-env-rests")).toBe(true);
   });
 
+  it("has its headings and rows side by side, so that a row can slide to another group", async () => {
+    await open([computer([asks, entry("works")])], {}, layout);
+    const places = drawn("AnimatedView").map(
+      (node) => node.queryAll(({ props }) => props.testID !== undefined)[0]?.props.testID,
+    );
+    expect(places).toEqual([
+      "terminals-group-attention",
+      "inbox-entry-env-asks-swipe",
+      "terminals-group-active",
+      "inbox-entry-env-works-swipe",
+    ]);
+  });
+
   it("names the Bot that looks after an agent in the place of its Space", async () => {
     const avatar = { seed: 1, tone: 1 as const };
     const loan = { botId: "b", botName: "Iris", avatar, answering: false };

@@ -1,8 +1,8 @@
 //! Files entry points validate the Environment and core before any read.
 
 use super::{
-    Arc, CoreId, EnvironmentId, FileViewId, FilesProjection, FilesTarget,
-    build_direct_chat_patch_peek, build_failed_file_slice,
+    Arc, CoreId, EnvironmentId, FileRequest, FileViewId, FilesProjection, FilesTarget,
+    build_direct_chat_patch_peek, build_failed_file_slice, is_web_page_path, join_root_and_rel,
 };
 use sigo_environment_client::{
     FilesTerminalResolveModeInfo, FilesTerminalSource, FilesTerminalTarget, FilesTerminalTargetKind,
@@ -67,6 +67,30 @@ impl FilesProjection {
             state.line,
             state.column,
         );
+    }
+
+    /// The absolute path of the page that a terminal link names, as its computer resolves it.
+    /// `None` when `FilePeek` shows the link: the file is not a page, is on another computer, or
+    /// was not found.
+    pub async fn local_web_page(
+        &self,
+        state: &sigo_terminal_client::FilePeekState,
+    ) -> Option<String> {
+        if !names_web_page(state) {
+            return None;
+        }
+        let target =
+            FilesTarget::new(state.environment_id.clone()?, state.core_id.clone()?).ok()?;
+        let connection = self.connector.connect(&target).await.ok()?;
+        if !connection.is_local {
+            return None;
+        }
+        let request = FileRequest::Terminal {
+            source: FilesTerminalSource::new(target, state.terminal_id.clone()?),
+            link: terminal_target(&state.raw_path, &state.resolved_path),
+        };
+        let (root, path) = self.locate(&connection, &request).await.ok()?;
+        (!root.is_machine_target).then(|| join_root_and_rel(root.root_path.as_deref(), &path))
     }
 
     /// Asks the computer of `terminal` whether it has the `file` that a link in its output names.
@@ -139,6 +163,13 @@ impl FilesProjection {
             Err(err) => self.open_failed_file_pane(path, &err),
         }
     }
+}
+
+/// Whether a terminal link names an HTML page, which opens in the browser. A link to a line is
+/// about the source, so it does not.
+#[must_use]
+pub fn names_web_page(state: &sigo_terminal_client::FilePeekState) -> bool {
+    state.open && state.line.is_none() && is_web_page_path(&state.resolved_path)
 }
 
 /// The terminal link as Host resolves it. The host name of a `file:` URI is checked there.

@@ -15,6 +15,7 @@ import { Platform, Text, View } from "react-native";
 import { KeyboardChatScrollView } from "react-native-keyboard-controller";
 
 import { READING_COLUMN } from "../../foundation/readingColumn.ts";
+import { softTap, useTapWhenItWaits } from "../../foundation/softTap.ts";
 import { ChatSurface, type ChatSurfaceLayout } from "../chat/ChatSurface.tsx";
 import { useChatAnswer } from "../request-card/useChatAnswer.ts";
 import { ChatBottom, pressOf, type ChatDictation } from "./ChatBottom.tsx";
@@ -99,6 +100,7 @@ export function ChatThread({
     request,
     chat && state?.mayType
       ? async (id, answers) => {
+          softTap();
           const refusal = await chat.answer(id, answers);
           if (!refusal) setSettled(true);
           return refusal;
@@ -108,6 +110,7 @@ export function ChatThread({
   const older = useChatOlder(chat, state?.older === true);
   // An agent that asks before it said anything has begun, so the page to start on is not for it.
   const asks = request !== undefined || phase?.case === "panel";
+  useTapWhenItWaits(asks, state !== undefined && connection === "live");
   const listShown = rows.length > 0 || sent.length > 0 || phase?.case === "working" || asks;
   const follow = useChatFollow({ rows, shown: listShown, onNearStart: older.load });
   const panel = phase?.case === "panel" ? phase.value : undefined;

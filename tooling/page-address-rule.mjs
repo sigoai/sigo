@@ -31,6 +31,7 @@ export const FORMER_ADDRESS_FILES = new Map([
   ["crates/sigo-shell-client/src/deep_link.rs", "the former address is refused"],
   ["crates/sigo-web-surface-client/src/routes.rs", "the former address is refused"],
   ["crates/sigo-web-surface-client/src/state/tests.rs", "the former address is refused"],
+  ["packages/commands/src/page-address.test.ts", "the former address is refused"],
   ["packages/golden-vectors/vectors/pages/addresses.json", "the former address is refused"],
   ["tooling/page-address-rule.mjs", "the rule"],
   ["tooling/tests/former-page-addresses.spec.ts", "the former address opens the home page"],

@@ -648,7 +648,7 @@ pub(super) fn web_result_candidate(
             space_id: None,
             space_name: None,
         },
-        // A Task is found by its number, its title and its labels only (Design Decision 0279).
+        // A Task is found by its number, its title and its labels only (Design Decision 0281).
         search_fields: if item_kind == "task" {
             Vec::new()
         } else {

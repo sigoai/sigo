@@ -1,4 +1,4 @@
-//! The one rule for finding a Task by text (Design Decision 0279, ADR-0065).
+//! The one rule for finding a Task by text (Design Decision 0281, ADR-0065).
 //!
 //! `matchTask` in `contexts/tasks` is the same rule, and both pass the cases in
 //! `contexts/tasks/fixtures/match-tasks.json`. Here nothing is highlighted, so only the circle is told.

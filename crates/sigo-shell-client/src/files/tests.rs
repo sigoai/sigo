@@ -1223,6 +1223,35 @@ async fn opens_file_peek_from_rail_terminal_link_and_chat_card() {
     assert!(!proj.file_peek_snapshot().open);
 }
 
+#[tokio::test(start_paused = true)]
+async fn only_a_page_on_this_computer_opens_in_the_browser() {
+    let link = |path: &str, line| sigo_terminal_client::FilePeekState {
+        open: true,
+        environment_id: Some(target().environment_id().clone()),
+        core_id: Some(target().core_id().clone()),
+        terminal_id: Some(sigo_types::id::TerminalId::from_static("term-1")),
+        raw_path: path.into(),
+        resolved_path: path.into(),
+        line,
+        ..Default::default()
+    };
+    let port = FakeFilesPort::new();
+    let proj = projection(&port, true);
+    for page in ["design.html", "design.HTM"] {
+        assert_eq!(
+            proj.local_web_page(&link(page, None)).await,
+            Some(format!("/Users/dev/sigo/apps/desktop/{page}"))
+        );
+    }
+    assert_eq!(proj.local_web_page(&link("notes.txt", None)).await, None);
+    assert_eq!(proj.local_web_page(&link("a.html", Some(3))).await, None);
+
+    let elsewhere = projection(&port, false);
+    assert_eq!(elsewhere.local_web_page(&link("a.html", None)).await, None);
+    port.on_remote_machine.store(true, Ordering::Release);
+    assert_eq!(proj.local_web_page(&link("a.html", None)).await, None);
+}
+
 #[test]
 fn pure_peek_builders_handle_chat_patches_loading_and_failures() {
     let chat = build_direct_chat_patch_peek(

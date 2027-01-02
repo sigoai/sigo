@@ -221,7 +221,10 @@ describe("BotChatScreen (IOSBotChat), the conversation", () => {
       history.id,
       earlier.id,
     ]);
-    expect(timeline().props.maintainVisibleContentPosition).toBeUndefined();
+    expect(timeline().props.maintainVisibleContentPosition).toEqual({
+      minIndexForVisible: 1,
+      autoscrollToTopThreshold: 100_000,
+    });
     expect(timeline().props.removeClippedSubviews).toBe(false);
     expect(timeline().props.windowSize).toBe(9);
     expect(timeline().props.initialNumToRender).toBe(12);
@@ -560,9 +563,12 @@ describe("BotChatScreen (IOSBotChat), the message field", () => {
     expect(shows(root, "chat-field-send")).toBe(true);
 
     await press(root, "Send");
-    expect(conv.outgoing.say).toHaveBeenCalledExactlyOnceWith({
-      text: "Also open a task for Chrome",
-    });
+    expect(conv.outgoing.say).toHaveBeenCalledExactlyOnceWith(
+      {
+        text: "Also open a task for Chrome",
+      },
+      expect.any(String),
+    );
     expect(shows(root, "bot-voice-transcribed-hint")).toBe(false);
     act(() => root.unmount());
   });
@@ -581,9 +587,12 @@ describe("BotChatScreen (IOSBotChat), the message field", () => {
     expect(textOf(byTestID(root, "bot-chat-connecting"))).toBe("Connecting to MacBook\u2026");
     type(root, "Hello");
     await press(root, "Send");
-    expect(conversation.current.outgoing.say).toHaveBeenCalledExactlyOnceWith({
-      text: "Hello",
-    });
+    expect(conversation.current.outgoing.say).toHaveBeenCalledExactlyOnceWith(
+      {
+        text: "Hello",
+      },
+      expect.any(String),
+    );
     expect(field(root).value).toBe("");
 
     show({ ...saved, readOnlySource: "live" }, { online: true });

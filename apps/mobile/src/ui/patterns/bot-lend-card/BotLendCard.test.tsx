@@ -11,6 +11,9 @@ vi.mock("react-native", () => ({
   TextInput: "TextInput",
   View: "View",
 }));
+vi.mock("react-native-reanimated", async () =>
+  (await import("../../../test/reanimated.ts")).createReanimatedMock(),
+);
 vi.mock("react-native-svg", () => ({ default: "Svg", Circle: "Circle", Path: "Path" }));
 vi.mock("../../../platform/theme/useThemeColors.ts", () => ({ useThemeColors: () => ({}) }));
 vi.mock("../../../platform/theme/themeState.ts", () => ({ useMobilePlatform: () => "ios" }));
