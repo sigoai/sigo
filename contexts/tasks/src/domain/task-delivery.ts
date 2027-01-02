@@ -29,35 +29,37 @@ export const TASK_FINDING_LABELS: Readonly<Record<TaskFinding, string>> = {
   not_verified: "Not verified",
 };
 
-const FINDING_ORDER: Readonly<Record<TaskFinding, number>> = {
-  not_met: 0,
-  not_verified: 1,
-  met: 2,
-};
-
-/** What is not met or not verified comes first; items of one kind keep the order of the checklist. */
-export function orderTaskFindings<T extends { readonly finding: TaskFinding }>(
-  findings: readonly T[],
-): readonly T[] {
-  return findings.toSorted((a, b) => FINDING_ORDER[a.finding] - FINDING_ORDER[b.finding]);
+/** `2 of 3 met`. */
+export function countMetFindings(findings: readonly { readonly finding: TaskFinding }[]): string {
+  const met = findings.filter(({ finding }) => finding === "met").length;
+  return `${String(met)} of ${String(findings.length)} met`;
 }
 
-function countOf(count: number, total: number, words: string): string {
-  return `${String(count)} of ${String(total)} items ${count === 1 ? "is" : "are"} ${words}`;
-}
-
-/** What `Accept` includes that is not shown to be done. Empty when every item is met. */
-export function describeUnmetFindings(
-  findings: readonly { readonly finding: TaskFinding }[],
-): string {
-  const count = (finding: TaskFinding) => findings.filter((it) => it.finding === finding).length;
-  const notMet = count("not_met");
-  const notVerified = count("not_verified");
-  const total = findings.length;
-  if (notMet > 0 && notVerified > 0)
-    return `${countOf(notMet, total, "not met")}, and ${String(notVerified)} not verified`;
-  if (notMet > 0) return countOf(notMet, total, "not met");
-  return notVerified > 0 ? countOf(notVerified, total, "not verified") : "";
+/**
+ * What `Accept` includes that is not shown to be done, by kind: `1 not met, 1 check failed`. Without any it says that
+ * all is met, and it is empty when there was nothing to answer.
+ */
+export function describeDeliveryRisk({
+  findings,
+  checks,
+}: {
+  readonly findings: readonly { readonly finding: TaskFinding }[];
+  readonly checks: readonly { readonly result: "passed" | "failed" | "skipped" }[];
+}): string {
+  const finding = (kind: TaskFinding) => findings.filter((it) => it.finding === kind).length;
+  const check = (kind: "failed" | "skipped") => checks.filter((it) => it.result === kind).length;
+  const risks = (
+    [
+      [finding("not_met"), "not met"],
+      [finding("not_verified"), "not verified"],
+      [check("failed"), check("failed") === 1 ? "check failed" : "checks failed"],
+      [check("skipped"), check("skipped") === 1 ? "check skipped" : "checks skipped"],
+    ] as const
+  ).filter(([count]) => count > 0);
+  if (risks.length > 0)
+    return risks.map(([count, words]) => `${String(count)} ${words}`).join(", ");
+  if (findings.length === 0) return "";
+  return findings.length === 1 ? "The one item is met" : `All ${String(findings.length)} met`;
 }
 
 const ITEM = /^[-*+]\s+\[[ xX]\] (.*)$/u;
@@ -82,18 +84,4 @@ export function readTaskChecklist(descriptionMarkdown: string): readonly string[
     if (item) items.push(item);
   }
   return items;
-}
-
-const sameWords = (text: string) => text.split(/\s+/u).filter(Boolean).join(" ");
-
-/** Whether the checklist is another one than the agent was given when it reported. */
-export function hasTaskChecklistChanged(
-  descriptionMarkdown: string,
-  findings: readonly { readonly item: string }[],
-): boolean {
-  const now = readTaskChecklist(descriptionMarkdown).map(sameWords);
-  return (
-    now.length !== findings.length ||
-    now.some((item, index) => item !== sameWords(findings[index]?.item ?? ""))
-  );
 }

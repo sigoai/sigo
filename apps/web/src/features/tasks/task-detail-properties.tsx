@@ -8,19 +8,17 @@ import {
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
 import type { WorkspaceMember, WorkspaceProject } from "@sigo/workspaces/contract";
-import { Calendar as CalendarIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { cn } from "../../ui/index.ts";
 import { TaskAgentProperty } from "./task-agent-property.tsx";
 import { formatTaskDetailRelativeTime } from "./task-detail-helpers.ts";
 import {
   DetailProjectProperty,
   DetailPropertyRow,
-  DetailPropertyValue,
-  WIDE_ROW_VALUE_CLASS,
+  FactButton,
+  FactText,
+  type FactLook,
   resolveCreatorLabel,
-  WIDE_ROW_TRIGGER_CLASS,
 } from "./task-detail-properties-parts.tsx";
 import {
   formatShortDueDate,
@@ -64,122 +62,97 @@ export interface TaskDetailPropertiesProps {
   readonly creatorFallbackName?: string | undefined;
 }
 
-/** Right-hand Properties sidebar shown on wide viewports. */
-export function TaskDetailPropertiesSidebar({
+/** What each fact says, in the column and in the one line of a narrow window. */
+export function taskFactLooks({
   task,
   statuses,
   members,
   canMutate,
   now,
+}: Pick<TaskDetailPropertiesProps, "task" | "statuses" | "members" | "canMutate" | "now">) {
+  const status =
+    resolveTaskStatus(task.statusId, new Map(statuses.map((item) => [item.id, item]))) ??
+    statuses[0];
+  const accountId = assigneeAccountId(task.assignee);
+  const assignee = accountId
+    ? members.find((member) => member.accountId === accountId)?.name
+    : undefined;
+  const hasPriority = task.priority !== "none";
+  return {
+    status: {
+      glyph: <TaskStatusGlyph status={status} statuses={statuses} />,
+      text: status?.name ?? "Todo",
+    },
+    assignee: {
+      glyph: <TaskAssigneeAvatar name={assignee} size="sm" withRole={false} />,
+      text: assignee ?? "Unassigned",
+      isEmpty: !assignee,
+    },
+    priority: {
+      glyph: hasPriority && <TaskPriorityIcon priority={task.priority} withRole={false} />,
+      text: hasPriority ? TASK_PRIORITY_LABELS[task.priority] : canMutate ? "Set priority" : "None",
+      isEmpty: !hasPriority,
+    },
+    dueDate: {
+      text: task.dueDate ? formatShortDueDate(task.dueDate) : canMutate ? "Add date" : "None",
+      isEmpty: !task.dueDate,
+      isOverdue: classifyTaskDueDate(task.dueDate, now) === "overdue",
+    },
+  } satisfies Record<string, FactLook>;
+}
+
+/** Opens and closes one picker, and leaves another one that opened meanwhile alone. */
+export function pickerOpener({
   activePicker,
   onActivePickerChange,
-  onChangeStatus,
-  onChangePriority,
-  onChangeAssignee,
-  onChangeDueDate,
-  creatorFallbackName,
-  labelControls,
-  relationFacts,
-  waiting,
-  ...projectProps
-}: TaskDetailPropertiesProps) {
-  const currentStatus =
-    resolveTaskStatus(task.statusId, new Map(statuses.map((status) => [status.id, status]))) ??
-    statuses[0];
-  const statusLabel = currentStatus?.name ?? "Todo";
-  const priorityLabel = TASK_PRIORITY_LABELS[task.priority];
-  const assigneeMember = assigneeAccountId(task.assignee)
-    ? members.find((member) => member.accountId === assigneeAccountId(task.assignee))
-    : undefined;
-  const assigneeLabel = assigneeMember?.name ?? "Unassigned";
-  const dueUrgency = classifyTaskDueDate(task.dueDate, now);
-  const dueLabel = task.dueDate ? formatShortDueDate(task.dueDate) : "None";
-  const createdLabel = resolveCreatorLabel(task, members, creatorFallbackName);
-  const updatedLabel = formatTaskDetailRelativeTime(task.updatedAt, now);
+}: Pick<TaskDetailPropertiesProps, "activePicker" | "onActivePickerChange">) {
+  return (kind: DetailPickerKind) => ({
+    open: activePicker === kind,
+    onOpenChange: (open: boolean) =>
+      onActivePickerChange(open ? kind : activePicker === kind ? null : activePicker),
+  });
+}
 
-  const setOpen = (kind: DetailPickerKind) => (open: boolean) => {
-    onActivePickerChange(open ? kind : activePicker === kind ? null : activePicker);
-  };
-
-  const statusValue = (
-    <DetailPropertyValue glyph={<TaskStatusGlyph status={currentStatus} statuses={statuses} />}>
-      {statusLabel}
-    </DetailPropertyValue>
-  );
-  const priorityValue = (
-    <DetailPropertyValue
-      glyph={<TaskPriorityIcon priority={task.priority} withRole={false} />}
-      subdued={task.priority === "none"}
-    >
-      {priorityLabel}
-    </DetailPropertyValue>
-  );
-  const assigneeValue = (
-    <DetailPropertyValue
-      glyph={<TaskAssigneeAvatar name={assigneeMember?.name} size="xs" withRole={false} />}
-      subdued={!assigneeMember}
-    >
-      {assigneeLabel}
-    </DetailPropertyValue>
-  );
-  const dueValue = (
-    <DetailPropertyValue
-      glyph={<CalendarIcon className="size-3.5 text-fg-muted" strokeWidth={1.5} />}
-      subdued={!task.dueDate}
-    >
-      {dueLabel}
-    </DetailPropertyValue>
-  );
+/** The facts of a Task, one below the other (DeskTaskDetail board, decision 0273). */
+export function TaskDetailFacts(props: TaskDetailPropertiesProps) {
+  const {
+    task,
+    statuses,
+    members,
+    canMutate,
+    now,
+    onChangeStatus,
+    onChangePriority,
+    onChangeAssignee,
+    onChangeDueDate,
+    creatorFallbackName,
+    labelControls,
+    relationFacts,
+    waiting,
+    projects,
+    project,
+    parentIdentifier,
+    onChangeProject,
+  } = props;
+  const looks = taskFactLooks(props);
+  const picker = pickerOpener(props);
 
   return (
-    <aside
-      aria-label="Properties"
-      data-slot="task-detail-properties"
-      className="flex w-74 flex-none flex-col pt-2.5 pr-5 pl-2"
-    >
+    <div className="w-full">
       <DetailPropertyRow label="Status">
         {canMutate ? (
           <TaskStatusPicker
             value={task.statusId}
             statuses={statuses}
-            open={activePicker === "status"}
-            onOpenChange={setOpen("status")}
+            {...picker("status")}
             onChange={onChangeStatus}
-            trigger={
-              <button
-                type="button"
-                aria-label={`Status: ${statusLabel}`}
-                className={WIDE_ROW_TRIGGER_CLASS}
-              >
-                {statusValue}
-              </button>
-            }
+            trigger={<FactButton label="Status" look={looks.status} />}
           />
         ) : (
-          <span className={WIDE_ROW_VALUE_CLASS}>{statusValue}</span>
+          <FactText {...looks.status} />
         )}
-        {waiting && <p className="m-0 -mt-1 mb-1 pl-7.5 text-label text-fg-subtle">{waiting}</p>}
-      </DetailPropertyRow>
-
-      <DetailPropertyRow label="Priority">
-        {canMutate ? (
-          <TaskPriorityPicker
-            value={task.priority}
-            open={activePicker === "priority"}
-            onOpenChange={setOpen("priority")}
-            onChange={onChangePriority}
-            trigger={
-              <button
-                type="button"
-                aria-label={`Priority: ${priorityLabel}`}
-                className={WIDE_ROW_TRIGGER_CLASS}
-              >
-                {priorityValue}
-              </button>
-            }
-          />
-        ) : (
-          <span className={WIDE_ROW_VALUE_CLASS}>{priorityValue}</span>
+        {waiting && (
+          <p className="m-0 -mt-1 pb-1.5 pl-7.5 text-label leading-4 text-fg-subtle">{waiting}</p>
         )}
       </DetailPropertyRow>
 
@@ -188,21 +161,12 @@ export function TaskDetailPropertiesSidebar({
           <TaskAssigneePicker
             value={assigneeAccountId(task.assignee)}
             members={members}
-            open={activePicker === "assignee"}
-            onOpenChange={setOpen("assignee")}
+            {...picker("assignee")}
             onChange={onChangeAssignee}
-            trigger={
-              <button
-                type="button"
-                aria-label={`Assignee: ${assigneeLabel}`}
-                className={WIDE_ROW_TRIGGER_CLASS}
-              >
-                {assigneeValue}
-              </button>
-            }
+            trigger={<FactButton label="Assignee" look={looks.assignee} />}
           />
         ) : (
-          <span className={WIDE_ROW_VALUE_CLASS}>{assigneeValue}</span>
+          <FactText {...looks.assignee} />
         )}
       </DetailPropertyRow>
 
@@ -212,8 +176,17 @@ export function TaskDetailPropertiesSidebar({
         </DetailPropertyRow>
       )}
 
-      <DetailPropertyRow label="Project">
-        <DetailProjectProperty task={task} canMutate={canMutate} {...projectProps} wide />
+      <DetailPropertyRow label="Priority">
+        {canMutate ? (
+          <TaskPriorityPicker
+            value={task.priority}
+            {...picker("priority")}
+            onChange={onChangePriority}
+            trigger={<FactButton label="Priority" look={looks.priority} />}
+          />
+        ) : (
+          <FactText {...looks.priority} />
+        )}
       </DetailPropertyRow>
 
       <DetailPropertyRow label="Due date">
@@ -221,40 +194,47 @@ export function TaskDetailPropertiesSidebar({
           <TaskDueDatePicker
             value={task.dueDate}
             now={now}
-            open={activePicker === "dueDate"}
-            onOpenChange={setOpen("dueDate")}
+            {...picker("dueDate")}
             onChange={onChangeDueDate}
-            trigger={
-              <button
-                type="button"
-                aria-label={`Due date: ${dueLabel}`}
-                className={cn(
-                  WIDE_ROW_TRIGGER_CLASS,
-                  dueUrgency === "overdue" && "text-status-attention",
-                )}
-              >
-                {dueValue}
-              </button>
-            }
+            trigger={<FactButton label="Due date" look={looks.dueDate} />}
           />
         ) : (
-          <span
-            className={cn(
-              WIDE_ROW_VALUE_CLASS,
-              dueUrgency === "overdue" && "text-status-attention",
-            )}
-          >
-            {dueValue}
-          </span>
+          <FactText {...looks.dueDate} />
         )}
+      </DetailPropertyRow>
+
+      <DetailPropertyRow label="Project">
+        <DetailProjectProperty
+          task={task}
+          canMutate={canMutate}
+          projects={projects}
+          project={project}
+          parentIdentifier={parentIdentifier}
+          onChangeProject={onChangeProject}
+        />
       </DetailPropertyRow>
 
       {labelControls}
       {relationFacts}
-      <div className="mt-2 border-t border-line-hair pt-3 text-label leading-5 text-fg-subtle">
-        <p className="m-0">Created {createdLabel}</p>
-        <p className="m-0">Updated {updatedLabel}</p>
-      </div>
+      <p
+        title={`Created ${resolveCreatorLabel(task, members, creatorFallbackName)}`}
+        className="m-0 mt-4 text-label text-fg-subtle"
+      >
+        Updated {formatTaskDetailRelativeTime(task.updatedAt, now)}
+      </p>
+    </div>
+  );
+}
+
+/** The facts beside the page, in a window that has the room. */
+export function TaskDetailPropertiesSidebar(props: TaskDetailPropertiesProps) {
+  return (
+    <aside
+      aria-label="Properties"
+      data-slot="task-detail-properties"
+      className="w-64 flex-none self-start"
+    >
+      <TaskDetailFacts {...props} />
     </aside>
   );
 }

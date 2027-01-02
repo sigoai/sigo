@@ -223,7 +223,8 @@ export function SubTasksSection({
           variant="ghost"
           size="small"
           onClick={openComposer}
-          className="text-fg-muted"
+          // Its sign stands under the text above it.
+          className="-ml-2.5 text-fg-muted"
         >
           <Plus aria-hidden="true" className="size-3.5" />
           Add sub-tasks

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Component · Checklist of a Task that was answered</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+.tc-row:hover{background:var(--fill-hover)!important}
+</style>
+</helmet>
+<div class="{{themeClass}}" style="{{stageStyle}}">
+  <!-- The checklist of a Task once a result answered it (decision 0273): the verdict of the agent in the place of the checkbox, in the order the person wrote. It stands in the description, in a Result whose checklist was changed since, and in an earlier result that is open. The tick of a person is another fact, so it has its own box at the end of the row -->
+  <ul aria-label="Checklist" style="margin: 0; padding: 0; list-style: none"><sc-for list="{{items}}" as="c" hint-placeholder-count="3"><li class="{{c.hover}}" style="display: flex; align-items: flex-start; gap: 10px; margin: 0 -10px; padding: 3px 10px; border-radius: var(--radius-row); font-size: 15px; line-height: 24px">
+    <svg role="img" aria-label="{{c.word}}" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="flex: none; margin-top: 4px"><circle cx="12" cy="12" r="{{c.r}}" stroke-width="2.2" stroke-dasharray="{{c.dash}}" style="{{c.ring}}"></circle><path d="{{c.mark}}" style="{{c.stroke}}"></path></svg>
+    <span style="flex: 1; min-width: 0">
+      <sc-if value="{{c.opens}}" hint-placeholder-val="{{ false }}"><button type="button" aria-expanded="{{c.open}}" style="display: block; width: 100%; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left">{{c.text}}</button></sc-if>
+      <sc-if value="{{c.still}}" hint-placeholder-val="{{ true }}"><span style="display: block">{{c.text}}</span></sc-if>
+      <sc-if value="{{c.note}}" hint-placeholder-val="{{ false }}"><span style="display: block; padding-bottom: 3px; font-size: 13px; line-height: 20px; color: var(--fg-muted)">{{c.note}}</span></sc-if>
+    </span>
+    <sc-if value="{{c.says}}" hint-placeholder-val="{{ false }}"><span style="flex: none; font-size: 12px; font-weight: 500">{{c.word}}</span></sc-if>
+    <!-- At the end of every row that opens: in the description the words are being edited, so only the arrow opens it there -->
+    <sc-if value="{{c.opens}}" hint-placeholder-val="{{ false }}"><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-top: 7px; color: var(--fg-subtle)"><path d="{{c.chevron}}"></path></svg></sc-if>
+    <sc-if value="{{c.ticks}}" hint-placeholder-val="{{ false }}"><span role="checkbox" aria-checked="{{c.ticked}}" aria-label="Tick {{c.text}}" title="{{c.tip}}" style="{{c.box}}"><sc-if value="{{c.on}}" hint-placeholder-val="{{ false }}"><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"></path></svg></sc-if></span></sc-if>
+  </li></sc-for></ul>
+  <sc-if value="{{by}}" hint-placeholder-val="{{ true }}"><p style="display: flex; align-items: center; gap: 7px; margin: 8px 0 0; font-size: 12px; line-height: 16px; color: var(--fg-subtle)"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="{{who}}" letter="" size="16" hint-size="16px,16px"></dc-import>{{by}}</p></sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"state":{"editor":"enum","options":["answered","opened","risks","ticked","changed","earlier"],"default":"answered"},"who":{"editor":null},"revision":{"editor":null},"guest":{"editor":null},"settled":{"editor":null},"placed":{"editor":null},"$preview":{"width":760,"height":300}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'light', state = this.props.state ?? 'answered', placed = this.props.placed === true || this.props.placed === 'true';
+    const who = this.props.who || 'claude', rev = this.props.revision || 'r2', guest = this.props.guest === true || this.props.guest === 'true', settled = this.props.settled === true || this.props.settled === 'true';
+    // answered = as it is after a delivery: met is one line, what is not verified is open. opened = the note of an item that is met. risks = one of each. ticked = the person checked by hand what the agent could not
+    // settled = the result was accepted: nobody is asked to check any more, so an empty box goes and a tick stays
+    // changed = in the Result, when the checklist was edited since: only what the agent was given, so nothing to tick and no line below. earlier = the same for r1
+    const word = { met: 'Met', no: 'Not met', open: 'Not verified' }, reads = ['changed', 'earlier'].includes(state);
+    const item = (kind, text, note, o) => { const met = kind === 'met', open = !met || !!o?.open, on = !!o?.on;
+      return { text, word: word[kind], says: !met, note: open ? note ?? '' : '', opens: met && !!note, still: !(met && note), open: String(open), chevron: open ? 'M4 6l4 4 4-4' : 'M6 4l4 4-4 4', hover: met && note ? 'tc-row' : '',
+        r: kind === 'open' ? 8.5 : 10, dash: kind === 'open' ? '3.5 3.2' : 'none', ring: met ? 'stroke: transparent; fill: transparent;' : kind === 'no' ? 'stroke: transparent; fill: var(--fg);' : 'stroke: var(--fg); fill: transparent;',
+        mark: met ? 'M20 6 9 17l-5-5' : kind === 'no' ? 'M8.5 8.5l7 7M15.5 8.5l-7 7' : '', stroke: 'stroke: ' + (met ? 'var(--status-done)' : 'var(--surface-pane)') + ';',
+        ticks: !met && !reads && (on || !guest && !settled), ticked: String(on), on, tip: on ? 'Ticked' : 'Tick it yourself', box: 'width: 16px; height: 16px; flex: none; box-sizing: border-box; display: grid; place-items: center; margin-top: 4px; border-radius: var(--radius-inner); ' + (on ? 'background: var(--fill-primary); color: var(--fg-on-primary);' : 'box-shadow: inset 0 0 0 1.5px var(--line-control);') }; };
+    const WINDOW = 'The pay window opens within 300 ms in Safari 17', OTHERS = 'Chrome and Firefox behave as before', VOICE = 'VoiceOver reads the button label and the price';
+    const items = state === 'risks' ? [item('met', WINDOW, '120 ms at most in 20 tries.'), item('no', OTHERS, 'Firefox opens the window twice when the button is pressed with Space.'), item('open', VOICE, 'No device with VoiceOver was at hand.')]
+      : state === 'earlier' ? [item('met', WINDOW, '240 ms at most in 20 tries.'), item('met', OTHERS), item('open', VOICE, 'No device with VoiceOver was at hand.')]
+      : [item('met', WINDOW, '120 ms at most in 20 tries.', { open: state === 'opened' }), item('met', OTHERS), item('open', VOICE, 'No device with VoiceOver was at hand.', { on: state === 'ticked' })];
+    const met = items.filter((c) => c.word === 'Met').length, name = { claude: 'Claude Code', iris: 'Iris' }[who];
+    return { theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', who, items, by: reads ? '' : 'Checked by ' + name + ' in ' + rev + '. ' + met + ' of ' + items.length + ' met',
+      stageStyle: placed ? 'position: relative;' : 'position: relative; width: 100%; min-height: 300px; box-sizing: border-box; padding: 24px; overflow: hidden; background: var(--surface-pane); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 20px; -webkit-font-smoothing: antialiased' };
+  }
+}
+</script>
+</body>
+</html>

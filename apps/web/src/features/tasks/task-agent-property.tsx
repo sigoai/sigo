@@ -7,7 +7,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../../ui/index.ts";
-import { NARROW_CHIP_CLASS } from "./task-detail-properties-parts.tsx";
+import { FACT_LINE_BUTTON_CLASS } from "./task-detail-properties-parts.tsx";
 import { useTaskWorkConfirmation } from "./task-work-confirmation.tsx";
 import { TaskWorkSummary } from "./task-work-summary.tsx";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
@@ -51,8 +51,8 @@ export function TaskAgentProperty({
             aria-label={`Agent: ${work.agentName} on ${work.environmentName}`}
             className={
               detail
-                ? "flex w-full min-w-0 cursor-pointer rounded-inner border-0 bg-transparent p-0 text-left text-fg outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus data-[state=open]:bg-fill-selected"
-                : NARROW_CHIP_CLASS
+                ? "flex w-full min-w-0 cursor-pointer rounded-row border-0 bg-transparent p-0 text-left text-fg outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus data-[state=open]:bg-fill-selected"
+                : FACT_LINE_BUTTON_CLASS
             }
           >
             {summary}

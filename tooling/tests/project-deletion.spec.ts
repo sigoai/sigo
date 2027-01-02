@@ -176,7 +176,9 @@ test("Deleted Project link, restore permissions, Undo, and associated content", 
       await taskPage.getByRole("link", { name: /Settle card payments/ }).click();
       const breadcrumb = taskPage.getByRole("navigation", { name: "Breadcrumb" });
       await expect(breadcrumb).not.toContainText("Payments v2");
-      const projectField = taskPage.getByRole("button", { name: "Project", exact: true });
+      const projectField = taskPage.getByRole("button", {
+        name: "Project: Add to project",
+      });
       await expect(projectField).toBeVisible();
       await projectField.click();
       await expect(taskPage.getByRole("menuitemradio", { name: "Payments v2" })).toHaveCount(0);

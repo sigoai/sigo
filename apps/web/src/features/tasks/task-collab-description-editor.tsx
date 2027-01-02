@@ -11,7 +11,10 @@ import { CloudOff } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { pickCollabPresenceColor } from "./task-attachments.ts";
-import { sizeLimitWarningFor } from "./task-collab-description-helpers.ts";
+import {
+  sizeLimitWarningFor,
+  type CollabTiptapSurfaceProps,
+} from "./task-collab-description-helpers.ts";
 import type { PendingAttachmentUpload } from "./task-collab-image.tsx";
 import { CollabTiptapSurface } from "./task-collab-tiptap-surface.tsx";
 import { TaskDescriptionSection } from "./task-description-section.tsx";
@@ -21,11 +24,14 @@ import { useCollabScope } from "./use-collab-scope.ts";
 // (`co-editing`, `slash`, `uploading`, `history`, `guest`; Decision 0075, 0124; ADR-0060; SIGO-655).
 // All Yjs / awareness / IndexedDB internals remain quarantined inside `@sigo/collab/client`.
 
-export interface TaskCollabDescriptionEditorProps {
+export interface TaskCollabDescriptionEditorProps extends Pick<
+  CollabTiptapSurfaceProps,
+  "answer" | "onChecklistStand"
+> {
   readonly workspaceId: string;
   readonly serviceOrigin: string;
   readonly task: TaskRow;
-  readonly onConvertSelection?: import("./task-collab-description-helpers.ts").CollabTiptapSurfaceProps["onConvertSelection"];
+  readonly onConvertSelection?: CollabTiptapSurfaceProps["onConvertSelection"];
   readonly isClosedTask: boolean;
   readonly isOffline: boolean;
   readonly readOnly: boolean;
@@ -67,6 +73,8 @@ export function TaskCollabDescriptionEditor({
   initialUploads,
   initialSlashOpen,
   onConvertSelection,
+  answer,
+  onChecklistStand,
 }: TaskCollabDescriptionEditorProps) {
   const roomId = formatTaskDescriptionRoomId(task.id);
   const scope = useCollabScope(workspaceId);
@@ -238,6 +246,7 @@ export function TaskCollabDescriptionEditor({
       serviceOrigin={serviceOrigin}
       getToken={getToken}
       embedded={gate.kind === "offline-unavailable"}
+      answer={answer}
     />
   );
 
@@ -289,6 +298,8 @@ export function TaskCollabDescriptionEditor({
       initialUploads={initialUploads}
       initialSlashOpen={initialSlashOpen}
       focusRestoreKey={`${workspaceId}:${roomId}:description`}
+      answer={answer}
+      onChecklistStand={onChecklistStand}
     />
   );
 }
