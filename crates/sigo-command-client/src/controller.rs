@@ -37,11 +37,9 @@ pub enum Command {
         section: String,
     },
     OpenPalette {
+        /// `"all"` is every Computer.
         scope: String,
-        restore: Option<PaneId>,
-    },
-    /// Opens the palette on every Computer with `query` already typed.
-    SearchEverywhere {
+        /// What is already typed.
         query: String,
         restore: Option<PaneId>,
     },
@@ -254,9 +252,12 @@ impl State {
             Command::SyncPalette(update) => self.sync_palette_state(update),
             Command::SyncDiagnostic(update) => self.sync_diagnostic_state(update),
             Command::Settings { open, section } => self.set_settings_state(open, section),
-            Command::OpenPalette { scope, restore } => self.open_palette(&scope, restore),
-            Command::SearchEverywhere { query, restore } => {
-                self.open_palette("all", restore);
+            Command::OpenPalette {
+                scope,
+                query,
+                restore,
+            } => {
+                self.open_palette(&scope, restore);
                 self.snapshot.palette_query = query;
             }
             Command::ClosePalette => self.close_palette(),
@@ -474,7 +475,6 @@ impl State {
     fn open_palette(&mut self, scope: &str, restore_pane_id: Option<PaneId>) {
         self.snapshot.palette.open = true;
         scope.clone_into(&mut self.snapshot.palette_initial_scope);
-        self.snapshot.palette_query.clear();
         self.snapshot.palette.actions_open = false;
         self.snapshot.palette_scope_stack = if scope.is_empty() {
             Vec::new()
@@ -611,7 +611,8 @@ mod tests {
         let mut tasks = tokio::task::JoinSet::new();
         tasks.spawn(owner);
         let searching = controller
-            .apply(Command::SearchEverywhere {
+            .apply(Command::OpenPalette {
+                scope: "all".into(),
                 query: "payout".into(),
                 restore: None,
             })
@@ -623,6 +624,7 @@ mod tests {
         let plain = controller
             .apply(Command::OpenPalette {
                 scope: String::new(),
+                query: String::new(),
                 restore: None,
             })
             .await

@@ -118,6 +118,16 @@
       }
     },
     {
+      "name": "report_find_in_view",
+      "wireHex": "d201020801",
+      "wireBase64": "0gECCAE=",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "reportFindInView",
+        "available": true
+      }
+    },
+    {
       "name": "open_terminal_pane_intent",
       "wireHex": "3a200a0b656e762d6c6f63616c2d3112077465726d2d34321a06636f72652d612001",
       "wireBase64": "OiAKC2Vudi1sb2NhbC0xEgd0ZXJtLTQyGgZjb3JlLWEgAQ==",
@@ -434,7 +444,11 @@
         "requestId": "",
         "payloadCase": "syncShortcuts",
         "preferencesJson": "{\"version\":3,\"host\":\"desktop\",\"platform\":\"macos\",\"bindings\":[]}",
-        "globalKeystrokes": ["cmd+k", "cmd+w", "cmd+1"]
+        "globalKeystrokes": [
+          "cmd+k",
+          "cmd+w",
+          "cmd+1"
+        ]
       }
     },
     {

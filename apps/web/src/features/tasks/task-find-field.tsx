@@ -1,8 +1,11 @@
+import { useStore } from "@sigo/state/react";
 import { Search, X } from "lucide-react";
-import { useEffect, useState, type KeyboardEvent, type RefObject } from "react";
+import { use, useEffect, useState, type KeyboardEvent, type RefObject } from "react";
 
+import { TabInFrontContext } from "../desktop-host/page-on-screen.ts";
 import { useShortcut, useShortcutHint } from "../keyboard/shortcuts.ts";
 import { FIND_RESULTS_ID } from "./task-find-line.tsx";
+import type { TaskListRowState } from "./task-list-row-state.ts";
 import { isTaskComposingKey } from "./task-undo-stack.ts";
 import type { TaskFind } from "./use-task-find.ts";
 
@@ -23,8 +26,9 @@ export interface TaskFindFieldProps extends Pick<
 > {
   readonly input: RefObject<HTMLInputElement | null>;
   readonly results: TaskFindResults;
-  /** A folded Kanban column can hold the only results, and then none is active. */
-  readonly hasActive: boolean;
+  readonly rowState: TaskListRowState;
+  /** What a screen reader hears about the results. Empty while there is nothing to look for. */
+  readonly status: string;
   /** Set while there is a text: how many Tasks of the View have it. */
   readonly count: { readonly found: number; readonly viewCount: number } | undefined;
 }
@@ -33,12 +37,18 @@ export interface TaskFindFieldProps extends Pick<
 export function TaskFindField(props: TaskFindFieldProps) {
   const { input } = props;
   const hint = useShortcutHint("find-in-view");
-  useShortcut("find-in-view", () => {
-    // Opening it gives it the focus.
-    if (props.open) input.current?.select();
-    props.show();
-    input.current?.focus();
-  });
+  // Desktop keeps the lists of other tabs in the page.
+  const isInFront = use(TabInFrontContext);
+  useShortcut(
+    "find-in-view",
+    () => {
+      // Opening it gives it the focus.
+      if (props.open) input.current?.select();
+      props.show();
+      input.current?.focus();
+    },
+    { registered: isInFront },
+  );
   if (props.open) return <OpenField {...props} />;
   return (
     <button
@@ -53,7 +63,8 @@ export function TaskFindField(props: TaskFindFieldProps) {
   );
 }
 
-function OpenField({ input, text, setText, close, results, hasActive }: TaskFindFieldProps) {
+function OpenField({ input, text, setText, close, results, rowState, status }: TaskFindFieldProps) {
+  const resultDrawn = useStore(rowState.store, (state) => state.resultDrawn);
   // What an input method is composing. The list waits for the word.
   const [composing, setComposing] = useState<string | null>(null);
   // On the way back from a Task too, so the keyboard goes on where it was.
@@ -82,7 +93,7 @@ function OpenField({ input, text, setText, close, results, hasActive }: TaskFind
         type="search"
         aria-label="Find in view"
         aria-controls={FIND_RESULTS_ID}
-        aria-activedescendant={hasActive ? FIND_RESULT_ID : undefined}
+        aria-activedescendant={resultDrawn ? FIND_RESULT_ID : undefined}
         placeholder="Find in view"
         autoComplete="off"
         autoCorrect="off"
@@ -116,11 +127,15 @@ function OpenField({ input, text, setText, close, results, hasActive }: TaskFind
       >
         <X aria-hidden="true" className="size-3" />
       </button>
+      {/* In the page before its first text, because a region that comes with its text is not read. */}
+      <span role="status" aria-label="Find in view" className="sr-only">
+        {status}
+      </span>
     </div>
   );
 }
 
-/** How many of how many, in place of the number of open Tasks. */
+/** How many of how many, in place of the number of open Tasks. The field says it to a screen reader. */
 export function TaskFindCount({
   found,
   viewCount,
@@ -129,9 +144,9 @@ export function TaskFindCount({
   readonly viewCount: number;
 }) {
   return (
-    <span role="status" className="flex-none px-1.5 text-label text-fg-subtle tabular-nums">
-      <span aria-hidden="true">{`${String(found)} / ${String(viewCount)}`}</span>
-      <span className="sr-only">{`${String(found)} of ${String(viewCount)} Tasks`}</span>
-    </span>
+    <span
+      aria-hidden="true"
+      className="flex-none px-1.5 text-label text-fg-subtle tabular-nums"
+    >{`${String(found)} / ${String(viewCount)}`}</span>
   );
 }

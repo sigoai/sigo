@@ -1,5 +1,5 @@
 import type { TaskCategoryGroup, TaskRow } from "@sigo/tasks/contract";
-import { useEffect, useEffectEvent, useState, type MouseEvent } from "react";
+import { useState, type MouseEvent } from "react";
 
 import type { TaskListRowOrder } from "./use-task-list-rows.ts";
 
@@ -128,12 +128,10 @@ export function useVisibleSelectionAfterFind(
   layout: "list" | "kanban",
   getRowOrder: () => TaskListRowOrder,
 ): void {
-  const keepVisible = useEffectEvent(() => {
-    if (layout === "list") selection.keep(new Set(getRowOrder().visibleTaskIds));
-  });
-  useEffect(() => {
-    if (!isFinding) keepVisible();
-  }, [isFinding]);
+  const [wasFinding, setWasFinding] = useState(isFinding);
+  if (wasFinding === isFinding) return;
+  setWasFinding(isFinding);
+  if (!isFinding && layout === "list") selection.keep(new Set(getRowOrder().visibleTaskIds));
 }
 
 /** Takes a click with Shift on a row for the selection, unless it is on one of its buttons. */

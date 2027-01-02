@@ -140,6 +140,21 @@ export function isPaletteEntry(id: ShortcutId): boolean {
 /** Both find with one key. The first of them that can run takes it. */
 export const FIND_SHORTCUTS: readonly ShortcutId[] = ["terminal-search", "find-in-view"];
 
+/** What has the focus tells these apart, so one key for them is no conflict. */
+export function mayShareKey(actions: readonly ShortcutId[]): boolean {
+  return actions.length > 1 && actions.every((action) => FIND_SHORTCUTS.includes(action));
+}
+
+/** Commands that a terminal with the focus keeps their keys from. */
+export function isOutsideTerminals(id: ShortcutId): boolean {
+  return id === "find-in-view";
+}
+
+/** Commands whose key also works in a text field, as the find of a browser does. */
+export function worksInTextFields(id: ShortcutId): boolean {
+  return isPaletteEntry(id) || id === "find-in-view";
+}
+
 export const TERMINAL_EDIT_SHORTCUTS = [
   "word-left",
   "word-right",

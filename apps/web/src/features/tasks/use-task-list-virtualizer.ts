@@ -35,6 +35,8 @@ export function useTaskListVirtualizer(
     getItemKey,
     estimateSize,
     overscan: spareRows,
+    // The room above the first row, which TanStack Virtual does not know of.
+    scrollPaddingEnd: rem / 8,
     initialRect: { width: 960, height: 640 },
   });
   useRemeasureOnRem(virtualizer, rem);

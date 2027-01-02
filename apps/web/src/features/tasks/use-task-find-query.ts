@@ -1,5 +1,6 @@
 import {
   buildTaskListRows,
+  findTaskByNumber,
   queryTasks,
   type QueryTasksOptions,
   type TaskCategoryGroup,
@@ -7,7 +8,7 @@ import {
   type TaskRow,
   type TaskViewDefinition,
 } from "@sigo/tasks/contract";
-import { useEffect, useMemo } from "react";
+import { useEffect } from "react";
 
 import { prepareTasksInSlices } from "./task-find-preparation.ts";
 import type { WorkspaceTaskLabels } from "./task-label-controls.tsx";
@@ -27,6 +28,10 @@ export interface FoundTasks {
   readonly moreInDescriptions: number;
   /** Tasks that the filters of the View leave out. */
   readonly moreInAllTasks: number;
+  /** Says that no Task of the Workspace matches, when that is so. */
+  readonly nothing: string | undefined;
+  /** The Task whose number is the text. */
+  readonly exact: TaskRow | undefined;
   readonly matchOf: (task: TaskRow) => TaskMatch | null;
 }
 
@@ -63,68 +68,45 @@ export function useTaskFindQuery(
 ): FoundTasks | undefined {
   const { open, active, text, descriptions } = find;
   useEffect(() => (open ? prepareTasksInSlices(tasks) : undefined), [open, tasks]);
-  // Each letter searches up to 10,000 Tasks. Nothing else that renders the list may do so again.
-  const query = useMemo(() => {
-    if (!active) return undefined;
-    const run = (includeDescriptions: boolean) =>
-      queryTasks({
-        tasks,
-        statuses,
-        ordering,
-        currentAccountId,
-        filters,
-        labelIndex,
-        countLabelOptions: false,
-        now,
-        list: subTasks === "hidden" ? { subTasks } : undefined,
-        search: { text, labels, includeDescriptions },
-      });
-    return { run, first: run(false) };
-  }, [
-    active,
+  if (!active) return undefined;
+  const run = (includeDescriptions: boolean) =>
+    queryTasks({
+      tasks,
+      statuses,
+      ordering,
+      currentAccountId,
+      filters,
+      labelIndex,
+      countLabelOptions: false,
+      now,
+      list: subTasks === "hidden" ? { subTasks } : undefined,
+      search: { text, labels, includeDescriptions },
+    });
+  const first = run(false);
+  const firstIds = taskIds(first.groups);
+  const withDescriptions = first.descriptionCount > 0 && (descriptions || first.totalCount === 0);
+  const { groups } = withDescriptions ? run(true) : first;
+  const ids = withDescriptions ? taskIds(groups) : firstIds;
+  return {
     text,
-    tasks,
-    statuses,
-    ordering,
-    currentAccountId,
-    filters,
-    labelIndex,
-    now,
-    subTasks,
-    labels,
-  ]);
-  return useMemo(() => {
-    if (!query) return undefined;
-    const { first } = query;
-    const firstIds = taskIds(first.groups);
-    const withDescriptions = first.descriptionCount > 0 && (descriptions || first.totalCount === 0);
-    const { groups } = withDescriptions ? query.run(true) : first;
-    const ids = withDescriptions ? taskIds(groups) : firstIds;
-    return {
-      text,
-      groups: groups.map((group) =>
-        Object.assign({}, group, {
-          listRows: buildTaskListRows(group.tasks, {
-            subTasks: flat && subTasks === "nested" ? "flat" : subTasks,
-            collapsedTaskIds: NOTHING_FOLDED,
-          }),
+    groups: groups.map((group) =>
+      Object.assign({}, group, {
+        listRows: buildTaskListRows(group.tasks, {
+          subTasks: flat && subTasks === "nested" ? "flat" : subTasks,
+          collapsedTaskIds: NOTHING_FOLDED,
         }),
-      ),
-      ids,
-      inDescription: new Set([...ids].filter((id) => !firstIds.has(id))),
-      viewCount: first.viewCount,
-      moreInDescriptions: withDescriptions ? 0 : first.descriptionCount,
-      moreInAllTasks: first.outsideViewCount,
-      matchOf: first.matchOf,
-    };
-  }, [query, descriptions, text, flat, subTasks]);
-}
-
-/** Whether `text` is the number of this Task, as `45` or `PAY-45`. */
-export function isTaskNumber(text: string, { number, identifier }: TaskRow): boolean {
-  const query = text.trim().normalize("NFKC").toLowerCase();
-  return (
-    (number !== null && query === String(number)) ||
-    (identifier !== null && query === identifier.toLowerCase())
-  );
+      }),
+    ),
+    ids,
+    inDescription: new Set([...ids].filter((id) => !firstIds.has(id))),
+    viewCount: first.viewCount,
+    moreInDescriptions: withDescriptions ? 0 : first.descriptionCount,
+    moreInAllTasks: first.outsideViewCount,
+    nothing:
+      ids.size === 0 && first.outsideViewCount === 0
+        ? `No Tasks match \u201c${text.trim()}\u201d`
+        : undefined,
+    exact: findTaskByNumber(text, groups),
+    matchOf: first.matchOf,
+  };
 }

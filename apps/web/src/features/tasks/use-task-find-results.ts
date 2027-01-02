@@ -1,5 +1,5 @@
 import type { TaskRow } from "@sigo/tasks/contract";
-import { useEffectEvent, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useEffectEvent, useLayoutEffect, useRef, type RefObject } from "react";
 
 import { useSearchEverywhere } from "../shell/browser-palette-context.ts";
 import type { TaskFindFieldProps, TaskFindResults } from "./task-find-field.tsx";
@@ -8,7 +8,7 @@ import type { TaskListCanvasHandle } from "./task-list-canvas.tsx";
 import { taskOccurrence } from "./task-list-items.ts";
 import type { TaskListRowState } from "./task-list-row-state.ts";
 import type { TaskBoardFind } from "./use-task-board-find.ts";
-import { isTaskNumber, type FoundTasks } from "./use-task-find-query.ts";
+import type { FoundTasks } from "./use-task-find-query.ts";
 import type { TaskFind } from "./use-task-find.ts";
 import type { useTaskListRows } from "./use-task-list-rows.ts";
 import type { OpenTaskView } from "./use-task-view.ts";
@@ -39,7 +39,6 @@ export function useTaskFindResults({
 } {
   const input = useRef<HTMLInputElement>(null);
   const searchEverywhere = useSearchEverywhere();
-  const [boardHasActive, setBoardHasActive] = useState(false);
   const board = useRef<TaskFindResults>(null);
   const active = () => resolveActive(rowState.selected())?.occurrence;
   const list: TaskFindResults = {
@@ -74,18 +73,21 @@ export function useTaskFindResults({
     : list;
 
   // The way back from a Task has its own place in the list. A reload and a link begin at the active result.
-  const showing = `${view.open.id}:${find.text}`;
-  const shown = useRef(view.link?.position ? showing : "");
+  const viewId = view.open.id;
+  const shown = useRef(view.link?.position ? { viewId, text: find.text } : undefined);
   const revealActive = useEffectEvent(() => {
     const occurrence = active();
     if (occurrence !== undefined) canvas.current?.scrollToTask(occurrence);
   });
   // The rows for the new text are in the list only now.
   useLayoutEffect(() => {
-    if (shown.current === showing) return;
-    shown.current = showing;
-    if (find.active) revealActive();
-  }, [showing, find.active]);
+    const before = shown.current;
+    shown.current = { viewId, text: find.text };
+    if (before?.viewId === viewId && before.text === find.text) return;
+    // The keys go on from the active Task when the find ends, so it must be in sight then too.
+    const ended = before?.viewId === viewId && before.text.trim() !== "";
+    if (find.active || ended) revealActive();
+  }, [viewId, find.text, find.active]);
 
   return {
     field: {
@@ -102,7 +104,10 @@ export function useTaskFindResults({
       },
       input,
       results,
-      hasActive: isBoard ? boardHasActive : Boolean(found?.ids.size),
+      rowState,
+      status:
+        found?.nothing ??
+        (found ? `${String(found.ids.size)} of ${String(found.viewCount)} Tasks` : ""),
       count: found && { found: found.ids.size, viewCount: found.viewCount },
     },
     // The buttons go away when they are pressed, and the keyboard goes on in the field.
@@ -125,15 +130,9 @@ export function useTaskFindResults({
     },
     board: {
       text: found?.text ?? "",
-      exact:
-        isBoard && found
-          ? found.groups
-              .flatMap(({ tasks }) => tasks)
-              .find((task) => isTaskNumber(found.text, task))
-          : undefined,
+      exact: found?.exact,
       rowState,
       results: board,
-      onActive: setBoardHasActive,
       matchOf: found?.matchOf,
     },
   };

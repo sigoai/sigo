@@ -151,6 +151,7 @@ pub(crate) async fn dispatch_bridge_frame(
             | web_to_native::Payload::OwnerAccessAction(_)
             | web_to_native::Payload::ReportExplainerSummary(_)
             | web_to_native::Payload::SearchEverywhere(_)
+            | web_to_native::Payload::ReportFindInView(_)
             | web_to_native::Payload::ReportWaitingMentions(_)
             | web_to_native::Payload::ReportUnsyncedChanges(_)
             | web_to_native::Payload::ReportKeptMessages(_)
@@ -695,6 +696,11 @@ pub fn decode_bridge_incoming(frame: &[u8]) -> Result<BridgeIncoming, BridgeDeco
                 query: intent.query,
             }
         }
+        Some(web_to_native::Payload::ReportFindInView(report)) => {
+            BridgeIncoming::ReportFindInView {
+                available: report.available,
+            }
+        }
         Some(web_to_native::Payload::ReportWaitingMentions(report)) => {
             BridgeIncoming::ReportWaitingMentions {
                 waiting: report.waiting,
@@ -992,7 +998,7 @@ fn origin_mismatch_payload(requested: &str, active: &str) -> native_to_web::Payl
 #[cfg(test)]
 mod tests {
     use sigo_protocol::desktop_bridge::v1::PaletteSearchItemKind;
-    use sigo_types::palette::{PaletteWebResultItem, PaletteWebResultLabel};
+    use sigo_types::palette::{PaletteWebResultItem, PaletteWebResultKind, PaletteWebResultLabel};
 
     use super::*;
 
@@ -1358,6 +1364,18 @@ mod tests {
             }
         );
 
+        let find_bytes = WebToNative {
+            request_id: String::new(),
+            payload: Some(web_to_native::Payload::ReportFindInView(
+                sigo_protocol::desktop_bridge::v1::ReportFindInView { available: true },
+            )),
+        }
+        .encode_to_vec();
+        assert_eq!(
+            decode_bridge_incoming(&find_bytes).unwrap(),
+            BridgeIncoming::ReportFindInView { available: true }
+        );
+
         let mentions_bytes = WebToNative {
             request_id: String::new(),
             payload: Some(web_to_native::Payload::ReportWaitingMentions(
@@ -1469,7 +1487,7 @@ mod tests {
                 query: "auth".into(),
                 items: vec![
                     PaletteWebResultItem {
-                        kind: "task".into(),
+                        kind: PaletteWebResultKind::Task,
                         id: "task-1".parse().unwrap(),
                         title: "Fix OAuth".into(),
                         subtitle: "Payments".into(),
@@ -1483,7 +1501,7 @@ mod tests {
                         }],
                     },
                     PaletteWebResultItem {
-                        kind: "project".into(),
+                        kind: PaletteWebResultKind::Project,
                         id: "project-1".parse().unwrap(),
                         title: "Auth cleanup".into(),
                         subtitle: "Payments · In progress".into(),
@@ -1494,7 +1512,7 @@ mod tests {
                         labels: Vec::new(),
                     },
                     PaletteWebResultItem {
-                        kind: "explainer".into(),
+                        kind: PaletteWebResultKind::Explainer,
                         id: "exp-1".parse().unwrap(),
                         title: "How auth works".into(),
                         subtitle: "Explainer".into(),

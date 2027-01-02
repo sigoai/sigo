@@ -1,10 +1,11 @@
 use super::{
     Candidate, CoreId, EnvironmentId, HashMap, HashSet, PaletteGroupId, PaletteIndexSlice,
     PaletteItemId, PaletteQueryRequest, PaletteResultGroup, PaletteResultRow, PaletteRowLead,
-    PaletteTargetId, PaletteWords, SEARCH_ALL, SpaceId, SpaceKey, TerminalId, bot_candidate,
-    bot_conversation_candidate, command_candidate, computer_candidate, inbox_candidate, plain_text,
-    score_candidate, space_candidate, space_key, status_dot_for_agent_state, terminal_candidate,
-    terminal_copy_text, terminal_row_id, web_result_candidate, workspace_candidate,
+    PaletteTargetId, PaletteWebResultKind, PaletteWords, SEARCH_ALL, SpaceId, SpaceKey, TerminalId,
+    bot_candidate, bot_conversation_candidate, command_candidate, computer_candidate,
+    inbox_candidate, plain_text, score_candidate, space_candidate, space_key,
+    status_dot_for_agent_state, terminal_candidate, terminal_copy_text, terminal_row_id,
+    web_result_candidate, workspace_candidate,
 };
 
 pub(super) fn project_spaces_scope(
@@ -326,7 +327,7 @@ pub(super) fn project_root_scope(
     }
 
     let mut native_scored: Vec<(u16, u8, String, PaletteResultRow)> = Vec::new();
-    let mut web_sections: HashMap<&'static str, Vec<(u16, String, PaletteResultRow)>> =
+    let mut web_sections: HashMap<PaletteWebResultKind, Vec<(u16, String, PaletteResultRow)>> =
         HashMap::new();
 
     for mut cand in all_candidates {
@@ -334,10 +335,8 @@ pub(super) fn project_root_scope(
         let Some(score) = score_candidate(&mut cand, query, recent_rank) else {
             continue;
         };
-        if cand.is_web_section
-            && let Some(section) = cand.web_section_label
-        {
-            web_sections.entry(section).or_default().push((
+        if let Some(kind) = cand.web_kind {
+            web_sections.entry(kind).or_default().push((
                 score,
                 cand.row.full_title.to_lowercase(),
                 cand.row,
@@ -368,8 +367,13 @@ pub(super) fn project_root_scope(
     }
 
     // Append Web surface sections in canonical order (absent when Web SPA is not ready).
-    for section in ["Tasks", "Projects", "Documents", "Explainers", "Labels"] {
-        if let Some(mut items) = web_sections.remove(section) {
+    for (kind, section) in [
+        (PaletteWebResultKind::Task, "Tasks"),
+        (PaletteWebResultKind::Project, "Projects"),
+        (PaletteWebResultKind::Document, "Documents"),
+        (PaletteWebResultKind::Explainer, "Explainers"),
+    ] {
+        if let Some(mut items) = web_sections.remove(&kind) {
             items.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
             groups.push(PaletteResultGroup {
                 id: PaletteGroupId(format!("web-{}", section.to_lowercase())),

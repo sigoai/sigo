@@ -37,7 +37,7 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
     let web_cases = vectors["webToNative"]
         .as_array()
         .expect("webToNative array");
-    assert_eq!(web_cases.len(), 26);
+    assert_eq!(web_cases.len(), 27);
     for case in web_cases {
         let name = case["name"].as_str().expect("name");
         let wire = decode_hex(case["wireHex"].as_str().expect("wireHex"));
@@ -142,6 +142,12 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
                     assert_eq!(attempt_id, expected["attemptId"].as_str().unwrap());
                     assert_eq!(title, expected["title"].as_str().unwrap());
                     assert_eq!(*wake, expected["wake"].as_bool().unwrap());
+                }
+                other => panic!("unexpected payload for {name}: {other:?}"),
+            },
+            "reportFindInView" => match &decoded.payload {
+                Some(web_to_native::Payload::ReportFindInView(report)) => {
+                    assert_eq!(report.available, expected["available"].as_bool().unwrap());
                 }
                 other => panic!("unexpected payload for {name}: {other:?}"),
             },

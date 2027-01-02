@@ -19,14 +19,13 @@ export function TaskFindLine({
   onSearchAll,
 }: TaskFindLineProps) {
   if (!found) return null;
-  const { ids, moreInDescriptions, moreInAllTasks, text } = found;
-  const nothing = ids.size === 0 && moreInAllTasks === 0;
+  const { nothing, moreInDescriptions, moreInAllTasks } = found;
   if (!nothing && moreInDescriptions === 0 && moreInAllTasks === 0) return null;
   return (
     <div className="flex min-h-9 flex-none flex-wrap items-center gap-1 pr-3 pb-2 pl-4.5 text-label text-fg-muted">
       {nothing && (
-        <span className="mr-2 min-w-0 pl-2 wrap-anywhere">
-          No Tasks match &ldquo;{text.trim()}&rdquo;
+        <span aria-hidden="true" className="mr-2 min-w-0 pl-2 wrap-anywhere">
+          {nothing}
         </span>
       )}
       {moreInDescriptions > 0 && (

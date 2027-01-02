@@ -99,6 +99,7 @@ async function open(openView?: string, viewLink?: TaskViewLink, desktopHost?: De
   return { user, onOpenTask };
 }
 
+const POSITION = { workspaceId: "ws-pay", view: "all", find: "payout", left: 0, top: 0 };
 const field = () => screen.getByRole("searchbox", { name: "Find in view" });
 const titles = () =>
   [...document.querySelectorAll<HTMLElement>("[data-task-id] a")].map(
@@ -242,7 +243,12 @@ it("writes each text to the address, and takes one that comes from there", async
   const { user } = await open(undefined, all);
   await user.click(screen.getByRole("button", { name: "Find in view" }));
   await user.keyboard("pay");
-  expect(all.keepFindText.mock.calls.map(([text]) => text)).toEqual(["p", "pa", "pay"]);
+  // With the View, so that a link shows everyone the same list.
+  expect(all.keepFindText.mock.calls.map(([view, text]) => [view, text])).toEqual([
+    ["all", "p"],
+    ["all", "pa"],
+    ["all", "pay"],
+  ]);
   // The address has not followed yet: that is no reason to go back to what it says.
   expect(field()).toHaveValue("pay");
 });
@@ -262,8 +268,8 @@ it("says that nothing matches", async () => {
   await user.click(screen.getByRole("button", { name: "Find in view" }));
   await user.keyboard("stripe");
   expect(rows()).toEqual([]);
-  expect(screen.getByText(/No Tasks match/u)).toHaveTextContent("No Tasks match “stripe”");
-  expect(screen.getByText("0 of 7 Tasks")).toBeInTheDocument();
+  expect(screen.getAllByText("No Tasks match \u201cstripe\u201d")[0]).toBeVisible();
+  expect(screen.getByText("0 / 7")).toBeVisible();
   // Without a palette around the page there is nothing to open.
   expect(screen.queryByRole("button", { name: "Search all Workspaces" })).toBeNull();
 });
@@ -357,7 +363,7 @@ it("turns a pasted tab into a space, which an address can hold", async () => {
   await user.click(screen.getByRole("button", { name: "Find in view" }));
   await user.paste("45\tpayout");
   expect(field()).toHaveValue("45 payout");
-  expect(all.keepFindText.mock.lastCall?.[0]).toBe("45 payout");
+  expect(all.keepFindText.mock.lastCall?.[1]).toBe("45 payout");
 });
 
 it("keeps the focus in the field after a click on the line, and remembers the descriptions", async () => {
@@ -365,7 +371,7 @@ it("keeps the focus in the field after a click on the line, and remembers the de
   const { user } = await open(undefined, all);
   await user.click(screen.getByRole("button", { name: /more in descriptions/u }));
   expect(field()).toHaveFocus();
-  expect(all.keepFindText).toHaveBeenLastCalledWith("payout", { descriptions: true });
+  expect(all.keepFindText).toHaveBeenLastCalledWith("all", "payout", { descriptions: true });
   const withDescriptions = rows();
 
   cleanup();
@@ -397,4 +403,54 @@ it("reveals a Kanban result once, so a change elsewhere does not pull the board 
   // The mark splits the title, so the page is searched and not one element.
   await vi.waitFor(() => expect(document.body).toHaveTextContent(/Retry each failed/u));
   expect(reveal).not.toHaveBeenCalled();
+});
+
+it("finds in All tasks when an address has a text and no View, whatever was open last", async () => {
+  await open("Open bugs");
+  cleanup();
+  await open(undefined, link(undefined, "payout"));
+  expect(screen.getByRole("button", { name: "All tasks" })).toHaveAttribute("aria-current", "page");
+  expect(rows()).toHaveLength(4);
+});
+
+it.each(["list", "kanban"])("goes on from the result that was opened, in a %s", async (layout) => {
+  const viewId = layout === "list" ? "all" : "board";
+  const first = link(viewId, "payout");
+  const { user, onOpenTask } = await open(undefined, first);
+  await user.keyboard("{ArrowDown}{Enter}");
+  const opened = onOpenTask.mock.lastCall?.[0].id;
+  const result = first.remember.mock.lastCall?.[2];
+  expect(result).toBeTruthy();
+  cleanup();
+
+  const back = { ...first, position: { ...POSITION, view: viewId, result } };
+  const again = await open(undefined, back);
+  expect(activeTask()).toBe(opened);
+  await again.user.keyboard("{ArrowDown}{Enter}");
+  expect(again.onOpenTask.mock.lastCall?.[0].id).not.toBe(opened);
+  await again.user.keyboard("{ArrowUp}{Enter}");
+  expect(again.onOpenTask.mock.lastCall?.[0].id).toBe(opened);
+});
+
+it("has one status region from the start, which says each count and when nothing matches", async () => {
+  const { user } = await open();
+  await user.click(screen.getByRole("button", { name: "Find in view" }));
+  const status = screen.getByRole("status", { name: "Find in view" });
+  expect(status).toBeEmptyDOMElement();
+  await user.keyboard("payout");
+  expect(status).toHaveTextContent("4 of 7 Tasks");
+  await user.clear(field());
+  await user.keyboard("stripe");
+  expect(status).toHaveTextContent("No Tasks match \u201cstripe\u201d");
+  expect(screen.getByRole("status", { name: "Find in view" })).toBe(status);
+  expect(field()).not.toHaveAttribute("aria-activedescendant");
+});
+
+it("has the key only in the tab in front", async () => {
+  await open();
+  const { session } = await createSeededSession({ tasks: TASKS });
+  sessions.push(session);
+  renderList({ session, inFront: false });
+  await userEvent.setup().keyboard("{Control>}f{/Control}");
+  expect(screen.getAllByRole("searchbox", { name: "Find in view" })).toHaveLength(1);
 });

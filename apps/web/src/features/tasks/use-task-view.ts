@@ -28,14 +28,16 @@ import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 export interface TaskViewLink {
   readonly viewId?: string | undefined;
   readonly position: ListPosition | undefined;
-  readonly remember: (view: string, findText: string) => void;
+  /** Keeps the place in the list for the way back from a Task, with the result that `Find in view` was on. */
+  readonly remember: (view: string, findText: string, result: string | undefined) => void;
   /** One label or status picked in Workspace settings or Search, shown on `All tasks`. */
   readonly labelId?: string | undefined;
   readonly statusId?: string | undefined;
   /** The text of `Find in view`. */
   readonly findText: string;
   readonly findScope: TaskFindScope | undefined;
-  readonly keepFindText: (text: string, scope: TaskFindScope | undefined) => void;
+  /** Names the View too, so that a link finds the same for everyone. */
+  readonly keepFindText: (view: string, text: string, scope: TaskFindScope | undefined) => void;
   /**
    * Shows a View, or without an id the one opened last, and drops the label, the status and the text. With `findText` it
    * finds that in every Task of the View.
@@ -88,7 +90,9 @@ export function useTaskView(projectId?: string) {
   const link = projectId === undefined ? viewLink : undefined;
   const linked = linkedFilters(link);
   const position = link?.position;
-  const remembered = useRememberedTaskViewId(linked || link?.viewId ? undefined : place);
+  const remembered = useRememberedTaskViewId(
+    linked || link?.viewId || link?.findText ? undefined : place,
+  );
   const requested = linked
     ? ALL_TASKS_VIEW.id
     : (link?.viewId ?? position?.view ?? remembered ?? ALL_TASKS_VIEW.id);
@@ -135,7 +139,7 @@ export function useTaskView(projectId?: string) {
       const next = { ...kept, ...patch };
       // Whoever filters now wants to see that filter.
       if (everyTask && (patch.filters || patch.subTasks))
-        link.keepFindText(link.findText, { descriptions: link.findScope?.descriptions });
+        link.keepFindText(open.id, link.findText, { descriptions: link.findScope?.descriptions });
       // One property cannot be both the columns and the swimlanes.
       if (next.swimlanes === taskBoardDimension(next.grouping)) next.swimlanes = null;
       keepUnsavedTaskView(place, open.id, next, open.definition);

@@ -192,10 +192,7 @@ fn the_right_panel_follows_the_page_in_front() {
         BridgeRightPanel::None
     );
     assert!(!web.toggle_right_panel());
-    // Nothing shows a page now that could find something.
-    assert!(!web.apply(Command::FindInView));
     web.select_tab(&TabId::from_static("bot:new"));
-    assert!(web.apply(Command::FindInView));
 
     // New Bot becomes the page of its Bot, whose report can come before the route.
     assert!(web.report_right_panel(&TabId::from_static("bot:new"), closed));
@@ -224,6 +221,34 @@ fn the_right_panel_follows_the_page_in_front() {
     web.transition(None, WebHostEvent::BridgeReady);
     web.settle();
     assert_eq!(front(&mut web), BridgeRightPanel::None);
+}
+
+#[test]
+fn only_a_page_that_reports_a_task_list_can_find_in_it() {
+    let mut web = State::new(Snapshot::default());
+    web.transition(None, WebHostEvent::Demanded);
+    web.transition(None, WebHostEvent::BridgeReady);
+    web.open_tab(None, "/payments/tasks", None);
+    // `Updates` has the address of a Task list, and no list to look in.
+    assert!(!web.settle().0.find_in_view);
+    assert!(!web.apply(Command::FindInView));
+
+    assert!(web.apply(Command::FindInViewAvailable(true)));
+    assert!(web.settle().0.find_in_view);
+    assert!(web.apply(Command::FindInView));
+
+    web.hide();
+    assert!(!web.settle().0.find_in_view);
+    assert!(!web.apply(Command::FindInView));
+    web.open_tab(None, "/payments/tasks", None);
+    assert!(web.settle().0.find_in_view);
+
+    // The next Web process says it again.
+    let at = std::time::Instant::now();
+    web.transition(None, WebHostEvent::ProcessCrashed { at });
+    web.settle();
+    web.transition(None, WebHostEvent::BridgeReady);
+    assert!(!web.settle().0.find_in_view);
 }
 
 #[test]

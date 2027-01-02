@@ -11,7 +11,7 @@ import {
 } from "@sigo/tasks/contract";
 import type { WorkspaceMember, WorkspaceProject } from "@sigo/workspaces/contract";
 import { Calendar as CalendarIcon, ChevronRight } from "lucide-react";
-import type { KeyboardEventHandler, ReactNode } from "react";
+import type { KeyboardEventHandler, ReactNode, RefCallback } from "react";
 
 import { cn } from "../../ui/index.ts";
 import { SubTaskProgressChip } from "./sub-task-progress-chip.tsx";
@@ -92,6 +92,8 @@ export interface TaskListRowProps {
   readonly onMoveBlur?: (() => void) | undefined;
   /** Where `Find in view` matches the Task. */
   readonly match?: TaskMatch | null | undefined;
+  /** Hears when this row is the active result and drawn. */
+  readonly resultRef?: RefCallback<HTMLElement> | undefined;
   /** Ends the row with the time of the last change. */
   readonly showLastChange?: boolean | undefined;
   readonly now: number;
@@ -135,9 +137,11 @@ export function TaskListRow({
   onMoveKeyDown,
   onMoveBlur,
   match,
+  resultRef,
   showLastChange = false,
   now,
 }: TaskListRowProps) {
+  const isResult = Boolean(match) && selected && !movePreview;
   const isPendingNumber = task.number === null;
   const displayIdentifier = formatTaskNumber(task, workspaceKey);
   const identifierAria = isPendingNumber ? "Number pending" : displayIdentifier;
@@ -271,7 +275,8 @@ export function TaskListRow({
 
       {/* Title (main click/keyboard target to open Task detail) */}
       <a
-        id={match && selected && !movePreview ? FIND_RESULT_ID : undefined}
+        id={isResult ? FIND_RESULT_ID : undefined}
+        ref={isResult ? resultRef : undefined}
         data-task-move-focus={moveFocusId}
         aria-description={onMoveKeyDown ? "Press Space to move." : undefined}
         onKeyDown={onMoveKeyDown}

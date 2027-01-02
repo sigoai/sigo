@@ -269,7 +269,7 @@ mod bots_projection_tests {
         proj.set_web_palette_results(
             String::from("auth"),
             vec![PaletteWebResultItem {
-                kind: "explainer".into(),
+                kind: crate::PaletteWebResultKind::Explainer,
                 id: "exp-1".parse().unwrap(),
                 title: "How auth works".into(),
                 subtitle: "Explainer".into(),

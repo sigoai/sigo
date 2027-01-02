@@ -538,6 +538,7 @@ describe("createDesktopBridgeClient", () => {
 
     expect(searchRequests).toEqual([{ requestId: "ps-42", query: "auth", limit: 10 }]);
     client.searchEverywhere("payout");
+    client.reportFindInView(true);
     expect(sent.map((m) => m.payload.case)).toEqual([
       "reportExplainerSummary",
       "reportExplainerSummary",
@@ -547,7 +548,9 @@ describe("createDesktopBridgeClient", () => {
       "requestDesktopUpdate",
       "paletteSearchResponse",
       "searchEverywhere",
+      "reportFindInView",
     ]);
+    expect(sent[8]?.payload).toMatchObject({ value: { available: true } });
     expect(sent[7]?.payload).toMatchObject({ value: { query: "payout" } });
     expect(sent[0]?.payload).toMatchObject({
       case: "reportExplainerSummary",

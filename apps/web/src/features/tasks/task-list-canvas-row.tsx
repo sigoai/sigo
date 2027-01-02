@@ -165,6 +165,7 @@ export function TaskListItemRow({
       }
       selected={active}
       match={display.matchOf?.(task)}
+      resultRef={rowState.resultRef}
       excludedLabelId={item.section?.label?.id}
       selection={
         selection.enabled

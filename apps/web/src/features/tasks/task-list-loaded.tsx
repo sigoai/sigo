@@ -5,7 +5,7 @@ import {
   type TaskRow,
 } from "@sigo/tasks/contract";
 import { useTaskUpdates } from "@sigo/tasks/headless";
-import { useMemo, useRef } from "react";
+import { useRef } from "react";
 
 import { projectBulkTaskLabels, TaskBulkBar } from "./task-bulk-bar.tsx";
 import {
@@ -42,7 +42,7 @@ import { useTaskListFolds } from "./use-task-list-folds.ts";
 import { handleTaskSelectionShortcut, useTaskListKeyboard } from "./use-task-list-keyboard.ts";
 import { closedTaskFilterMessage, useTaskListLabelFilter } from "./use-task-list-label-filter.ts";
 import { useTaskListProjection } from "./use-task-list-projection.ts";
-import { useTaskListProjects, useTaskListQuery } from "./use-task-list-query.ts";
+import { useListFilters, useTaskListProjects, useTaskListQuery } from "./use-task-list-query.ts";
 import { useTaskListSelection, useVisibleSelectionAfterFind } from "./use-task-list-selection.ts";
 import { useLeaveMissingTaskView, type OpenTaskView } from "./use-task-view.ts";
 import { useWorkspaceSyncProblem, WorkspaceSyncProblem } from "./workspace-sync-problem.tsx";
@@ -54,7 +54,11 @@ export function TaskListLoaded({
   fixedProjectId,
   now: fixedNow,
   view,
-}: TaskListViewProps & { readonly view: OpenTaskView }) {
+}: Omit<TaskListViewProps, "onOpenTask"> & {
+  readonly view: OpenTaskView;
+  /** With the result that `Find in view` was on. */
+  readonly onOpenTask: (task: TaskRow, result?: string) => void;
+}) {
   const ctx = useWorkspaceTasksSession();
   const {
     workspace,
@@ -85,14 +89,7 @@ export function TaskListLoaded({
   const { showLastChange } = useShowLastChange();
   const { projects, projectsById } = useTaskListProjects(session);
   const isProjectList = fixedProjectId !== undefined;
-  // The filtered collection reads filter identity to retain its projection on row focus.
-  const filters = useMemo(
-    () =>
-      fixedProjectId === undefined
-        ? definition.filters
-        : { ...definition.filters, projectIds: [fixedProjectId] },
-    [definition.filters, fixedProjectId],
-  );
+  const filters = useListFilters(definition.filters, fixedProjectId);
   const [projectFilterId] = filters.projectIds ?? [];
   const projectId =
     projectFilterId && projectsById.has(projectFilterId) ? projectFilterId : undefined;
@@ -102,7 +99,7 @@ export function TaskListLoaded({
     view.change({ filters: next });
   }
   useLeaveMissingTaskView(view, ctx.showInfoToast);
-  const rowState = useTaskListRowState();
+  const rowState = useTaskListRowState(view.link?.position?.result);
 
   const now = useTaskListClock(fixedNow);
   const updates = useTaskUpdates(session);
@@ -194,7 +191,7 @@ export function TaskListLoaded({
   /** The Task keeps the order that is on the screen, for `J`, `K` and its place in the list. */
   function openTask(task: TaskRow) {
     keepTaskSourceList(workspace.id, layout === "kanban" ? columns : rows.getRowOrder());
-    onOpenTask(task);
+    onOpenTask(task, (found && rowState.selected()) ?? undefined);
   }
 
   // The canvas owns the virtualizer, so scrolling renders the canvas and nothing above it.

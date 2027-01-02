@@ -2859,6 +2859,8 @@ export interface WebSurfaceSnapshot {
   openTabs: (WebTabVm)[];
   /** The panel of the page in front; `None` when no page is. */
   rightPanel: WebRightPanel;
+  /** The page in front has a Task list for `Find in view`. */
+  findInView: boolean;
   peekTabId: string;
   peekRoute: string;
   peekTitle: string;
@@ -3505,10 +3507,11 @@ export interface SigoShortcutsModule {
   setSettingsState(open: boolean, section: string): Promise<ShortcutsSnapshot>;
   /** Syncs Shortcut Diagnostic capture field state (`DP-117`). */
   syncDiagnosticState(update: DiagnosticStateUpdate): Promise<ShortcutsSnapshot>;
-  /** Opens the native Command palette (`scope`: `""`, `"commands"`, `"spaces"`). */
-  openPalette(scope: string, restorePaneId: string): Promise<ShortcutsSnapshot>;
-  /** Opens the Command palette on every computer with `query` already typed. */
-  searchEverywhere(query: string, restorePaneId: string): Promise<ShortcutsSnapshot>;
+  /**
+   * Opens the native Command palette (`scope`: `""`, `"all"`, `"commands"`, `"spaces"`) with `query`
+   * already typed.
+   */
+  openPalette(scope: string, restorePaneId: string, query: string): Promise<ShortcutsSnapshot>;
   /** Opens or closes the `DeskNewTerminal` dialog for `target_space_id` (sidebar `+`, native menu, and Command palette `New terminal`). */
   setNewTerminalDialogState(open: boolean, targetSpaceId: string): Promise<ShortcutsSnapshot>;
   /** Closes the native Command palette. */

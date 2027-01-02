@@ -13,22 +13,34 @@ export interface ActiveTaskRow {
 interface RowState {
   readonly selected: string | null;
   readonly picker: { readonly occurrence: string; readonly kind: ActiveRowPickerKind } | null;
+  /** The active result of `Find in view` is in the page. A long list draws only the rows near the window. */
+  readonly resultDrawn: boolean;
 }
 
 /**
  * The active row and the picker open on it. The pointer and the keyboard move the active row all the time, so it lives
  * in a store of its own list: only the row that loses it and the row that gains it render.
  */
-export function useTaskListRowState() {
+export function useTaskListRowState(initial: string | null = null) {
   const [rowState] = useState(() => {
-    const store = createStore<RowState>(() => ({ selected: null, picker: null }));
+    const store = createStore<RowState>(() => ({
+      selected: initial,
+      picker: null,
+      resultDrawn: false,
+    }));
     const select = (occurrence: string) => {
       if (store.getState().selected !== occurrence) store.setState({ selected: occurrence });
     };
     // Keyboard navigation scrolls rows under a resting pointer; they must not take over until the pointer moves.
-    let pointerRests = false;
+    let pointerRests = initial !== null;
     return {
       store,
+      /** The ref of the active result. */
+      resultRef(this: void, element: HTMLElement | null) {
+        if (!element) return undefined;
+        store.setState({ resultDrawn: true });
+        return () => store.setState({ resultDrawn: false });
+      },
       selected: () => store.getState().selected,
       select,
       selectFromKeyboard(this: void, occurrence: string) {

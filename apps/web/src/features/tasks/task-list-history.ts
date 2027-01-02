@@ -18,6 +18,8 @@ const listPosition = z.object({
   status: z.string().optional(),
   find: z.string().optional(),
   findScope: findScope.optional(),
+  /** The result of the find that was active. */
+  result: z.string().optional(),
   left: z.number().nonnegative(),
   top: z.number().nonnegative(),
 });
@@ -57,13 +59,13 @@ export function useTaskListHistory(position: ListPosition | undefined, view: str
 
 export function useTaskListCapture(workspaceId: string) {
   const { history } = useRouter();
-  return (view: string, find: string) => {
+  return (view: string, find: string, result: string | undefined) => {
     const element = scroller();
     const { href, state } = history.location;
     const taskList = {
       workspaceId,
       view,
-      ...(find && { find, findScope: state.taskFind }),
+      ...(find && { find, findScope: state.taskFind, result }),
       left: element?.scrollLeft ?? 0,
       top: element?.scrollTop ?? 0,
     };

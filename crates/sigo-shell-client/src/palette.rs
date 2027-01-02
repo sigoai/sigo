@@ -26,7 +26,8 @@ use sigo_types::id::{CoreId, EnvironmentId, PaletteItemId, SpaceId, TerminalId};
 use crate::slices::PaletteWebResultLabel;
 use crate::slices::{
     InboxTarget, PaletteBotItem, PaletteComputerItem, PaletteInboxItem, PaletteIndexSlice,
-    PaletteSpaceItem, PaletteTerminalItem, PaletteWebResultItem, PaletteWorkspaceItem,
+    PaletteSpaceItem, PaletteTerminalItem, PaletteWebResultItem, PaletteWebResultKind,
+    PaletteWorkspaceItem,
 };
 
 /// Kind and ID of the row that repeats a search on every Computer.
@@ -47,8 +48,8 @@ struct Candidate {
     pane_name: Option<String>,
     kind_rank: u8,
     is_needs_you: bool,
-    is_web_section: bool,
-    web_section_label: Option<&'static str>,
+    /// Set for what a page found.
+    web_kind: Option<PaletteWebResultKind>,
     /// What the page says of a Task, for a query that needs the names of labels.
     labels: Vec<PaletteRowLabel>,
     found_by_page: bool,
@@ -640,7 +641,7 @@ mod tests {
         // With web_results (SPA ready), Tasks / Documents / Explainers append as separate sections.
         index.web_results = vec![
             PaletteWebResultItem {
-                kind: String::from("task"),
+                kind: PaletteWebResultKind::Task,
                 id: "SIGO-723".parse().unwrap(),
                 title: String::from("SIGO-723 Project lifecycle"),
                 subtitle: String::from("Sigo · In progress"),
@@ -651,7 +652,7 @@ mod tests {
                 labels: Vec::new(),
             },
             PaletteWebResultItem {
-                kind: String::from("explainer"),
+                kind: PaletteWebResultKind::Explainer,
                 id: "exp-1".parse().unwrap(),
                 title: String::from("Signal routing in Sigo"),
                 subtitle: String::from("acme-app"),
@@ -691,13 +692,18 @@ mod tests {
             .collect()
     }
 
-    fn page_item(kind: &str, id: &str, title: &str, labels: &[&str]) -> PaletteWebResultItem {
+    fn page_item(
+        kind: PaletteWebResultKind,
+        id: &str,
+        title: &str,
+        labels: &[&str],
+    ) -> PaletteWebResultItem {
         PaletteWebResultItem {
-            kind: kind.to_owned(),
+            kind,
             id: id.parse().unwrap(),
             title: title.to_owned(),
             subtitle: String::from("Payments"),
-            route: format!("/payments/{kind}s/{id}"),
+            route: format!("/payments/{}s/{id}", kind.as_str()),
             workspace_id: Some("ws-1".parse().unwrap()),
             workspace_name: String::from("Payments"),
             unread: false,
@@ -724,8 +730,18 @@ mod tests {
     fn a_task_is_found_by_its_words_in_any_order_and_a_label_match_comes_last() {
         let mut index = sample_index();
         index.web_results = vec![
-            page_item("task", "t-1", "PAY-39 Refund flow", &["Telegram"]),
-            page_item("task", "t-2", "PAY-50 Telegram 机器人发送图片失败", &[]),
+            page_item(
+                PaletteWebResultKind::Task,
+                "t-1",
+                "PAY-39 Refund flow",
+                &["Telegram"],
+            ),
+            page_item(
+                PaletteWebResultKind::Task,
+                "t-2",
+                "PAY-50 Telegram 机器人发送图片失败",
+                &[],
+            ),
         ];
         let found = search(&index, "图片 telegram");
         assert_eq!(titles(&found), ["PAY-50 [Telegram] 机器人发送[图片]失败"]);
@@ -774,7 +790,12 @@ mod tests {
                 task["title"].as_str().unwrap()
             );
             let index = PaletteIndexSlice {
-                web_results: vec![page_item("task", "t-1", &title, &labels)],
+                web_results: vec![page_item(
+                    PaletteWebResultKind::Task,
+                    "t-1",
+                    &title,
+                    &labels,
+                )],
                 // The answer to another query, so that the words alone decide.
                 web_results_query: String::from("another query"),
                 ..Default::default()
@@ -828,7 +849,12 @@ mod tests {
             })
             .collect();
         index.terminals.clear();
-        index.web_results = vec![page_item("task", "t-1", "PAY-1 Show why", &[])];
+        index.web_results = vec![page_item(
+            PaletteWebResultKind::Task,
+            "t-1",
+            "PAY-1 Show why",
+            &[],
+        )];
         assert_eq!(
             titles(&search(&index, "sw")),
             ["my [sw]ift app", "[s]igo-[w]eb", "[s]ho[w]n above"]
@@ -840,7 +866,7 @@ mod tests {
         let mut index = sample_index();
         index.spaces[0].display_name = String::from("telegram-图片");
         index.web_results = vec![page_item(
-            "document",
+            PaletteWebResultKind::Document,
             "d-1",
             "Telegram：ｅ\u{301}\u{2026} 图片",
             &[],
@@ -855,7 +881,12 @@ mod tests {
     #[test]
     fn what_the_page_found_for_this_query_stays_and_an_earlier_answer_is_checked() {
         let mut index = sample_index();
-        index.web_results = vec![page_item("document", "d-1", "deploy-script", &[])];
+        index.web_results = vec![page_item(
+            PaletteWebResultKind::Document,
+            "d-1",
+            "deploy-script",
+            &[],
+        )];
         index.web_results_query = String::from("release");
         assert_eq!(titles(&search(&index, "release")), ["deploy-script"]);
         // Typed on: the answer to `release` says nothing of `releases`.
@@ -909,7 +940,7 @@ mod tests {
     fn a_project_is_found_in_its_own_section_and_opens_its_page() {
         let mut index = sample_index();
         index.web_results = vec![PaletteWebResultItem {
-            kind: String::from("project"),
+            kind: PaletteWebResultKind::Project,
             id: "pr-1".parse().unwrap(),
             title: String::from("Signal routing"),
             subtitle: String::from("Payments · In progress"),

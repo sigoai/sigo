@@ -20,7 +20,8 @@ date: 2027-01-02
 ### Two ways in
 
 - **`Find in view` answers "which of these", `Search` answers "where is it".** `⌘F` narrows the list in front; `⌘K` looks across every Workspace. There is no page of search results.
-- **Every View and the Task list of a Project have it,** as List and as Kanban, on Web and Desktop. `Updates` does not: it lists changes, not a set of Tasks.
+- **Every View has it,** as List and as Kanban, on Web and Desktop. `Updates` does not: it lists changes, not a set of Tasks. The page of a Project does not either: it shows Outcomes and has no Task list. A Task list that a Project gets later has it too.
+- **On the Desktop the page says whether it has a list to look in.** The menu item and the Command are off everywhere else, and the key does nothing there.
 
 ### What matches
 
@@ -35,7 +36,7 @@ date: 2027-01-02
 - **A magnifier stands left of `Filter`.** It, or `⌘F` (`Ctrl+F` on Windows and Linux), opens the field in its place. `⌘F` again selects the text. In a terminal the same key still finds in the terminal.
 - **The list follows each letter,** with no delay and no spinner. While an input method composes, the list waits for the word.
 - **The first result is active as soon as there is text,** or the Task whose number is exactly the query. `↑` and `↓` move, `↵` opens, and the field keeps the focus.
-- **`Esc` clears and closes at once,** and the focus goes to the list. Keys that an input method uses stay with it.
+- **`Esc` clears and closes at once,** and the focus goes to the list, or to the card of a Kanban. The Task that was active stays in sight and is the one that the next keys act on. Keys that an input method uses stay with it.
 
 ### The results
 
@@ -65,7 +66,8 @@ date: 2027-01-02
 
 ### Where the text is kept
 
-- **In the address, as `?find=`,** because it says how the page is shown ([ADR-0136](../../adr/0136-the-path-names-the-page.md)). A reload, a link, and the way back from a Task keep it. Typing replaces the entry in the history and adds none.
+- **In the address, as `?find=`,** because it says how the page is shown ([ADR-0136](../../adr/0136-the-path-names-the-page.md)). A reload, a link, and the way back from a Task keep it. Typing replaces the entry in the history and adds none. While there is a text, the address names the View too, so a link finds the same Tasks for everyone.
+- **The way back from a Task keeps the active result,** so `↓` goes on from it.
 - **It is not part of the View.** It never offers `Save`, and opening another View drops it. `3 more in All tasks` is the only way that takes it along.
 
 ### `⌘K` and the CLI

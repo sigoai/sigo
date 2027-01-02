@@ -175,3 +175,40 @@ test("an input method composes a word before the List follows", async () => {
   await expect.poll(() => field().value).toBe("\u9000\u6b3e");
   await expect.poll(() => rows().map(({ dataset }) => dataset["taskId"])).toEqual(["t-90"]);
 });
+
+test.each([
+  { kanban: false, name: "List" },
+  { kanban: true, name: "Kanban" },
+])("the Task that was found is in sight when the field closes, in the $name", async (view) => {
+  await open({ kanban: view.kanban, width: 700 });
+  await userEvent.keyboard("13");
+  await expect.poll(active).toBeTruthy();
+  await userEvent.keyboard("{Escape}");
+  const area = screen.getByRole("region", { name: view.kanban ? "Task Kanban" : "Task groups" });
+  const row = () => document.querySelector('[data-task-id="t-13"]');
+  await expect.poll(row).toBeTruthy();
+  await expect
+    .poll(() => {
+      const place = row()?.getBoundingClientRect();
+      const { top, bottom } = area.getBoundingClientRect();
+      return place && place.top >= top && place.bottom <= bottom;
+    })
+    .toBe(true);
+  // The keys go on from it.
+  await expect
+    .poll(() =>
+      view.kanban ? row()?.contains(document.activeElement) : area === document.activeElement,
+    )
+    .toBe(true);
+});
+
+test("the field names no result that was scrolled out of the page", async () => {
+  await open();
+  await userEvent.keyboard("task");
+  await expect.poll(active).toBeTruthy();
+  const list = screen.getByRole("region", { name: "Task groups" });
+  list.scrollTo(0, list.scrollHeight);
+  await expect.poll(() => field().hasAttribute("aria-activedescendant")).toBe(false);
+  await userEvent.keyboard("{ArrowDown}");
+  await expect.poll(active).toBeTruthy();
+});

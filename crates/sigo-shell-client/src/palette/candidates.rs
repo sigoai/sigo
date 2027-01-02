@@ -2,7 +2,8 @@ use super::{
     Candidate, CoreId, EnvironmentId, InboxTarget, PaletteBotItem, PaletteCommandInput,
     PaletteComputerItem, PaletteInboxItem, PaletteItemId, PaletteQueryRequest, PaletteResultRow,
     PaletteRowLabel, PaletteRowLead, PaletteSpaceItem, PaletteTargetId, PaletteTerminalItem,
-    PaletteWebResultItem, PaletteWorkspaceItem, SpaceId, TerminalId, plain_text,
+    PaletteWebResultItem, PaletteWebResultKind, PaletteWorkspaceItem, SpaceId, TerminalId,
+    plain_text,
 };
 
 pub(super) fn status_dot_for_agent_state(state: Option<&str>) -> Option<String> {
@@ -107,8 +108,7 @@ pub(super) fn space_candidate(
         pane_name: None,
         kind_rank: 1,
         is_needs_you: false,
-        is_web_section: false,
-        web_section_label: None,
+        web_kind: None,
         labels: Vec::new(),
         found_by_page: false,
     })
@@ -220,8 +220,7 @@ pub(super) fn terminal_candidate(terminal: &PaletteTerminalItem) -> Option<Candi
         pane_name: None,
         kind_rank: 2,
         is_needs_you: matches!(state, Some("Needs you" | "Error")),
-        is_web_section: false,
-        web_section_label: None,
+        web_kind: None,
         labels: Vec::new(),
         found_by_page: false,
     })
@@ -287,8 +286,7 @@ pub(super) fn computer_candidate(computer: &PaletteComputerItem) -> Option<Candi
         pane_name: None,
         kind_rank: 5,
         is_needs_you: false,
-        is_web_section: false,
-        web_section_label: None,
+        web_kind: None,
         labels: Vec::new(),
         found_by_page: false,
     })
@@ -412,8 +410,7 @@ pub(super) fn inbox_candidate(
         pane_name: None,
         kind_rank: 3,
         is_needs_you: matches!(entry.state.as_str(), "Needs you" | "Error"),
-        is_web_section: false,
-        web_section_label: None,
+        web_kind: None,
         labels: Vec::new(),
         found_by_page: false,
     })
@@ -471,8 +468,7 @@ pub(super) fn bot_candidate(bot: &PaletteBotItem) -> Option<Candidate> {
         pane_name: None,
         kind_rank: 2,
         is_needs_you: matches!(bot.status.as_str(), "needs_you" | "Needs you"),
-        is_web_section: false,
-        web_section_label: None,
+        web_kind: None,
         labels: Vec::new(),
         found_by_page: false,
     })
@@ -546,8 +542,7 @@ pub(super) fn workspace_candidate(ws: &PaletteWorkspaceItem) -> Option<Candidate
         pane_name: None,
         kind_rank: 4,
         is_needs_you: false,
-        is_web_section: false,
-        web_section_label: None,
+        web_kind: None,
         labels: Vec::new(),
         found_by_page: false,
     })
@@ -558,57 +553,16 @@ pub(super) fn web_result_candidate(
     item: &PaletteWebResultItem,
     answers_query: bool,
 ) -> Option<Candidate> {
-    let (item_kind, kind_label, lead, section_label) = match item.kind.as_str() {
-        "project" => (
-            "project",
-            "Project",
-            PaletteRowLead {
-                kind: String::from("icon"),
-                value: String::from("target"),
-                tone: 0,
-            },
-            "Projects",
-        ),
-        "document" => (
-            "document",
-            "Document",
-            PaletteRowLead {
-                kind: String::from("page"),
-                value: String::from("file"),
-                tone: 0,
-            },
-            "Documents",
-        ),
-        "explainer" => (
-            "explainer",
-            "Explainer",
-            PaletteRowLead {
-                kind: String::from("page"),
-                value: String::from("book-open"),
-                tone: 0,
-            },
-            "Explainers",
-        ),
-        "label" => (
-            "label",
-            "Label",
-            PaletteRowLead {
-                kind: String::from("label-dot"),
-                value: String::from("label-blue"),
-                tone: 0,
-            },
-            "Labels",
-        ),
-        _ => (
-            "task",
-            "Task",
-            PaletteRowLead {
-                kind: String::from("icon"),
-                value: String::from("check-circle-2"),
-                tone: 0,
-            },
-            "Tasks",
-        ),
+    let (kind_label, lead_kind, lead_value) = match item.kind {
+        PaletteWebResultKind::Task => ("Task", "icon", "check-circle-2"),
+        PaletteWebResultKind::Project => ("Project", "icon", "target"),
+        PaletteWebResultKind::Document => ("Document", "page", "file"),
+        PaletteWebResultKind::Explainer => ("Explainer", "page", "book-open"),
+    };
+    let lead = PaletteRowLead {
+        kind: lead_kind.to_owned(),
+        value: lead_value.to_owned(),
+        tone: 0,
     };
     let title = if item.title.trim().is_empty() {
         kind_label.to_owned()
@@ -620,6 +574,7 @@ pub(super) fn web_result_candidate(
     } else {
         item.subtitle.clone()
     };
+    let item_kind = item.kind.as_str();
     let id = format!("{item_kind}:{}", item.id);
     Some(Candidate {
         row: PaletteResultRow {
@@ -649,20 +604,19 @@ pub(super) fn web_result_candidate(
             space_name: None,
         },
         // A Task is found by its number, its title and its labels only (Design Decision 0281).
-        search_fields: if item_kind == "task" {
+        search_fields: if item.kind == PaletteWebResultKind::Task {
             Vec::new()
         } else {
             vec![
                 item.subtitle.clone(),
                 item.workspace_name.clone(),
-                item.kind.clone(),
+                item_kind.to_owned(),
             ]
         },
         pane_name: None,
         kind_rank: 3,
         is_needs_you: false,
-        is_web_section: true,
-        web_section_label: Some(section_label),
+        web_kind: Some(item.kind),
         labels: item
             .labels
             .iter()
@@ -724,8 +678,7 @@ pub(super) fn command_candidate(cmd: &PaletteCommandInput) -> Candidate {
         pane_name: None,
         kind_rank: if is_settings { 7 } else { 6 },
         is_needs_you: false,
-        is_web_section: false,
-        web_section_label: None,
+        web_kind: None,
         labels: Vec::new(),
         found_by_page: false,
     }

@@ -120,7 +120,10 @@ export interface QueryTasksResult {
   readonly viewCount: number;
   /** Tasks of the View that are found only by their description, shown or not. */
   readonly descriptionCount: number;
-  /** Tasks found by number, title or label that the filters leave out. */
+  /**
+   * Tasks that the filters leave out and `All tasks` would show: those found by number, title or label, or where no
+   * Task at all is found by these, those that only their description has.
+   */
   readonly outsideViewCount: number;
   /** Where the search matches a Task. It is worked out when asked, because a list shows few rows at a time. */
   readonly matchOf: (task: TaskRow) => TaskMatch | null;
@@ -329,7 +332,9 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
     let inDescriptions = 0;
     for (const task of tasks) {
       if (task.deletedAt !== null) continue;
-      if (taskDescriptionHasWords(query, task, wordsMissingFromTask(query, task, foldedNamesOf(task))))
+      if (
+        taskDescriptionHasWords(query, task, wordsMissingFromTask(query, task, foldedNamesOf(task)))
+      )
         inDescriptions += 1;
     }
     return inDescriptions - descriptionCount;

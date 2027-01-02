@@ -42,11 +42,12 @@ import {
 import { TaskBoardGrid, toggleCollapsedLane } from "./task-board-swimlanes.tsx";
 import { assigneeName } from "./task-detail-helpers.ts";
 import { TaskKanbanCard } from "./task-kanban-card.tsx";
-import { TaskKeyboardFeedback, useTaskMoveFocus } from "./task-keyboard-feedback.tsx";
+import { TaskKeyboardFeedback } from "./task-keyboard-feedback.tsx";
 import { useTaskBoardFind } from "./use-task-board-find.ts";
 import { useTaskBoardKeyboard } from "./use-task-board-keyboard.ts";
 import { useTaskBoardPan } from "./use-task-board-pan.ts";
 import { useTaskBoardPointer } from "./use-task-board-pointer.ts";
+import { useTaskCardFocus } from "./use-task-card-focus.ts";
 
 export function ProjectTaskKanban({
   groups,
@@ -109,11 +110,11 @@ export function ProjectTaskKanban({
       !isClosed(column) ||
       (isExpanded(column.baseColumnId ?? column.id) && (!hasFilters || column.tasks.length > 0)),
   );
-  const result = useTaskBoardFind(find, visible, board, onOpenTask);
-  const [focusTarget, setFocusTarget] = useState<{ columnId: string; taskId: string }>();
-  // A card that was just moved goes before the active result.
-  const reveal = focusTarget ?? (result && { columnId: result.columnId, taskId: result.task.id });
-  const restoreFocus = useTaskMoveFocus(board);
+  const cardFocus = useTaskCardFocus(board);
+  const result = useTaskBoardFind(find, visible, { board, focusCard: cardFocus.move, onOpenTask });
+  // A card that gets the focus goes before the active result.
+  const reveal =
+    cardFocus.target ?? (result && { columnId: result.columnId, taskId: result.task.id });
   const keyboard = useTaskBoardKeyboard({
     cells: logicalTaskCells(displayColumns, lanes),
     ordering,
@@ -142,8 +143,11 @@ export function ProjectTaskKanban({
             setCollapsedLanes(
               (current) => new Set([...current].filter((id) => id !== lane.header.id)),
             );
-          setFocusTarget({ columnId, taskId });
-          restoreFocus({ occurrence: taskBoardOccurrenceId(taskId, column), taskId });
+          cardFocus.move({
+            id: taskBoardOccurrenceId(taskId, column),
+            columnId,
+            task: { id: taskId },
+          });
         }
         onBoardMove?.(positions);
       }
@@ -191,6 +195,7 @@ export function ProjectTaskKanban({
       labels,
       match: find?.matchOf?.(task),
       active: result?.id === taskBoardOccurrenceId(task.id, column),
+      resultRef: find?.rowState.resultRef,
       occurrenceId: taskBoardOccurrenceId(task.id, column),
       hideAssignee: column.group.dimension === "assignee" || column.lane?.dimension === "assignee",
       excludedLabelId: columnLabelId(column),
@@ -256,7 +261,7 @@ export function ProjectTaskKanban({
           renderGap={showGap ? renderLanding : undefined}
           gapHeight={dragged?.height}
           pinnedTaskIds={pinnedTaskIds}
-          revealOnceFor={focusTarget ? undefined : find?.text || undefined}
+          revealOnceFor={cardFocus.target ? undefined : find?.text || undefined}
           revealTaskId={
             keyboard.lifted && active
               ? (placement.beforeTaskId ?? tasks.at(-1)?.id)
@@ -363,14 +368,7 @@ export function ProjectTaskKanban({
       <section
         ref={board}
         tabIndex={-1}
-        onFocusCapture={(event) => {
-          if (
-            focusTarget &&
-            event.target.closest<HTMLElement>("[data-task-board-card]")?.dataset.taskId ===
-              focusTarget.taskId
-          )
-            setFocusTarget(undefined);
-        }}
+        onFocusCapture={cardFocus.onFocusCapture}
         onScrollCapture={pointer.onScroll}
         data-task-board-dragging={dragged ? "true" : undefined}
         aria-label="Task Kanban"

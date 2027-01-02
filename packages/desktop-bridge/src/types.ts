@@ -251,6 +251,8 @@ export interface DesktopBridgeClient {
   reportWaitingMentions(waiting: boolean): void;
   /** Opens the native Command palette on everything, with `query` already typed. */
   searchEverywhere(query: string): void;
+  /** Whether the page in front has a Task list for `Find in view`. */
+  reportFindInView(available: boolean): void;
   /** How many messages to Bots only this device has. Signing out deletes them. */
   reportKeptMessages(count: number): void;
   /** What an update of Desktop would leave behind. */

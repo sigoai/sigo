@@ -54,18 +54,6 @@ impl From<BridgeRightPanel> for WebRightPanel {
     }
 }
 
-impl WebSurfacePresentation {
-    /// Whether `sigo.webview` is on screen.
-    pub const fn shows_web(self) -> bool {
-        matches!(self, Self::Page | Self::Peek)
-    }
-
-    /// Whether the terminals are on screen. A page replaces them; a Peek floats above.
-    pub const fn shows_terminals(self) -> bool {
-        matches!(self, Self::Workbench | Self::Peek)
-    }
-}
-
 /// Persistent Web storage to delete because its account signed out.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct StoreWipe {
@@ -846,35 +834,12 @@ pub(crate) fn open_outside(
     url: &str,
 ) -> Result<(), ShellError> {
     store.dispatch(intent)?;
-    if !cfg!(feature = "automation") || std::env::var_os("SIGO_AUTOMATION_SOCKET").is_none() {
-        open_in_os_browser(url);
+    if (!cfg!(feature = "automation") || std::env::var_os("SIGO_AUTOMATION_SOCKET").is_none())
+        && let Err(error) = crate::account::open_in_os_browser(url)
+    {
+        tracing::warn!(%error, "failed to open the system browser");
     }
     Ok(())
-}
-
-fn open_in_os_browser(url: &str) {
-    #[cfg(target_os = "macos")]
-    let mut cmd = {
-        let mut c = std::process::Command::new("open");
-        c.arg(url);
-        c
-    };
-    #[cfg(target_os = "linux")]
-    let mut cmd = {
-        let mut c = std::process::Command::new("xdg-open");
-        c.arg(url);
-        c
-    };
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    {
-        let _ = url;
-        return;
-    }
-    let _ = cmd
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn();
 }
 
 #[cfg(test)]

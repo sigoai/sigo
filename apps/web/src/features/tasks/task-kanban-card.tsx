@@ -8,7 +8,7 @@ import {
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
 import { Calendar as CalendarIcon, ChevronRight } from "lucide-react";
-import { useState, type KeyboardEventHandler, type ReactNode } from "react";
+import { useState, type KeyboardEventHandler, type ReactNode, type RefCallback } from "react";
 
 import { cn } from "../../ui/index.ts";
 import { SubTaskProgressChip } from "./sub-task-progress-chip.tsx";
@@ -55,6 +55,7 @@ export function TaskKanbanCard({
   update,
   match,
   active = false,
+  resultRef,
 }: {
   readonly task: TaskRow;
   readonly status: TaskStatusRow;
@@ -83,6 +84,8 @@ export function TaskKanbanCard({
   readonly match?: TaskMatch | null | undefined;
   /** The result that Return opens. */
   readonly active?: boolean | undefined;
+  /** Hears when this card is that result and drawn. */
+  readonly resultRef?: RefCallback<HTMLElement> | undefined;
   /** What this person has not read or done about it. */
   readonly update?: SubjectUpdate | undefined;
   readonly onMoveToEdge?:
@@ -145,6 +148,7 @@ export function TaskKanbanCard({
       </div>
       <a
         id={active && !preview ? FIND_RESULT_ID : undefined}
+        ref={active && !preview ? resultRef : undefined}
         data-task-move-focus={preview ? undefined : (occurrenceId ?? task.id)}
         draggable={false}
         href={`#${encodeURIComponent(task.identifier ?? task.id)}`}

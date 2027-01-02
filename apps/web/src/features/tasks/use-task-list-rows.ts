@@ -18,7 +18,7 @@ import {
   type VirtualListItem,
 } from "./task-list-items.ts";
 import type { ActiveTaskRow } from "./task-list-row-state.ts";
-import { isTaskNumber, type FoundTasks } from "./use-task-find-query.ts";
+import type { FoundTasks } from "./use-task-find-query.ts";
 
 export interface TaskListRowOrder {
   readonly visibleTaskIds: readonly string[];
@@ -62,6 +62,17 @@ export function rowsInOrder(
       : null;
   };
   return { getRowOrder, resolveActive };
+}
+
+/** The rows of what was found. The Task whose number is the text comes first for the keyboard. */
+function foundRows(...[found, view, ordering]: Parameters<typeof foundListItems>) {
+  const flatItems = foundListItems(found, view, ordering);
+  return {
+    flatItems,
+    firstTask:
+      flatItems.find((item) => item.kind === "task" && item.task.id === found.exact?.id) ??
+      flatItems.find((item) => item.kind === "task"),
+  };
 }
 
 export function useTaskListRows({
@@ -115,44 +126,24 @@ export function useTaskListRows({
     projectsById,
   ]);
 
-  // Each letter makes new rows, and nothing else may: TanStack Virtual measures new ones again.
-  const foundRows = useMemo(() => {
-    if (!found) return undefined;
-    const items = foundListItems(
-      found,
-      labelSections
-        ? { kind: "sections", sections: labelSections }
-        : grouping === "project" && !isProjectList
-          ? {
-              kind: "projects",
-              projects: projectsById,
-              closedApart: hasFilters,
-              viewItems: flatItems,
-            }
-          : columns && (grouping === "priority" || grouping === "assignee")
-            ? { kind: "columns", columns, subTasks: presentation.subTasks }
-            : { kind: "statuses" },
-      ordering,
-    );
-    return {
-      flatItems: items,
-      firstTask:
-        items.find((item) => item.kind === "task" && isTaskNumber(found.text, item.task)) ??
-        items.find((item) => item.kind === "task"),
-    };
-  }, [
-    found,
-    labelSections,
-    grouping,
-    isProjectList,
-    projectsById,
-    hasFilters,
-    flatItems,
-    columns,
-    presentation.subTasks,
-    ordering,
-  ]);
-  const shown = foundRows ?? { flatItems, firstTask };
+  const shown = found
+    ? foundRows(
+        found,
+        labelSections
+          ? { kind: "sections", sections: labelSections }
+          : grouping === "project" && !isProjectList
+            ? {
+                kind: "projects",
+                projects: projectsById,
+                closedApart: hasFilters,
+                viewItems: flatItems,
+              }
+            : columns && (grouping === "priority" || grouping === "assignee")
+              ? { kind: "columns", columns, subTasks: presentation.subTasks }
+              : { kind: "statuses" },
+        ordering,
+      )
+    : { flatItems, firstTask };
 
   const { getRowOrder, resolveActive } = rowsInOrder(shown.flatItems, shown.firstTask);
   const memberNameById = new Map<string, string>();

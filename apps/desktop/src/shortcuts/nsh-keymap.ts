@@ -9,6 +9,7 @@ import {
   isNavigationShortcut,
   isTerminalEditShortcut,
   isTerminalViewShortcut,
+  mayShareKey,
   resolveShortcutBindings,
   shortcutTriggerLabel,
   triggerFromDefault,
@@ -256,7 +257,7 @@ export function defaultNshKeystrokes(action: ShortcutId): readonly string[] {
 export interface NshKeymapSpec {
   readonly action: DesktopCommandId;
   /** What the same key does while a Web page is in front: Search terminal and Find in view share one. */
-  readonly pageAction?: "find-in-view";
+  readonly pageAction?: DesktopCommandId;
   readonly keystroke: string;
   readonly when: "always" | "notEditing";
   readonly repeat: boolean;
@@ -312,7 +313,7 @@ export function buildNshKeymapSpecs(
     const taken = specs.findIndex((spec) => spec.keystroke === keystroke);
     const first = specs[taken];
     if (first) {
-      if (action === "find-in-view") specs[taken] = { ...first, pageAction: action };
+      if (mayShareKey([first.action, action])) specs[taken] = { ...first, pageAction: action };
       continue;
     }
     specs.push({

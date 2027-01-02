@@ -77,6 +77,15 @@ test.describe("native Desktop Find in view @desktop-native", () => {
       .toBe("ready");
     await expect.poll(() => shows("Checkout retry"), { timeout: 25_000 }).toBe(true);
     await expect.poll(() => menuItem()).toBe(true);
+    // Updates is a View of the same page, and has no list to look in.
+    await client.webviewOpenTab({
+      tabId: "tasks",
+      route: "/payments/tasks?view=updates",
+      title: "Updates",
+    });
+    await expect.poll(() => menuItem()).toBe(false);
+    await client.webviewOpenTab({ tabId: "tasks", route: "/payments/tasks", title: "Tasks" });
+    await expect.poll(() => menuItem()).toBe(true);
 
     // The page has the keyboard.
     await expect

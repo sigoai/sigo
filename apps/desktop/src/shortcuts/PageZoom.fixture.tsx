@@ -30,6 +30,7 @@ mount(() => (
           ...webSurface(),
           presentation: { kind: "page" },
           activeRoute: "/payments/documents",
+          findInView: false,
         })
       }
     >

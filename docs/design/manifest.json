@@ -10595,7 +10595,8 @@
       "target": {
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
-      "status": "not-started"
+      "fixture": "e2e:tooling/tests/desktop-native-find-in-view.spec.ts#the key searches the terminal with the keyboard, and opens Find in view over a Task list",
+      "status": "partial"
     },
     {
       "board": "DeskTaskList",

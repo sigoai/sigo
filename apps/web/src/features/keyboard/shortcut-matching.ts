@@ -2,7 +2,9 @@ import {
   desktopPageZoomAction,
   explicitlyPassesShortcut,
   isAppleKeyboard,
+  isOutsideTerminals,
   isPaletteEntry,
+  worksInTextFields,
   isTerminalEditShortcut,
   isTerminalViewShortcut,
   matchEffectiveShortcut,
@@ -124,8 +126,7 @@ export function matchWebAction(
       viewportOnly
         ? isTerminalViewportCommand(id) && shortcutAvailableNow(id)
         : isTerminalEditShortcut(id) ||
-          // A terminal keeps its keys from the list behind it.
-          (id !== "find-in-view" && runsOn(surface, id) && shortcutAvailableNow(id)),
+          (!isOutsideTerminals(id) && runsOn(surface, id) && shortcutAvailableNow(id)),
   );
 }
 
@@ -150,9 +151,7 @@ export function matchWebWorkbenchAction(
     if (surface === "modal") return isPaletteEntry(id) && Boolean(element?.closest(PALETTE));
     if (editor) {
       if (surface !== "workbench") return false;
-      // As the find of a browser, it is reached from every text field. In its own field it selects the text.
-      if (id === "find-in-view") return true;
-      return isPaletteEntry(id) || (Boolean(composer) && isTabOrPaneCommand(id));
+      return worksInTextFields(id) || (Boolean(composer) && isTabOrPaneCommand(id));
     }
     if (surface === "scratch" && (id === "toggle-pane-zoom" || id === "open-scratch-as-pane"))
       return true;

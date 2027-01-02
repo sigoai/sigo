@@ -60,6 +60,8 @@ pub enum Command {
     },
     TogglePanel,
     FindInView,
+    /// The page in front has, or no longer has, a Task list.
+    FindInViewAvailable(bool),
     Search {
         query: String,
         limit: u32,
@@ -133,6 +135,8 @@ pub(crate) struct State {
     pending_palette_search: Option<String>,
     /// What a page that loads now has to know about the update.
     desktop_update: Option<String>,
+    /// What the page in front last said about its Task list.
+    page_finds: bool,
     next_tab_seq: u64,
     next_search_seq: u64,
 }
@@ -160,6 +164,7 @@ impl State {
             pending_outgoing: VecDeque::new(),
             pending_palette_search: None,
             desktop_update: None,
+            page_finds: false,
             next_tab_seq: 1,
             next_search_seq: 1,
             effects: Vec::new(),
@@ -169,6 +174,10 @@ impl State {
     pub(crate) fn settle(&mut self) -> (Snapshot, Vec<Effect>) {
         self.settle_dialog();
         self.settle_right_panel();
+        self.page_finds &= self.host.is_ready();
+        let snap = &mut self.snapshot;
+        snap.find_in_view =
+            self.page_finds && snap.presentation == Presentation::Page && !snap.dialog;
         self.snapshot.host = self.host.phase();
         self.snapshot.host_generation = self.host.generation();
         self.snapshot.focus_ready = self.focus_request == Some(WebFocusRequest::Ready);
@@ -586,9 +595,9 @@ impl State {
         true
     }
 
-    /// Asks the page in front to open `Find in view`. Returns `false` when no page is.
+    /// Asks the page in front to open `Find in view`. Returns `false` when it has no Task list.
     fn find_in_view(&mut self) -> bool {
-        if self.snapshot.presentation != Presentation::Page {
+        if !self.snapshot.find_in_view {
             return false;
         }
         self.enqueue(&BridgeOutgoing::FindInView);
@@ -781,6 +790,9 @@ impl State {
             }
             Command::TogglePanel => return self.toggle_right_panel(),
             Command::FindInView => return self.find_in_view(),
+            Command::FindInViewAvailable(available) => {
+                return std::mem::replace(&mut self.page_finds, available) != available;
+            }
             Command::Search { query, limit } => return self.search(query, limit),
             Command::Appearance {
                 theme,

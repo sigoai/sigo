@@ -11,7 +11,7 @@ use sigo_types::id::{
 
 use crate::features::FeatureProblem;
 
-pub use sigo_types::palette::{PaletteWebResultItem, PaletteWebResultLabel};
+pub use sigo_types::palette::{PaletteWebResultItem, PaletteWebResultKind, PaletteWebResultLabel};
 
 /// The shell wire format uses an empty string for an absent selection.
 pub(crate) mod optional_id {

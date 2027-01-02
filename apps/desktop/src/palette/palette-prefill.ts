@@ -21,7 +21,7 @@ export function usePrefill(
 
 /** Opens the Command palette on every computer with `query` already typed. */
 export function searchEverywhereFor(query: string, restorePaneId: string): void {
-  void SigoShortcuts.searchEverywhere(query, restorePaneId).catch(() => {
+  void SigoShortcuts.openPalette("all", restorePaneId, query).catch(() => {
     // Non-fatal when shortcuts service is unavailable in standalone fixtures.
   });
 }

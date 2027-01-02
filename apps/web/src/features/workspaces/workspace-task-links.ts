@@ -31,13 +31,12 @@ export function workspaceTaskViewLink(
     findText: find ?? "",
     findScope,
     // Each letter replaces the last one, so Back leaves the list at once.
-    keepFindText: (text, scope) =>
+    keepFindText: (view, text, scope) =>
       void navigate({
         ...pageLink({
           kind: "tasks",
           address,
-          // The kept position of the list goes, and with it the View that it names.
-          view: taskView ?? (taskLabel || taskStatus ? undefined : position?.view),
+          view: taskLabel || taskStatus ? undefined : view,
           label: taskLabel,
           status: taskStatus,
           find: text,

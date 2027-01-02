@@ -9,6 +9,7 @@ import { useActiveWorkspaceTasksBridge, useTaskPaletteSource } from "../tasks/in
 import { useWorkspacePaletteSource } from "../workspaces/workspace-palette-items.ts";
 import { useDesktopHost } from "./use-desktop-host.ts";
 import { useDesktopPaletteAnswers } from "./use-desktop-palette-answers.ts";
+import { useReportedFindInView } from "./use-reported-find-in-view.ts";
 import { useReturnedConnectorSignIn } from "./use-returned-connector-sign-in.ts";
 
 interface SigoWindowCaretHelper {
@@ -28,6 +29,7 @@ interface SigoWindowCaretHelper {
 export function DesktopHostBridgeSync() {
   const desktopHost = useDesktopHost();
   useReturnedConnectorSignIn(desktopHost);
+  useReportedFindInView(desktopHost);
   const explainerAccess = useExplainerAccess();
   const explainerReplica = useExplainerReplica(explainerAccess);
   // Open Workspace Tasks, Projects and Documents from the local replica; empty when no Workspace is loaded.

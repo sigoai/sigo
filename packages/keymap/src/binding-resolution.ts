@@ -23,6 +23,7 @@ import {
   DESKTOP_DEFAULTS,
   desktopDefaultChords,
   FIND_SHORTCUTS,
+  mayShareKey,
   isTerminalEditShortcut,
   type ShortcutId,
 } from "./desktop-defaults.ts";
@@ -151,11 +152,6 @@ function userBindings(override: ShortcutOverride): Binding[] {
     trigger,
     allowProgramInput: override.allowProgramInput,
   }));
-}
-
-/** What has the focus tells these apart, so one key for them is no conflict. */
-function mayShareKey(actions: readonly ShortcutId[]): boolean {
-  return actions.length > 1 && actions.every((action) => FIND_SHORTCUTS.includes(action));
 }
 
 function scopesOverlap(first: Binding["scope"], second: Binding["scope"]): boolean {

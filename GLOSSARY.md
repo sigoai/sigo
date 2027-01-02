@@ -489,7 +489,7 @@ A named way to look at the Tasks of a Workspace: which ones show, and how they a
 _Avoid_: Saved filter, board, perspective, smart list
 
 **Find in view**:
-Narrowing the Tasks that the open **Task view** or Project Task list already shows to those that match some text, without leaving it. It respects the filters, is never part of the Task view, and normally ends when another Task view is opened. Distinct from the **Command palette**, which UI copy names `Search` and which looks across every Workspace ([Design Decision 0281](./docs/design/decisions/0281-find-in-view.md)).
+Narrowing the Tasks that the open **Task view** already shows to those that match some text, without leaving it. It respects the filters, is never part of the Task view, and normally ends when another Task view is opened. Distinct from the **Command palette**, which UI copy names `Search` and which looks across every Workspace ([Design Decision 0281](./docs/design/decisions/0281-find-in-view.md)).
 _Avoid_: Search (for this), filter (for the text), quick filter
 
 **Kanban column**:

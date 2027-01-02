@@ -48,7 +48,7 @@ export function useTaskFind(view: OpenTaskView) {
       descriptions,
       written: link && text !== address ? text : null,
     }));
-    link?.keepFindText(text, scope(descriptions));
+    link?.keepFindText(viewId, text, scope(descriptions));
   }
 
   return {
@@ -62,7 +62,7 @@ export function useTaskFind(view: OpenTaskView) {
     close: () => change("", false),
     showDescriptions() {
       setState((current) => ({ ...current, descriptions: true }));
-      link?.keepFindText(state.text, scope(true));
+      link?.keepFindText(viewId, state.text, scope(true));
     },
   };
 }

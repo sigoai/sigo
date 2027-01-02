@@ -247,13 +247,12 @@ test("Open ready Explainer has its key and says why it is off without a ready Ex
 
 test("Find in view needs a page with a Task list in front", () => {
   const surface = makeFixtureWebSurface("dark");
-  const inFront = (kind: "workbench" | "page" | "peek", activeRoute: string) =>
-    taskListInFront({ ...surface, presentation: { kind }, activeRoute });
-  expect(inFront("page", "/payments/tasks?view=board")).toBe(true);
-  expect(inFront("page", "/payments/projects/checkout-0123456789ab")).toBe(true);
-  expect(inFront("page", "/payments/documents")).toBe(false);
-  expect(inFront("workbench", "/payments/tasks")).toBe(false);
-  expect(inFront("peek", "/explainers/e-1")).toBe(false);
+  const inFront = (kind: "workbench" | "page", findInView: boolean) =>
+    taskListInFront({ ...surface, presentation: { kind }, findInView });
+  // The page says it: Updates and a Project have the address of a Workspace, and no Task list.
+  expect(inFront("page", true)).toBe(true);
+  expect(inFront("page", false)).toBe(false);
+  expect(inFront("workbench", true)).toBe(false);
 
   const effective = resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES);
   const base = context(makeFixtureLayoutSnapshot("dark", false, true));

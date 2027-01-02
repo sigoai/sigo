@@ -271,6 +271,14 @@ const FIXTURES: VectorFixture = {
       },
     },
     {
+      name: "report_find_in_view",
+      init: {
+        requestId: "",
+        payload: { case: "reportFindInView", value: { available: true } },
+      },
+      expected: { requestId: "", payloadCase: "reportFindInView", available: true },
+    },
+    {
       name: "open_terminal_pane_intent",
       init: {
         requestId: "",

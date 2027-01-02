@@ -130,24 +130,15 @@ impl SigoShortcuts {
         apply(Command::SyncDiagnostic(update.into())).await
     }
 
-    /// Opens the native Command palette (`scope`: `""`, `"commands"`, `"spaces"`).
+    /// Opens the native Command palette (`scope`: `""`, `"all"`, `"commands"`, `"spaces"`) with `query`
+    /// already typed.
     pub async fn open_palette(
         scope: String,
         restore_pane_id: OptionalJsId<PaneId>,
+        query: String,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
         apply(Command::OpenPalette {
             scope,
-            restore: restore_pane_id.into_inner(),
-        })
-        .await
-    }
-
-    /// Opens the Command palette on every computer with `query` already typed.
-    pub async fn search_everywhere(
-        query: String,
-        restore_pane_id: OptionalJsId<PaneId>,
-    ) -> Result<ShortcutsSnapshot, ShortcutError> {
-        apply(Command::SearchEverywhere {
             query,
             restore: restore_pane_id.into_inner(),
         })

@@ -1,6 +1,6 @@
 import { useStore } from "@sigo/state/react";
 import type { TaskMatch, TaskRow } from "@sigo/tasks/contract";
-import { useEffect, useImperativeHandle, type Ref, type RefObject } from "react";
+import { useImperativeHandle, type Ref, type RefObject } from "react";
 
 import type { BoardTaskOccurrence } from "./task-board-selection.ts";
 import type { TaskFindResults } from "./task-find-field.tsx";
@@ -13,8 +13,6 @@ export interface TaskBoardFind {
   readonly exact: TaskRow | undefined;
   readonly rowState: TaskListRowState;
   readonly results: Ref<TaskFindResults>;
-  /** Hears whether a card is the active result. */
-  readonly onActive: (hasActive: boolean) => void;
   readonly matchOf: ((task: TaskRow) => TaskMatch | null) | undefined;
 }
 
@@ -25,8 +23,16 @@ export interface TaskBoardFind {
 export function useTaskBoardFind(
   find: TaskBoardFind | undefined,
   cards: readonly BoardTaskOccurrence[],
-  board: RefObject<HTMLElement | null>,
-  onOpenTask: (task: TaskRow) => void,
+  {
+    board,
+    focusCard,
+    onOpenTask,
+  }: {
+    readonly board: RefObject<HTMLElement | null>;
+    /** Brings a card into view and focuses it, also when its column draws it again. */
+    readonly focusCard: (card: BoardTaskOccurrence) => void;
+    readonly onOpenTask: (task: TaskRow) => void;
+  },
 ): BoardTaskOccurrence | undefined {
   const ownRows = useTaskListRowState();
   const text = find?.text ?? "";
@@ -36,9 +42,6 @@ export function useTaskBoardFind(
     ? (cards.find(({ id }) => id === selected) ??
       (find?.exact ? cards.find(({ task }) => task.id === find.exact?.id) : cards[0]))
     : undefined;
-  const onActive = find?.onActive;
-  const hasActive = active !== undefined;
-  useEffect(() => onActive?.(hasActive), [onActive, hasActive]);
   useImperativeHandle(find?.results, () => ({
     step(delta) {
       const index = cards.findIndex(({ id }) => id === active?.id);
@@ -50,9 +53,8 @@ export function useTaskBoardFind(
       if (task) onOpenTask(task);
     },
     focus() {
-      const links = board.current?.querySelectorAll<HTMLElement>("[data-task-move-focus]") ?? [];
-      const card = [...links].find(({ dataset }) => dataset["taskMoveFocus"] === active?.id);
-      (card ?? board.current)?.focus({ preventScroll: true });
+      if (active) focusCard(active);
+      else board.current?.focus({ preventScroll: true });
     },
   }));
   return active;

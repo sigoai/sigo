@@ -106,7 +106,12 @@ pub(super) async fn dispatch(
                 .to_owned();
             let restore_pane_id = optional_id!(id, &params, "restorePaneId")
                 .unwrap_or_else(|| layout.snapshot().focused_pane_id);
-            shortcut_response(id, shortcuts.open_palette(&scope, restore_pane_id).await)
+            let open = sigo_command_client::Command::OpenPalette {
+                scope,
+                query: String::new(),
+                restore: restore_pane_id.into_inner(),
+            };
+            shortcut_response(id, shortcuts.apply(open).await)
         }
         "shortcuts.closePalette" => shortcut_response(id, shortcuts.close_palette().await),
         "shortcuts.setSettingsState" => {

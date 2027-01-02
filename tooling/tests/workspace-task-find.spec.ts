@@ -101,16 +101,28 @@ test("Find in view works with the keyboard alone in the List and the Kanban", as
       await expect(rows(page)).toHaveCount(5);
       await expect(page.getByText("5 of 8 Tasks")).toBeAttached();
       await expect(page).toHaveURL(/[?&]find=payout/);
+      // Whoever gets the address looks in the same View.
+      await expect(page).toHaveURL(/[?&]view=/);
       expect(await page.evaluate(() => history.length)).toBe(entries);
       await expectNoAxeProblems(page);
 
-      await page.keyboard.press("ArrowDown");
-      const opened = await activeNumber(page);
+      const numbers = [await activeNumber(page)];
+      for (let step = 1; step < 5; step += 1) {
+        await page.keyboard.press("ArrowDown");
+        await expect.poll(() => activeNumber(page)).not.toBe(numbers.at(-1));
+        numbers.push(await activeNumber(page));
+      }
+      for (let step = 0; step < 2; step += 1) await page.keyboard.press("ArrowUp");
+      await expect.poll(() => activeNumber(page)).toBe(numbers[2]);
       await page.keyboard.press("Enter");
-      await expect(page).toHaveURL(new RegExp(`/tasks/${opened}(?:$|\\?)`));
+      await expect(page).toHaveURL(new RegExp(`/tasks/${numbers[2] ?? ""}(?:$|\\?)`));
       await page.goBack();
       await expect(field(page)).toHaveValue("payout");
       await expect(rows(page)).toHaveCount(5);
+      // The arrows go on from the Task that was opened.
+      await expect.poll(() => activeNumber(page)).toBe(numbers[2]);
+      await page.keyboard.press("ArrowDown");
+      await expect.poll(() => activeNumber(page)).toBe(numbers[3]);
 
       // The breadcrumb leads back to the same place as Back.
       await page.keyboard.press("Enter");
@@ -139,7 +151,10 @@ test("Find in view works with the keyboard alone in the List and the Kanban", as
       await field(page).fill("provider secret");
       await expect(rows(page)).toHaveCount(1);
       await field(page).fill("stripe");
-      await expect(page.getByText(/^No Tasks match/)).toBeVisible();
+      await expect(page.getByText(/^No Tasks match/).last()).toBeVisible();
+      await expect(page.getByRole("status", { name: "Find in view" })).toContainText(
+        "No Tasks match",
+      );
 
       await page.keyboard.press("Tab");
       await page.keyboard.press("Tab");
@@ -231,6 +246,19 @@ test("each letter updates a List of 10,000 Tasks without a long wait @perf", asy
     };
     await findKey(page);
     await expect(field(page)).toBeFocused();
+    // An arrow moves the result without a query.
+    await page.keyboard.type("task");
+    await expect(page).toHaveURL(/find=task/);
+    const beforeArrows = await script();
+    for (let step = 0; step < 10; step += 1) {
+      await page.keyboard.press("ArrowDown");
+      await page.evaluate(
+        () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))),
+      );
+    }
+    const arrow = ((await script()) - beforeArrows) / 10;
+    console.log(`script ms per arrow: ${arrow.toFixed(1)}`);
+    test.info().annotations.push({ type: "script ms per arrow", description: arrow.toFixed(1) });
     // Words of the titles, a number, and words that only descriptions hold: those search the Tasks twice.
     for (const text of ["benchmark 99", "checkout retry"]) {
       const spent: string[] = [];

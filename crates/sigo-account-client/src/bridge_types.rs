@@ -203,6 +203,10 @@ pub enum BridgeIncoming {
         environment_id: EnvironmentId,
         action: Option<BridgeOwnerAccessAction>,
     },
+    /// Whether the page in front has a Task list for `Find in view`.
+    ReportFindInView {
+        available: bool,
+    },
     /// Opens the Command palette on everything, with `query` already typed.
     SearchEverywhere {
         query: String,

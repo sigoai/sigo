@@ -4,7 +4,7 @@ import { foldText, isPlainText } from "@sigo/commands";
 import { expect, it } from "vitest";
 import { z } from "zod";
 
-import { matchTask, parseTaskQuery, type TextRange } from "./contract.ts";
+import { findTaskByNumber, matchTask, parseTaskQuery, type TextRange } from "./contract.ts";
 
 /** The texts as they are shown, with what matched in brackets. */
 const markedSchema = z.object({
@@ -172,4 +172,16 @@ it("finds in a description exactly what its folded form holds", () => {
   );
   expect(answers.filter(({ found, expected }) => found !== expected)).toEqual([]);
   expect(answers.filter(({ expected }) => expected).length).toBeGreaterThan(12);
+});
+
+it("knows a Task by its number, in the folded form of every other search", () => {
+  const task = { identifier: "PAY-45", number: 45, title: "Retry 145" };
+  const groups = [
+    { tasks: [{ identifier: "PAY-145", number: 145, title: "45" }] },
+    { tasks: [task] },
+  ];
+  for (const text of ["45", " pay-45 ", "\uff30\uff21\uff39\uff0d\uff14\uff15"])
+    expect(findTaskByNumber(text, groups)).toBe(task);
+  for (const text of ["", " ", "4", "pay", "pay 45", "retry"])
+    expect(findTaskByNumber(text, groups)).toBeUndefined();
 });
