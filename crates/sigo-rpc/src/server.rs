@@ -214,7 +214,7 @@ impl RpcRequestReader {
 }
 
 pub fn decode_request<M: Message + Default>(bytes: &[u8]) -> Result<M, Trailer> {
-    M::decode(bytes).map_err(|err| invalid_request_trailer(&err))
+    crate::framing::decode_message(bytes).map_err(|err| invalid_request_trailer(&err))
 }
 
 fn invalid_request_trailer(err: &prost::DecodeError) -> Trailer {

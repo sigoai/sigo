@@ -42,7 +42,7 @@ impl Default for RpcCallOptions {
 }
 
 pub(crate) fn decode_response<M: Message + Default>(bytes: &[u8]) -> Result<M, RpcError> {
-    M::decode(bytes).map_err(RpcError::Decode)
+    crate::framing::decode_message(bytes).map_err(RpcError::Decode)
 }
 
 /// Client-side handle for an active RPC call or server-initiated push stream. Dropping it before the
