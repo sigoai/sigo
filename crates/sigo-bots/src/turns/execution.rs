@@ -509,7 +509,7 @@ impl TurnEngine {
         let items = self
             .core
             .bot_store
-            .list_conversation_items(conversation)
+            .items_after(conversation, after_seq)
             .await?;
         let unanswered = self
             .core
@@ -517,11 +517,7 @@ impl TurnEngine {
             .unanswered_items(conversation, None)
             .await?;
         for item in items {
-            if item.seq <= after_seq
-                || item.seq > through_seq
-                || item.waits
-                || unanswered.contains(&item.id)
-            {
+            if item.seq > through_seq || item.waits || unanswered.contains(&item.id) {
                 continue;
             }
             match item.kind.as_str() {
@@ -750,7 +746,7 @@ impl TurnEngine {
         let items = self
             .core
             .bot_store
-            .list_conversation_items(conversation)
+            .items_after(conversation, after_seq)
             .await?;
         // A message that waits for its owner is not answered with another one.
         let unanswered = self
@@ -759,7 +755,7 @@ impl TurnEngine {
             .unanswered_items(conversation, Some(turn_id))
             .await?;
         for item in items {
-            if item.seq <= after_seq || item.waits || unanswered.contains(&item.id) {
+            if item.waits || unanswered.contains(&item.id) {
                 continue;
             }
             if item.turn_id.as_ref() == Some(turn_id) {

@@ -338,13 +338,23 @@ impl BotStore {
             .await
     }
 
-    pub(crate) async fn list_conversation_items(
+    /// What was said after the item `seq`. What a checkpoint covers is not read for each turn again.
+    pub(crate) async fn items_after(
         &self,
         conversation: &ConversationId,
+        seq: u32,
     ) -> Result<Vec<BotConversationItem>, StoreError> {
         let conversation = conversation.clone();
         self.sqlite
-            .read_async(move |conn| query_items_by_conversation(conn, &conversation))
+            .read_async(move |conn| {
+                let mut stmt = conn.prepare_cached(&format!(
+                    "SELECT {} FROM bot_conversation_items
+                     WHERE conversation_id = ?1 AND seq > ?2 ORDER BY seq",
+                    item_columns()
+                ))?;
+                let rows = stmt.query_map(params![conversation.as_str(), seq], map_item_row)?;
+                Ok(rows.collect::<rusqlite::Result<_>>()?)
+            })
             .await
     }
 

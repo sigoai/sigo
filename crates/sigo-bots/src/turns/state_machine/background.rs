@@ -162,11 +162,11 @@ impl TurnEngine {
         {
             return;
         }
-        match self.room_after(turn).await {
-            Ok(Some(room)) if room.wants_summary() => {
+        match self.wants_summary(turn).await {
+            Ok(true) => {
                 self.sum_up(&turn.bot_id, conversation).await;
             }
-            Ok(_) => {}
+            Ok(false) => {}
             Err(error) => tracing::warn!(%error, "The size of a context is not known"),
         }
     }

@@ -43,8 +43,8 @@ use sigo_bots::{
     Attachment, AttachmentBytes, AttachmentKind, BotDurableState, CardStatus, CliCursorState,
     ConnectionWait, ConnectionWaitEnd, ConnectionWaitKind, ConstraintCandidate, DecisionCardState,
     ToolCallState, ToolCallStatus, ToolEffect, ToolExecutionResultState, TurnEffect, TurnEvent,
-    TurnStatus, apply_effect, compaction_cut, pending_intent_counts, reconcile_on_startup,
-    sorted_cards, sorted_tool_calls, sorted_turns, step,
+    TurnStatus, apply_effect, compaction_cut, context_tainted_conn, pending_intent_counts,
+    reconcile_on_startup, sorted_cards, sorted_tool_calls, sorted_turns, step,
 };
 use sigo_bots::{BotStore, InsertBotRecord, OwnerChange, TurnStore};
 use sigo_store::ensure_private_dir;
@@ -377,6 +377,11 @@ impl SimDriver {
             sorted_cards(&loaded),
             sorted_cards(&self.oracle),
             "cards parity"
+        );
+        assert_eq!(
+            context_tainted_conn(&self.inspect, &self.oracle.conversation_id).unwrap(),
+            self.oracle.context_tainted(),
+            "taint parity"
         );
         assert_eq!(
             loaded.compaction_mirror, self.oracle.compaction_mirror,

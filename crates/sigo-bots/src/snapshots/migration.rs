@@ -369,7 +369,7 @@ pub(super) async fn build_migration_bundle(
             let skills = export_skills_bundle(conn, &bid)?;
             let grants = sigo_connectors::ConnectorsServiceState::export_bot_grants(conn, &bid)?;
             let context =
-                ContextMigrationData::read(conn, &owner, context_tainted_conn(conn, &bid)?)?;
+                ContextMigrationData::read(conn, &owner, context_tainted_conn(conn, &owner)?)?;
             let outside = OutsideMigrationData::read_all(conn, &bid)?;
             let sides = super::moved_side::SideMigrationData::read_all(conn, &bid)?;
             let task_conversations =

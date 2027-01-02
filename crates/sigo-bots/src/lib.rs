@@ -103,6 +103,7 @@ pub use turns::adapters::{cli_sees_images, minimum_isolated_cli_version};
 pub use turns::provider::ResolvedBrainTarget;
 pub use turns::store::{
     DecisionCardView, DeletedSide, NotSide, OwnerChange, TurnStore, UnreadReply,
+    context_tainted_conn,
 };
 pub use turns::{
     ChatMessage, ChatTarget, DecisionEvents, DecisionOpened, DirectReply, FailureCause,

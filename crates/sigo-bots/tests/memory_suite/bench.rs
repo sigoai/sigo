@@ -30,21 +30,31 @@ const ANSWER_WITHIN: Duration = Duration::from_secs(300);
 
 /// Plays `claude`. The file `mode` says how: `says`, `fails`, or the path of the real program.
 /// A real one leaves no session behind, and its output stays in `output`.
+///
+/// Like the real one, a process takes one turn after another. Its session is gone with it. It starts no
+/// program for a turn of its own: on a busy computer each took a tenth of a second and more.
 const PROGRAM: &str = r#"#!/bin/bash
-here="$(dirname "$0")"
-mode="$(cat "$here/mode")"
-# The input stays open for the turns after this one.
-IFS= read -r line
-printf '%s\n' "$line" > "$here/prompt"
-case "$mode" in
-  says) tee "$here/output" < "$here/reply" ;;
-  fails) : > "$here/output"; exit 1 ;;
-  *)
-    echo call >> "$here/calls"
-    set -o pipefail
-    "$mode" "$@" --no-session-persistence < "$here/prompt" | tee "$here/output"
-    ;;
-esac
+here="${0%/*}"
+session="bench-$$-$RANDOM"
+case " $* " in *" --resume "*) echo "No conversation found with session ID" >&2; exit 1 ;; esac
+while IFS= read -r line; do
+  printf '%s\n' "$line" > "$here/prompt"
+  IFS= read -r mode < "$here/mode"
+  case "$mode" in
+    says)
+      IFS= read -r -d '' reply < "$here/reply"
+      printf '%s' "$reply" > "$here/output"
+      printf '{"type":"system","subtype":"init","session_id":"%s"}\n%s' "$session" "$reply"
+      ;;
+    fails) : > "$here/output"; exit 1 ;;
+    *)
+      echo call >> "$here/calls"
+      set -o pipefail
+      "$mode" "$@" --no-session-persistence < "$here/prompt" | tee "$here/output"
+      exit
+      ;;
+  esac
+done
 "#;
 
 /// Who is behind the CLI for the next step.
@@ -190,7 +200,7 @@ impl Bench {
             Brain::Fails => "fails",
             Brain::Real(program) => program.to_str().unwrap(),
         };
-        self.write("mode", mode);
+        self.write("mode", &format!("{mode}\n"));
     }
 
     /// Sends a message of the owner and waits for the answer.

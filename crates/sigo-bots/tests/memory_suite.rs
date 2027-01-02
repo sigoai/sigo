@@ -62,12 +62,13 @@ struct Measured {
 /// compaction. `asked` asks a copy of the Bot, so that no answer reminds it of anything.
 async fn run(
     scenario: &Scenario,
+    windows: usize,
     summarizes: impl Fn(usize) -> Brain,
     asked: impl AsyncFn(&Bench, usize, History) -> Asked,
 ) -> Measured {
     let mut bench = Bench::create().await;
     let (mut compactions, mut answers, mut from_summary) = (Vec::new(), Vec::new(), Vec::new());
-    for window in 1..=WINDOWS {
+    for window in 1..=windows {
         for turn in scenario.window(window) {
             bench.brain(&Brain::Says(turn.assistant.clone()));
             assert_eq!(bench.send(&turn.owner).await, turn.assistant);
@@ -145,7 +146,7 @@ async fn a_bot_whose_model_summarizes_well_remembers_everything() {
         answers,
         from_summary,
         calls,
-    } = Box::pin(run(&scenario, summarizes, asked)).await;
+    } = Box::pin(run(&scenario, WINDOWS, summarizes, asked)).await;
     assert_eq!(calls, 0);
     assert!(compactions.iter().all(|one| one.source == Source::Model));
     let after: Vec<usize> = answers.iter().map(|one| one.after).collect();
@@ -176,10 +177,12 @@ async fn a_bot_whose_model_never_summarizes_still_has_everything_that_was_said()
         answers,
         from_summary,
         ..
-    } = Box::pin(run(&scenario, |_| Brain::Fails, asked)).await;
+    } = Box::pin(run(&scenario, 3, |_| Brain::Fails, asked)).await;
     assert_eq!(from_summary, []);
-    assert_eq!(compactions.len(), WINDOWS);
+    // Each failure leaves the same behind, so more of them would show nothing new.
+    assert_eq!(compactions.len(), 3);
     assert!(compactions.iter().all(|one| one.source == Source::Kept));
+    assert_eq!(answers.len(), 2);
     for answered in &answers {
         let facts = answered.score.facts;
         assert_eq!((facts.right, facts.invented), (facts.total(), 0));
@@ -292,7 +295,7 @@ async fn measure(language: Language) {
             answers,
             from_summary,
             calls,
-        } = Box::pin(run(&scenario, summarizes, asked)).await;
+        } = Box::pin(run(&scenario, WINDOWS, summarizes, asked)).await;
         let run = Run {
             language,
             summaries,

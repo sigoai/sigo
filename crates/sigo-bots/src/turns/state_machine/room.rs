@@ -12,6 +12,7 @@ use super::{
     BrainMessage, ProviderFailure, ResolvedBrainTarget, TurnContextError, TurnEngine, TurnRecord,
     compaction_trigger_tokens, estimate_tokens, request_images,
 };
+use crate::turns::provider::PromptUsage;
 
 /// The failure of a turn that has no room in the context of its model, and the cause on its card,
 /// which offers a fresh start.
@@ -28,19 +29,11 @@ pub(super) struct Room {
     /// Over this it is summed up behind the turn: half of the window.
     budget: usize,
     window: Option<usize>,
-    /// What the last request had, as the model told.
-    reported: Option<usize>,
-    /// What all messages come to.
-    estimated: usize,
     /// What the next request needs.
     needed: usize,
 }
 
 impl Room {
-    pub(super) fn wants_summary(&self) -> bool {
-        self.reported.unwrap_or(self.estimated) > self.budget
-    }
-
     /// Seven eighths of the window. The rest is for the answer and what its tools give back.
     fn is_nearly_full(&self) -> bool {
         self.needed > self.budget.saturating_add(self.budget / 4 * 3)
@@ -56,6 +49,13 @@ impl TurnEngine {
     pub(super) fn summary_budget(&self, conversation: &ConversationId) -> usize {
         let usage = self.prompt_usage.lock_unpoisoned();
         compaction_trigger_tokens(usage.get(conversation).and_then(|(_, usage)| usage.window))
+    }
+
+    /// What the model told of the last request, unless a checkpoint has made the next one smaller.
+    fn reported(&self, conversation: &ConversationId, epoch: u32) -> Option<PromptUsage> {
+        let usage = self.prompt_usage.lock_unpoisoned();
+        let (of_epoch, usage) = usage.get(conversation)?;
+        (*of_epoch == epoch).then_some(*usage)
     }
 
     fn room(
@@ -93,21 +93,26 @@ impl TurnEngine {
         Room {
             budget: compaction_trigger_tokens(window),
             window,
-            reported,
-            estimated,
             needed,
         }
     }
 
-    /// How full the context is that `turn` left behind. `None` when the conversation was deleted.
-    pub(super) async fn room_after(
-        &self,
-        turn: &TurnRecord,
-    ) -> Result<Option<Room>, TurnContextError> {
+    /// Whether `turn` left a context behind that is to be summed up.
+    pub(super) async fn wants_summary(&self, turn: &TurnRecord) -> Result<bool, TurnContextError> {
         let (bot, conversation) = (&turn.bot_id, &turn.conversation_id);
         let store = &self.core.turn_store;
+        let budget = self.summary_budget(conversation);
+        let checkpoint = store.get_conversation_mirror(conversation).await?;
+        let epoch = checkpoint.map_or(0, |checkpoint| checkpoint.compaction_epoch);
+        if let Some(reported) = self
+            .reported(conversation, epoch)
+            .and_then(|usage| usage.input)
+        {
+            return Ok(reported > budget);
+        }
+        // The conversation was deleted.
         let Some(kind) = store.conversation_kind(bot, conversation).await? else {
-            return Ok(None);
+            return Ok(false);
         };
         let (system_prompt, mut messages, epoch) = self
             .build_completed_history_prompt(bot, conversation, kind, u32::MAX)
@@ -117,9 +122,10 @@ impl TurnEngine {
             let images = &self.core.attachments;
             request_images::choose(images, bot, &target, &mut messages).await;
         }
-        Ok(Some(
-            self.room(conversation, (&system_prompt, &messages, epoch)),
-        ))
+        Ok(self
+            .room(conversation, (&system_prompt, &messages, epoch))
+            .needed
+            > budget)
     }
 
     /// Waits for a summary when the context of a turn is nearly full. Returns whether there is one.
