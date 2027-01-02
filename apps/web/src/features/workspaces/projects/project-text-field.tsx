@@ -92,11 +92,13 @@ export function ProjectDraft({
   label,
   initial = "",
   noteDraft,
+  saving,
   onSave,
   onCancel,
 }: {
   label: "Outcome" | "Task title" | "What is missing?" | "What was decided?";
   initial?: string;
+  saving?: boolean;
   noteDraft?: { value: string; change: (value: string) => void };
   onSave: (value: string) => boolean;
   onCancel: () => void;
@@ -108,13 +110,14 @@ export function ProjectDraft({
   const note = label === "What is missing?";
   const decision = label === "What was decided?";
   const submit = () => {
-    if (draft.trim()) onSave(draft.trim());
+    if (!saving && draft.trim()) onSave(draft.trim());
   };
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <Textarea
         aria-label={label}
         value={draft}
+        readOnly={saving}
         rows={1}
         ref={focusField}
         placeholder={
@@ -134,16 +137,16 @@ export function ProjectDraft({
           if (event.key === "Escape" || event.key === "Enter") {
             event.preventDefault();
             event.stopPropagation();
-            if (event.key === "Escape") onCancel();
+            if (event.key === "Escape" && !saving) onCancel();
             else submit();
           }
         }}
       />
       <div className="flex justify-end gap-1.5">
-        <Button size="small" variant="ghost" onClick={onCancel}>
+        <Button size="small" variant="ghost" onClick={onCancel} disabled={saving}>
           Cancel
         </Button>
-        <Button size="small" onClick={submit} disabled={!draft.trim()}>
+        <Button size="small" onClick={submit} disabled={saving || !draft.trim()}>
           {note ? "Add note" : initial ? "Save" : "Add"}
         </Button>
       </div>

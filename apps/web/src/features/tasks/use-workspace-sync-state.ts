@@ -17,7 +17,12 @@ import {
   restoreTaskResultSchema,
 } from "@sigo/tasks/contract";
 import type { WorkspaceSyncStoredRows } from "@sigo/workspaces/client";
-import type { Workspace, WorkspaceRole } from "@sigo/workspaces/contract";
+import {
+  ADD_DECISION_MUTATION,
+  UPDATE_DECISION_MUTATION,
+  type Workspace,
+  type WorkspaceRole,
+} from "@sigo/workspaces/contract";
 import {
   openWorkspaceSyncSession,
   type WorkspaceMutationRejection,
@@ -58,6 +63,12 @@ import {
   type ActiveSessionSnapshot,
   type TaskToastNotice,
 } from "./workspace-tasks-sync-helpers.ts";
+
+const RECOVERABLE_TEXT_MUTATIONS = new Set([
+  ...TASK_COMMENT_TEXT_MUTATIONS,
+  ADD_DECISION_MUTATION,
+  UPDATE_DECISION_MUTATION,
+]);
 
 const NO_SESSION = {
   workspaceId: null,
@@ -310,7 +321,7 @@ export function useWorkspaceSyncState({
       getToken: createSyncTokenProvider(new URL(serviceOrigin), desktopHost),
       collections: WORKSPACE_SYNC_COLLECTIONS,
       startAt: discussionOnFirstPage,
-      archiveRejectedTypes: TASK_COMMENT_TEXT_MUTATIONS,
+      archiveRejectedTypes: RECOVERABLE_TEXT_MUTATIONS,
       onRosterUpdated: () => {
         if (!cancelled) handleRosterUpdated();
       },

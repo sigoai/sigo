@@ -308,3 +308,31 @@ it("restores the row after a note is saved and the reopen action is undone", asy
   await user.click(button(/Undo/));
   expect(button(/^A\s*Met$/)).toHaveFocus();
 });
+
+it("keeps a decision editable when the offline outbox is full and queues only one retry", async () => {
+  const user = await page([first], [a, b], new IDBFactory());
+  await user.click(button("About"));
+  await user.click(button("Add a decision"));
+  const field = screen.getByRole("textbox", { name: "What was decided?" });
+  const text = "每笔退款单独结算";
+  await user.type(field, text);
+  const put = vi.spyOn(IDBObjectStore.prototype, "put");
+  try {
+    put.mockImplementationOnce(() => {
+      throw new DOMException("Storage full", "QuotaExceededError");
+    });
+    await user.keyboard("{Enter}");
+    expect(await screen.findByRole("status")).toHaveTextContent("Try again");
+    expect(field).toHaveValue(text);
+    expect(field).toHaveFocus();
+    expect(session.getPendingCount()).toBe(0);
+    fireEvent.keyDown(field, { key: "Enter" });
+    fireEvent.keyDown(field, { key: "Enter" });
+    await waitFor(() => expect(field).not.toBeInTheDocument());
+    await expect.poll(() => session.getPendingCount()).toBe(1);
+    expect(button("Decision actions: " + text)).toBeVisible();
+    expect(button("Add a decision")).toHaveFocus();
+  } finally {
+    put.mockRestore();
+  }
+});

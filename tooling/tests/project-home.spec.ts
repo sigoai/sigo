@@ -610,3 +610,61 @@ test("Members write and take back decisions in About and Guests read the finishe
     await fixture.dispose();
   }
 });
+
+test("A decision draft survives withdrawal, restoration and a rejected offline edit", async ({
+  browser,
+}, testInfo) => {
+  test.setTimeout(120_000);
+  const fixture = await startProjectAcceptance(browser);
+  try {
+    const projectId = crypto.randomUUID();
+    const identity = { projectId, id: crypto.randomUUID() };
+    const original = "One payout a day";
+    const draft = "Two payouts a day";
+    const mutate = (type: string, payload: object) =>
+      fixture.client.mutate({ mutationId: crypto.randomUUID(), type, payload });
+    const result = await mutate("projects.create", {
+      id: projectId,
+      name: "Payouts",
+      leadAccountId: fixture.member.accountId,
+    });
+    const project = projectMutationResultSchema.parse(result.result).project;
+    await mutate("projects.addDecision", { ...identity, text: original });
+    const page = await fixture.openMember();
+    await page.goto(fixture.workspaceUrl(page.url(), projectLinkReference(project)));
+    const decisions = page.getByRole("region", { name: "Decisions" });
+    const field = page.getByRole("textbox", { name: "What was decided?" });
+    await button(page, "Decision actions: " + original).click();
+    await page.getByRole("menuitem", { name: "Edit" }).click();
+    await field.fill(draft);
+    await mutate("projects.takeBackDecision", identity);
+    await expect(button(page, "Add as new decision")).toBeFocused();
+    await expect(decisions).toContainText(draft);
+    await page.screenshot({ path: testInfo.outputPath("withdrawal.png") });
+    await mutate("projects.restoreDecision", identity);
+    await expect(field).toHaveValue(draft);
+    await expect(field).toBeFocused();
+    await page.context().setOffline(true);
+    await field.press("Enter");
+    await expect(field).toHaveCount(0);
+    await expect(decisions).toContainText(draft);
+    await mutate("projects.update", { id: projectId, leadAccountId: fixture.owner.accountId });
+    await page.context().setOffline(false);
+    await expect(decisions).toContainText(
+      "Ask the author or Project lead to change this decision.",
+      { timeout: 30_000 },
+    );
+    await expect(decisions).toContainText(original);
+    await expect(decisions).toContainText(draft);
+    await page.screenshot({ path: testInfo.outputPath("refused.png") });
+    await page.reload();
+    await expect(decisions).toContainText(draft);
+    await button(page, "Add as new decision").click();
+    await expect(field).toHaveValue(draft);
+    await field.press("Enter");
+    await expect(button(page, "Decision actions: " + draft)).toBeVisible();
+    await expect(decisions).not.toContainText("Decision not saved");
+  } finally {
+    await fixture.dispose();
+  }
+});

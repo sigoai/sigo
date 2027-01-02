@@ -23,13 +23,14 @@ type DecisionCommand =
 export function mutateDecisionOptimistically(
   session: WorkspaceSyncSession,
   command: DecisionCommand,
+  onQueued?: () => void,
 ): { mutationId: string; confirmed: Promise<ProjectDecision> } {
   const { type, input } = command;
   const mutationId = crypto.randomUUID();
   const collection = PROJECT_DECISIONS_COLLECTION;
   const send = (payload: Identity, optimistic: WorkspaceOptimisticOp) => {
     const confirmed = session
-      .mutate({ type, mutationId, payload, optimistic: [optimistic] })
+      .mutate({ type, mutationId, payload, optimistic: [optimistic], onQueued })
       .then(({ result }) => decisionResultSchema.parse(result).decision);
     return { mutationId, confirmed };
   };

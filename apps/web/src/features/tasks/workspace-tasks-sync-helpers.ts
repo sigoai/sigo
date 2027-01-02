@@ -390,7 +390,10 @@ export function formatMutationRejectionMessage(rejection: WorkspaceMutationRejec
     if (rejection.code === "GUEST_READ_ONLY")
       // oxlint-disable-next-line sigo/terminology -- existing Task Project rejection copy (Decision 0124)
       return "Guests can view Projects but cannot edit them.";
-    if (rejection.code === "FORBIDDEN")
+    if (
+      rejection.code === "FORBIDDEN" &&
+      (!rejection.reason || rejection.reason === rejection.code)
+    )
       // oxlint-disable-next-line sigo/terminology -- existing Task Project rejection copy (Decision 0124)
       return "You no longer have permission to edit Projects in this Workspace.";
     return rejection.reason || "Could not save that Project change.";
