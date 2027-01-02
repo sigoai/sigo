@@ -2975,7 +2975,17 @@
         "component": "apps/desktop/src/palette/CommandPaletteOverlay.tsx#CommandPaletteOverlay"
       },
       "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "view": "labels-mixed"
+          },
+          "what": "A Task is not found by the name of a label, and its row shows no label.",
+          "reason": "One matching rule for Tasks is decided and not built (decision 0279).",
+          "ticket": "SIGO-1645"
+        }
+      ]
     },
     {
       "board": "DeskPalette",
@@ -9325,6 +9335,14 @@
           "what": "The toolbar contains the existing Assignee, Status, Priority, Due date, and Project filters. The reference includes Bot and Labels filters",
           "reason": "This change updates the layout of existing filters. Bot and Labels filtering require their own features.",
           "ticket": "SIGO-944"
+        },
+        {
+          "state": {
+            "state": "project-filter"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
         }
       ]
     },
@@ -9339,7 +9357,17 @@
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
       "fixture": "manual:verify-desktop",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "project-group"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -9362,6 +9390,14 @@
           "what": "The toolbar contains the existing Assignee, Status, Priority, Due date, and Project filters. The reference includes Bot and Labels filters",
           "reason": "This change updates the layout of existing filters. Bot and Labels filtering require their own features.",
           "ticket": "SIGO-944"
+        },
+        {
+          "state": {
+            "state": "project-filter"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
         }
       ]
     },
@@ -9376,7 +9412,17 @@
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
       "fixture": "e2e:tooling/tests/workspace-task-projects.spec.ts#Task membership, filters, and creation in a Project",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "project-group"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -9405,6 +9451,14 @@
           },
           "what": "There is no `Import from GitHub…`",
           "reason": "Workspaces cannot import from GitHub yet."
+        },
+        {
+          "state": {
+            "state": "mine|all"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
         }
       ]
     },
@@ -9435,6 +9489,14 @@
           },
           "what": "There is no `Import from GitHub…`",
           "reason": "Workspaces cannot import from GitHub yet."
+        },
+        {
+          "state": {
+            "state": "mine|all"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
         }
       ]
     },
@@ -9459,6 +9521,14 @@
           "what": "Kanban cards omit labels, Bot avatars, and blocker counts; cards keep their property controls beside the card link.",
           "reason": "Task labels, Bot assignment, and blocker relations are outside this status-column layout change. Status changes use the status control and drag between columns.",
           "ticket": "SIGO-944"
+        },
+        {
+          "state": {
+            "state": "board"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
         }
       ]
     },
@@ -9483,7 +9553,17 @@
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
       "fixture": "manual:verify-desktop",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "bulk"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -9506,6 +9586,14 @@
           "what": "Kanban cards omit labels, Bot avatars, and blocker counts; cards keep their property controls beside the card link.",
           "reason": "Task labels, Bot assignment, and blocker relations are outside this status-column layout change. Status changes use the status control and drag between columns.",
           "ticket": "SIGO-944"
+        },
+        {
+          "state": {
+            "state": "board"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
         }
       ]
     },
@@ -9530,7 +9618,17 @@
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
       "fixture": "e2e:tooling/tests/workspace-task-bulk.spec.ts#bulk Task selection and Undo on the Web",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "bulk"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -9598,6 +9696,14 @@
           "what": "Task lists omit selection, Bot controls, and blocker counts",
           "reason": "The boards depict selection, Bot assignment, and blocker relations outside the scope of the existing Task layout.",
           "ticket": "SIGO-944"
+        },
+        {
+          "state": {
+            "state": "pending-number|offline-pending|undo-toast|guest"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
         }
       ]
     },
@@ -9621,6 +9727,14 @@
           "what": "Task lists omit selection, Bot controls, and blocker counts",
           "reason": "The boards depict selection, Bot assignment, and blocker relations outside the scope of the existing Task layout.",
           "ticket": "SIGO-944"
+        },
+        {
+          "state": {
+            "state": "pending-number|offline-pending|undo-toast|guest"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
         }
       ]
     },
@@ -9645,6 +9759,14 @@
           "what": "The checkbox and the disclosure of a row have places of their own, so rows start 20px further in than on the board, where the two share one place.",
           "reason": "Keep each control large enough to activate beside another row control.",
           "ticket": "SIGO-889"
+        },
+        {
+          "state": {
+            "state": "nested|long-numbers|progress-tip"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
         }
       ]
     },
@@ -9660,7 +9782,17 @@
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
       "fixture": "manual:verify-desktop",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "parent-deleted"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -9683,6 +9815,14 @@
           "what": "The checkbox and the disclosure of a row have places of their own, so rows start 20px further in than on the board, where the two share one place.",
           "reason": "Keep each control large enough to activate beside another row control.",
           "ticket": "SIGO-889"
+        },
+        {
+          "state": {
+            "state": "nested|long-numbers|progress-tip"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
         }
       ]
     },
@@ -9698,7 +9838,17 @@
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
       "fixture": "e2e:tooling/tests/workspace-task-subtree-deletion.spec.ts#deletes a Task subtree, undoes it, and restores it from a descendant",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "parent-deleted"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -9712,7 +9862,17 @@
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
       "fixture": "manual:verify-desktop",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "filter-any"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -9726,7 +9886,17 @@
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
       "fixture": "manual:verify-desktop",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "label-group|label-board|label-board-drag"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -9760,6 +9930,14 @@
           "what": "The status filter, open-status group order, Kanban status columns, and horizontal scroll behavior match the board. The acceptance Workspace has a smaller seeded Task set than the Payments sample.",
           "reason": "The Payments board sample shows 50 Tasks; the fixture seeds one Task per status so the same groupings, filters, and scroll states are verified without unrelated sample content.",
           "ticket": "SIGO-1079"
+        },
+        {
+          "state": {
+            "state": "status-filter|scrolled-end|board-scrolled"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
         }
       ]
     },
@@ -9775,7 +9953,17 @@
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
       "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#Command palette opens a filtered Task list from a label result",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "filter-any"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -9800,6 +9988,14 @@
           "what": "The acceptance Workspace uses the shared Task notice with a smaller Task list and generated Task numbers.",
           "reason": "The fixture replays a real offline write to obtain the server-generated Task identifier and deleting Member.",
           "ticket": "SIGO-937"
+        },
+        {
+          "state": {
+            "state": "label-not-added"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
         }
       ]
     },
@@ -9815,7 +10011,17 @@
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
       "fixture": "e2e:tooling/tests/workspace-task-label-grouping.spec.ts#groups Tasks by label and moves Kanban cards",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "label-group|label-board|label-board-drag"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -9849,6 +10055,14 @@
           "what": "The status filter, open-status group order, Kanban status columns, and horizontal scroll behavior match the board. The acceptance Workspace has a smaller seeded Task set than the Payments sample.",
           "reason": "The Payments board sample shows 50 Tasks; the fixture seeds one Task per status so the same groupings, filters, and scroll states are verified without unrelated sample content.",
           "ticket": "SIGO-1079"
+        },
+        {
+          "state": {
+            "state": "status-filter|scrolled-end|board-scrolled"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
         }
       ]
     },
@@ -9873,6 +10087,14 @@
           "what": "Editable rows show a Change labels button beside the label chips",
           "reason": "DD0147 gives every editable row a direct picker control, including rows that have no label chip to activate.",
           "ticket": "SIGO-940"
+        },
+        {
+          "state": {
+            "state": "label-picker"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
         }
       ]
     },
@@ -9888,7 +10110,17 @@
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
       "fixture": "e2e:tooling/tests/workspace-task-bulk.spec.ts#changes labels on selected Tasks and undoes once on the Web",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "bulk-labels"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -9911,6 +10143,14 @@
           "what": "Editable rows show a Change labels button beside the label chips",
           "reason": "DD0147 gives every editable row a direct picker control, including rows that have no label chip to activate.",
           "ticket": "SIGO-940"
+        },
+        {
+          "state": {
+            "state": "label-picker"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
         }
       ]
     },
@@ -9926,7 +10166,17 @@
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
       "fixture": "manual:verify-desktop",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "bulk-labels"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -9940,7 +10190,17 @@
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
       "fixture": "manual:verify-desktop",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "drag-manual|drag-sorted"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -9954,7 +10214,17 @@
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
       "fixture": "manual:verify-desktop",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "drag-denied"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -9968,7 +10238,17 @@
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
       "fixture": "manual:verify-desktop",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "list-drag"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -9982,7 +10262,17 @@
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
       "fixture": "manual:verify-desktop",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "keyboard-lift|keyboard-moved"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -9996,7 +10286,17 @@
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
       "fixture": "manual:verify-desktop",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "drag-multi"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -10019,6 +10319,14 @@
           "what": "Display retains the existing Grouping and Sub-tasks controls alongside Ordering",
           "reason": "Columns and Show empty columns are implemented by SIGO-1084, and Swimlanes by SIGO-1090.",
           "ticket": "SIGO-1084"
+        },
+        {
+          "state": {
+            "state": "display-board"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
         }
       ]
     },
@@ -10043,6 +10351,14 @@
           "what": "The card menu contains the grouping-aware Move to submenu with the existing separate property controls on the card",
           "reason": "The existing card controls already expose status and labels. This ticket adds the Move to submenu and its Manual ordering actions without duplicating the property controls.",
           "ticket": "SIGO-1086"
+        },
+        {
+          "state": {
+            "state": "move-menu"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
         }
       ]
     },
@@ -10058,7 +10374,17 @@
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
       "fixture": "e2e:tooling/tests/workspace-task-manual-order.spec.ts#Workspace Manual order, keyboard, menu and collaboration",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "drag-manual|drag-sorted"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -10072,7 +10398,17 @@
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
       "fixture": "e2e:tooling/tests/workspace-task-board-groupings.spec.ts#Kanban grouped property drag, denied target and Undo",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "drag-denied"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -10086,7 +10422,17 @@
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
       "fixture": "e2e:tooling/tests/workspace-task-list-drag.spec.ts#List pointer drag changes groups and shares Manual order",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "list-drag"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -10100,7 +10446,17 @@
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
       "fixture": "e2e:tooling/tests/workspace-task-keyboard-move.spec.ts#Task keyboard drag and Move to menu",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "keyboard-lift|keyboard-moved"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -10114,7 +10470,17 @@
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
       "fixture": "e2e:tooling/tests/workspace-task-multi-drag.spec.ts#Multiple selected Tasks move across Assignee columns and undo together",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "drag-multi"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -10137,6 +10503,14 @@
           "what": "Display retains the existing Grouping and Sub-tasks controls alongside Ordering",
           "reason": "Columns and Show empty columns are implemented by SIGO-1084, and Swimlanes by SIGO-1090.",
           "ticket": "SIGO-1084"
+        },
+        {
+          "state": {
+            "state": "display-board"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
         }
       ]
     },
@@ -10161,6 +10535,14 @@
           "what": "The card menu contains the grouping-aware Move to submenu with the existing separate property controls on the card",
           "reason": "The existing card controls already expose status and labels. This ticket adds the Move to submenu and its Manual ordering actions without duplicating the property controls.",
           "ticket": "SIGO-1086"
+        },
+        {
+          "state": {
+            "state": "move-menu"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
         }
       ]
     },
@@ -10354,7 +10736,17 @@
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
       "fixture": "manual:verify-desktop",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "view|view-changed"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -10368,7 +10760,17 @@
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
       "fixture": "manual:verify-desktop",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "view-menu|view-new|view-gone|view-label-gone"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -10382,7 +10784,17 @@
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
       "fixture": "manual:verify-desktop",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "view-more"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -10396,7 +10808,17 @@
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
       "fixture": "e2e:tooling/tests/workspace-task-views.spec.ts#Views are saved, kept private, shared, changed and deleted",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "view|view-changed"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -10410,7 +10832,17 @@
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
       "fixture": "e2e:tooling/tests/workspace-task-views.spec.ts#Views are saved, kept private, shared, changed and deleted",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "view-menu|view-new|view-gone|view-label-gone"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -10424,7 +10856,17 @@
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
       "fixture": "e2e:tooling/tests/workspace-task-views.spec.ts#Views are saved, kept private, shared, changed and deleted",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "view-more"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -10446,6 +10888,14 @@
           "what": "The Assignee panel opens beside the selected row, filter chip or bulk bar. The list uses live Tasks and member names.",
           "reason": "The shared Workspace shell owns navigation and the picker anchors to its trigger. The sample has two Tasks and no Bot assignments.",
           "ticket": "SIGO-1396"
+        },
+        {
+          "state": {
+            "state": "assignee-filter|assignee-picker|bulk-assign"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
         }
       ]
     },
@@ -10469,6 +10919,14 @@
           "what": "The bulk confirmation shows the live selection, naming each affected agent, computer and Task.",
           "reason": "The acceptance Workspace uses two Tasks. The selection and the warning reflect which assignments will change.",
           "ticket": "SIGO-1401"
+        },
+        {
+          "state": {
+            "state": "bulk-confirm"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
         }
       ]
     },
@@ -10492,6 +10950,14 @@
           "what": "The Assignee panel opens beside the selected row, filter chip or bulk bar. The list uses live Tasks and member names.",
           "reason": "The shared Workspace shell owns navigation and the picker anchors to its trigger. The sample has two Tasks and no Bot assignments.",
           "ticket": "SIGO-1396"
+        },
+        {
+          "state": {
+            "state": "assignee-filter|assignee-picker|bulk-assign"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
         }
       ]
     },
@@ -10515,6 +10981,14 @@
           "what": "The bulk confirmation shows the live selection, naming each affected agent, computer and Task.",
           "reason": "The acceptance Workspace uses two Tasks. The selection and the warning reflect which assignments will change.",
           "ticket": "SIGO-1401"
+        },
+        {
+          "state": {
+            "state": "bulk-confirm"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
         }
       ]
     },
@@ -10556,7 +11030,17 @@
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
       "fixture": "manual:verify-desktop",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "filter-sub-tasks"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
+        }
+      ]
     },
     {
       "board": "DeskTaskList",
@@ -10570,7 +11054,43 @@
         "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
       },
       "fixture": "e2e:tooling/tests/workspace-task-sub-task-views.spec.ts#Sub-task display on the Web",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "filter-sub-tasks"
+          },
+          "what": "There is no magnifier left of `Filter`.",
+          "reason": "`Find in view` is decided and not built (decision 0279).",
+          "ticket": "SIGO-1647"
+        }
+      ]
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "state": "find|find-results|find-descriptions|find-only-descriptions|find-number|find-elsewhere|find-none|find-board|find-board-results|find-board-descriptions|find-board-only-descriptions|find-board-number|find-board-elsewhere|find-board-none",
+        "platform": "desktop",
+        "width": "wide|narrow|small"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "state": "find|find-results|find-descriptions|find-only-descriptions|find-number|find-elsewhere|find-none|find-board|find-board-results|find-board-descriptions|find-board-only-descriptions|find-board-number|find-board-elsewhere|find-board-none",
+        "platform": "web",
+        "width": "wide|narrow|small"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/tasks/task-list-view.tsx#TaskListView"
+      },
+      "status": "not-started"
     },
     {
       "board": "DeskNewTask",

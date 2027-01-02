@@ -7,7 +7,7 @@ date: 2027-01-02
 
 # 0279 Find in view: ⌘F narrows the Task list in front, and one rule matches a Task everywhere
 
-> 2027-01-02. The owner asked for a complete Task search after comparing with `Find in view` of Linear, accepted the scope, and delegated the remaining decisions to the agent. The boards are not drawn and nothing is built. The matching rule amends [ADR-0065](../../adr/0065-command-registry-and-command-palette.md).
+> 2027-01-02. The owner asked for a complete Task search after comparing with `Find in view` of Linear, accepted the scope, and delegated the remaining decisions to the agent. [DeskTaskList](../DeskTaskList.dc.html) draws it in the states `find-*` (List) and `find-board-*` (Kanban), and [DeskPalette](../DeskPalette.dc.html) a Task found by a label in `labels-mixed`. Nothing is built. The matching rule amends [ADR-0065](../../adr/0065-command-registry-and-command-palette.md).
 
 ## Background
 
@@ -52,6 +52,14 @@ date: 2027-01-02
 - **`12 more in descriptions`** adds them in their own groups and columns, each with the part of the text that matched. When nothing else matches, they are shown at once.
 - **`3 more in All tasks`** counts what the View leaves out, and opens `All tasks` with the same text. The filters of the View are not touched, so there is nothing to save.
 - **Nothing at all** says `No Tasks match "..."`, and `Search all Workspaces` opens `⌘K` with the text.
+
+### What the boards settle
+
+- **Finished Tasks are found too, so the counts hold them:** `6 / 31` where the toolbar says `15 open` before.
+- **What matched is never cut off.** A label that matched is shown where there is no room for labels, and takes the place of who works on the Task. The part of a description has a line of its own under the title.
+- **The mark is a neutral fill behind the letters,** not a weight or a color: the title of an unread Task is bold already, and letters that change their weight would move at each key.
+- **A first result outside of the Kanban is scrolled into view.** The columns keep their order.
+- **In a narrow window the field takes the room of Views,** which go behind `More`. The open View keeps its tab.
 
 ### Where the text is kept
 

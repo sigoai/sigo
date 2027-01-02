@@ -67,7 +67,7 @@ button,input,textarea{font:inherit;letter-spacing:inherit}
             </span>
             <span style="flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px">
               <span title="{{r.full}}" style="{{r.nameStyle}}">{{r.pre}}<span style="font-weight: 600; color: var(--fg)">{{r.hit}}</span>{{r.post}}</span>
-              <span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle)">{{r.metaPre}}<span style="font-weight: 600; color: var(--fg-muted)">{{r.metaHit}}</span>{{r.metaPost}}</span>
+              <sc-if value="{{r.tag}}" hint-placeholder-val="{{ false }}"><span title="{{r.tag.name}}" style="min-width: 0; flex: none; max-width: 180px; display: inline-flex; align-items: baseline; gap: 6px; color: var(--fg-muted)"><span aria-hidden="true" style="{{r.tag.dot}}"></span><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis">{{r.tag.pre}}<span style="font-weight: 600; color: var(--fg)">{{r.tag.hit}}</span>{{r.tag.post}}</span></span></sc-if><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle)">{{r.metaPre}}<span style="font-weight: 600; color: var(--fg-muted)">{{r.metaHit}}</span>{{r.metaPost}}</span>
             </span>
             <span class="end">{{r.end}}</span>
             <sc-if value="{{r.keys}}" hint-placeholder-val="{{ false }}"><span class="caps"><sc-for list="{{r.keys}}" as="k" hint-placeholder-count="2"><kbd class="cap">{{k}}</kbd></sc-for></span></sc-if>
@@ -119,7 +119,8 @@ class Component extends DCLogic {
     const row = (mark, name, place, o = {}) => {
       const inPlace = !!o.found, [pre, hit, post] = cut(name, !inPlace), [metaPre, metaHit, metaPost] = cut(place ?? '', inPlace);
       const on = o.on ?? !chosen; if (on) chosen = true;
-      return { who: '', icon: '', status: '', label: '', ...mark, pre, hit, post, full: name, metaPre, metaHit, metaPost, end: /^[\u21e7\u2318]/.test(o.end ?? '') ? '' : o.end ?? '', keys: /^[\u21e7\u2318]/.test(o.end ?? '') ? [...o.end] : null, needs: !!o.needs, runs: !!o.runs, off: String(!!o.off),
+      const tag = o.tag ? cut(o.tag[0], true) : null;
+      return { who: '', icon: '', status: '', label: '', tag: tag && { name: o.tag[0], pre: tag[0], hit: tag[1], post: tag[2], dot: label(o.tag[1]).label + ' flex: none; align-self: center;' }, ...mark, pre, hit, post, full: name, metaPre, metaHit, metaPost, end: /^[\u21e7\u2318]/.test(o.end ?? '') ? '' : o.end ?? '', keys: /^[\u21e7\u2318]/.test(o.end ?? '') ? [...o.end] : null, needs: !!o.needs, runs: !!o.runs, off: String(!!o.off),
         id: on ? 'palette-active' : null, selected: String(on), cls: 'row' + (on ? ' on' : ''), nameStyle: 'min-width: 0; flex: ' + (name.length > 48 ? '0 1 auto' : 'none') + '; overflow: hidden; text-overflow: ellipsis; font-weight: ' + (o.plain ? 400 : 500) + '; color: ' + (o.off ? 'var(--fg-subtle)' : 'var(--fg)') + ';' };
     };
     const who = (w) => ({ who: w }), icon = (i) => ({ icon: I[i] }), task = { status: 'M8 4a4 4 0 0 1 0 8z' };
@@ -147,7 +148,8 @@ class Component extends DCLogic {
           row(icon('splitRight'), 'Focus pane left', 'Requires a pane to the left', { off: true, plain: true })] },
         { label: 'sigo', rows: [act('edit', 'New agent\u2026'), act('shell', 'Terminal', '\u2318T'), act('window', 'New terminal\u2026'), act('plus', 'New worktree\u2026'), act('branch', 'Open worktree\u2026')] }
       ],
-      'labels-mixed': () => [{ rows: [row(label('label-blue'), 'Checkout', 'Payments', { end: '3 open Tasks' }), row(task, 'PAY-40 Safari checkout fixes', 'Payments', { end: 'Task' }), row(task, 'PAY-37 Checkout button redesign', 'Payments', { end: 'Task' })] }],
+      // A Task found only by the name of a label comes after those found by number or title, and shows that label (decision 0279)
+      'labels-mixed': () => [{ rows: [row(label('label-blue'), 'Checkout', 'Payments', { end: '3 open Tasks' }), row(task, 'PAY-40 Safari checkout fixes', 'Payments', { end: 'Task' }), row(task, 'PAY-46 Apple Pay on web checkout', 'Payments', { end: 'Task' }), row(task, 'PAY-37 Checkout button redesign', 'Payments', { end: 'Task' }), row(task, 'PAY-39 Refund flow for partial captures', 'Payments', { tag: ['Checkout', 'label-blue'], end: 'Task' }), row(task, 'PAY-34 Check the pay window with pop-ups blocked', 'Payments', { tag: ['Checkout', 'label-blue'], end: 'Task' })] }],
       'labels-similar': () => [{ rows: [row(label('label-red'), 'Bug', 'Payments', { end: '4 open Tasks' }), row(label('label-yellow'), 'Bugs', 'Design Crit', { end: 'No open Tasks' }), row(label('label-violet'), 'Bug that needs reproduction on a physical iPhone or iPad', 'Payments', { end: '1 open Task' })] }],
       'labels-empty': () => [{ label: ' ', about: 'Nothing here is called \u201cStripe v2\u201d.', rows: [] }],
       explainers: () => [{ rows: [row(icon('page'), 'Who controls a feature flag', 'acme-app', { end: 'Explainer' }), row(icon('page'), 'How a terminal reaches your phone', 'Only one device controls the terminal at a time', { found: true, end: 'Explainer' }), row(task, 'CRIT-9 Let support control a refund', 'Design Crit', { end: 'Task' })] }]
