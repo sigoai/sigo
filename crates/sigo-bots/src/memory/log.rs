@@ -212,6 +212,18 @@ impl Log {
     }
 }
 
+/// Whether [`Log::differences`] finds any. A turn asks this, and a [`Log`] of a long history takes
+/// too long to build for it.
+pub(super) fn differs(changes: &[MemoryChange], text: &str) -> bool {
+    let mut kept: Vec<(&MemoryNoteId, &String)> = Vec::new();
+    for change in changes {
+        kept.retain(|(id, words)| **id != change.note_id && Some(*words) != change.after.as_ref());
+        kept.extend(change.after.as_ref().map(|after| (&change.note_id, after)));
+    }
+    let kept: HashSet<&String> = kept.into_iter().map(|(_, words)| words).collect();
+    there(text).iter().collect::<HashSet<_>>() != kept
+}
+
 /// What the notes of the file say.
 fn there(text: &str) -> HashSet<String> {
     notes::notes(text).into_iter().map(|it| it.words).collect()
@@ -338,6 +350,8 @@ mod tests {
                 of(None, None, Some("Ken ships")),
             ]
         );
-        assert_eq!(log.differences("- Use tabs\n\nRelease on Fridays\n"), []);
+        let same = "- Use tabs\n\nRelease on Fridays\n";
+        assert_eq!(log.differences(same), []);
+        assert!(!differs(&log.changes, same) && differs(&log.changes, text));
     }
 }
