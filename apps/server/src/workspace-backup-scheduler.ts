@@ -18,8 +18,11 @@ const status = record.extend({ cursor: z.string() });
 
 // Every interval pins all tables, including idle rooms. Each manifest is its own
 // consolidated baseline, so expiring one can never break a later point.
-async function audit(env: BackupBindings, id: string, cursor: string) {
+export async function auditHistory(env: BackupBindings, id: string) {
   const root = backupPrefix(env, id);
+  const last = await env.POINTS.get(root + "status");
+  const prior = last ? status.parse(await last.json()) : null;
+  const cursor = prior?.cursor ?? "";
   const prefix = root + "history/";
   const oldest = await env.POINTS.list({ prefix, limit: 16 });
   for (const item of oldest.objects) {
@@ -56,7 +59,9 @@ async function audit(env: BackupBindings, id: string, cursor: string) {
     }
     next = obj.key;
   }
-  return page.truncated ? next : "";
+  const updated = page.truncated ? next : "";
+  if (prior && updated !== cursor)
+    await env.POINTS.put(root + "status", JSON.stringify({ ...prior, cursor: updated }));
 }
 
 export async function refreshCoverage(
@@ -87,13 +92,15 @@ export async function refreshCoverage(
       onlyIf: { etagDoesNotMatch: "*" },
     });
   }
-  const cursor = await audit(env, id, prior?.cursor ?? "");
+  // Persist the independently verified point before the rotating history audit.
+  // A long audit can exhaust the invocation budget after publication.
+  const cursor = prior?.cursor ?? "";
   if (point) {
     if (point.workspaceId !== id) throw new Error("Wrong Workspace coverage");
     await env.POINTS.put(
       root + "status",
       JSON.stringify({ pointId: point.pointId, capturedAt: point.capturedAt, cursor }),
     );
-  } else if (prior) await env.POINTS.put(root + "status", JSON.stringify({ ...prior, cursor }));
+  }
   return { state, ready: !!point && state !== "incident", capturedAt: point?.capturedAt ?? since };
 }

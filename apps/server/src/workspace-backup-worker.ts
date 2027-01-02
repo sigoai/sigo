@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import type { FileSources } from "./workspace-backup-files.ts";
 import { withSweepLease } from "./workspace-backup-lease.ts";
-import { refreshCoverage } from "./workspace-backup-scheduler.ts";
+import { auditHistory, refreshCoverage } from "./workspace-backup-scheduler.ts";
 import { publishWorkspacePoint, type BackupBindings } from "./workspace-backup.ts";
 import { sweepErasures, refreshAfterDeparture } from "./workspace-erasure.ts";
 import type { WorkspaceGrants } from "./workspace-grants.ts";
@@ -77,15 +77,28 @@ async function sweep(env: Bindings) {
       const id = workspace.shape.id.parse(root.slice(prefix.length, -1));
       if (seen.has(id) || (await env.FILES.head("sealed/" + root.slice(0, -1)))) continue;
       ready = false;
+      seen.add(id);
       await refreshCoverage(env, id, 0, async () => null);
     }
     if (!page.truncated) break;
     after = page.cursor;
   }
-  await env.READINESS.put(
-    "coverage.json",
-    JSON.stringify({ environment: env.ENVIRONMENT, ready, capturedAt }),
-  );
+  // Only the fresh point and the complete Workspace inventory determine current
+  // coverage. Keep the lease through the historical audit so its cursor cannot race.
+  const report = (complete: boolean) =>
+    env.READINESS.put(
+      "coverage.json",
+      JSON.stringify({ environment: env.ENVIRONMENT, ready: complete, capturedAt }),
+    );
+  await report(ready);
+  for (const id of seen) {
+    try {
+      await auditHistory(env, id);
+    } catch (error) {
+      if (ready) await report(false);
+      throw error;
+    }
+  }
 }
 
 // A private service binding can request a first point, never content, overwrite
