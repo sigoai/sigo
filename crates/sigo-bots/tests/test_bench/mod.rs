@@ -535,6 +535,14 @@ impl Reply {
         self
     }
 
+    /// Ends with the words and the kind of a used up plan, written down from Codex.
+    pub(crate) fn meet_a_limit(mut self) -> Self {
+        self.steps.push(json!({
+            "do": "fail", "why": "You've hit your usage limit.", "info": "usageLimitExceeded",
+        }));
+        self
+    }
+
     /// Calls a tool that is not one of Sigo. `ends` is how the program says that the call ended, see `calls_foreign` in
     /// `fakes.py`. Codex calls its own tools by the type of their items, and knows only `ran` and `refused`.
     pub(crate) fn call_foreign(mut self, tool: &str, ends: &str) -> Self {

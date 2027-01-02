@@ -410,7 +410,7 @@ def brain(client):
             arguments = {name: from_prompt(prompt, value) for name, value in step["arguments"].items()}
             log("called", tool=step["tool"], arguments=arguments, reply=client.call(step["tool"], arguments))
         elif step["do"] == "fail":
-            return client.fails("the model is overloaded")
+            return client.fails(step.get("why", "the model is overloaded"), step.get("info", "serverOverloaded"))
         elif step["do"] == "die":
             os._exit(1)
         elif step["do"] == "hang":
@@ -538,8 +538,8 @@ class CodexBrain:
     def fills(self, tokens, window):
         self.turn.usage = {"last": {"inputTokens": tokens}, "modelContextWindow": window}
 
-    def fails(self, why):
-        self.turn.ends("failed", {"message": why, "codexErrorInfo": "serverOverloaded"})
+    def fails(self, why, info):
+        self.turn.ends("failed", {"message": why, "codexErrorInfo": info})
 
     def ends(self):
         self.turn.ends()
@@ -765,7 +765,7 @@ class ClaudeBrain:
             emit(type="user", session_id=self.session, parent_tool_use_id=None,
                  message={"role": "user", "content": [result]}, **facts)
 
-    def fails(self, why):
+    def fails(self, why, _info):
         sys.exit(why)
 
     def says(self, text):
