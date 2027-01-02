@@ -9,7 +9,7 @@
 // It waits for neither CI nor a Desktop release.
 // `eas.json` sets `requireCommit`, so the working tree must be clean: EAS builds a clone of HEAD.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
@@ -69,6 +69,8 @@ process.exitCode = node(
 
 function build() {
   const output = join(mobileRoot, "build", `sigo-${Date.now()}.ipa`);
+  // The EAS checkout writes its commit here before eas itself writes the IPA.
+  mkdirSync(dirname(output), { recursive: true });
   env.SIGO_BUILD_COMMIT_FILE = buildCommitFile(output);
   run(buildArgs({ interactive: options.interactive, output }));
   if (!existsSync(output)) fail(`eas build finished but ${output} was not written.`);
