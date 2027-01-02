@@ -255,6 +255,8 @@ export function defaultNshKeystrokes(action: ShortcutId): readonly string[] {
 
 export interface NshKeymapSpec {
   readonly action: DesktopCommandId;
+  /** What the same key does while a Web page is in front: Search terminal and Find in view share one. */
+  readonly pageAction?: "find-in-view";
   readonly keystroke: string;
   readonly when: "always" | "notEditing";
   readonly repeat: boolean;
@@ -300,15 +302,19 @@ export function resolveDesktopBindings(
 export function buildNshKeymapSpecs(
   effective: EffectiveShortcutBindings,
 ): readonly NshKeymapSpec[] {
-  const seenKeystrokes = new Set<string>();
   const specs: NshKeymapSpec[] = [];
   for (const binding of effective.bindings) {
     if (isFixedShortcut(binding.action, MACOS_DESKTOP_ENVIRONMENT)) continue;
     const action = DESKTOP_COMMAND_IDS.find((id) => id === binding.action);
     if (!action) continue;
     const keystroke = shortcutTriggerToNshKeystroke(binding.trigger);
-    if (!keystroke || seenKeystrokes.has(keystroke)) continue;
-    seenKeystrokes.add(keystroke);
+    if (!keystroke) continue;
+    const taken = specs.findIndex((spec) => spec.keystroke === keystroke);
+    const first = specs[taken];
+    if (first) {
+      if (action === "find-in-view") specs[taken] = { ...first, pageAction: action };
+      continue;
+    }
     specs.push({
       action,
       keystroke,

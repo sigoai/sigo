@@ -52,6 +52,7 @@ pub trait BridgePort: Send + Sync {
     fn shortcuts(&self) -> BridgeOutgoing;
     fn sync_visibility(&self);
     fn explainer_summary(&self, available: bool, count: u32, unread: bool);
+    fn search_everywhere(&self, query: String) -> BoxFuture<'_, ()>;
     fn waiting_mentions(&self, waiting: bool);
     fn unsynced_changes(&self, changes: u32, sync_stopped: bool) -> BoxFuture<'_, ()>;
     fn request_update(&self) -> BoxFuture<'_, ()>;
@@ -311,6 +312,7 @@ impl BridgeRouter {
                 has_unread,
                 ..
             } => port.explainer_summary(available, count, has_unread),
+            BridgeIncoming::SearchEverywhere { query } => port.search_everywhere(query).await,
             BridgeIncoming::ReportWaitingMentions { waiting } => port.waiting_mentions(waiting),
             BridgeIncoming::ReportUnsyncedChanges {
                 changes,

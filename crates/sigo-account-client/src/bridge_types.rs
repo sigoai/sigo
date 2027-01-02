@@ -245,6 +245,10 @@ pub enum BridgeIncoming {
         environment_id: EnvironmentId,
         action: Option<BridgeOwnerAccessAction>,
     },
+    /// Opens the Command palette on everything, with `query` already typed.
+    SearchEverywhere {
+        query: String,
+    },
     ReportWaitingMentions {
         waiting: bool,
     },
@@ -328,6 +332,8 @@ pub enum BridgeOutgoing {
     ToggleRightPanel {
         tab_id: TabId,
     },
+    /// Asks the page in front to open `Find in view`.
+    FindInView,
     SendKeptMessages,
     SyncDesktopUpdate {
         phase: BridgeUpdatePhase,

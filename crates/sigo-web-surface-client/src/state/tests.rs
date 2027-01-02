@@ -192,7 +192,10 @@ fn the_right_panel_follows_the_page_in_front() {
         BridgeRightPanel::None
     );
     assert!(!web.toggle_right_panel());
+    // Nothing shows a page now that could find something.
+    assert!(!web.apply(Command::FindInView));
     web.select_tab(&TabId::from_static("bot:new"));
+    assert!(web.apply(Command::FindInView));
 
     // New Bot becomes the page of its Bot, whose report can come before the route.
     assert!(web.report_right_panel(&TabId::from_static("bot:new"), closed));

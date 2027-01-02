@@ -108,6 +108,16 @@
       }
     },
     {
+      "name": "search_everywhere_intent",
+      "wireHex": "ca010f0a0d7061796f757420e694b6e6acbe",
+      "wireBase64": "ygEPCg1wYXlvdXQg5pS25qy+",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "searchEverywhere",
+        "query": "payout 收款"
+      }
+    },
+    {
       "name": "open_terminal_pane_intent",
       "wireHex": "3a200a0b656e762d6c6f63616c2d3112077465726d2d34321a06636f72652d612001",
       "wireBase64": "OiAKC2Vudi1sb2NhbC0xEgd0ZXJtLTQyGgZjb3JlLWEgAQ==",
@@ -459,6 +469,15 @@
         "requestId": "",
         "payloadCase": "toggleRightPanel",
         "tabId": "bot:env-1:bot-7"
+      }
+    },
+    {
+      "name": "find_in_view",
+      "wireHex": "b20100",
+      "wireBase64": "sgEA",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "findInView"
       }
     },
     {

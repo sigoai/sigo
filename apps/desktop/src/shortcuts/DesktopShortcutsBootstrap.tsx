@@ -48,6 +48,7 @@ import {
   toRegisteredBindingVm,
 } from "./nsh-keymap.ts";
 import { rightPanelInFront } from "./right-panel.ts";
+import { taskListInFront } from "./task-list-in-front.ts";
 
 export interface DesktopShortcutsBootstrapProps {
   readonly shortcuts: Accessor<ShortcutsSnapshot>;
@@ -225,6 +226,11 @@ function runWorkbenchCommand(
         open: true,
       });
       return;
+    case "find-in-view":
+      void SigoWebSurface.findInView().catch(() => {
+        // The page can close between the press and the message.
+      });
+      return;
     case "redraw-terminal":
       dispatchToPane(focusedPaneId, { type: "redrawPane" });
       return;
@@ -356,7 +362,10 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
               zoomPage(zoom);
               return;
             }
-            runDesktopCommand(spec.action, props.layout?.(), props.scratch?.());
+            const pageInFront = props.webSurface?.().presentation.kind === "page";
+            const action = (pageInFront && spec.pageAction) || spec.action;
+            if (action === "find-in-view" && !taskListInFront(props.webSurface?.())) return;
+            runDesktopCommand(action, props.layout?.(), props.scratch?.());
           },
           { when: spec.when, repeat: spec.repeat, overFocused: spec.when === "always" },
         );
@@ -386,6 +395,7 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
       layout: layoutSnap,
       scratchFocused: Boolean(scratchSnap?.open && scratchOwnsFocus(scratchSnap.focusTarget)),
       explainerReady: readyExplainerOn(layoutSnap?.focusedPaneId ?? "") !== undefined,
+      taskListInFront: taskListInFront(props.webSurface?.()),
       ...(scratchSnap ? { scratch: scratchMenuStateFromSnapshot(scratchSnap) } : {}),
     });
     return reuse(previous, next);

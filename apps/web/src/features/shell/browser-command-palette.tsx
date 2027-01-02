@@ -15,7 +15,7 @@ import { isShortcutId } from "@sigo/keymap";
 import type { AccountEnvironments } from "@sigo/relay/contract";
 import { useStore } from "@sigo/state/react";
 import { useNavigate } from "@tanstack/react-router";
-import { createContext, use, useRef, useState, type KeyboardEvent } from "react";
+import { useRef, useState, type KeyboardEvent } from "react";
 
 import {
   Command,
@@ -56,6 +56,7 @@ import { activeTaskParentCommands, isTaskParentCommand } from "../tasks/task-mov
 import { isTaskComposingKey } from "../tasks/task-undo-stack.ts";
 import { useWorkspacePaletteItems } from "../workspaces/workspace-palette-items.ts";
 import { useCachedWorkspaceList } from "../workspaces/workspaces-api.ts";
+import type { BrowserPaletteController } from "./browser-palette-context.ts";
 import {
   botPaletteItems,
   BrowserPaletteResultRow,
@@ -70,16 +71,6 @@ import { useShortcutPaletteItems } from "./palette-shortcut-commands.ts";
 const COMMANDS_SCOPE: Scope = { kind: "items", itemKind: "command" };
 const EMPTY_BOTS: readonly BotSummary[] = [];
 
-export interface BrowserPaletteController {
-  open(this: void, initialScope?: Scope): void;
-}
-
-export const BrowserPaletteContext = createContext<BrowserPaletteController | null>(null);
-
-export function useBrowserPalette(): BrowserPaletteController | null {
-  return use(BrowserPaletteContext);
-}
-
 interface BrowserCommandPaletteProps {
   readonly service: URL;
   readonly computers: AccountEnvironments["environments"] | undefined;
@@ -90,6 +81,7 @@ interface BrowserCommandPaletteProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly initialScope?: Scope | undefined;
+  readonly initialQuery?: string | undefined;
   /** What had the keyboard when the palette opened. It gets it back, and Commands act on it. */
   readonly returnFocus: HTMLElement | null;
   readonly bots?: readonly BotSummary[] | undefined;
@@ -127,11 +119,12 @@ function BrowserCommandPaletteBody({
   current,
   onOpenChange,
   initialScope,
+  initialQuery = "",
   returnFocus,
   bots = EMPTY_BOTS,
   onNewBot,
 }: Omit<BrowserCommandPaletteProps, "open">) {
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [scope, setScope] = useState<Scope | undefined>(initialScope);
   const [selectedId, setSelectedId] = useState("");
   const afterClose = useRef<() => void>(undefined);

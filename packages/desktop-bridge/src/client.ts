@@ -403,6 +403,7 @@ export function createDesktopBridgeClient(
       return events.onSyncShortcuts(listener);
     },
     onToggleRightPanel: (listener) => events.onToggleRightPanel(listener),
+    onFindInView: (listener) => events.onFindInView(listener),
     onDesktopUpdate: (listener) => events.onDesktopUpdate(listener),
     onConnectorSignInReturned: (listener) => events.onConnectorSignInReturned(listener),
     onSendKeptMessages: (listener) => events.onSendKeptMessages(listener),

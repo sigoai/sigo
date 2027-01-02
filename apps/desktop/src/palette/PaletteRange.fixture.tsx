@@ -1,4 +1,4 @@
-import { mount, signal, View } from "nsh";
+import { mount, signal, Storage, View } from "nsh";
 import { Window } from "nsh/desktop";
 import { SigoShortcuts, type SidebarSpacesSliceVm } from "sigo-native";
 
@@ -15,7 +15,10 @@ const spaces = signal<SidebarSpacesSliceVm>({
   shownEnvironmentId: here.environmentId,
   computers: [here, { ...here, environmentId: "env-mini", name: "Mac mini", isSelf: false }],
 });
-const shortcuts = await SigoShortcuts.snapshot();
+const snapshot = await SigoShortcuts.snapshot();
+// What native was asked to open the palette with.
+const openedWith = (await Storage.getItem("sigo_fixture_query")) ?? "";
+const shortcuts = () => ({ ...snapshot(), paletteQuery: openedWith });
 
 mount(() => (
   <Window id="palette-range" title="Palette range" defaultSize={{ width: 900, height: 700 }}>

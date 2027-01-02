@@ -16,8 +16,8 @@ async function openHost(readPaneWords: () => PaneWordsVm[] = () => []) {
           sent.push(intent);
           return {};
         },
-        "SigoShortcuts.openPalette": (scope: string, pane: string) => {
-          palette.push(`${scope} ${pane}`);
+        "SigoShortcuts.searchEverywhere": (query: string, pane: string) => {
+          palette.push(`${query} ${pane}`);
           return {};
         },
       },
@@ -111,7 +111,7 @@ test("a search without a match goes on in the Command palette", async () => {
   await app.keyboard.press("/");
   await app.type("id:overview-search", "invoice");
   await app.keyboard.press("enter");
-  expect(palette).toEqual(["all p5"]);
+  expect(palette).toEqual(["invoice p5"]);
   expect(app.shows(OVERVIEW)).toBe(false);
 });
 

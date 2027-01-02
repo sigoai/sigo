@@ -59,6 +59,7 @@ pub enum Command {
         panel: BridgeRightPanel,
     },
     TogglePanel,
+    FindInView,
     Search {
         query: String,
         limit: u32,
@@ -585,6 +586,15 @@ impl State {
         true
     }
 
+    /// Asks the page in front to open `Find in view`. Returns `false` when no page is.
+    fn find_in_view(&mut self) -> bool {
+        if self.snapshot.presentation != Presentation::Page {
+            return false;
+        }
+        self.enqueue(&BridgeOutgoing::FindInView);
+        true
+    }
+
     fn search(&mut self, query: String, limit: u32) -> bool {
         if self.snapshot.account_id.is_none() {
             return false;
@@ -770,6 +780,7 @@ impl State {
                 return self.report_right_panel(&tab_id, panel);
             }
             Command::TogglePanel => return self.toggle_right_panel(),
+            Command::FindInView => return self.find_in_view(),
             Command::Search { query, limit } => return self.search(query, limit),
             Command::Appearance {
                 theme,

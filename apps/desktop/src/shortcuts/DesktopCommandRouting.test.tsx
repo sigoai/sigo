@@ -29,6 +29,7 @@ import {
   evaluateShortcutDiagnostic,
   previewKeyboardBackupImport,
 } from "./shortcut-diagnostics.ts";
+import { taskListInFront } from "./task-list-in-front.ts";
 
 /** What the Commands see in a window that shows terminals. */
 function context(layout?: LayoutShellSnapshot): DesktopCommandContext {
@@ -126,7 +127,12 @@ test("default bindings reach a focused terminal without taking a text field's ke
   const binding = (keystroke: string) => specs.find((spec) => spec.keystroke === keystroke);
 
   expect(binding("cmd+b")?.when).toBe("notEditing");
-  expect(binding("cmd+f")?.action).toBe("terminal-search");
+  // One key: it searches the terminal, and with a page in front the Task list on it.
+  expect(binding("cmd+f")).toMatchObject({
+    action: "terminal-search",
+    pageAction: "find-in-view",
+    when: "notEditing",
+  });
   expect(binding("shift+cmd+e")?.action).toBe("toggle-files");
   // Holding a key steps through tabs but creates one Space.
   expect(binding("shift+cmd+]")?.repeat).toBe(true);
@@ -237,6 +243,28 @@ test("Open ready Explainer has its key and says why it is off without a ready Ex
   expect(paletteReason(false)).toBe("Requires a ready Explainer");
   expect(menuItem(true)?.enabled).toBe(true);
   expect(paletteReason(true)).toBe(null);
+});
+
+test("Find in view needs a page with a Task list in front", () => {
+  const surface = makeFixtureWebSurface("dark");
+  const inFront = (kind: "workbench" | "page" | "peek", activeRoute: string) =>
+    taskListInFront({ ...surface, presentation: { kind }, activeRoute });
+  expect(inFront("page", "/payments/tasks?view=board")).toBe(true);
+  expect(inFront("page", "/payments/projects/checkout-0123456789ab")).toBe(true);
+  expect(inFront("page", "/payments/documents")).toBe(false);
+  expect(inFront("workbench", "/payments/tasks")).toBe(false);
+  expect(inFront("peek", "/explainers/e-1")).toBe(false);
+
+  const effective = resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES);
+  const base = context(makeFixtureLayoutSnapshot("dark", false, true));
+  const item = (taskList: boolean) =>
+    buildDesktopMenuItems(effective, {
+      ...base,
+      paletteOpen: false,
+      taskListInFront: taskList,
+    }).find(({ id }) => id === "find-in-view");
+  expect(item(true)).toMatchObject({ menu: "view", enabled: true, shortcutLabel: "\u2318F" });
+  expect(item(false)?.enabled).toBe(false);
 });
 
 test("saved keys survive the removal of the Move tab Command", () => {

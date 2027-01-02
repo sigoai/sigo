@@ -259,6 +259,18 @@ const FIXTURES: VectorFixture = {
       },
     },
     {
+      name: "search_everywhere_intent",
+      init: {
+        requestId: "",
+        payload: { case: "searchEverywhere", value: { query: "payout \u6536\u6b3e" } },
+      },
+      expected: {
+        requestId: "",
+        payloadCase: "searchEverywhere",
+        query: "payout \u6536\u6b3e",
+      },
+    },
+    {
       name: "open_terminal_pane_intent",
       init: {
         requestId: "",
@@ -678,6 +690,11 @@ const FIXTURES: VectorFixture = {
         payloadCase: "toggleRightPanel",
         tabId: "bot:env-1:bot-7",
       },
+    },
+    {
+      name: "find_in_view",
+      init: { requestId: "", payload: { case: "findInView", value: {} } },
+      expected: { requestId: "", payloadCase: "findInView" },
     },
     {
       name: "connector_sign_in_returned",

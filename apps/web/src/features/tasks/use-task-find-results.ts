@@ -1,6 +1,7 @@
 import type { TaskRow } from "@sigo/tasks/contract";
 import { useEffectEvent, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
+import { useSearchEverywhere } from "../shell/browser-palette-context.ts";
 import type { TaskFindFieldProps, TaskFindResults } from "./task-find-field.tsx";
 import type { TaskFindLineProps } from "./task-find-line.tsx";
 import type { TaskListCanvasHandle } from "./task-list-canvas.tsx";
@@ -37,6 +38,7 @@ export function useTaskFindResults({
   readonly line: Omit<TaskFindLineProps, "found">;
 } {
   const input = useRef<HTMLInputElement>(null);
+  const searchEverywhere = useSearchEverywhere();
   const [boardHasActive, setBoardHasActive] = useState(false);
   const board = useRef<TaskFindResults>(null);
   const active = () => resolveActive(rowState.selected())?.occurrence;
@@ -113,6 +115,13 @@ export function useTaskFindResults({
         void view.findInAllTasks(find.text);
         input.current?.focus();
       },
+      ...(searchEverywhere && {
+        onSearchAll() {
+          // The palette gives the keyboard back to what has it now.
+          input.current?.focus();
+          searchEverywhere(find.text.trim());
+        },
+      }),
     },
     board: {
       text: found?.text ?? "",

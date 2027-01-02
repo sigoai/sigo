@@ -42,6 +42,7 @@ export {
 } from "./nsh-keymap.ts";
 export { NO_RIGHT_PANEL, rightPanelInFront, type RightPanelInFront } from "./right-panel.ts";
 export { useRightPanelCommands } from "./right-panel-commands.ts";
+export { taskListInFront } from "./task-list-in-front.ts";
 export { createTabKeys, tabKeyAt, type TabKeys } from "./tab-keys.ts";
 export {
   evaluateShortcutDiagnostic,

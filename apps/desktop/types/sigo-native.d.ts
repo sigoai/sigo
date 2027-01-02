@@ -3507,6 +3507,8 @@ export interface SigoShortcutsModule {
   syncDiagnosticState(update: DiagnosticStateUpdate): Promise<ShortcutsSnapshot>;
   /** Opens the native Command palette (`scope`: `""`, `"commands"`, `"spaces"`). */
   openPalette(scope: string, restorePaneId: string): Promise<ShortcutsSnapshot>;
+  /** Opens the Command palette on every computer with `query` already typed. */
+  searchEverywhere(query: string, restorePaneId: string): Promise<ShortcutsSnapshot>;
   /** Opens or closes the `DeskNewTerminal` dialog for `target_space_id` (sidebar `+`, native menu, and Command palette `New terminal`). */
   setNewTerminalDialogState(open: boolean, targetSpaceId: string): Promise<ShortcutsSnapshot>;
   /** Closes the native Command palette. */
@@ -3588,6 +3590,8 @@ export interface SigoWebSurfaceModule {
   zoomPage(action: PageZoom): void;
   /** Shows or hides the right panel of the page in front. Does nothing when it has none. */
   toggleRightPanel(): void;
+  /** Opens `Find in view` of the page in front and gives that page the keyboard. */
+  findInView(): Promise<void>;
   /** Opens or activates a Web tab inside the long-lived `sigo.webview`. */
   openTab(tabId: string, route: string, title: string): Promise<WebSurfaceSnapshot>;
   /** Activates an existing Web tab without unmounting other tabs. */

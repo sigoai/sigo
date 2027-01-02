@@ -40,6 +40,11 @@ pub enum Command {
         scope: String,
         restore: Option<PaneId>,
     },
+    /// Opens the palette on every Computer with `query` already typed.
+    SearchEverywhere {
+        query: String,
+        restore: Option<PaneId>,
+    },
     ClosePalette,
     SetNewTerminalDialog {
         open: bool,
@@ -250,6 +255,10 @@ impl State {
             Command::SyncDiagnostic(update) => self.sync_diagnostic_state(update),
             Command::Settings { open, section } => self.set_settings_state(open, section),
             Command::OpenPalette { scope, restore } => self.open_palette(&scope, restore),
+            Command::SearchEverywhere { query, restore } => {
+                self.open_palette("all", restore);
+                self.snapshot.palette_query = query;
+            }
             Command::ClosePalette => self.close_palette(),
             Command::SetNewTerminalDialog { open, target } => {
                 if open && target.is_none() {
@@ -591,6 +600,34 @@ mod tests {
             .unwrap();
         assert!(!closed.dialogs.new_terminal_dialog_open);
         assert_eq!(closed.new_terminal_target_space_id, None);
+        drop(controller);
+        tasks.join_next().await.unwrap().unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_search_for_everything_opens_with_its_words_and_the_next_palette_is_empty() {
+        let (controller, owner) =
+            Controller::new(std::env::temp_dir().join(uuid::Uuid::new_v4().to_string()));
+        let mut tasks = tokio::task::JoinSet::new();
+        tasks.spawn(owner);
+        let searching = controller
+            .apply(Command::SearchEverywhere {
+                query: "payout".into(),
+                restore: None,
+            })
+            .await
+            .unwrap();
+        assert!(searching.palette.open);
+        assert_eq!(searching.palette_query, "payout");
+        assert_eq!(searching.palette_initial_scope, "all");
+        let plain = controller
+            .apply(Command::OpenPalette {
+                scope: String::new(),
+                restore: None,
+            })
+            .await
+            .unwrap();
+        assert_eq!(plain.palette_query, "");
         drop(controller);
         tasks.join_next().await.unwrap().unwrap();
     }

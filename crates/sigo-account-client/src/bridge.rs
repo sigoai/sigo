@@ -6,13 +6,13 @@ use prost::Message as _;
 use sigo_protocol::desktop_bridge::v1::{
     AccountTokenResponse, AccountTokenStatus, BridgeError, CarrierStreamClosed, CarrierStreamData,
     CarrierStreamOpened, CarrierStreamReset, CloseWebTab, ConnectorSignInReturned,
-    CreatedPersonalAccessTokenResult, DensityPreference, DesktopUpdatePhase, FocusWebSurface,
-    NativeToWeb, NavigateWebSurface, OwnerAccessActionResponse, PaletteSearchItemKind,
-    PaletteSearchRequest, RightPanelState, SendKeptMessages, SensitiveAccountActionCompleted,
-    SensitiveAccountActionError, SensitiveAccountActionResponse, SensitiveActionErrorCode,
-    SessionCleared, SyncDesktopUpdate, SyncPreferences, SyncShortcuts, ThemePreference,
-    ToggleRightPanel, WebFocusState, WebToNative, native_to_web, owner_access_action_request,
-    owner_access_action_response, sensitive_account_action_request,
+    CreatedPersonalAccessTokenResult, DensityPreference, DesktopUpdatePhase, FindInView,
+    FocusWebSurface, NativeToWeb, NavigateWebSurface, OwnerAccessActionResponse,
+    PaletteSearchItemKind, PaletteSearchRequest, RightPanelState, SendKeptMessages,
+    SensitiveAccountActionCompleted, SensitiveAccountActionError, SensitiveAccountActionResponse,
+    SensitiveActionErrorCode, SessionCleared, SyncDesktopUpdate, SyncPreferences, SyncShortcuts,
+    ThemePreference, ToggleRightPanel, WebFocusState, WebToNative, native_to_web,
+    owner_access_action_request, owner_access_action_response, sensitive_account_action_request,
     sensitive_account_action_response, web_to_native,
 };
 use sigo_service_client::DeleteUserOutcome;
@@ -150,6 +150,7 @@ pub(crate) async fn dispatch_bridge_frame(
             | web_to_native::Payload::CarrierResetStream(_)
             | web_to_native::Payload::OwnerAccessAction(_)
             | web_to_native::Payload::ReportExplainerSummary(_)
+            | web_to_native::Payload::SearchEverywhere(_)
             | web_to_native::Payload::ReportWaitingMentions(_)
             | web_to_native::Payload::ReportUnsyncedChanges(_)
             | web_to_native::Payload::ReportKeptMessages(_)
@@ -687,6 +688,11 @@ pub fn decode_bridge_incoming(frame: &[u8]) -> Result<BridgeIncoming, BridgeDeco
                 has_unread: summary.has_unread,
             }
         }
+        Some(web_to_native::Payload::SearchEverywhere(intent)) => {
+            BridgeIncoming::SearchEverywhere {
+                query: intent.query,
+            }
+        }
         Some(web_to_native::Payload::ReportWaitingMentions(report)) => {
             BridgeIncoming::ReportWaitingMentions {
                 waiting: report.waiting,
@@ -869,6 +875,10 @@ pub fn encode_bridge_outgoing(outgoing: &BridgeOutgoing) -> Vec<u8> {
             payload: Some(native_to_web::Payload::ToggleRightPanel(ToggleRightPanel {
                 tab_id: tab_id.to_string(),
             })),
+        },
+        BridgeOutgoing::FindInView => NativeToWeb {
+            request_id: String::new(),
+            payload: Some(native_to_web::Payload::FindInView(FindInView {})),
         },
         BridgeOutgoing::SendKeptMessages => NativeToWeb {
             request_id: String::new(),
@@ -1248,6 +1258,12 @@ mod tests {
             Some(native_to_web::Payload::ToggleRightPanel(toggle)) if toggle.tab_id == "tab-1"
         ));
 
+        let find = encode_bridge_outgoing(&BridgeOutgoing::FindInView);
+        assert!(matches!(
+            NativeToWeb::decode(find.as_slice()).unwrap().payload,
+            Some(native_to_web::Payload::FindInView(_))
+        ));
+
         let update = encode_bridge_outgoing(&BridgeOutgoing::SyncDesktopUpdate {
             phase: BridgeUpdatePhase::Downloading,
             version: "0.2.0".into(),
@@ -1376,6 +1392,22 @@ mod tests {
                 available: true,
                 count: 4,
                 has_unread: true,
+            }
+        );
+
+        let search_bytes = WebToNative {
+            request_id: String::new(),
+            payload: Some(web_to_native::Payload::SearchEverywhere(
+                sigo_protocol::desktop_bridge::v1::SearchEverywhereIntent {
+                    query: "payout".into(),
+                },
+            )),
+        }
+        .encode_to_vec();
+        assert_eq!(
+            decode_bridge_incoming(&search_bytes).unwrap(),
+            BridgeIncoming::SearchEverywhere {
+                query: "payout".into()
             }
         );
 

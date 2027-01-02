@@ -111,6 +111,7 @@ const desktopCommandBase = [
   "close-window",
   "open-ready-explainer",
   "terminal-search",
+  "find-in-view",
   "redraw-terminal",
   "rename-pane",
   "insert-file",

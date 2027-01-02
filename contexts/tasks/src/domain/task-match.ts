@@ -108,7 +108,7 @@ export function prepareTaskSearch(task: MatchableTask): void {
   const folded = foldedTask(task);
   const source = task.descriptionMarkdown;
   if (source && !(folded.hasPlainDescription ??= isPlainText(source)))
-    folded.description ??= foldTaskText(source);
+    folded.description ??= foldText(source);
 }
 
 /** The words that are not in the first circle: the number, the title and `foldedLabelNames`. */

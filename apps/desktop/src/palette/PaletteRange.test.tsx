@@ -3,11 +3,12 @@ import { expect, open, test } from "nsh/test";
 const ROW = "id:palette-row-search-all";
 
 // The native index answers. It is empty, so no name is on any computer.
-async function openRange() {
+async function openRange(query = "") {
   const app = await open("./PaletteRange.fixture.tsx", {
     width: 900,
     height: 700,
     platform: "macos",
+    storage: { sigo_fixture_query: query },
   });
   await app.waitFor("id:palette-range");
   return app;
@@ -26,6 +27,12 @@ test("a search starts on the listed computer, and its last row searches all with
   expect([app.shows("All computers"), app.shows(ROW)]).toEqual([true, false]);
   // The words stay in the field.
   expect(app.value("id:command-palette-input")).toBe("zzzz");
+});
+
+test("opened with words, it searches every computer for them", async () => {
+  const app = await openRange("payout");
+  await app.waitFor("All computers");
+  expect(app.value("id:command-palette-input")).toBe("payout");
 });
 
 test("the button in the search field widens the search and narrows it again", async () => {

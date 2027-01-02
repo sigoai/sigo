@@ -142,6 +142,18 @@ impl SigoShortcuts {
         .await
     }
 
+    /// Opens the Command palette on every computer with `query` already typed.
+    pub async fn search_everywhere(
+        query: String,
+        restore_pane_id: OptionalJsId<PaneId>,
+    ) -> Result<ShortcutsSnapshot, ShortcutError> {
+        apply(Command::SearchEverywhere {
+            query,
+            restore: restore_pane_id.into_inner(),
+        })
+        .await
+    }
+
     /// Opens or closes the `DeskNewTerminal` dialog for `target_space_id` (sidebar `+`, native
     /// menu, and Command palette `New terminal`).
     pub async fn set_new_terminal_dialog_state(

@@ -127,7 +127,7 @@ const EXPECTED: Record<
     "find-descriptions": [9, []],
     "find-only-descriptions": [1, []],
     "find-number": [1, []],
-    "find-none": [0, []],
+    "find-none": [0, ["Search all Workspaces"]],
     "find-elsewhere": [1, ["1 more in descriptions", "5 more in All tasks"]],
   },
   Kanban: {
@@ -136,7 +136,7 @@ const EXPECTED: Record<
     "find-descriptions": [6, []],
     "find-only-descriptions": [1, []],
     "find-number": [1, []],
-    "find-none": [0, []],
+    "find-none": [0, ["Search all Workspaces"]],
     "find-elsewhere": [1, ["1 more in descriptions", "5 more in All tasks"]],
   },
 };

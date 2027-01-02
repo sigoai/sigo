@@ -188,6 +188,7 @@ const VIEW_MENU = new Set<ShortcutId>([
   "toggle-files",
   "show-all-panes",
   "toggle-scratch",
+  "find-in-view",
 ]);
 
 /** Native menu placement of a Desktop Command: Sigo app menu, View, Terminal, or Terminal > Navigation. */

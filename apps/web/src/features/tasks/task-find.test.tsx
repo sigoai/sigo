@@ -12,6 +12,7 @@ import { act, cleanup, createEvent, fireEvent, screen, within } from "@testing-l
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import { createDesktopHost, type DesktopHost } from "../desktop-host/desktop-host.ts";
 import { startShortcuts } from "../keyboard/shortcuts.ts";
 import { keepUnsavedTaskView } from "./task-display-preferences.ts";
 import {
@@ -79,7 +80,7 @@ const VIEWS = [
   view("bugs", "Open bugs", { filters: { labels: { any: ["bug"], all: [], none: [] } } }),
 ];
 
-async function open(openView?: string, viewLink?: TaskViewLink) {
+async function open(openView?: string, viewLink?: TaskViewLink, desktopHost?: DesktopHost) {
   const { session } = await createSeededSession({
     tasks: TASKS,
     labels: [makeLabel("bug", "Bug"), makeLabel("payouts", "Payouts")],
@@ -87,7 +88,12 @@ async function open(openView?: string, viewLink?: TaskViewLink) {
   });
   sessions.push(session);
   const onOpenTask = vi.fn<(task: TaskRow) => void>();
-  renderList({ session, onOpenTask, ...(viewLink && { viewLink }) });
+  renderList({
+    session,
+    onOpenTask,
+    ...(viewLink && { viewLink }),
+    ...(desktopHost && { desktopHost }),
+  });
   const user = userEvent.setup();
   if (openView) await user.click(screen.getByRole("button", { name: openView }));
   return { user, onOpenTask };
@@ -258,6 +264,26 @@ it("says that nothing matches", async () => {
   expect(rows()).toEqual([]);
   expect(screen.getByText(/No Tasks match/u)).toHaveTextContent("No Tasks match “stripe”");
   expect(screen.getByText("0 of 7 Tasks")).toBeInTheDocument();
+  // Without a palette around the page there is nothing to open.
+  expect(screen.queryByRole("button", { name: "Search all Workspaces" })).toBeNull();
+});
+
+it("goes on in the Command palette of the Desktop window with the same words", async () => {
+  const host = createDesktopHost({
+    host: "desktop",
+    serviceOrigin: "https://api.sigo.test",
+    send: vi.fn(),
+    subscribe: () => () => undefined,
+  });
+  const searchEverywhere = vi.spyOn(host, "searchEverywhere");
+  const { user } = await open(undefined, undefined, host);
+  await user.click(screen.getByRole("button", { name: "Find in view" }));
+  await user.keyboard("stripe ");
+  await user.click(screen.getByRole("button", { name: "Search all Workspaces" }));
+  expect(searchEverywhere.mock.calls).toEqual([["stripe"]]);
+  expect(field()).toHaveValue("stripe ");
+  expect(field()).toHaveFocus();
+  host.dispose();
 });
 
 it("keeps every column of a Kanban where it is, and goes through its cards", async () => {

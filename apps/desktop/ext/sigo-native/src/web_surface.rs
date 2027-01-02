@@ -735,6 +735,14 @@ impl WebSurfaceController {
         self.surface.apply(Command::TogglePanel).accepted
     }
 
+    /// Opens `Find in view` of the page in front, which then has the keyboard.
+    pub async fn find_in_view(&self) -> bool {
+        if !self.surface.apply(Command::FindInView).accepted {
+            return false;
+        }
+        self.focus_web(false).await.0
+    }
+
     async fn handle_account_signed_in(&self, service_origin: &str, account_id: &AccountId) {
         let previous_account = self.snapshot().account_id;
         self.surface.apply(Command::Account {

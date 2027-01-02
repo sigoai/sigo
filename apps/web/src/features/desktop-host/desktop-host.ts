@@ -99,6 +99,8 @@ export interface DesktopHost {
   notifyWebSurfaceReady(route: string, mountedTabs: number): void;
   reportExplainerSummary(input: DesktopBridgeExplainerSummaryInput): void;
   reportWaitingMentions(waiting: boolean): void;
+  /** Opens the Command palette of the Desktop window on everything, with `query` already typed. */
+  searchEverywhere(query: string): void;
   readonly update: DesktopUpdate;
   respondPaletteSearch(input: DesktopBridgePaletteSearchResponseInput): void;
   onNavigate(listener: (event: DesktopBridgeNavigateEvent) => void): () => void;
@@ -106,6 +108,8 @@ export interface DesktopHost {
   reportRightPanel(input: DesktopBridgeReportRightPanelInput): void;
   /** The person asked for the panel beside the page of a tab. */
   onToggleRightPanel(listener: (tabId: string) => void): () => void;
+  /** The person asked for `Find in view` while the page did not have the keyboard. */
+  onFindInView(listener: () => void): () => void;
   /** The system browser came back from the sign-in to a connector. */
   onConnectorSignInReturned(listener: (answer: string) => void): () => void;
   onSyncPreferences(listener: (prefs: DesktopBridgePreferences) => void): () => void;
@@ -326,6 +330,7 @@ export function createDesktopHost(transport: DesktopBridgeTransport): DesktopHos
     reportExplainerSummary(input) {
       client.reportExplainerSummary(input);
     },
+    searchEverywhere: (query) => client.searchEverywhere(query),
     reportWaitingMentions(waiting) {
       client.reportWaitingMentions(waiting);
     },
@@ -342,9 +347,8 @@ export function createDesktopHost(transport: DesktopBridgeTransport): DesktopHos
     reportRightPanel(input) {
       client.reportRightPanel(input);
     },
-    onToggleRightPanel(listener) {
-      return client.onToggleRightPanel(listener);
-    },
+    onToggleRightPanel: (listener) => client.onToggleRightPanel(listener),
+    onFindInView: (listener) => client.onFindInView(listener),
     onConnectorSignInReturned(listener) {
       return client.onConnectorSignInReturned(listener);
     },

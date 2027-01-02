@@ -141,6 +141,17 @@ test("Find in view works with the keyboard alone in the List and the Kanban", as
       await field(page).fill("stripe");
       await expect(page.getByText(/^No Tasks match/)).toBeVisible();
 
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Tab");
+      await expect(page.getByRole("button", { name: "Search all Workspaces" })).toBeFocused();
+      await page.keyboard.press("Enter");
+      const palette = page.getByRole("dialog", { name: "Command palette" });
+      await expect(palette.getByRole("combobox")).toHaveValue("stripe");
+      await page.keyboard.press("Escape");
+      await expect(palette).toHaveCount(0);
+      await expect(field(page)).toBeFocused();
+      await expect(field(page)).toHaveValue("stripe");
+
       await taskViewTab(page, "Open bugs").click();
       await expect(field(page)).toHaveCount(0);
       await expect(page).not.toHaveURL(/find=/);

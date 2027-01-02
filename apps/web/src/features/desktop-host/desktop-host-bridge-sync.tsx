@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react";
 import { pageRouteOr } from "../account/page-location.ts";
 import { useExplainerAccess } from "../explainers/explainer-availability.ts";
 import { useExplainerReplica } from "../explainers/use-explainer-replica.ts";
+import { executeShortcut } from "../keyboard/shortcut-registry.ts";
 import { applyAppearance, saveAppearance, startAppearance } from "../settings/appearance.ts";
 import { useActiveWorkspaceTasksBridge, useTaskPaletteSource } from "../tasks/index.ts";
 import { useWorkspacePaletteSource } from "../workspaces/workspace-palette-items.ts";
@@ -124,6 +125,8 @@ export function DesktopHostBridgeSync() {
       editable?.focus({ preventScroll: true });
     });
 
+    const offFindInView = desktopHost.onFindInView(() => void executeShortcut("find-in-view"));
+
     const offPaletteSearch = desktopHost.onPaletteSearchRequest((req) => {
       const items = searchDesktopPaletteItems(req.query, req.limit, {
         ...paletteSourcesRef.current,
@@ -143,6 +146,7 @@ export function DesktopHostBridgeSync() {
       offShortcuts();
       offFocus();
       offFocusState();
+      offFindInView();
       offPaletteSearch();
       stopAppearance();
     };

@@ -59,6 +59,12 @@ impl SigoWebSurface {
         Ok(())
     }
 
+    /// Opens `Find in view` of the page in front and gives that page the keyboard.
+    pub async fn find_in_view() -> Result<(), ShellError> {
+        root()?.web_surface.find_in_view().await;
+        Ok(())
+    }
+
     /// Opens or activates a Web tab inside the long-lived `sigo.webview`.
     pub fn open_tab(
         tab_id: OptionalJsId<TabId>,
