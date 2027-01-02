@@ -5,6 +5,8 @@
 
 mod common;
 
+use std::time::Duration;
+
 use common::connector_bot::{
     CONNECTION, Fixture, Linear, READ_TOOL, WRITE_TOOL, eventually, open_bots, request_issue,
 };
@@ -496,6 +498,37 @@ async fn turns_of_two_conversations_go_on_at_the_same_time() {
     fixture.open_gate();
     for turn in [&side, &main] {
         fixture.turn_reaches(turn, "done").await;
+    }
+}
+
+/// Each conversation asks where its work waits, also in the same millisecond, and one sign-in answers
+/// them all.
+#[tokio::test]
+async fn two_conversations_that_need_the_same_connection_go_on_with_one_sign_in() {
+    for apart in [Duration::ZERO, Duration::from_secs(1)] {
+        let fixture = signed_out(&list_issues()).await;
+        let side = fixture.open_side("op_side").await;
+        fixture.turn_reaches(&side, "parked_decision").await;
+        fixture.clock.advance(apart);
+        let main = fixture.send_as("op_main").await;
+        fixture.turn_reaches(&main, "parked_decision").await;
+        let mut asked: Vec<_> = fixture
+            .cards("connector")
+            .await
+            .iter()
+            .map(|card| card["conversationId"].as_str().unwrap().to_owned())
+            .collect();
+        asked.sort();
+        let mut both = [fixture.bot_id.to_string(), "side_op_side".to_owned()];
+        both.sort();
+        assert_eq!(asked, both);
+
+        fixture.linear_becomes(Linear::Works).await;
+        for turn in [&side, &main] {
+            fixture.turn_reaches(turn, "done").await;
+        }
+        assert_eq!(fixture.connectors.executed().len(), 2);
+        assert_eq!(fixture.needs_you().await, 0);
     }
 }
 

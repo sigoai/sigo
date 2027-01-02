@@ -239,7 +239,7 @@ Some turns start without a message from the owner and add no `user_message`. The
 
 A turn that needs a service the owner has to sign in to, connect or turn on is `parked_decision` on a card of kind `connector` ([ADR-0110](./adr/0110-connectors.md)). It starts in two ways: a connector call is refused with `connection_reauth_required` or `grant_off`, or the model calls `connectors_request_connection`.
 
-- **One card for each connection.** The intent of the card is the Bot and the connection, or the service when there is no connection. Every call and every turn that needs it waits on the same card. Stopping one of the turns leaves the card open while another waits.
+- **One card for each connection in a conversation.** The intent of the card is the Bot and the connection, or the service when there is no connection. Every call and every turn of the conversation that needs it waits on the same card. Stopping one of the turns leaves the card open while another waits. Another conversation that needs the same connection has a card of its own, because its owner has to see there why it stands still; one sign-in settles them all, and `Not now` is said for one conversation.
 - **The computer ends the wait, not a client.** `settle_connection_waits` compares each open card with the state of the connection after every change of a connection, once at the start of the Runtime, and once after a turn parks, because the owner may have been faster than the card. The only answer that a client can give is `not_now`.
 
 | Ends with                                                     | Card                                 | The calls that waited                                                                                                 |
