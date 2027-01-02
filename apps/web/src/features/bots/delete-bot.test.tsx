@@ -26,7 +26,7 @@ test("a Bot that is deleted in the sidebar takes the messages with it that only 
   const inbox = {
     clientFor: () => ({
       target: { via: "relay", service, environmentId: "env-1" },
-      connectedRpc: createFakeRpcClient(() => ({})),
+      connectedRpc: createFakeRpcClient(() => ({ deleted: true, botId: bot.id })),
     }),
   } as unknown as AccountInbox;
   const onClose = vi.fn();
