@@ -265,6 +265,23 @@ test("a message on the computer says what it waits for and what can be done", ()
     text: "Waits until you sign in to Codex",
     actions: ["edit", "cancel"],
   });
+  // Nothing answers it sooner. The words of the board, and the conversations of other people by their name.
+  const busy = (busyOwnerConversations: number, busyOutsideConversations: number) =>
+    look({ for: { kind: "turn", busyOwnerConversations, busyOutsideConversations } });
+  expect(busy(3, 0)).toEqual({
+    filled: false,
+    change: ["edit", "cancel"],
+    line: {
+      text: "Waits for its turn. Iris is busy in three other conversations.",
+      actions: ["edit", "cancel"],
+    },
+  });
+  expect(busy(0, 3).line?.text).toBe(
+    "Waits for its turn. Iris is busy in three Outside conversations.",
+  );
+  expect(busy(1, 2).line?.text).toBe(
+    "Waits for its turn. Iris is busy in one other conversation and two Outside conversations.",
+  );
   // Its words were acted on, so it is with the Bot and can only be stopped.
   expect(look({ for: limit, begun: true })).toMatchObject({ filled: true, change: ["cancel"] });
   // Nothing on the computer changes while it is away.

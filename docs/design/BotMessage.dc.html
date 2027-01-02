@@ -41,7 +41,7 @@ class Component extends DCLogic {
     const theme = this.props.theme ?? 'dark', platform = this.props.platform ?? 'desk', phone = platform !== 'desk', ios = platform === 'ios';
     const bare = this.props.bare === true || this.props.bare === 'true', narrow = this.props.width === 'narrow';
     // sent: with the Bot, or on its way for less than 3 seconds; nothing is said. seen: sent while Iris works, and taken into that work. next: sent while the answer is written, which is not thrown away.
-    // limit, signIn, model, paused, offline, noConnection, time, turn, turns, room: what it waits for. turn: the model takes one conversation at a time. turns: every place where Iris can answer at once is taken. time: the Cloud computer is used up for today. room: the conversation is full and could not be summed up
+    // limit, signIn, model, paused, offline, noConnection, time, turn, turns, room: what it waits for. turn: the model takes one conversation at a time, which none does today (SIGO-1577). turns: every place where Iris can answer at once is taken. time: the Cloud computer is used up for today. room: the conversation is full and could not be summed up
     // earlier: one of several that wait; only the newest has the line. earlierPointed: the same under the pointer. editing: its words are in the message field. canceled: the line that is left of it
     // notSent: the computer said no. noAnswer: Iris had it, and no answer came
     const state = this.props.state ?? 'limit';

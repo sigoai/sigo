@@ -18,6 +18,7 @@ import {
   waitReasonWords,
   type WaitReason,
 } from "./message-waits.ts";
+import { turnWaitWords, type BusyConversations } from "./turn-wait.ts";
 import type { WaitingMessage } from "./waiting-messages.ts";
 
 /** The computer said no. Without an answer a message waits instead, and goes again by itself. */
@@ -95,6 +96,8 @@ export type MessageWait =
   | { readonly kind: "room" }
   /** The answer that is being written. Only the newest of several says so. */
   | { readonly kind: "answer"; readonly newest: boolean }
+  /** The Bot answers in as many other conversations as it can at once. */
+  | ({ readonly kind: "turn" } & BusyConversations)
   /** The computer has it, and no model can answer it now. */
   | WaitReason;
 
@@ -295,6 +298,8 @@ export function waitedFor(wait: MessageWait, computerName: string): string {
       return "room in this conversation";
     case "answer":
       return "the answer before it";
+    case "turn":
+      return "its turn";
     case "computer":
     case "connection":
     case "cloud_time":
@@ -409,6 +414,8 @@ function waitWords(
       return WAITS_FOR_ROOM_LINE;
     case "answer":
       return `${botName} answers this next`;
+    case "turn":
+      return turnWaitWords(wait, botName);
     default:
       return waitReasonWords(wait, botName, Date.now());
   }

@@ -311,7 +311,8 @@ fn write_payload(
     Ok(())
 }
 
-/// The turn that takes a message up again: one that waits in the conversation already, or a new one.
+/// The turn that takes a message up again: one that waits in the conversation already, as it takes a new
+/// message, or a new one.
 fn turn_to_join(
     conn: &Connection,
     item: &BotConversationItem,
@@ -323,7 +324,9 @@ fn turn_to_join(
         .query_row(
             "SELECT t.id FROM bot_turns t LEFT JOIN bot_turn_waits w ON w.turn_id = t.id
              WHERE t.conversation_id = ?1 AND t.status = 'queued' AND t.joined IS NOT 'sent'
-               AND (w.state IN ('blocked', 'asks') OR t.during_turn_id IS NOT NULL)
+               AND (w.state IN ('blocked', 'asks') OR t.during_turn_id IS NOT NULL
+                 OR NOT EXISTS (SELECT 1 FROM bot_turns r WHERE r.conversation_id = ?1
+                     AND r.status IN ('running', 'compacting')))
              ORDER BY t.rowid LIMIT 1",
             [item.conversation_id.as_str()],
             |row| row_id(row, 0),

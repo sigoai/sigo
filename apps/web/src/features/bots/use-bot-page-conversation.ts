@@ -198,8 +198,6 @@ export function useBotPageConversation(
     archived: side?.summary !== undefined && side.summary.archivedAt !== null,
     /** What is in the way of an answer in the open conversation. */
     hindered: {
-      /** What the turn of the open Side conversation waits for, as long as the computer says so. */
-      waits: online ? side?.summary?.waitingTurn : undefined,
       /** The older messages of the open conversation could not be summed up. */
       failedSummary:
         shown !== undefined && list.find(({ id }) => id === shown)?.summaryFailed

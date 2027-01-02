@@ -145,6 +145,8 @@ export function createBotComputer(
             ...base,
             ...(operationId !== undefined && { operationId }),
             kind: "user_message",
+            // Its turn is the one that waits for a slot.
+            ...(listed.get(id)?.waitingTurn?.turnId === turnId && { waits: true }),
             text: words,
             source: { kind: "trusted_device" },
           }

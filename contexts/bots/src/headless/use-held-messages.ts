@@ -12,6 +12,7 @@ import {
   messageKey,
   messagesWithoutRoom,
   type BotDecisionCardView,
+  type BotTurnWait,
   type WaitingMessage,
   type WaitingMessageChange,
   type WaitingMessages,
@@ -31,7 +32,7 @@ interface Holding {
   readonly end: () => void;
 }
 
-/** The messages of a conversation that its computer has and that no model can answer now. */
+/** The messages of a conversation that its computer has and that no model answers yet. */
 export function useHeldMessages(
   target: BotActionTarget,
   botId: string,
@@ -43,6 +44,10 @@ export function useHeldMessages(
 ): WaitingMessages {
   const cache = useQueryClient();
   const cards = useStore(conversation.store, ({ live }) => live.decisionCards);
+  const turnWait = useStore(
+    conversation.store,
+    ({ live }) => live.conversationList.find((entry) => entry.id === id)?.waitingTurn,
+  );
   const [canceled, setCanceled] = useState<{
     readonly in: string;
     readonly ids: ReadonlySet<string>;
@@ -102,7 +107,7 @@ export function useHeldMessages(
   };
 
   return {
-    list: heldMessages(content, cards),
+    list: heldMessages(content, cards, turnWait),
     canceled: ids,
     async hold(key) {
       const itemIds = one(key);
@@ -143,10 +148,14 @@ export function useHeldMessages(
   };
 }
 
-/** What waits on the computer, in the order of the conversation: for a model, for the owner, or for room. */
+/**
+ * What waits on the computer, in the order of the conversation: for a model, for the owner, for room, or for the other
+ * conversations of the Bot.
+ */
 export function heldMessages(
   content: BotConversationContent | undefined,
   cards: readonly BotDecisionCardView[],
+  turnWait?: BotTurnWait,
   now: number = Date.now(),
 ): readonly WaitingMessage[] {
   if (!content) return [];
@@ -164,9 +173,17 @@ export function heldMessages(
     const held = waits.get(item.id);
     if (!held) {
       if (noRoom.has(item.id)) return [{ ...message, for: { kind: "room" } }];
-      // It came while a turn ran and is not in it yet. What a chat app brought is changed there.
-      const isNext = item.waits && !item.joining && item.source.kind === "trusted_device";
-      return isNext ? [{ ...message, for: { kind: "answer", newest: true } }] : [];
+      // Its turn did not start, and it is not in the one that runs. What a chat app brought is changed there.
+      if (!item.waits || item.joining || item.source.kind !== "trusted_device") return [];
+      if (item.turnId !== turnWait?.turnId)
+        return [{ ...message, for: { kind: "answer", newest: true } }];
+      const { busyOwnerConversations, busyOutsideConversations } = turnWait;
+      return [
+        {
+          ...message,
+          for: { kind: "turn", busyOwnerConversations, busyOutsideConversations },
+        },
+      ];
     }
     const { wait, canEdit, canCancel } = held;
     return [

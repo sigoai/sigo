@@ -9,13 +9,11 @@ import {
   messagesWithoutRoom,
   summaryFailedLine,
   toldActivity,
-  waitingMessageId,
   withOutgoing,
   withTimed,
   type ActiveBotTurn,
   type BotConversationItem,
   type BotDecisionCardView,
-  type BotTurnWait,
   type UnansweredCard,
 } from "@sigo/bots/contract";
 import {
@@ -36,7 +34,6 @@ import { BotMemoryLines, type TimelineMemory } from "./bot-memory-lines.tsx";
 import type { AttachmentReach } from "./bot-message-attachments.tsx";
 import { BotReplyBody } from "./bot-reply-body.tsx";
 import { BotTimeline, type BotTimelineHandle } from "./bot-timeline.tsx";
-import { BotTurnWaits } from "./bot-turn-waits.tsx";
 import { BotUserMessage } from "./bot-user-message.tsx";
 import { MessageSight } from "./message-sight.tsx";
 import { TaskResultMessage } from "./task-result-message.tsx";
@@ -63,8 +60,6 @@ interface BotChatTimelineProps {
   /** The Local Tasks and their results, below what was said. */
   readonly taskCards: ReactNode;
   readonly activeTurn: ActiveBotTurn | null;
-  /** What the turn of the newest message waits for, while the shared slots of the Bot are taken. */
-  readonly waits?: BotTurnWait | undefined;
   readonly failedSummary?: FailedSummary | undefined;
   readonly conversation: BotConversationStore;
   readonly bot: { readonly id: string; readonly name: string };
@@ -95,7 +90,6 @@ export function BotChatTimeline({
   taskCards,
   routines,
   activeTurn,
-  waits,
   failedSummary,
   conversation,
   bot,
@@ -110,7 +104,6 @@ export function BotChatTimeline({
   onOpenTask,
   onChangeModel,
 }: BotChatTimelineProps) {
-  const waitsUnder = waitingMessageId(items, activeTurn, waits);
   const noRoom = messagesWithoutRoom(items, cardsById.values()).length > 0;
   const withPicture = lastPictureMessage(items);
   const said = withTimed(
@@ -196,7 +189,7 @@ export function BotChatTimeline({
       const key = messageKey(item);
       const entry = waiting.find(key);
       const delivery = messageDelivery(item, items, cardsById.values(), entry, progress);
-      const message = (
+      return (
         <BotUserMessage
           key={key}
           item={item}
@@ -214,8 +207,6 @@ export function BotChatTimeline({
           }
         />
       );
-      if (!waits || item.id !== waitsUnder) return message;
-      return [message, <BotTurnWaits key="waits" botName={bot.name} wait={waits} />];
     }
     if (item.kind === "activity_summary") {
       const { steps, remembered } = toldActivity(item.entries);
