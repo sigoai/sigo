@@ -327,7 +327,7 @@ class Component extends DCLogic {
       'review-working': null,
       'review-superseded': { title: 'What should change in r3?', problem: 'Not sent. r3 came in after r2. Look at it first.', ...writing },
       'review-newer': { title: 'r3 came in after r2.', text: 'Look at the new result before you decide.', buttons: [btn('Show r3', 'filled', '⌘⏎')] },
-      'review-offline': { title: 'You accepted r2', text: 'It is sent when you are online.', buttons: [] },
+      'review-offline': { title: 'You accepted r2', text: 'It is sent when you are online. Next in review: PAY-36 Retry webhook deliveries with backoff', buttons: [btn('Review next', 'filled', 'J')] },
       'review-teammate': { title: 'r2 waits for Leen’s review', text: 'Whoever has the Task decides. You can look and comment, or take it.', buttons: [btn('Review it myself')] },
       'review-unassigned': { title: 'Nobody is asked to review r2', text: 'Whoever has the Task decides about it.', buttons: [btn('Assign to me', 'filled', '⌘⏎'), btn('Assign to…')] },
       // J goes to the next Task of the list everywhere on this page, so the button shows it only while both lead to the same one

@@ -62,7 +62,8 @@ export function CheckedBy({
   return (
     <p className="m-0 flex items-center gap-1.75 text-label leading-4 text-fg-subtle">
       <AgentMark agent={agentName.replaceAll(" ", "-")} fallback="agent" aria-hidden />
-      <span>{`Checked by ${agentName} in ${revision}. ${countMetFindings(findings)}`}</span>
+      {/* A paragraph of the description has a color of its own. */}
+      <span className="text-fg-subtle">{`Checked by ${agentName} in ${revision}. ${countMetFindings(findings)}`}</span>
     </p>
   );
 }

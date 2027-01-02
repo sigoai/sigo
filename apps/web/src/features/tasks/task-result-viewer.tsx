@@ -64,7 +64,7 @@ export function TaskResultViewer({
           className="flex min-h-0 w-full max-w-270 flex-1 items-center justify-center"
         />
         <div className="flex h-11 max-w-full flex-none items-center gap-1 rounded-capsule bg-surface-popover pr-2 pl-4 text-body shadow-composer">
-          <DialogTitle className="min-w-0 truncate text-body leading-5 font-medium">
+          <DialogTitle className="m-0 min-w-0 truncate text-body leading-5 font-medium">
             {name}
           </DialogTitle>
           {total > 1 && (
