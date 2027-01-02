@@ -752,7 +752,7 @@ mod tests {
             ["PAY-50 [Telegram] 机器人发送图片失败", "PAY-39 Refund flow"]
         );
         let rows = &found.groups[0].rows;
-        assert!(rows[0].labels.is_empty());
+        assert_eq!(rows[0].labels, []);
         assert_eq!(rows[1].labels[0].color, "label-blue");
         assert_eq!(marked(&rows[1].labels[0].text), "[Telegram]");
 
@@ -764,7 +764,7 @@ mod tests {
             "[Tele]gram"
         );
         // The place is no reason to list a Task.
-        assert!(search(&index, "payments").groups.is_empty());
+        assert_eq!(search(&index, "payments").groups, []);
     }
 
     /// The cases that the list, the page, the Service and the CLI pass too.
@@ -775,7 +775,7 @@ mod tests {
         ))
         .unwrap();
         let cases = file["cases"].as_array().unwrap();
-        assert!(!cases.is_empty());
+        assert_ne!(cases, &Vec::<serde_json::Value>::new());
         for case in cases {
             let task = &case["task"];
             let labels: Vec<&str> = task["labels"]
@@ -875,7 +875,7 @@ mod tests {
             titles(&search(&index, "图片 telegram")),
             ["[telegram]-[图片]", "[Telegram]：ｅ\u{301}\u{2026} [图片]"]
         );
-        assert!(search(&index, "图片 视频").groups.is_empty());
+        assert_eq!(search(&index, "图片 视频").groups, []);
     }
 
     #[test]
@@ -890,7 +890,7 @@ mod tests {
         index.web_results_query = String::from("release");
         assert_eq!(titles(&search(&index, "release")), ["deploy-script"]);
         // Typed on: the answer to `release` says nothing of `releases`.
-        assert!(search(&index, "releases").groups.is_empty());
+        assert_eq!(search(&index, "releases").groups, []);
         assert_eq!(titles(&search(&index, "script")), ["deploy-[script]"]);
     }
 

@@ -1092,7 +1092,7 @@ mod tests {
         };
         assert_eq!(found("\u{56fe}\u{7247} telegram"), ["t-1"]);
         assert_eq!(found("billing pay-2"), ["t-2"]);
-        assert!(found("slwh").is_empty());
+        assert_eq!(found("slwh"), Vec::<String>::new());
         assert_eq!(found(" "), ["t-1", "t-2"]);
     }
 
