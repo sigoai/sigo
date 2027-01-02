@@ -4,8 +4,10 @@ import { z } from "zod";
 
 import { EXPLAINER_LIST } from "../explainers/explainer-links.ts";
 import { ExplainersView } from "../explainers/explainers-view.tsx";
-import { WORKSPACE_SETTINGS_PAGES } from "./workspaces-links.ts";
+import { workspaceSettingsSchema } from "./workspaces-links.ts";
 import { WorkspacesView } from "./workspaces-view.tsx";
+
+export const pageSearchSchema = z.object({ workspaceSettings: workspaceSettingsSchema });
 
 export type SharedPage = Extract<
   Page,
@@ -33,7 +35,7 @@ export function SharedPage({ page }: { page: SharedPage }) {
       page={page}
       settings={
         "workspaceSettings" in page
-          ? z.enum(WORKSPACE_SETTINGS_PAGES).safeParse(page.workspaceSettings).data
+          ? workspaceSettingsSchema.parse(page.workspaceSettings)
           : undefined
       }
       resource={

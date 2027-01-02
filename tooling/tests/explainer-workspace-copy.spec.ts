@@ -48,6 +48,8 @@ async function seedSharedExplainer(service: TestService, owner: TestAccount) {
   const { entryId } = z.object({ entryId: z.uuid() }).parse(await share.json());
   await publish(id);
   return {
+    author,
+    id,
     link(base: string) {
       const url = new URL(base);
       url.pathname = `/payments/explainers/${entryId}`;
@@ -119,6 +121,29 @@ test("keeps an open Workspace Explainer reader on the same link after its author
     await page.getByRole("menuitem", { name: /Remove from Payments/ }).click();
     await page.getByRole("button", { name: "Remove from Payments", exact: true }).click();
     await expect(page.getByRole("heading", { name: "No longer shared" })).toBeVisible();
+  } finally {
+    await site.dispose();
+  }
+});
+
+test("personal Explainer links keep the original id on refresh", async ({ page }) => {
+  const site = await startAccountSite({ bindings: enabled });
+  try {
+    const { service, entry } = site;
+    const owner = await createTestAccount(await service.d1());
+    const shared = await seedSharedExplainer(service, owner);
+    await signInAs(page, service, shared.author.sessionToken);
+    const url = new URL(entry);
+    url.pathname = `/explainers/${shared.id}`;
+    await page.goto(url.href);
+    await expect(page).toHaveTitle(`${title} - Sigo`);
+    await page.reload();
+    await expect(page).toHaveTitle(`${title} - Sigo`);
+    await expect(page).toHaveURL(url.href);
+    await page.getByRole("link", { name: "Explainers", exact: true }).click();
+    await expect(page).toHaveURL(/\/explainers\?/);
+    await page.goBack();
+    await expect(page).toHaveURL(url.href);
   } finally {
     await site.dispose();
   }

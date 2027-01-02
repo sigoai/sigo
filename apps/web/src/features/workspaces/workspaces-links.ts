@@ -21,9 +21,11 @@ const workspaceSearchId = z
   .optional()
   .catch(undefined);
 
+export const workspaceSettingsSchema = z.enum(WORKSPACE_SETTINGS_PAGES).optional().catch(undefined);
+
 export const workspaceBrowserSearchSchema = z.object({
   workspaces: workspaceSearchId,
-  workspaceSettings: z.enum(WORKSPACE_SETTINGS_PAGES).optional().catch(undefined),
+  workspaceSettings: workspaceSettingsSchema,
   task: workspaceSearchId,
   /** The comment of the open Task to go to. */
   taskComment: workspaceSearchId,

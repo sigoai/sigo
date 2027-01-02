@@ -10,7 +10,7 @@ const listPosition = z.object({
   left: z.number().nonnegative(),
   top: z.number().nonnegative(),
 });
-type ListPosition = z.infer<typeof listPosition>;
+export type ListPosition = z.infer<typeof listPosition>;
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -32,16 +32,16 @@ function scroller() {
 }
 
 /** Capture the scroller only on departure. Back and Forward each keep their own position. */
-export function useTaskListHistory(workspaceId: string, view: string, projectId?: string) {
-  const { history } = useRouter();
-  const position = useTaskListPosition(workspaceId);
+export function useTaskListHistory(position: ListPosition | undefined, view: string) {
   useLayoutEffect(() => {
-    if (projectId || !position || position.view !== view) return;
+    if (!position || position.view !== view) return;
     scroller()?.scrollTo(position.left, position.top);
-  }, [position, projectId, view]);
+  }, [position, view]);
+}
 
-  return () => {
-    if (projectId) return;
+export function useTaskListCapture(workspaceId: string) {
+  const { history } = useRouter();
+  return (view: string) => {
     const element = scroller();
     const { href, state } = history.location;
     const taskList = {

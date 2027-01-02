@@ -201,7 +201,7 @@ function WorkspaceDocumentsLoaded({
     },
   );
 
-  // Auto-rewrite URL slug (`?document=<slug>-<shortId>`) when a linked Document is renamed or opened by UUID.
+  // Replace a stale slug or UUID with the current Document reference.
   useEffect(() => {
     if (!selectedReference || !linkedDocument) return;
     const canonical = documentLinkReference(linkedDocument);

@@ -6,11 +6,12 @@ import { AccountLoadError, MissingService } from "../features/account/account-st
 import { selectedService } from "../features/account/service-choice.ts";
 import { DesktopHostSurface } from "../features/desktop-host/desktop-web-tab-pool.tsx";
 import { useDesktopHost } from "../features/desktop-host/use-desktop-host.ts";
-import { SharedPage } from "../features/workspaces/workspace-page.tsx";
+import { SharedPage, pageSearchSchema } from "../features/workspaces/workspace-page.tsx";
 
 // The shared grammar owns the path and query. A single route keeps the Workspace and its
 // sync session mounted across the list, details and dialogs.
 export const Route = createFileRoute("/_shell/$")({
+  validateSearch: pageSearchSchema,
   beforeLoad: async ({ context, search, location }) => {
     const page = parsePageAddress(location.href);
     if (

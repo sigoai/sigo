@@ -645,22 +645,22 @@ describe("TaskDetailView", () => {
 
   it("rewrites Desktop sigo-app:// Copy link URLs to shareable Web URLs while preserving Web origins", () => {
     expect(
-      buildTaskShareUrl("sigo-app://web/?workspaces=ws-pay", "ws-pay", "PAY-41", {
+      buildTaskShareUrl("sigo-app://web/ws-pay/tasks", "ws-pay", "PAY-41", {
         serviceOrigin: "https://api.sigo.sh",
       }),
-    ).toBe("https://sigo.sh/?workspaces=ws-pay&task=PAY-41");
+    ).toBe("https://sigo.sh/ws-pay/tasks/PAY-41");
 
     expect(
       buildTaskShareUrl("sigo-app://web/", "ws-pay", "PAY-41", {
         serviceOrigin: "https://api.staging.sigo.sh",
       }),
-    ).toBe("https://staging.sigo.sh/?workspaces=ws-pay&task=PAY-41");
+    ).toBe("https://staging.sigo.sh/ws-pay/tasks/PAY-41");
 
     expect(
       buildTaskShareUrl("sigo-app://web/", "ws-pay", "PAY-41", {
         serviceOrigin: "https://sigo.selfhost.example",
       }),
-    ).toBe("https://sigo.selfhost.example/?workspaces=ws-pay&task=PAY-41");
+    ).toBe("https://sigo.selfhost.example/ws-pay/tasks/PAY-41");
 
     expect(
       buildTaskShareUrl("sigo-app://web/", "ws-pay", "PAY-41", {
@@ -668,17 +668,17 @@ describe("TaskDetailView", () => {
         webOrigin: "https://web.custom.example",
       }),
     ).toBe(
-      "https://web.custom.example/?service=https%3A%2F%2Fapi.custom.example&workspaces=ws-pay&task=PAY-41",
+      "https://web.custom.example/ws-pay/tasks/PAY-41?service=https%3A%2F%2Fapi.custom.example",
     );
 
     expect(
       buildTaskShareUrl(
-        "https://sigo.sh/?service=https%3A%2F%2Fapi.sigo.sh&document=doc",
+        "https://sigo.sh/ws-pay/documents/doc?service=https%3A%2F%2Fapi.sigo.sh",
         "ws-pay",
         "PAY-41",
         { serviceOrigin: "https://api.sigo.sh" },
       ),
-    ).toBe("https://sigo.sh/?service=https%3A%2F%2Fapi.sigo.sh&workspaces=ws-pay&task=PAY-41");
+    ).toBe("https://sigo.sh/ws-pay/tasks/PAY-41");
   });
 
   it("exposes clean renderDescription and renderHistoryPanel seams for SIGO-655", async () => {

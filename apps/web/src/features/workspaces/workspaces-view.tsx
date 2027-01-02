@@ -22,7 +22,7 @@ import {
   WorkspaceTabsPill,
   WorkspaceTasksCardContent,
 } from "../tasks/index.ts";
-import { useTaskListPosition } from "../tasks/task-list-history.ts";
+import { useTaskListCapture, useTaskListPosition } from "../tasks/task-list-history.ts";
 import { LinkedWorkspaceDocuments } from "./linked-workspace-documents.tsx";
 import { NewWorkspaceDialog } from "./new-workspace-dialog.tsx";
 import {
@@ -121,6 +121,7 @@ function SignedInWorkspacesView({
     watchedId,
   } = useWorkspaceResolution(api, requested);
   const position = useTaskListPosition(watchedId ?? "");
+  const remember = useTaskListCapture(watchedId ?? "");
   const activeWorkspace = applyWorkspaceRoleOverride(baseWorkspace, liveRoleOverride);
   useWorkspaceLocation(page, removed || access?.status === "paused" ? undefined : activeWorkspace);
   if (access?.status === "paused") return <VerificationNotice access={access} />;
@@ -161,7 +162,13 @@ function SignedInWorkspacesView({
     isSuccess: workspaces.isSuccess,
   });
 
-  const viewLink = workspaceTaskViewLink(activeWorkspace?.address, taskSearch, navigate);
+  const viewLink = workspaceTaskViewLink(
+    activeWorkspace?.address,
+    taskSearch,
+    navigate,
+    position,
+    remember,
+  );
   const switcher =
     workspaces.isSuccess || hasCachedList ? (
       <WorkspaceSwitcher

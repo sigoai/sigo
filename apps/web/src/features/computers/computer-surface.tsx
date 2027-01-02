@@ -1,4 +1,4 @@
-import { Outlet, useLocation, useSearch } from "@tanstack/react-router";
+import { Outlet, useLocation } from "@tanstack/react-router";
 import { useLayoutEffect, useState } from "react";
 
 import { Button } from "../../ui/index.ts";
@@ -8,11 +8,8 @@ import { browserDeviceLabel } from "../environment/device-label.ts";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
 import type { RemoteRefusal } from "../environment/remote-refusal.ts";
 import { useEnvironment } from "../environment/use-environment.ts";
-import { ExplainersView } from "../explainers/explainers-view.tsx";
 import { useAccountInbox } from "../inbox/account-inbox.ts";
 import { useRestoredFallback } from "../shell/restore-location.ts";
-import { linkedWorkspaceResource } from "../workspaces/workspaces-links.ts";
-import { WorkspacesView } from "../workspaces/workspaces-view.tsx";
 import { ComputerNotInAccount } from "./computer-not-in-account.tsx";
 import { DevicesLink, PlaceUnavailable } from "./place-unavailable.tsx";
 
@@ -44,61 +41,32 @@ function refusalCopy(reason: Exclude<RemoteRefusal, "not_in_account">): {
 /**
  * Computer route body (`/computers/$environmentId/*`):
  * Maintains the Relay Secure Channel connection, surfaces device approval / revocation / sign-out
- * screens and hosts Bots / Workspaces / Explainers.
+ * screens and hosts Bots.
  * The computer's own page, one terminal or one Bot opens in the child route.
  */
 export function ComputerRouteBody() {
   const { client, environmentId, service } = useEnvironmentContext();
-  const search = useSearch({ strict: false });
-  const covered = Boolean(search.explainers || search.workspaces);
   const silent = useLocation({
     select: ({ state }) => state.restored === true || state.silent === true,
   });
   const { inboxes } = useAccountInbox();
   const refused = inboxes.find(({ computer }) => computer.id === environmentId)?.refused;
-  useRestoredFallback(!covered && refused === "approval" ? "gone" : undefined);
-  // Opening the computer is what may ask it for approval; a page over it does not (ADR-0098).
+  useRestoredFallback(refused === "approval" ? "gone" : undefined);
+  // Only opening the computer may ask it for approval (ADR-0098).
   // Before the subscriptions of this page start, so that they use the same connection.
   useLayoutEffect(() => {
-    if (covered) return;
     // Returning to a remembered address can use an existing key, but never enroll a device.
     return silent ? client.retainCalls?.() : client.retainRoute?.();
-  }, [client, covered, silent]);
-  const { environment: envQuery, authorize, logout } = useEnvironment("terminals", !covered);
+  }, [client, silent]);
+  const { environment: envQuery, authorize, logout } = useEnvironment("terminals");
 
   const [cancelledFor, setCancelledFor] = useState<string>();
   const requestCancelled = cancelledFor === environmentId;
 
   const state = envQuery.data;
   const connected =
-    !covered &&
-    state?.kind === "directory" &&
-    !envQuery.isError &&
-    envQuery.offlineSnapshotAt === undefined;
+    state?.kind === "directory" && !envQuery.isError && envQuery.offlineSnapshotAt === undefined;
   const now = useNow(state?.kind === "approval");
-
-  if (search.explainers) {
-    return (
-      <div className="workbench-cover">
-        <ExplainersView requested={search.explainers} followUpId={search.followUp} standalone />
-      </div>
-    );
-  }
-
-  if (search.workspaces) {
-    return (
-      <WorkspacesView
-        requested={search.workspaces}
-        settings={search.workspaceSettings}
-        resource={linkedWorkspaceResource(search)}
-        tab={search.tab}
-        sharedExplainer={search.sharedExplainer}
-        taskLabel={search.taskLabel}
-        taskStatus={search.taskStatus}
-        taskView={search.taskView}
-      />
-    );
-  }
 
   if (state?.kind === "disconnected") {
     const heading = requestCancelled ? "Request cancelled" : "Signed out of this computer";

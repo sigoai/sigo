@@ -7,14 +7,6 @@ import { pageLink, workspaceExplainersLink } from "../workspaces/workspaces-link
 
 export const EXPLAINER_LIST = "list";
 
-export const explainerSearchSchema = z.object({
-  explainers: z
-    .union([z.literal(EXPLAINER_LIST), z.uuid()])
-    .optional()
-    .catch(undefined),
-  followUp: z.uuid().optional().catch(undefined),
-});
-
 declare module "@tanstack/react-router" {
   interface HistoryState {
     followUpId?: string | undefined;

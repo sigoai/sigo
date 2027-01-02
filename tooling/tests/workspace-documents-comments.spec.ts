@@ -100,7 +100,9 @@ test("Select words or a block, keep drafts local and see a live Document discuss
     await expect(leenPage).toHaveURL(/\/engineering\/documents\/block-handle-runbook-[0-9a-f]{12}/);
     await expect(leenPage).toHaveTitle("Block Handle Runbook - Engineering");
     const docUrl = leenPage.url();
-    const meiPage = await openAuthedPage(member.sessionToken, docUrl);
+    const oldSlug = docUrl.replace("block-handle-runbook-", "old-name-");
+    const meiPage = await openAuthedPage(member.sessionToken, oldSlug);
+    await expect(meiPage).toHaveURL(docUrl);
     const meiBody = meiPage.getByRole("textbox", { name: "Document body" });
     await expect(meiBody).toContainText("Gamma block", { timeout: 20_000 });
 

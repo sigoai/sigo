@@ -1,6 +1,7 @@
 import type { useNavigate } from "@tanstack/react-router";
 
 import type { TaskViewLink } from "../tasks/index.ts";
+import type { ListPosition } from "../tasks/task-list-history.ts";
 import { taskViewLink } from "./workspaces-links.ts";
 
 type Navigate = ReturnType<typeof useNavigate>;
@@ -14,10 +15,14 @@ export function workspaceTaskViewLink(
     readonly taskStatus?: string | undefined;
   },
   navigate: Navigate,
+  position: ListPosition | undefined,
+  remember: (view: string) => void,
 ): TaskViewLink | undefined {
   if (!address) return undefined;
   const { taskView, taskLabel, taskStatus } = search;
   return {
+    position,
+    remember,
     viewId: taskView,
     labelId: taskLabel,
     statusId: taskStatus,

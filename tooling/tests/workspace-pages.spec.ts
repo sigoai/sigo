@@ -147,8 +147,25 @@ test("A Task replaces its old address in place and keeps the list in history", a
     await expect(tab).toHaveTitle("PAY-1 New title - Payments");
     await tab.goto(web + "/workspaces" + suffix);
     await expect(tab).toHaveURL(web + "/payments/tasks" + suffix);
-    await tab.goto(web + "/payments/tasks?view=1e5&service=" + encodeURIComponent(service));
-    await expect(tab).toHaveURL(/view=1e5/);
+    await tab.goto(web + "/payments/tasks?label=1e5&service=" + encodeURIComponent(service));
+    await expect(tab).toHaveURL(/label=1e5/);
+    await tab.getByRole("button", { name: "Payments, switch Workspace" }).click();
+    await tab.getByRole("menuitem", { name: "Workspace settings" }).click();
+    await tab.getByRole("button", { name: "Close Workspace settings" }).click();
+    await expect(tab).toHaveURL(/label=1e5/);
+
+    // An old location can refer to a Workspace that is no longer in this account.
+    const key = encodeURIComponent(service) + ":" + fixture.owner.accountId;
+    await tab.evaluate((key) => {
+      localStorage.removeItem("sigo:last-location:v2:" + key);
+      localStorage.setItem(
+        "sigo:last-location:v1:" + key,
+        JSON.stringify({ kind: "workspace", workspaceId: crypto.randomUUID() }),
+      );
+    }, key);
+    await tab.goto(web + "/" + suffix);
+    await expect(tab).toHaveURL(web + "/payments/tasks" + suffix);
+    await expect(tab.getByRole("button", { name: "Payments, switch Workspace" })).toBeVisible();
   } finally {
     await fixture.dispose();
   }
