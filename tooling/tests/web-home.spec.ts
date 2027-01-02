@@ -32,7 +32,9 @@ test.describe("Without JavaScript", () => {
   test("Official home has static copy", async ({ page }) => {
     await page.goto(site);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-    await expect(page.getByText("Real terminals, on computers you own.")).toBeVisible();
+    await expect(
+      page.getByText("Real terminals on your own computers. Answer from your phone."),
+    ).toBeVisible();
     await expect(page.locator(".wh-sky")).toHaveCSS("mask-image", /sky\.svg/);
     await expect(page.locator(".wh-pause")).toBeHidden();
     await expect(page.locator('meta[property="og:image"]')).toHaveAttribute(
@@ -106,6 +108,25 @@ for (const [visitor, userAgent, width, buttons, note] of [
     });
   });
 }
+test("The picture fits in one screen, and a phone shows only the phone", async ({ page }) => {
+  await page.goto(site);
+  const stage = page.locator(".wh-stage");
+  const workbench = page.getByRole("img", { name: /^The Sigo workbench/ });
+  const phone = page.getByRole("img", { name: /^The same question in Sigo on a phone/ });
+  for (const [width, height, both] of [
+    [1920, 1080, true],
+    [1440, 780, true],
+    [1024, 768, true],
+    [390, 664, false],
+    [320, 568, false],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await stage.evaluate((element) => element.scrollIntoView({ block: "center" }));
+    await expect(stage).toBeInViewport({ ratio: 1 });
+    await expect(phone).toBeVisible();
+    await expect(workbench).toBeVisible({ visible: both });
+  }
+});
 test("The ordinary and Desktop builds exclude the official home", () => {
   for (const dir of ["dist", "dist-desktop"]) {
     const root = new URL("../../apps/web/" + dir + "/", import.meta.url);
