@@ -17,11 +17,9 @@ import {
   measureStoredReplica,
 } from "./workspace-task-acceptance-storage.ts";
 
-// Workspace Tasks v1 — End-to-end multi-user, offline, permission, collab, and 10,000-Task
-// performance budget acceptance suite (SIGO-656, ADR-0059, ADR-0060, Decision 0124).
-// Drives the real built Web bundle + real Miniflare `sigo-server` (DO SQLite + D1 + R2) across
-// multiple real Chromium browser contexts with zero retries.
+// Multi-user Workspaces and 10,000-Task budgets on Miniflare and Chromium (SIGO-656, ADR-0059, ADR-0060, Decision 0124).
 
+const payments = { name: "Payments", address: "payments", color: "tile-1" };
 const MOD = process.platform === "darwin" ? "Meta" : "Control";
 const OPEN_PALETTE = process.platform === "darwin" ? "Meta+k" : "Control+Shift+K";
 // The two named benchmark labels are assignable. Their merged alias is not.
@@ -81,7 +79,7 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
           Authorization: `Bearer ${owner.sessionToken}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ name: "Payments", key: "OLD", color: "tile-1" }),
+        body: JSON.stringify({ ...payments, key: "OLD" }),
       });
       expect(created.status).toBe(201);
       const workspace = (await created.json()) as { id: string; version: number };
@@ -417,7 +415,7 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
           Authorization: `Bearer ${owner.sessionToken}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
+        body: JSON.stringify({ ...payments, key: "PAY" }),
       });
       expect(created.status).toBe(201);
       const workspace = (await created.json()) as { id: string };

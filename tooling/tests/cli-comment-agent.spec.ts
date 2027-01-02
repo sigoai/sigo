@@ -39,7 +39,12 @@ test("a comment posted from a coding agent's terminal names the agent, and a per
       expect(response.ok).toBe(true);
       return response.json();
     };
-    await post("/v1/workspaces", { name: "Payments", key: "PAY", color: "tile-1" });
+    await post("/v1/workspaces", {
+      name: "Payments",
+      key: "PAY",
+      address: "payments",
+      color: "tile-1",
+    });
     const { token } = createdPersonalAccessTokenSchema.parse(
       await post("/api/auth/personal-access-token/create", { name: "Comments", expiresInDays: 30 }),
     );

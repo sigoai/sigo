@@ -64,7 +64,7 @@ it("searches Documents across member Workspaces via DO SQLite FTS5 with CJK word
       const res = await service.fetch("/v1/workspaces", {
         method: "POST",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ name, key, color: "tile-1" }),
+        body: JSON.stringify({ name, key, address: key.toLowerCase(), color: "tile-1" }),
       });
       expect(res.status).toBe(201);
       return z.object({ id: z.string() }).parse(await res.json());

@@ -53,6 +53,7 @@ test("Only the Owner can see setup or change it, with the Service's own redirect
   const owner = await setup();
   expect(await (await settings(owner)).json()).toEqual({
     callback: "https://sigo.example.test/api/auth/callback/lark",
+    address: "payments",
     app: null,
   });
   const db = await service.d1();
@@ -93,6 +94,7 @@ test("Desktop can read Lark settings with an Owner's app JWT but needs a session
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({
     callback: "https://sigo.example.test/api/auth/callback/lark",
+    address: "payments",
     app: null,
   });
   expect((await settings(desktop, "POST", credentials)).status).toBe(404);
@@ -139,7 +141,18 @@ test("A self-hosted Lark-only Service supports Web address sign-in and linking",
   expect((await service.fetch(callback, { headers: { cookie } })).status).toBe(200);
   expect((await settings(owner, "PUT", { attempt, company: "Acme" })).status).toBe(200);
   const address = "acme";
-  expect((await settings(owner, "PUT", { address }, "/address")).status).toBe(200);
+  expect(
+    (
+      await service.fetch("/v1/workspaces/" + id, {
+        method: "PUT",
+        headers: {
+          authorization: "Bearer " + owner.sessionToken,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ address, version: 1 }),
+      })
+    ).status,
+  ).toBe(200);
   const browser = "a".repeat(43);
   lark.setUser("ou_colleague");
   const colleague = await createTestAccount(await service.d1());

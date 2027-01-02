@@ -3,6 +3,7 @@ import { implement, type Router } from "@orpc/server";
 import { workspacesContract, type WorkspacesContract } from "../contract.ts";
 import { listWorkspaceCollaborators } from "../infrastructure/member-store.ts";
 import { leaveWorkspace } from "../infrastructure/member-write-store.ts";
+import { checkAddress, liveAddressTarget } from "../infrastructure/workspace-address.ts";
 import {
   deleteWorkspace,
   listDeletedWorkspaces,
@@ -29,6 +30,8 @@ const writer = authed.use(requireWrite);
 
 export const workspaceLifecycleRoutes: Pick<
   Router<WorkspacesContract, WorkspacesContext>,
+  | "address"
+  | "resolveAddress"
   | "create"
   | "list"
   | "get"
@@ -39,6 +42,21 @@ export const workspaceLifecycleRoutes: Pick<
   | "restore"
   | "leave"
 > = {
+  address: authed.address.handler(async ({ context, input, errors }) => {
+    if (input.id) {
+      await requireGrants(context, input.id);
+      const workspace = await findWorkspace(context.db, context.accountId, input.id);
+      if (workspace?.role !== "owner") throw errors.NOT_FOUND();
+    }
+    return checkAddress(context.db, input.address, input.id);
+  }),
+  resolveAddress: authed.resolveAddress.handler(async ({ context, input }) => {
+    const id = await liveAddressTarget(context.db, input.address);
+    if (!id) return { kind: "missing" };
+    await requireGrants(context, id);
+    const workspace = await findWorkspace(context.db, context.accountId, id);
+    return workspace ? { kind: "member", workspace } : { kind: "request", workspaceId: id };
+  }),
   create: writer.create.handler(async ({ input, context, errors }) => {
     const workspace = settle(
       await createWorkspace(

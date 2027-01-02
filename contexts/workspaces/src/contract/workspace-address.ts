@@ -1,31 +1,45 @@
 import { z } from "zod";
 
 const reserved = new Set([
+  "about",
   "admin",
   "api",
   "app",
   "auth",
   "billing",
+  "blog",
+  "cli",
+  "computers",
   "dashboard",
   "desktop",
   "device",
+  "docs",
+  "explainers",
+  "gallery",
   "help",
   "home",
   "join",
   "lark",
+  "legal",
   "login",
   "logout",
   "mobile",
   "new",
+  "news",
   "oauth",
+  "pricing",
+  "privacy",
   "relay",
   "root",
   "settings",
   "sigo",
   "signin",
   "signup",
+  "status",
   "support",
   "system",
+  "terminal-engine",
+  "terms",
   "v1",
   "web",
   "workspace",
@@ -33,23 +47,29 @@ const reserved = new Set([
   "www",
 ]);
 
-export const workspaceAddressSchema: z.ZodString = z
+export const workspaceAddressValueSchema: z.ZodString = z
   .string()
   .trim()
   .toLowerCase()
-  .min(3)
+  .min(2)
   .max(63)
-  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/)
-  .refine((address) => !reserved.has(address));
+  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
 
-/**
- * The address a Workspace name leads to: `Payments Team` is `payments-team`. People know the name and
- * never the address, so connecting Lark and the sign-in page both go through here. Undefined for a name
- * with letters outside the Latin alphabet: dropping them would lead to another Workspace.
- */
-export function workspaceAddressFrom(name: string): string | undefined {
+// Existing claims stay readable if a new page reserves their spelling.
+export const workspaceAddressSchema: z.ZodString = workspaceAddressValueSchema.refine(
+  (address) => !reserved.has(address),
+);
+
+/** The name suggests the address. A non-Latin name uses the Workspace key instead. */
+export function workspaceAddressFrom(name: string, key?: string): string | undefined {
   const plain = name.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
-  if (/[^\P{L}a-z]/u.test(plain)) return undefined;
   const words = plain.replace(/['\u2019]/g, "").replace(/[^a-z0-9]+/g, "-");
-  return workspaceAddressSchema.safeParse(words.replace(/^-|-$/g, "")).data;
+  const slug = words.replace(/^-|-$/g, "").slice(0, 63).replace(/-$/, "");
+  const candidate = /[^\P{L}a-z]/u.test(plain) || slug.length < 2 ? key?.toLowerCase() : slug;
+  if (candidate && key && reserved.has(candidate)) return candidate + "-2";
+  return workspaceAddressSchema.safeParse(candidate).data;
 }
+
+export const workspaceAddressSuggestionSchema: z.ZodObject<{ suggestion: z.ZodString }> = z.object({
+  suggestion: workspaceAddressSchema,
+});

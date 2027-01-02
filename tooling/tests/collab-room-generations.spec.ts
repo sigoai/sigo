@@ -187,7 +187,12 @@ test.describe("CollabRoom generation compaction & offline browser replay (SIGO-7
           Authorization: `Bearer ${leen.sessionToken}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ name: "Compaction", key: "CMP", color: "tile-1" }),
+        body: JSON.stringify({
+          name: "Compaction",
+          key: "CMP",
+          address: "compaction",
+          color: "tile-1",
+        }),
       });
       expect(createdWs.status).toBe(201);
       const workspace = (await createdWs.json()) as { id: string };
@@ -319,7 +324,12 @@ test("Document highlights, offline comments and a draft survive compaction and e
         Authorization: `Bearer ${owner.sessionToken}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ name: "Comment replay", key: "REP", color: "tile-1" }),
+      body: JSON.stringify({
+        name: "Comment replay",
+        key: "REP",
+        address: "comment-replay",
+        color: "tile-1",
+      }),
     });
     const workspace = workspaceSchema.parse(await response.json());
     await addWorkspaceMember(d1, workspace.id, member, { invitedBy: owner });

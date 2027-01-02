@@ -196,7 +196,7 @@ test("account deletion requires resolving multi-member Workspaces before deletin
   const payRes = await site.service.fetch("/v1/workspaces", {
     method: "POST",
     headers: workspaceHeaders,
-    body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
+    body: JSON.stringify({ name: "Payments", key: "PAY", address: "payments", color: "tile-1" }),
   });
   expect(payRes.status).toBe(201);
   const pay = (await payRes.json()) as { id: string };
@@ -205,7 +205,7 @@ test("account deletion requires resolving multi-member Workspaces before deletin
   const soloRes = await site.service.fetch("/v1/workspaces", {
     method: "POST",
     headers: workspaceHeaders,
-    body: JSON.stringify({ name: "Notes", key: "NOTE", color: "tile-2" }),
+    body: JSON.stringify({ name: "Notes", key: "NOTE", address: "notes", color: "tile-2" }),
   });
   expect(soloRes.status).toBe(201);
 

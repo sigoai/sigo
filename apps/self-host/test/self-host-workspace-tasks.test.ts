@@ -255,7 +255,12 @@ describe("self-host single-Worker Workspace Tasks smoke", () => {
         Authorization: `Bearer ${owner.sessionToken}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ name: "Self-Host Payments", key: "PAY", color: "tile-1" }),
+      body: JSON.stringify({
+        name: "Self-Host Payments",
+        key: "PAY",
+        address: "payments",
+        color: "tile-1",
+      }),
     });
     expect(createdRes.status).toBe(201);
     const workspace = createdWorkspaceSchema.parse(await createdRes.json());

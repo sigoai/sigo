@@ -25,6 +25,8 @@ const WORKSPACE: Workspace = {
   id: "workspace-1",
   name: "Payments",
   key: "PAY",
+  address: "pay",
+  formerAddresses: [],
   color: "tile-1",
   version: 1,
   role: "owner",

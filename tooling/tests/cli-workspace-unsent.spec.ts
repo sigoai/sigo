@@ -53,7 +53,7 @@ test("the CLI tells once what an update left unsent, shows it and discards it", 
     const created = await service.fetch("/v1/workspaces", {
       method: "POST",
       headers: { Authorization: `Bearer ${mei.sessionToken}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
+      body: JSON.stringify({ name: "Payments", key: "PAY", address: "payments", color: "tile-1" }),
     });
     const workspace = workspaceSchema.parse(await created.json());
     await addWorkspaceMember(d1, workspace.id, leen, { invitedBy: mei });

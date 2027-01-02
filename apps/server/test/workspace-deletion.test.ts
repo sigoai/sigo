@@ -110,8 +110,18 @@ describe("Workspace API: delete, listDeleted, restore", () => {
     const d1 = await svc.d1();
     const owner = await createTestAccount(d1, { email: "owner@example.com" });
     const member = await createTestAccount(d1, { email: "member@example.com" });
-    const workspace = await create(svc, owner, { name: "Payments", key: "PAY", color: "tile-2" });
-    const kept = await create(svc, owner, { name: "Platform", key: "PLT", color: "tile-1" });
+    const workspace = await create(svc, owner, {
+      name: "Payments",
+      key: "PAY",
+      address: "payments",
+      color: "tile-2",
+    });
+    const kept = await create(svc, owner, {
+      name: "Platform",
+      key: "PLT",
+      address: "platform",
+      color: "tile-1",
+    });
     await addMember(svc, workspace.id, member);
 
     const before = Date.now();
@@ -155,7 +165,12 @@ describe("Workspace API: delete, listDeleted, restore", () => {
     const owner = await createTestAccount(d1, { email: "owner@example.com" });
     const member = await createTestAccount(d1, { email: "member@example.com" });
     const stranger = await createTestAccount(d1, { email: "stranger@example.com" });
-    const workspace = await create(svc, owner, { name: "Payments", key: "PAY", color: "tile-1" });
+    const workspace = await create(svc, owner, {
+      name: "Payments",
+      key: "PAY",
+      address: "payments",
+      color: "tile-1",
+    });
     await addMember(svc, workspace.id, member);
 
     const asMember = await remove(svc, member, workspace.id, 1);
@@ -174,7 +189,13 @@ describe("Workspace API: delete, listDeleted, restore", () => {
       await svc.fetch(`/v1/workspaces/${String(workspace.id)}`, {
         method: "PUT",
         headers: headers(owner.sessionToken),
-        body: JSON.stringify({ name: "Billing", key: "PAY", color: "tile-1", version: 1 }),
+        body: JSON.stringify({
+          name: "Billing",
+          key: "PAY",
+          address: "billing-team",
+          color: "tile-1",
+          version: 1,
+        }),
       }),
     );
     const stale = await remove(svc, owner, workspace.id, 1);
@@ -193,11 +214,22 @@ describe("Workspace API: delete, listDeleted, restore", () => {
   test("a deleted Workspace keeps its key and former keys reserved", async () => {
     const svc = await start();
     const owner = await createTestAccount(await svc.d1());
-    const workspace = await create(svc, owner, { name: "Payments", key: "PAY", color: "tile-1" });
+    const workspace = await create(svc, owner, {
+      name: "Payments",
+      key: "PAY",
+      address: "payments",
+      color: "tile-1",
+    });
     await svc.fetch(`/v1/workspaces/${String(workspace.id)}`, {
       method: "PUT",
       headers: headers(owner.sessionToken),
-      body: JSON.stringify({ name: "Payments", key: "PMT", color: "tile-1", version: 1 }),
+      body: JSON.stringify({
+        name: "Payments",
+        key: "PMT",
+        address: "payments",
+        color: "tile-1",
+        version: 1,
+      }),
     });
     assert.equal((await remove(svc, owner, workspace.id, 2)).status, 200);
 
@@ -205,7 +237,7 @@ describe("Workspace API: delete, listDeleted, restore", () => {
       const response = await svc.fetch("/v1/workspaces", {
         method: "POST",
         headers: headers(owner.sessionToken),
-        body: JSON.stringify({ name: "New", key, color: "tile-1" }),
+        body: JSON.stringify({ name: "New", key, address: key.toLowerCase(), color: "tile-1" }),
       });
       assert.equal(response.status, 409, key);
       assert.equal(await errorCode(response), "WORKSPACE_KEY_TAKEN", key);
@@ -217,7 +249,12 @@ describe("Workspace API: delete, listDeleted, restore", () => {
     const d1 = await svc.d1();
     const owner = await createTestAccount(d1, { email: "owner@example.com" });
     const member = await createTestAccount(d1, { email: "member@example.com" });
-    const workspace = await create(svc, owner, { name: "Payments", key: "PAY", color: "tile-3" });
+    const workspace = await create(svc, owner, {
+      name: "Payments",
+      key: "PAY",
+      address: "payments",
+      color: "tile-3",
+    });
     await addMember(svc, workspace.id, member);
     const [shared] = await list(svc, member);
     assert.ok(shared);
@@ -250,8 +287,18 @@ describe("Workspace API: delete, listDeleted, restore", () => {
     const svc = await start();
     const owner = await createTestAccount(await svc.d1());
     const stranger = await createTestAccount(await svc.d1(), { email: "stranger@example.com" });
-    const workspace = await create(svc, owner, { name: "Payments", key: "PAY", color: "tile-1" });
-    const recent = await create(svc, owner, { name: "Platform", key: "PLT", color: "tile-1" });
+    const workspace = await create(svc, owner, {
+      name: "Payments",
+      key: "PAY",
+      address: "payments",
+      color: "tile-1",
+    });
+    const recent = await create(svc, owner, {
+      name: "Platform",
+      key: "PLT",
+      address: "platform",
+      color: "tile-1",
+    });
     assert.equal((await remove(svc, owner, workspace.id, 1)).status, 200);
     assert.equal((await remove(svc, owner, recent.id, 1)).status, 200);
     await backdate(svc, workspace.id, 7 * DAY + 60_000);
@@ -273,19 +320,25 @@ describe("Workspace API: delete, listDeleted, restore", () => {
     const svc = await start();
     const d1 = await svc.d1();
     const owner = await createTestAccount(d1);
-    const workspace = await create(svc, owner, { name: "Payments", key: "PAY", color: "tile-1" });
+    const workspace = await create(svc, owner, {
+      name: "Payments",
+      key: "PAY",
+      address: "payments",
+      color: "tile-1",
+    });
     assert.equal((await remove(svc, owner, workspace.id, 1)).status, 200);
     const now = Date.now();
     await d1.batch(
       Array.from({ length: 100 }, (_, index) =>
         d1
           .prepare(
-            "INSERT INTO workspaces (id, owner_account_id, name, key, color, version, created_at, updated_at) VALUES (?, ?, ?, ?, 'tile-1', 1, ?, ?)",
+            "INSERT INTO workspaces (id, owner_account_id, name, key, address, color, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'tile-1', 1, ?, ?)",
           )
           .bind(
             `seed-${index}`,
             owner.accountId,
             `Seed ${index}`,
+            `seed-${index}`,
             `S${String.fromCharCode(65 + Math.floor(index / 26))}${String.fromCharCode(65 + (index % 26))}`,
             now,
             now,

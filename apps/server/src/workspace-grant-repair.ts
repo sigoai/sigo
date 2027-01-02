@@ -3,6 +3,7 @@ import {
   MAX_WORKSPACES_PER_OWNER,
   workspaceRoleSchema,
   workspaceNameSchema,
+  workspaceAddressValueSchema,
   workspaceColorSchema,
 } from "@sigo/workspaces/contract";
 import { z } from "zod";
@@ -36,6 +37,7 @@ export const installSchema = z.object({
 });
 const registrySchema = z.object({
   name: workspaceNameSchema,
+  address: workspaceAddressValueSchema.optional(),
   color: workspaceColorSchema,
   createdAt: z.int().nonnegative(),
   updatedAt: z.int().nonnegative(),
@@ -44,7 +46,7 @@ const registrySchema = z.object({
 export async function captureRegistry(db: D1Database, id: string) {
   const row = await db
     .prepare(
-      "SELECT name,color,created_at createdAt,updated_at updatedAt FROM workspaces WHERE id=?",
+      "SELECT name,address,color,created_at createdAt,updated_at updatedAt FROM workspaces WHERE id=?",
     )
     .bind(id)
     .first();
@@ -148,8 +150,8 @@ export async function restoreGrants(
         .bind(id, previousOperation, stamp.bindingId, stamp.recoveryGeneration, id),
       assertChanged,
       db
-        .prepare(`INSERT INTO workspaces(id,owner_account_id,name,key,color,version,roster_version,created_at,updated_at,deleted_at,members_can_invite)
-      VALUES(?,?,?,?,?,?,?,?,?,?,?)`)
+        .prepare(`INSERT INTO workspaces(id,owner_account_id,name,key,color,version,roster_version,created_at,updated_at,deleted_at,members_can_invite,address)
+      VALUES(?,?,?,?,?,?,?,?,?,?,?,COALESCE(?, (SELECT address FROM workspace_addresses WHERE workspace_id=? ORDER BY rowid DESC LIMIT 1)))`)
         .bind(
           id,
           owner,
@@ -162,6 +164,8 @@ export async function restoreGrants(
           row.updatedAt,
           deletedAt,
           Number(membersCanInvite),
+          row.address ?? null,
+          id,
         ),
       db
         .prepare(
@@ -171,8 +175,9 @@ export async function restoreGrants(
     );
   }
   statements.push(
+    // Reassert the current address claim through the trigger in the same guarded write.
     db
-      .prepare(`UPDATE workspaces SET owner_account_id=?,key=?,version=?,roster_version=?,members_can_invite=?
+      .prepare(`UPDATE workspaces SET address=address,owner_account_id=?,key=?,version=?,roster_version=?,members_can_invite=?
  WHERE id=? AND deleted_at IS ? AND NOT EXISTS(SELECT 1 FROM workspace_purges WHERE workspace_id=?)
  AND EXISTS (SELECT 1 FROM workspace_routes WHERE workspace_id=? AND phase='open' AND binding_id=? AND recovery_generation=?)`)
       .bind(

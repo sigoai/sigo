@@ -18,6 +18,7 @@ import {
   workspaceMemberships,
   workspaces,
 } from "./schema.ts";
+import { addressTaken, checkAddress } from "./workspace-address.ts";
 import {
   findWorkspace,
   liveOwnedCount,
@@ -35,11 +36,19 @@ type CreateContext = WriteContext & {
   grants: (id: string) => import("../application/grant-control.ts").WorkspaceGrantPort;
 };
 
+type AddressConflict = {
+  readonly ok: false;
+  readonly reason: "address_taken";
+  readonly suggestion: string;
+};
+
 export type CreateWorkspaceResult =
+  | AddressConflict
   | { readonly ok: true; readonly workspace: Workspace }
   | { readonly ok: false; readonly reason: "key_taken" | "limit_reached" | "account_deleting" };
 
 export type UpdateWorkspaceResult =
+  | AddressConflict
   | { readonly ok: true; readonly workspace: Workspace }
   | {
       readonly ok: false;
@@ -90,12 +99,13 @@ async function createWorkspaceOnce(
   const id = uuidv7(now);
   const taken = ownerKeyTaken(db, accountId, workspace.key);
   const live = liveOwnedCount(db, accountId);
+  const occupied = addressTaken(workspace.address);
   const insertWorkspace = db.insert(workspaces).select(
     db
       .select({
         id: sql`${id}`.as("id"),
         ownerAccountId: sql`${accountId}`.as("owner_account_id"),
-        address: sql`null`.as("address"),
+        address: sql`${workspace.address}`.as("address"),
         name: sql`${workspace.name}`.as("name"),
         key: sql`${workspace.key}`.as("key"),
         color: sql`${workspace.color}`.as("color"),
@@ -108,7 +118,12 @@ async function createWorkspaceOnce(
       })
       .from(sql`(select 1)`)
       .where(
-        and(sql`${live} < ${MAX_WORKSPACES_PER_OWNER}`, sql`not ${taken}`, accountNotDeleting),
+        and(
+          sql`${live} < ${MAX_WORKSPACES_PER_OWNER}`,
+          sql`not ${taken}`,
+          sql`not ${occupied}`,
+          accountNotDeleting,
+        ),
       ),
   );
   const insertOwner = db.insert(workspaceMemberships).select(
@@ -169,7 +184,9 @@ async function createWorkspaceOnce(
   const [state] = created;
   if (!state?.allowed) return { ok: false, reason: "account_deleting" };
   if ((state.live ?? 0) >= MAX_WORKSPACES_PER_OWNER) return { ok: false, reason: "limit_reached" };
-  return { ok: false, reason: "key_taken" };
+  if (state.taken) return { ok: false, reason: "key_taken" };
+  const { suggestion } = await checkAddress(db, workspace.address);
+  return { ok: false, reason: "address_taken", suggestion };
 }
 
 /**
@@ -198,17 +215,20 @@ async function updateWorkspaceOnce(
   const before = refusal(await findWorkspace(db, accountId, update.id), update);
   if (before) return before;
   const taken = key === undefined ? NEVER : ownerKeyTaken(db, accountId, key, update.id);
+  const occupied = update.address === undefined ? NEVER : addressTaken(update.address, update.id);
   const guard = and(
     eq(workspaces.id, update.id),
     eq(workspaces.ownerAccountId, accountId),
     isNull(workspaces.deletedAt),
     eq(workspaces.version, update.version),
     sql`not ${taken}`,
+    sql`not ${occupied}`,
     accountNotDeleting,
   );
   const write = db
     .update(workspaces)
     .set({
+      ...(update.address !== undefined && { address: update.address }),
       ...(update.name !== undefined && { name: update.name }),
       ...(key !== undefined && { key }),
       ...(update.color !== undefined && { color: update.color }),
@@ -240,9 +260,12 @@ async function updateWorkspaceOnce(
   const raced = refusal(after, update);
   if (raced) return raced;
   const [state] = await diagnose;
-  return state?.taken
-    ? { ok: false, reason: "key_taken" }
-    : { ok: false, reason: "account_deleting" };
+  if (state?.taken) return { ok: false, reason: "key_taken" };
+  if (update.address) {
+    const { available, suggestion } = await checkAddress(db, update.address, update.id);
+    if (!available) return { ok: false, reason: "address_taken", suggestion };
+  }
+  return { ok: false, reason: "account_deleting" };
 }
 
 /**

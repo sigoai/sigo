@@ -409,6 +409,7 @@ async fn verifies_service_and_relay_contracts_against_real_local_worker() {
             &f.session_token,
             &f.workspace_id,
             &UpdateWorkspaceInput {
+                address: None,
                 name: Some("Updated Contract Space".to_owned()),
                 key: None,
                 color: None,
@@ -425,6 +426,7 @@ async fn verifies_service_and_relay_contracts_against_real_local_worker() {
         .create_workspace(
             &f.session_token,
             &CreateWorkspaceInput {
+                address: "ephemeral".to_owned(),
                 name: "Ephemeral Space".to_owned(),
                 key: "EPH".to_owned(),
                 color: "tile-2".to_owned(),
@@ -433,6 +435,7 @@ async fn verifies_service_and_relay_contracts_against_real_local_worker() {
         .await
         .unwrap();
     assert_eq!(ephemeral_ws.key, "EPH");
+    assert_eq!(ephemeral_ws.address.as_deref(), Some("ephemeral"));
     client
         .delete_workspace(&f.session_token, &ephemeral_ws.id, ephemeral_ws.version)
         .await

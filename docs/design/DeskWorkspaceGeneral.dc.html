@@ -193,6 +193,8 @@ body{margin:0}
           <!-- The key starts every Task number. Old numbers and links keep working after a change (ADR-0045) -->
           <div class="set-row two"><span class="set-text">Key<span class="set-sub">Starts every Task number, like {{key}}-41</span></span><sc-if value="{{showKey}}" hint-placeholder-val="{{ true }}"><button type="button" class="set-btn" aria-label="Key: PAY. Change">PAY</button></sc-if><sc-if value="{{locked}}" hint-placeholder-val="{{ false }}"><span class="set-value">PAY</span></sc-if><sc-if value="{{keyTaken}}" hint-placeholder-val="{{ false }}"><span class="set-input wrong" style="width: 92px; box-shadow: 0 0 0 2px var(--danger)"><input aria-label="Key" aria-invalid="true" aria-describedby="key-error" value="CRIT"></span></sc-if></div>
           <sc-if value="{{keyTaken}}" hint-placeholder-val="{{ false }}"><p id="key-error" role="alert" class="set-help bad" style="margin-top: 6px; text-align: right">Design Crit has this key. Use 2 to 5 other letters.</p></sc-if>
+          <sc-if value="{{canEdit}}" hint-placeholder-val="{{ true }}"><div class="ws-field"><label for="workspace-url">Workspace URL</label><div class="set-input"><span class="set-value">https://sigo.sh/</span><input id="workspace-url" value="{{currentUrl}}"><sc-if value="{{editingUrl}}" hint-placeholder-val="{{ false }}"><button type="button" class="set-btn">Save</button></sc-if></div><p class="set-help">{{urlHelp}}</p></div></sc-if>
+          <sc-if value="{{locked}}" hint-placeholder-val="{{ false }}"><div class="set-row"><span class="set-text">Workspace URL</span><span class="set-value">https://sigo.sh/payments</span></div></sc-if>
           <div class="set-row"><span class="set-text" id="ws-color">Color</span><sc-if value="{{canEdit}}" hint-placeholder-val="{{ true }}"><div role="radiogroup" aria-labelledby="ws-color" class="ws-pick" style="margin-right: -7px"><sc-for list="{{colors}}" as="c" hint-placeholder-count="4"><button type="button" role="radio" aria-checked="{{c.on}}" aria-label="{{c.name}}" class="ws-swatch"><span aria-hidden="true" style="{{c.style}}"></span></button></sc-for></div></sc-if><sc-if value="{{locked}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{color}}"></span></sc-if></div>
         </section>
         <!-- One Owner (ADR-0052). To leave, the Owner hands the Workspace over first: nothing changes until the other person accepts -->
@@ -221,7 +223,7 @@ body{margin:0}
   </section>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["owner","member","keyTaken","waiting","delete","leave","offline"],"default":"owner"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["owner","member","keyTaken","urlEdit","waiting","delete","leave","offline"],"default":"owner"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light';
@@ -235,6 +237,7 @@ class Component extends DCLogic {
     const swatch = (n) => 'display: block; width: 14px; height: 14px; border-radius: var(--radius-tile); background: var(--fg-on-tile-' + n + ');';
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform, isWeb, isDesktop: !isWeb, modal: String(isWeb), sceneKind: isWeb ? 'web' : '',
+      urlHelp: is('urlEdit') ? 'Available' : 'Earlier links keep working.', editingUrl: is('urlEdit'), currentUrl: is('urlEdit') ? 'payments-team' : 'payments',
       canEdit: owns && !offline, locked: !owns || offline, showKey: owns && !offline && !is('keyTaken'), keyTaken: is('keyTaken'), key: 'PAY',
       note: !owns ? 'Only Leen, the Owner, can change these.' : offline ? 'You are offline. You can change these when you are back.' : '',
       colors: ['Color 1', 'Color 2', 'Color 3', 'Color 4'].map((name, i) => ({ name, on: String(i === 0), style: swatch(i + 1) })), color: swatch(1),

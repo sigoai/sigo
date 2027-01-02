@@ -45,7 +45,7 @@ async function setup() {
     pointGrants: JSON.parse(point.state) as unknown,
     digest: "a".repeat(64),
   };
-  return { db, owner, member, id, control, rpc, evidence, repair, op };
+  return { svc, db, owner, member, id, control, rpc, evidence, repair, op };
 }
 
 test("repairing an empty membership table honors the later Guest demotion and isolates one Workspace", async () => {
@@ -81,12 +81,72 @@ test("switch requires a verified imported candidate with the repaired roster", a
   ).toBeNull();
 });
 
+test("A live Workspace still holds its address when the claim row is missing", async () => {
+  const { svc, db, id, owner } = await setup();
+  await db.prepare("DELETE FROM workspace_addresses WHERE workspace_id=?").bind(id).run();
+  const response = await svc.fetch("/v1/workspaces/address?address=pay", {
+    headers: headers(owner.sessionToken),
+  });
+  expect(await response.json()).toEqual({ available: false, suggestion: "pay-2" });
+  const other = await createTestAccount(db);
+  const attempt = await svc.fetch("/v1/workspaces", {
+    method: "POST",
+    headers: headers(other.sessionToken),
+    body: JSON.stringify({ name: "Another", key: "PAY", color: "tile-1", address: "pay" }),
+  });
+  expect(attempt.status).toBe(409);
+});
+
+test("Repair restores a missing claim for the current Workspace URL", async () => {
+  const { svc, db, id, rpc, repair, owner } = await setup();
+  await db.prepare("DELETE FROM workspace_addresses WHERE workspace_id=?").bind(id).run();
+  await rpc("repair", repair);
+  expect(
+    await db
+      .prepare("SELECT workspace_id FROM workspace_addresses WHERE address='pay'")
+      .first("workspace_id"),
+  ).toBe(id);
+  const other = await createTestAccount(db);
+  const attempt = await svc.fetch("/v1/workspaces", {
+    method: "POST",
+    headers: headers(other.sessionToken),
+    body: JSON.stringify({ name: "Another", key: "PAY", color: "tile-1", address: "pay" }),
+  });
+  expect(attempt.status).toBe(409);
+  const resolved = await svc.fetch("/v1/workspaces/resolve-address?address=pay", {
+    headers: headers(owner.sessionToken),
+  });
+  expect(await resolved.json()).toMatchObject({ kind: "member", workspace: { id } });
+});
+
+test("Repair refuses an address claimed by a different Workspace and rolls back", async () => {
+  const { db, id, control, rpc, repair } = await setup();
+  await db
+    .prepare("UPDATE workspace_addresses SET workspace_id=? WHERE address='pay'")
+    .bind(control)
+    .run();
+  const before = await db
+    .prepare("SELECT roster_version FROM workspaces WHERE id=?")
+    .bind(id)
+    .first();
+  await expect(rpc("repair", repair)).rejects.toThrow("Workspace address taken");
+  expect(
+    await db.prepare("SELECT roster_version FROM workspaces WHERE id=?").bind(id).first(),
+  ).toEqual(before);
+  expect(
+    await db
+      .prepare("SELECT workspace_id FROM workspace_addresses WHERE address='pay'")
+      .first("workspace_id"),
+  ).toBe(control);
+});
+
 test("a missing registry row is reconstructed with the current authority and original route", async () => {
   const { rpc, repair, op, db, id } = await setup();
   const point = z
     .object({
       registry: z.object({
         name: z.string(),
+        address: z.string(),
         color: z.string(),
         createdAt: z.number(),
         updatedAt: z.number(),
@@ -103,6 +163,9 @@ test("a missing registry row is reconstructed with the current authority and ori
     pointGrants: point.grants,
   });
   expect(await rpc("current")).toBe(true);
+  expect(
+    await db.prepare("SELECT address FROM workspaces WHERE id=?").bind(id).first("address"),
+  ).toBe(point.registry.address);
   expect(await rpc("recovery", { ...op, type: "freeze" })).toMatchObject({
     phase: "frozen",
     bindingId: id,
