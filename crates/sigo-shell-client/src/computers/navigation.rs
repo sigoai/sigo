@@ -346,10 +346,12 @@ fn resolve_space_and_terminal(
     }
     if let Some(sid) = requested_space {
         let space = target.spaces.iter().find(|s| &s.id == sid)?;
-        let tab = match &request.tab_id {
-            Some(id) => space.tabs.iter().find(|t| &t.id == id),
-            None => space.tabs.first(),
-        }?;
+        // A link can outlive its tab. The Space is still there.
+        let tab = request
+            .tab_id
+            .as_ref()
+            .and_then(|id| space.tabs.iter().find(|t| &t.id == id))
+            .or_else(|| space.tabs.first())?;
         return Some((
             Some(space.id.clone()),
             tab.panes.first()?.terminal_id.clone(),
@@ -370,4 +372,56 @@ fn resolve_space_and_terminal(
         .find(|t| t.state == "live")
         .or_else(|| target.terminals.first())
         .map(|t| (None, t.terminal_id.clone()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{OpenComputerTerminalRequest, resolve_space_and_terminal};
+    use crate::deep_link::{Navigation, parse_workbench_deep_link};
+    use sigo_environment_client::{
+        CatalogPaneInfo, CatalogSpaceInfo, CatalogTabInfo, CatalogTargetInfo,
+    };
+
+    fn request(link: &str) -> OpenComputerTerminalRequest {
+        let local = "here".parse().unwrap();
+        let Navigation::Remote(request) = parse_workbench_deep_link(link)
+            .unwrap()
+            .navigation(Some(&local))
+        else {
+            panic!()
+        };
+        request
+    }
+
+    #[test]
+    fn a_remote_space_opens_when_the_tab_of_the_link_was_closed() {
+        let target = CatalogTargetInfo {
+            id: "core".parse().unwrap(),
+            name: String::new(),
+            socket_path: String::new(),
+            status: "ready".into(),
+            terminals: vec![],
+            spaces: vec![CatalogSpaceInfo {
+                id: "sp-2".parse().unwrap(),
+                name: "Space".into(),
+                checkout_directory: String::new(),
+                tabs: vec![CatalogTabInfo {
+                    id: "tb-2".parse().unwrap(),
+                    name: "Main".into(),
+                    panes: vec![CatalogPaneInfo {
+                        id: "p".parse().unwrap(),
+                        name: String::new(),
+                        terminal_id: "t2".parse().unwrap(),
+                    }],
+                }],
+            }],
+        };
+        let link = "sigo://workbench/computers/other/spaces/core/sp-2";
+        for query in ["", "?tab=tb-2", "?tab=closed"] {
+            let request = request(&format!("{link}{query}"));
+            let (space, terminal) = resolve_space_and_terminal(&target, &request).unwrap();
+            assert_eq!(space.unwrap().as_str(), "sp-2");
+            assert_eq!(terminal.as_str(), "t2");
+        }
+    }
 }

@@ -253,6 +253,20 @@ const queryKeys = new Set([
   "connectors",
 ]);
 
+/**
+ * The same address without the query that other programs add to a shared link, such as `utm_source`. The path names the
+ * page, so they change nothing. Home keeps its query: there the former addresses stay unknown.
+ */
+export function dropForeignQuery(input: string): string {
+  const at = input.indexOf("?");
+  if (at < 2) return input;
+  const pairs = input.slice(at + 1).split("&");
+  const own = pairs.filter((pair) =>
+    [...new URLSearchParams(pair).keys()].some((key) => queryKeys.has(key)),
+  );
+  return input.slice(0, at) + (own.length > 0 ? "?" + own.join("&") : "");
+}
+
 /** What an address names. */
 export type ParsedPage = Page | { kind: "unknown" };
 

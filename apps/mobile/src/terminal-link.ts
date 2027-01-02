@@ -3,7 +3,7 @@ import { isRelayId } from "@sigo/relay/contract";
 import { terminalReferenceSchema, type TerminalReference } from "@sigo/terminals/contract";
 
 import { officialService } from "./account/service-choice.ts";
-import { readServicePage, WORKBENCH } from "./page-links.ts";
+import { isWorkbenchLink, readServicePage, WORKBENCH } from "./page-links.ts";
 
 export interface TerminalLink {
   service: URL;
@@ -49,7 +49,7 @@ export function terminalLink(service: URL, reference: TerminalReference): Termin
 
 /** A workbench link can only name a Computer on the active Service. */
 export function readWorkbenchLink(input: string, service: URL | undefined) {
-  if (!service || !input.trim().startsWith(WORKBENCH)) return;
+  if (!service || !isWorkbenchLink(input)) return;
   const page = readServicePage(input, service);
   if (page?.kind !== "computer" && page?.kind !== "terminal") return;
   if (!isRelayId(page.environmentId)) return;

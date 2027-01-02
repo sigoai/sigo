@@ -2,7 +2,7 @@ import { readVectors } from "@sigo/golden-vectors/io";
 import { expect, expectTypeOf, test } from "vitest";
 import { z } from "zod";
 
-import { buildPageAddress, pageSchema, parsePageAddress } from "./index.ts";
+import { buildPageAddress, dropForeignQuery, pageSchema, parsePageAddress } from "./index.ts";
 
 const vectors = z
   .object({
@@ -57,4 +57,16 @@ test("the page kind narrows a Task and a Document to their own fields", () => {
     expectTypeOf(page.document).toEqualTypeOf<string>();
     expectTypeOf(page).not.toHaveProperty("taskId");
   }
+});
+
+test("drops what other programs add to a link, and keeps the former addresses unknown", () => {
+  const task = "/edgex/tasks/EDG-1";
+  expect(dropForeignQuery(`${task}?utm_source=lark&comment=c%261&from=message`)).toBe(
+    `${task}?comment=c%261`,
+  );
+  expect(dropForeignQuery(`${task}?utm_source=lark`)).toBe(task);
+  expect(dropForeignQuery(task)).toBe(task);
+  // A key of ours that stands twice stays an error.
+  expect(parsePageAddress(dropForeignQuery(`${task}?comment=a&comment=b`)).kind).toBe("unknown");
+  expect(parsePageAddress(dropForeignQuery("/?bot=b-1")).kind).toBe("unknown");
 });

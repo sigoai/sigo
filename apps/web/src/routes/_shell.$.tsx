@@ -1,4 +1,4 @@
-import { parsePageAddress } from "@sigo/commands";
+import { dropForeignQuery, parsePageAddress } from "@sigo/commands";
 import { createFileRoute, notFound } from "@tanstack/react-router";
 
 import { requireAccount } from "../features/account/account-session.ts";
@@ -15,7 +15,7 @@ import {
 export const Route = createFileRoute("/_shell/$")({
   validateSearch: pageSearchSchema,
   beforeLoad: async ({ context, search, location }) => {
-    const page = parsePageAddress(location.href);
+    const page = parsePageAddress(dropForeignQuery(location.href));
     const shared = isSharedPage(page) ? page : undefined;
     // A tab of Desktop also shows pages that the browser has no route for.
     if (!shared && !context.desktopHost) throw notFound();

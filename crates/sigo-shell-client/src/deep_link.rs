@@ -62,7 +62,10 @@ pub struct WorkbenchDeepLinkOutcome {
 /// Decode the original path, before URL normalization can remove dot segments or control characters.
 pub fn parse_workbench_deep_link(raw: &str) -> Option<WorkbenchDeepLink> {
     let (scheme, rest) = raw.trim().split_once("://")?;
-    if !matches!(scheme, "sigo" | "sh.sigo.desktop") {
+    if !["sigo", "sh.sigo.desktop"]
+        .iter()
+        .any(|ours| scheme.eq_ignore_ascii_case(ours))
+    {
         return None;
     }
     if matches!(rest, "open" | "open/" | "workbench" | "workbench/") {
@@ -210,6 +213,10 @@ mod tests {
         );
         assert_eq!(
             parse_workbench_deep_link("sigo://workbench"),
+            Some(WorkbenchDeepLink::Open)
+        );
+        assert_eq!(
+            parse_workbench_deep_link("SIGO://open"),
             Some(WorkbenchDeepLink::Open)
         );
         assert_eq!(

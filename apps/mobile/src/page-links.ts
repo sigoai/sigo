@@ -1,5 +1,5 @@
 import { officialWebOriginForService } from "@sigo/accounts/contract";
-import { buildPageAddress, parsePageAddress, type Page } from "@sigo/commands";
+import { buildPageAddress, dropForeignQuery, parsePageAddress, type Page } from "@sigo/commands";
 
 export const WORKBENCH = "sigo://workbench";
 
@@ -9,10 +9,15 @@ export function pageUrl(site: string, service: URL, page: Page): string {
   return site + buildPageAddress({ ...page, service: service.origin }, own);
 }
 
+/** A scheme and a host have no case. */
+export function isWorkbenchLink(input: string): boolean {
+  return input.trim().slice(0, WORKBENCH.length).toLowerCase() === WORKBENCH;
+}
+
 /** The page that a link names on `service`. A link to another Service names none. */
 export function readServicePage(input: string, service: URL): Page | undefined {
   const raw = input.trim();
-  if (raw.startsWith(WORKBENCH)) {
+  if (isWorkbenchLink(raw)) {
     const page = parsePageAddress(raw.slice(WORKBENCH.length));
     return page.kind !== "unknown" && (page.service ?? service.origin) === service.origin
       ? page
@@ -28,7 +33,7 @@ export function readServicePage(input: string, service: URL): Page | undefined {
   const origin = link.origin === "https://app.sigo.sh" ? "https://sigo.sh" : link.origin;
   const own = origin === (officialWebOriginForService(service.origin) ?? service.origin);
   if (!own && origin !== "https://sigo.sh") return;
-  const page = parsePageAddress(link.pathname + link.search);
+  const page = parsePageAddress(dropForeignQuery(link.pathname + link.search));
   if (page.kind === "unknown") return;
   // Without a Service, a link means the one of its site.
   return (page.service === undefined ? own : page.service === service.origin) ? page : undefined;

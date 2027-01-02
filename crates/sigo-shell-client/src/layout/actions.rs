@@ -315,6 +315,13 @@ impl LayoutShellIntent {
             Self::SelectSpace {
                 space_id, tab_id, ..
             } => {
+                // A link can outlive its tab. The Space is still there.
+                let tab_id = tab_id.filter(|tab_id| {
+                    let view = client.snapshot();
+                    view.model
+                        .space_of_tab(tab_id)
+                        .is_some_and(|space| space.id == space_id)
+                });
                 if let Some(tab_id) = tab_id {
                     client.select_tab(&space_id, &tab_id);
                 } else {

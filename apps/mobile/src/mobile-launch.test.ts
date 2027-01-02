@@ -150,6 +150,8 @@ describe("Explainer links", () => {
     ["a Service with its own site", `https://sigo.example/explainers/${id}`, service],
     ["a Service that the link names", `https://sigo.sh/explainers/${id}?${named}`, service],
     ["the scheme of the app", `sigo://workbench/explainers/${id}`, service],
+    ["the scheme in another case", `SIGO://Workbench/explainers/${id}`, service],
+    ["a link that a chat app marked", `https://sigo.sh/explainers/${id}?utm_source=lark`, official],
   ])("open a person's own Explainer from %s", (_from, link, on) => {
     expect(open(link, on)).toEqual({ kind: "explainer", target: { id } });
     const shared = link.replace("/explainers/", "/edgex/explainers/");

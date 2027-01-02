@@ -9,6 +9,7 @@ use http::{
 use sha2::{Digest, Sha256};
 use sigo_types::BoxFuture;
 use sigo_types::id::{ArchivePageId, BotId, DecisionCardId, EnvironmentId, WebhookDeliveryId};
+use sigo_types::page_address::{Page, build_page_address};
 use sigo_types::secret::SecretString;
 use sigo_types::time::{Clock, SystemClock};
 
@@ -85,9 +86,17 @@ async fn bot_page(relay: &dyn RuntimeRelay, bot: &BotId) -> Option<url::Url> {
     if relay.linked_identity().await.ok()?? != identity {
         return None;
     }
-    origin
-        .join(&format!("/computers/{environment}/bots/{bot}"))
-        .ok()
+    let page = Page::Bot {
+        environment_id: environment.try_into().ok()?,
+        bot_id: bot.as_str().try_into().ok()?,
+        conversation: None,
+        outside: None,
+        decision: None,
+        task: None,
+        message: None,
+        connectors: None,
+    };
+    origin.join(&build_page_address(&page.into(), None)).ok()
 }
 
 impl RelayOperation {
