@@ -614,14 +614,15 @@ echo '{{"type":"result","result":"discard this answer"}}'
                         .any(|item| item.payload_json.contains("discard this answer")
                             && !item.payload_json.contains(r#""kind":"withdrawn""#))
                 );
-                // Only Claude Code shows its text before the end, so only there is a text to withdraw.
+                // Antigravity does not show its text before the end, so it has none to withdraw.
+                let shows_text = name != "agy";
                 let withdrawn = main
                     .items
                     .iter()
                     .filter(|item| item.payload_json.contains(r#""kind":"withdrawn""#));
-                assert_eq!(withdrawn.count(), usize::from(name == "claude"));
+                assert_eq!(withdrawn.count(), usize::from(shows_text));
                 while let Ok(event) = events.try_recv() {
-                    assert!(name == "claude" || !event.event_json.contains("discard this answer"));
+                    assert!(shows_text || !event.event_json.contains("discard this answer"));
                 }
             }
         },

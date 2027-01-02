@@ -491,7 +491,8 @@ impl Step {
 pub(crate) enum Takes {
     /// With the result of the tool.
     Now,
-    /// After the answer, because the model was asked already.
+    /// The model was asked already. Claude Code takes them after the answer. Codex cuts off the answer
+    /// after the next [`Reply::write`], and writes another one.
     Later,
     /// It ends after the answer.
     Never,
@@ -535,7 +536,7 @@ impl Reply {
     }
 
     /// Calls a tool that is not one of Sigo. `ends` is how the program says that the call ended, see `calls_foreign` in
-    /// `fakes.py`. Only for Claude Code.
+    /// `fakes.py`. Codex calls its own tools by the type of their items, and knows only `ran` and `refused`.
     pub(crate) fn call_foreign(mut self, tool: &str, ends: &str) -> Self {
         self.steps
             .push(json!({ "do": "foreign", "tool": tool, "ends": ends }));
@@ -548,9 +549,15 @@ impl Reply {
         self
     }
 
-    /// More of an answer, as a model streams it. Only for Claude Code.
+    /// More of an answer, as a model streams it.
     pub(crate) fn write(mut self, text: &str) -> Self {
         self.steps.push(json!({ "do": "write", "text": text }));
+        self
+    }
+
+    /// The connection to the model breaks, and the answer begins again. Only for Codex.
+    pub(crate) fn reconnect(mut self) -> Self {
+        self.steps.push(json!({ "do": "reconnect" }));
         self
     }
 
@@ -567,8 +574,7 @@ impl Reply {
         self
     }
 
-    /// Calls a tool that runs until this many messages came for the turn. Codex takes them only
-    /// [`Takes::Now`].
+    /// Calls a tool that runs until this many messages came for the turn.
     #[expect(
         clippy::needless_pass_by_value,
         reason = "callers write the arguments with json!"

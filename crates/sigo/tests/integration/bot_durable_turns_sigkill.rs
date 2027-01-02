@@ -1150,6 +1150,7 @@ async fn tell_and_read(state_dir: &Path, bot_id: &str, text: &str) -> BotRead {
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: bot_id.to_owned(),
                 bot_id: bot_id.to_owned(),
                 text: text.to_owned(),

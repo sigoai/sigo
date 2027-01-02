@@ -29,7 +29,7 @@ ARGUMENTS = [
 class Turn:
     def __init__(self, server, thread, given):
         self.server, self.thread, self.id, self.input = server, thread, str(uuid.uuid4()), given
-        self.late = []
+        self.late, self.writing = [], None
         self.usage = {"last": {"inputTokens": 1}, "modelContextWindow": None}
         self.stop, self.text = threading.Event(), "".join(one["text"] for one in given if one["type"] == "text")
 
@@ -47,19 +47,45 @@ class Turn:
     def takes_late(self):
         """The messages that came during the turn, which the model reads now."""
         taken, self.late = self.late, []
+        if taken:
+            self.writing = None  # It is cut off without a word, and the model writes another one.
         for one in taken:
             item = {"type": "userMessage", "id": str(uuid.uuid4()), "clientId": one["clientUserMessageId"]}
             self.emit("item/started", item={**item, "content": one["input"]})
             self.emit("item/completed", item={**item, "content": one["input"]})
         return ["".join(part["text"] for part in one["input"] if part["type"] == "text") for one in taken]
 
+    def writes(self, text):
+        """More of a message, as the model streams it. One message, until `wrote` or until it is cut off."""
+        if not self.writing:
+            self.writing = {"type": "agentMessage", "id": str(uuid.uuid4()), "text": ""}
+            self.emit("item/started", item=self.writing)
+        self.writing = {**self.writing, "text": self.writing["text"] + text}
+        self.emit("item/agentMessage/delta", itemId=self.writing["id"], delta=text)
+
+    def wrote(self):
+        """The message that was written is whole."""
+        if self.writing:
+            self.emit("item/completed", item=self.writing)
+        self.writing = None
+
+    def reconnects(self):
+        """The connection to the model breaks, and Codex asks it again."""
+        self.writing = None
+        lost = {"message": "Reconnecting... 1/5", "codexErrorInfo": {"responseStreamDisconnected": {}}}
+        self.emit("error", error=lost, willRetry=True)
+
     def says(self, text):
+        """A whole message at once, as from `send_message_to_user_async`."""
+        self.wrote()
         item = {"type": "agentMessage", "id": str(uuid.uuid4()), "text": text}
-        self.emit("item/started", item={**item, "text": ""})
+        self.emit("item/started", item=item)
         self.emit("item/completed", item=item)
 
     def ends(self, status="completed", error=None):
         status = "interrupted" if self.stop.is_set() else status
+        if status == "completed":
+            self.wrote()
         self.emit("thread/tokenUsage/updated", tokenUsage=self.usage)
         self.thread.turn = None
         turn = {"id": self.id, "items": [], "status": status, "error": error}

@@ -18,6 +18,7 @@ use sigo_protocol::bots::v1::{
     SendBotMessageRequest, StartCleanBotContextRequest, StopBotTurnRequest,
 };
 use test_bench::{Reply, Script, Takes, TestBench, eventually, isolated, kill};
+use tokio::sync::broadcast::error::TryRecvError;
 
 struct Chat {
     bench: TestBench,
@@ -215,9 +216,12 @@ fn a_summary_holds_up_no_conversation_on_the_server() {
         async |bench| {
             let chat = Chat::open(bench).await;
             let (one, other) = (chat.bot().await, chat.bot().await);
-            let words = json!({ "summary": "They said First.", "constraints": [] });
-            let hangs = Reply::when("Summarize conversation history").hang();
-            let summary = chat.bench.brain_replies(&hangs.say(&words.to_string()));
+            let mut events = chat.state.subscribe_events();
+            let writes = Reply::when("Summarize conversation history").write("{\"summary\":");
+            let writes = writes
+                .hang()
+                .write("\"They said First.\",\"constraints\":[]}");
+            let summary = chat.bench.brain_replies(&writes);
             let second = fill(&chat, &one, ["First", "Second"]).await;
             let making = working(&summary).await;
             assert_eq!(pid(&making), pid(&second));
@@ -243,6 +247,17 @@ fn a_summary_holds_up_no_conversation_on_the_server() {
             let prompt = fourth["prompt"].as_str().unwrap();
             assert!(is_rebuilt(&fourth) && prompt.contains("They said First."));
             assert!(prompt.contains("Third") && !prompt.contains("First and"));
+
+            // The owner never sees it being written.
+            loop {
+                match events.try_recv() {
+                    Ok(event) => assert!(!event.event_json.contains("constraints")),
+                    Err(error) => {
+                        assert_eq!(error, TryRecvError::Empty, "no event was missed");
+                        break;
+                    }
+                }
+            }
 
             // A thread keeps the memory that it was opened with, so a later change needs another one.
             let opened = chat.threads().len();
@@ -468,7 +483,7 @@ fn messages_reach_codex_while_a_tool_runs_and_wait_while_it_writes() {
 
             // The thread knows them. What comes while it writes is answered next.
             let story = Reply::when("Tell me a story").write("Once upon").hang();
-            let script = chat.bench.brain_replies(&story.say("Once upon a time."));
+            let script = chat.bench.brain_replies(&story.write(" a time."));
             let next = chat
                 .bench
                 .brain_replies(&Reply::when("Shorter").say("Once."));
