@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import { foldText, isPlainText } from "@sigo/commands";
+import { foldText, isPlainText, normalizeQuery, searchWords } from "@sigo/commands";
 import { expect, it } from "vitest";
 import { z } from "zod";
 
@@ -127,6 +127,23 @@ it("marks the same character wherever one that changes stands before it", () => 
     if (codes.length === 256) check();
   }
   check();
+  expect(wrong).toEqual([]);
+});
+
+it("folds a folded text to itself, as a query reaches the Service normalized", () => {
+  const wrong: string[] = [];
+  for (let code = 0; code < 0x110000; code += 1) {
+    if (code >= 0xd800 && code <= 0xdfff) continue;
+    const character = String.fromCodePoint(code);
+    if (foldText(character) === character && !/\p{M}/u.test(character)) continue;
+    // After letters that are one character with a mark only in lower case.
+    for (const text of ["", "J", "H", "T"].map((letter) => `7${letter}${character}`)) {
+      const folded = foldText(text);
+      const words = searchWords(normalizeQuery(text)).words;
+      if (foldText(folded) !== folded || words.join("|") !== searchWords(text).words.join("|"))
+        wrong.push(code.toString(16));
+    }
+  }
   expect(wrong).toEqual([]);
 });
 

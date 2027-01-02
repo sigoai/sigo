@@ -45,13 +45,20 @@ export {
   type WordMatch,
 } from "./matching.ts";
 export {
-  alignFolded,
+  characterStartFrom,
+  characterStartUpTo,
+  findInLongText,
   foldText,
+  hasEveryWord,
+  hasWord,
   isPlainText,
   locateWords,
-  splitWords,
+  type LongText,
+  longText,
+  longTextHasWord,
+  type SearchWords,
+  searchWords,
   type TextRange,
-  wordsMissingFrom,
 } from "./words.ts";
 export {
   authorizeOwners,

@@ -1,7 +1,15 @@
 // fzf-style matcher for the Command palette (ADR-0065). It classifies a match into a tier and reports hit positions;
 // ordering across items belongs to ranking.ts.
 
-import { foldedRangeReader, foldText, splitWords, wordsMissingFrom } from "./words.ts";
+import {
+  foldedRangeReader,
+  foldText,
+  hasEveryWord,
+  hasWord,
+  type SearchWords,
+  searchWords,
+  splitAtSpaces,
+} from "./words.ts";
 
 /** `label` is a match that needs the name of a label. It comes after every match of a title. */
 export const MATCH_TIERS = ["exact", "prefix", "word-initial", "fuzzy", "label"] as const;
@@ -107,20 +115,22 @@ export function compareMatches(
   return compareMatchTiers(a.tier, b.tier) || b.score - a.score;
 }
 
-/** Canonical query form used for matching and for Palette memory keys. */
+/**
+ * Canonical query form used for matching and for Palette memory keys. Folding goes further than this, so the
+ * keys that are stored would not be found with it.
+ */
 export function normalizeQuery(query: string): string {
-  return query.normalize("NFKC").toLowerCase().trim().replaceAll(/\s+/gu, " ");
+  return splitAtSpaces(query.normalize("NFKC").toLowerCase()).join(" ");
 }
 
 /** A query normalized once and reused across many items. */
-export interface PreparedQuery {
+export interface PreparedQuery extends SearchWords {
   readonly normalized: string;
   /** Normalized query without whitespace, used for word-initial and fuzzy matching. */
   readonly needle: string;
   readonly cjk: boolean;
-  /** The query as `foldText` leaves it, and its different words, for matching by words. */
+  /** The query as `foldText` leaves it, with single spaces. */
   readonly folded: string;
-  readonly words: readonly string[];
 }
 
 export function prepareQuery(query: string): PreparedQuery {
@@ -129,8 +139,8 @@ export function prepareQuery(query: string): PreparedQuery {
     normalized,
     needle: normalized.replaceAll(" ", ""),
     cjk: CJK.test(normalized),
-    folded: foldText(normalized),
-    words: splitWords(normalized),
+    folded: splitAtSpaces(foldText(query)).join(" "),
+    ...searchWords(query),
   };
 }
 
@@ -140,7 +150,7 @@ export function matchText(query: string | PreparedQuery, text: string): MatchRes
   const { normalized, needle, cjk } = prepared;
   if (normalized === "") return { tier: "prefix", score: 0, positions: [] };
   // CJK text has no word initials, so each word has to be there as it is.
-  if (cjk) return matchWords(prepared, text, foldText(text));
+  if (cjk) return matchWords(prepared, text);
   const lower = lowerPreservingLength(text);
   if (lower === normalized) return contiguous("exact", text, 0, normalized.length);
   if (lower.startsWith(normalized)) return contiguous("prefix", text, 0, normalized.length);
@@ -201,8 +211,9 @@ function contiguous(tier: TextMatchTier, text: string, start: number, length: nu
 }
 
 /** Every word of the query somewhere in the text, in any order. */
-function matchWords(query: PreparedQuery, text: string, folded: string): MatchResult | null {
-  if (wordsMissingFrom(query.words, [folded]).length > 0) return null;
+function matchWords(query: PreparedQuery, text: string): MatchResult | null {
+  if (!hasEveryWord(query, [text])) return null;
+  const folded = foldText(text);
   const { positions, atWordStarts } = placeWords(query.words, text, folded);
   const tier =
     folded === query.folded
@@ -238,18 +249,17 @@ function matchItemByWords(
   title: string,
   labels: WordMatch["labels"],
 ): ItemMatch | null {
-  const folded = foldText(title);
-  const match = matchWords(query, title, folded);
+  const names = labels.map(({ name }) => name);
+  if (!hasEveryWord(query, [title, ...names])) return null;
+  const match = matchWords(query, title);
   if (match) return { ...match, field: "title" };
 
-  const names = labels.map(({ name }) => foldText(name));
-  if (wordsMissingFrom(query.words, [folded], names).length > 0) return null;
   const needed = new Set(
-    wordsMissingFrom(query.words, [folded]).map((word) =>
-      names.findIndex((name) => name.includes(word)),
-    ),
+    query.words
+      .filter((word) => !hasWord(query, word, [title]))
+      .map((word) => names.findIndex((name) => hasWord(query, word, [name]))),
   );
-  const { positions } = placeWords(query.words, title, folded);
+  const { positions } = placeWords(query.words, title, foldText(title));
   let score = scorePositions(positions, title);
   // In the order of the labels, so a match against only these names the same ones.
   const matched = [...needed]

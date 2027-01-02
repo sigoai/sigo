@@ -1,6 +1,6 @@
 import {
   compareMatches,
-  foldText,
+  hasWord,
   matchedLabels,
   matchItem,
   prepareQuery,
@@ -53,10 +53,9 @@ function readLabelsWithWords(
   query: PreparedQuery,
 ): (taskId: string) => TaskLabelRow[] {
   const labels = buildTaskLabelIndex(readTaskLabels(ctx.store));
-  const withWords = [...labels].flatMap(([id, { name }]) => {
-    const folded = foldText(name);
-    return query.words.some((word) => folded.includes(word)) ? [id] : [];
-  });
+  const withWords = [...labels].flatMap(([id, { name }]) =>
+    query.words.some((word) => hasWord(query, word, [name])) ? [id] : [],
+  );
   const idsByTask = new Map<string, string[]>();
   if (withWords.length > 0)
     for (const raw of ctx.store.all(

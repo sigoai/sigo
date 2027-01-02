@@ -1,5 +1,3 @@
-import { foldText } from "@sigo/commands";
-
 import type { TaskRow } from "../contract.ts";
 import { resolveAssigneeFilter, sameAssignee, type TaskAssigneeFilter } from "./assignee.ts";
 import { computeDueDateWindow } from "./due-date.ts";
@@ -35,8 +33,8 @@ import {
 import {
   matchTask,
   parseTaskQuery,
-  taskDescriptionHasWords,
-  wordsMissingFromTask,
+  taskDescriptionHasOtherWords,
+  taskHasWords,
   type TaskMatch,
 } from "./task-match.ts";
 import { compareTasksByOrdering, type TaskOrdering } from "./task-ordering.ts";
@@ -148,7 +146,6 @@ function matchesDueDateFilter(
 }
 
 const NO_NAMES: readonly string[] = [];
-const NO_WORDS: ReturnType<typeof wordsMissingFromTask> = [];
 
 /**
  * Filters, searches, groups by live status (Decision 0154: open statuses in reverse settings order
@@ -188,15 +185,15 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
 
   const search = options.search;
   const query = search ? parseTaskQuery(search.text) : null;
-  const foldedLabelNames = new Map<string, string>();
+  const labelNames = new Map<string, string>();
   if (query && search)
     for (const id of search.labels.keys()) {
       const label = resolveTaskLabel(id, search.labels);
-      if (label) foldedLabelNames.set(id, foldText(label.name));
+      if (label) labelNames.set(id, label.name);
     }
-  const foldedNamesOf = ({ labelIds }: TaskRow): readonly string[] =>
+  const namesOf = ({ labelIds }: TaskRow): readonly string[] =>
     labelIds?.length
-      ? labelIds.map((id) => foldedLabelNames.get(id)).filter((name) => name !== undefined)
+      ? labelIds.map((id) => labelNames.get(id)).filter((name) => name !== undefined)
       : NO_NAMES;
 
   const labelCounts = new Map<TaskLabelFilterOption, number>();
@@ -229,8 +226,7 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
     const task = tasks[i];
     if (!task || task.deletedAt !== null) continue;
     // Before the filters, because what they leave out is counted too.
-    const missing = query ? wordsMissingFromTask(query, task, foldedNamesOf(task)) : NO_WORDS;
-    const found = missing.length === 0;
+    const found = query === null || taskHasWords(query, task, namesOf(task));
     if (found) foundAnywhere += 1;
     if (options.list?.subTasks === "hidden" && task.parentTaskId !== null) continue;
     if (idsWithSubTasks !== null && !idsWithSubTasks.has(task.id)) continue;
@@ -272,7 +268,7 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
     const category: TaskStatusCategory = status.category;
 
     const foundInDescription =
-      query !== null && !found && taskDescriptionHasWords(query, task, missing);
+      query !== null && !found && taskDescriptionHasOtherWords(query, task, namesOf(task));
     const shown = found || (foundInDescription && search?.includeDescriptions === true);
 
     if (labelIndex) {
@@ -332,10 +328,7 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
     let inDescriptions = 0;
     for (const task of tasks) {
       if (task.deletedAt !== null) continue;
-      if (
-        taskDescriptionHasWords(query, task, wordsMissingFromTask(query, task, foldedNamesOf(task)))
-      )
-        inDescriptions += 1;
+      if (taskDescriptionHasOtherWords(query, task, namesOf(task))) inDescriptions += 1;
     }
     return inDescriptions - descriptionCount;
   }

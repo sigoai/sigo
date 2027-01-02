@@ -168,10 +168,11 @@ it("finds everything and counts nothing else without a word to search for", () =
   }
 });
 
+const notes =
+  "Investigate checkout latency and the retries in production, see `docs/cli.md`.\n\n" +
+  "- \u4e0a\u4f20\u56fe\u7247\u5931\u8d25\u540e\uff0c\u961f\u5217\u4f1a\u91cd\u8bd5\uff08\u6700\u591a\u4e09\u6b21\uff09\u3002\u7528\u6237\u770b\u4e0d\u5230\u539f\u56e0\uff0c\u4e5f\u4e0d\u77e5\u9053\u4e0b\u4e00\u6b65\u3002 \u2026\u2026 \uff13 \ud83c\udf89 caf\u00e9\n";
+
 it("searches 10,000 Tasks with long descriptions in <= 50ms", () => {
-  const notes =
-    "Investigate checkout latency and the retries in production, see `docs/cli.md`.\n\n" +
-    "- \u4e0a\u4f20\u56fe\u7247\u5931\u8d25\u540e\uff0c\u961f\u5217\u4f1a\u91cd\u8bd5\uff08\u6700\u591a\u4e09\u6b21\uff09\u3002\u7528\u6237\u770b\u4e0d\u5230\u539f\u56e0\uff0c\u4e5f\u4e0d\u77e5\u9053\u4e0b\u4e00\u6b65\u3002 \u2026\u2026 \uff13 \ud83c\udf89 caf\u00e9\n";
   // New rows each time, since what a row keeps for the next query would hide the cost of the first.
   const makeTasks = () =>
     Array.from({ length: 10_000 }, (_, index) =>
@@ -230,5 +231,68 @@ it("searches 10,000 prepared Tasks in <= 50ms when each description has to be fo
     best = Math.min(best, (user + system) / 1000);
     expect(descriptionCount).toBe(10_000);
   }
+  expect(best).toBeLessThanOrEqual(50);
+});
+
+/** The least time of some runs in which `work` handles new rows, which keep nothing of an earlier run. */
+function bestTime<Input>(prepare: () => Input, work: (input: Input) => void): number {
+  let best = Infinity;
+  for (let run = 0; run < 5; run += 1) {
+    const input = prepare();
+    const start = process.cpuUsage();
+    work(input);
+    const { user, system } = process.cpuUsage(start);
+    best = Math.min(best, (user + system) / 1000);
+  }
+  return best;
+}
+
+it.each([
+  ["a dot inside a word", "v1.2"],
+  ["a dot at the end of a word", "nowhere."],
+  ["dots at the start of a word", "..nowhere"],
+  ["dots that are an ellipsis", "no...where"],
+  ["many words", Array.from({ length: 50 }, (_, index) => `word${String(index)}`).join(" ")],
+])("searches 10,000 Tasks for the first time after they are prepared in <= 50ms: %s", (_, text) => {
+  const best = bestTime(
+    () => {
+      const many = Array.from({ length: 10_000 }, (__, index) =>
+        task(String(index), {
+          title: index % 10 === 0 ? "Telegram \u56fe\u7247 upload" : "Regular work item",
+          descriptionMarkdown: `${String(index)} ${notes.repeat(12)}`.slice(0, 1_500),
+        }),
+      );
+      for (const each of many) prepareTaskSearch(each);
+      return many;
+    },
+    (many) => {
+      const { totalCount, descriptionCount } = queryTasks({
+        tasks: many,
+        search: { text, labels },
+      });
+      expect([totalCount, descriptionCount]).toEqual([0, 0]);
+    },
+  );
+  expect(best).toBeLessThanOrEqual(50);
+});
+
+it.each([
+  ["hardly changes", ""],
+  ["changes", "\u2460 "],
+])("says where 40 Tasks match in <= 50ms, with long descriptions that folding %s", (_, start) => {
+  const best = bestTime(
+    () => {
+      const many = Array.from({ length: 40 }, (__, index) =>
+        task(String(index), {
+          descriptionMarkdown: `${start}needle ${notes.repeat(1_000).slice(0, 100_000)}`,
+        }),
+      );
+      const search = { text: "needle", labels, includeDescriptions: true };
+      return { many, result: queryTasks({ tasks: many, search }) };
+    },
+    ({ many, result }) => {
+      for (const each of many) expect(result.matchOf(each)?.description).not.toBeNull();
+    },
+  );
   expect(best).toBeLessThanOrEqual(50);
 });

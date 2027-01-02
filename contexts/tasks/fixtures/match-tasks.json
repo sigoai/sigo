@@ -188,6 +188,67 @@
       "marked": { "title": "x [ababa]" }
     },
     {
+      "name": "a letter and a mark that are one character only in lower case",
+      "query": "J\u030cani",
+      "task": { "title": "J\u030cani opens" },
+      "circle": "primary",
+      "marked": { "title": "[J\u030cani] opens" }
+    },
+    {
+      "name": "the same letter as one character in the query",
+      "query": "\u01f0ani",
+      "task": { "title": "J\u030cani opens" },
+      "circle": "primary",
+      "marked": { "title": "[J\u030cani] opens" }
+    },
+    {
+      "name": "a zero-width no-break space is no space",
+      "query": "telegram\ufeffupload",
+      "task": { "title": "Telegram upload" },
+      "circle": null
+    },
+    {
+      "name": "a next-line character is a space",
+      "query": "upload\u0085telegram",
+      "task": { "title": "Telegram upload" },
+      "circle": "primary",
+      "marked": { "title": "[Telegram] [upload]" }
+    },
+    {
+      "name": "a dot at the end finds an ellipsis in a description",
+      "query": "failed.",
+      "task": { "title": "Upload", "description": "It failed\u2026 again" },
+      "circle": "description",
+      "marked": { "description": "It [failed\u2026] again" }
+    },
+    {
+      "name": "dots at the start reach into an ellipsis in a description",
+      "query": "..md",
+      "task": { "title": "Upload", "description": "See\u2026md" },
+      "circle": "description",
+      "marked": { "description": "See[\u2026md]" }
+    },
+    {
+      "name": "a dot between letters is not an ellipsis in a description",
+      "query": "cli.md",
+      "task": { "title": "Upload", "description": "See cli\u2026md" },
+      "circle": null
+    },
+    {
+      "name": "dots between letters are an ellipsis and a dot in a description",
+      "query": "cli....md",
+      "task": { "title": "Upload", "description": "See cli.\u2026md" },
+      "circle": "description",
+      "marked": { "description": "See [cli.\u2026md]" }
+    },
+    {
+      "name": "more dots than an ellipsis has",
+      "query": "....",
+      "task": { "title": "Upload", "description": "Wait\u2026 then\u2026." },
+      "circle": "description",
+      "marked": { "description": "Wait\u2026 then[\u2026.]" }
+    },
+    {
       "name": "a Task without a number yet",
       "query": "1475",
       "task": { "title": "New Task" },

@@ -2,12 +2,37 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { compareMatchTiers, matchItem, matchText, normalizeQuery } from "./matching.ts";
+import {
+  compareMatchTiers,
+  matchItem,
+  matchText,
+  normalizeQuery,
+  prepareQuery,
+} from "./matching.ts";
 
 describe("normalizeQuery", () => {
   it("trims, lowercases, collapses whitespace, and folds full-width characters", () => {
     expect(normalizeQuery("  Sigo   WEB ")).toBe("sigo web");
     expect(normalizeQuery("ＡＢＣ")).toBe("abc");
+  });
+
+  it("keeps the keys that Palette memory has stored", () => {
+    // Folding for a search goes further: it joins the letter and its mark, and has one sigma.
+    for (const key of [
+      "sigo web",
+      "j\u030cani",
+      "\u03bf\u03b4\u03bf\u03c2",
+      "caf\u00e9 \u56fe\u7247",
+    ]) {
+      expect(normalizeQuery(` ${key.toUpperCase()}\u3000`)).toBe(key);
+    }
+  });
+
+  it("separates words where the words of a search are separated", () => {
+    const query = prepareQuery("a\ufeffb\u0085c \u2028d");
+    expect(query.normalized).toBe("a\ufeffb c d");
+    expect(query.words).toEqual(["a\ufeffb", "c", "d"]);
+    expect(query.folded).toBe("a\ufeffb c d");
   });
 });
 

@@ -1,28 +1,30 @@
 import {
-  alignFolded,
+  characterStartFrom,
+  characterStartUpTo,
+  findInLongText,
   foldText,
-  isPlainText,
+  hasEveryWord,
+  hasWord,
   locateWords,
-  splitWords,
+  type LongText,
+  longText,
+  longTextHasWord,
+  type SearchWords,
+  searchWords,
   type TextRange,
-  wordsMissingFrom,
 } from "@sigo/commands";
 
 import type { TaskRow } from "../contract/tasks.ts";
 
 // The one rule for finding a Task by text (Design Decision 0281, ADR-0065). Every word of the query must
 // appear, in any order, in the number, the title and the names of the labels taken together. A Task that
-// needs its description for that is in the second circle and counted apart. The Command palette asks the same
-// of a Task's title and labels, with the same words (`wordMatch` in `@sigo/commands`).
+// needs its description for that is in the second circle and counted apart. `hasEveryWord` of `@sigo/commands`
+// decides it, as it does for a Task in the Command palette.
 // `contexts/tasks/fixtures/match-tasks.json` holds the cases that this and `TaskQuery` of
 // `sigo-workspace-replica` both pass.
 
 /** The words of a query, folded. There is always at least one. */
-export interface TaskQuery {
-  readonly words: readonly string[];
-  /** For each word, what finds it in a plain text (see `isPlainText`) as it was written. */
-  readonly patterns: ReadonlyMap<string, RegExp>;
-}
+export type TaskQuery = SearchWords;
 
 export type MatchableTask = Pick<TaskRow, "identifier" | "number" | "title"> & {
   /** Left out where descriptions are not searched. */
@@ -53,41 +55,12 @@ const ELLIPSIS = "...";
 
 /** The words of `text`, or null when it has none and so asks for nothing. */
 export function parseTaskQuery(text: string): TaskQuery | null {
-  const words = splitWords(text);
-  if (words.length === 0) return null;
-  return { words, patterns: new Map(words.map((word) => [word, wordPattern(word)])) };
+  const search = searchWords(text);
+  return search.words.length === 0 ? null : search;
 }
 
-const ELLIPSIS_CHARACTER = "\u2026";
-
-function wordPattern(folded: string): RegExp {
-  const source = folded.replaceAll(/[!-@[-`{-~]/g, (character) => {
-    const fullWidth = String.fromCharCode(character.charCodeAt(0) + 0xfee0);
-    return /[0-9]/.test(character) ? `[${character}${fullWidth}]` : `[\\${character}${fullWidth}]`;
-  });
-  return new RegExp(source, "i");
-}
-
-interface FoldedTask {
-  /** The title and the number. */
-  readonly texts: readonly string[];
-  hasPlainDescription?: boolean;
-  /** Only for a description that could not be searched as it is. */
-  description?: string;
-}
-
-// Folding costs more than searching. A row is replaced when it changes, so what was folded lives as long as
-// the row, and the next letter of a query only searches.
-const foldedTasks = new WeakMap<MatchableTask, FoldedTask>();
-
-function foldedTask(task: MatchableTask): FoldedTask {
-  let folded = foldedTasks.get(task);
-  if (folded === undefined) {
-    folded = { texts: [foldText(task.title), foldText(identifierOf(task))] };
-    foldedTasks.set(task, folded);
-  }
-  return folded;
-}
+// Lives as long as the row: a row is replaced when it changes.
+const descriptions = new WeakMap<MatchableTask, LongText>();
 
 function identifierOf(task: MatchableTask): string {
   return task.identifier ?? (task.number === null ? "" : String(task.number));
@@ -111,37 +84,43 @@ export function findTaskByNumber<T extends MatchableTask>(
 
 /** Does ahead of a query what the first one does once for each row, so that the query only searches. */
 export function prepareTaskSearch(task: MatchableTask): void {
-  const folded = foldedTask(task);
-  const source = task.descriptionMarkdown;
-  if (source && !(folded.hasPlainDescription ??= isPlainText(source)))
-    folded.description ??= foldText(source);
+  descriptionOf(task);
 }
 
-/** The words that are not in the first circle: the number, the title and `foldedLabelNames`. */
-export function wordsMissingFromTask(
-  query: TaskQuery,
-  task: MatchableTask,
-  foldedLabelNames: readonly string[],
-): readonly string[] {
-  return wordsMissingFrom(query.words, foldedTask(task).texts, foldedLabelNames);
+function descriptionOf(task: MatchableTask): LongText {
+  let description = descriptions.get(task);
+  if (description === undefined) {
+    description = longText(task.descriptionMarkdown ?? "");
+    descriptions.set(task, description);
+  }
+  return description;
 }
 
-/** Whether the description holds these words of the query. */
-export function taskDescriptionHasWords(
+/** The texts of the first circle. */
+function listedTexts(task: MatchableTask, labelNames: readonly string[]): readonly string[] {
+  return [task.title, identifierOf(task), ...labelNames];
+}
+
+/** Whether the first circle holds every word: the number, the title and the names of the labels. */
+export function taskHasWords(
   query: TaskQuery,
   task: MatchableTask,
-  words: readonly string[],
+  labelNames: readonly string[],
 ): boolean {
-  const source = task.descriptionMarkdown;
-  if (!source) return false;
-  const folded = foldedTask(task);
-  const plain = (folded.hasPlainDescription ??= isPlainText(source));
-  return words.every((word) => {
-    const pattern = query.patterns.get(word);
-    return pattern && plain && !(word.includes(".") && source.includes(ELLIPSIS_CHARACTER))
-      ? pattern.test(source)
-      : (folded.description ??= foldText(source)).includes(word);
-  });
+  return hasEveryWord(query, listedTexts(task, labelNames));
+}
+
+/** Whether the description holds every word that the first circle does not. */
+export function taskDescriptionHasOtherWords(
+  query: TaskQuery,
+  task: MatchableTask,
+  labelNames: readonly string[],
+): boolean {
+  const description = descriptionOf(task);
+  const texts = listedTexts(task, labelNames);
+  for (const word of query.words)
+    if (!longTextHasWord(query, word, description) && !hasWord(query, word, texts)) return false;
+  return true;
 }
 
 /** Where the query matches a Task with these labels, or null when it does not. */
@@ -150,45 +129,47 @@ export function matchTask(
   task: MatchableTask,
   labels: readonly MatchableTaskLabel[],
 ): TaskMatch | null {
-  const missing = wordsMissingFromTask(
-    query,
-    task,
-    labels.map(({ name }) => foldText(name)),
-  );
-  if (missing.length > 0 && !taskDescriptionHasWords(query, task, missing)) return null;
+  const names = labels.map(({ name }) => name);
+  const inDescription = !taskHasWords(query, task, names);
+  if (inDescription && !taskDescriptionHasOtherWords(query, task, names)) return null;
   const { words } = query;
+  const texts = listedTexts(task, names);
   return {
     identifier: locateWords(words, identifierOf(task)),
     title: locateWords(words, task.title),
     labels: labels
       .map(({ id, name }) => ({ labelId: id, ranges: locateWords(words, name) }))
       .filter(({ ranges }) => ranges.length > 0),
-    description:
-      missing.length > 0 ? describeMatch(words, missing, task.descriptionMarkdown ?? "") : null,
+    description: inDescription
+      ? describeMatch(
+          query,
+          task,
+          words.filter((word) => !hasWord(query, word, texts)),
+        )
+      : null,
   };
 }
 
 /** The part of a description around the first word that only it has. */
-function describeMatch(words: readonly string[], missing: readonly string[], source: string) {
-  const folded = foldText(source);
-  const hits = missing.map((word) => ({ at: folded.indexOf(word), length: word.length }));
-  const hit = hits.reduce((first, next) => (next.at < first.at ? next : first));
-  const { starts, ends } = alignFolded(source);
-  // Move whole characters at a time, so that the cut never splits one.
-  let from = hit.at;
-  const earliest = (starts[from] ?? 0) - SNIPPET_CONTEXT_BEFORE;
-  while (from > 0 && (starts[from - 1] ?? 0) >= earliest) from -= 1;
-  let to = hit.at + hit.length - 1;
-  const latest = (ends[to] ?? 0) + SNIPPET_CONTEXT_AFTER;
-  while (to < ends.length - 1 && (ends[to + 1] ?? 0) <= latest) to += 1;
-  const start = starts[from] ?? 0;
-  const end = ends[to] ?? source.length;
+function describeMatch(query: TaskQuery, task: MatchableTask, missing: readonly string[]) {
+  const description = descriptionOf(task);
+  const { source } = description;
+  const hit = missing
+    .map((word) => findInLongText(query, word, description))
+    .reduce((first, next) =>
+      next.start < first.start || (next.start === first.start && next.offset < first.offset)
+        ? next
+        : first,
+    );
+  // Whole characters, so that the cut never splits one.
+  const start = characterStartFrom(source, Math.max(0, hit.start - SNIPPET_CONTEXT_BEFORE));
+  const end = characterStartUpTo(source, hit.end + SNIPPET_CONTEXT_AFTER);
 
   const shown = source.slice(start, end).replaceAll(/\p{White_Space}+/gu, " ");
   const prefix = start > 0 ? ELLIPSIS : "";
   return {
     snippet: prefix + shown + (end < source.length ? ELLIPSIS : ""),
-    ranges: locateWords(words, shown).map((range) => ({
+    ranges: locateWords(query.words, shown).map((range) => ({
       start: range.start + prefix.length,
       end: range.end + prefix.length,
     })),
