@@ -589,3 +589,187 @@ async fn upgrading_a_bot_with_a_routine_override_keeps_the_bot_model() {
     assert_eq!(saved.updated_at, 1000);
     fixture.cleanup();
 }
+
+async fn has_plan(fixture: &Fixture, plan: &str) {
+    let plan = plan.to_owned();
+    fixture
+        .sqlite
+        .write_async(move |conn| {
+            conn.execute(
+                "INSERT INTO model_host_runtimes
+                     (agent_id, binary, display_name, status, executable_path, updated_at)
+                 VALUES (?1, ?1, ?1, 'ready', '/bin/true', 1)",
+                [&plan],
+            )?;
+            conn.execute(
+                "INSERT INTO model_bot_models (bot_id, brain_json, updated_at) VALUES ('bot_alpha', ?1, 1)",
+                [format!(
+                    r#"{{"mode":"subscription_cli","provider":"codex-app-server","modelId":"default","cliKind":"{plan}"}}"#
+                )],
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+}
+
+/// When Sigo looks again after the limit that a turn meets now.
+async fn limit_met(fixture: &Fixture, resets_at: Option<UnixMs>) -> i64 {
+    let bot = BotId::from_static("bot_alpha");
+    fixture
+        .state
+        .report_cli_quota_exhausted("codex", None, "usage limit", resets_at, vec![bot])
+        .await;
+    let wake = fixture.stats.next_wake.lock().unwrap().unwrap();
+    wake.0 - fixture.clock.now().0
+}
+
+#[tokio::test]
+async fn a_limit_without_a_time_is_looked_at_again_less_and_less_often() {
+    let fixture = Fixture::new().await;
+    let bot = BotId::from_static("bot_alpha");
+    has_plan(&fixture, "codex").await;
+    assert_eq!(fixture.state.model_readiness(&bot).await.state, "ready");
+
+    assert_eq!(limit_met(&fixture, None).await, 60_000);
+    // A second turn that meets the same limit moves nothing.
+    assert_eq!(limit_met(&fixture, None).await, 60_000);
+    let readiness = fixture.state.model_readiness(&bot).await;
+    assert_eq!(readiness.state, "limit_reached");
+    assert_eq!(
+        readiness.fix,
+        Some(sigo_model_access::ModelReadinessFix::WaitForReset { resets_at: None }),
+        "a guess is no time to show"
+    );
+
+    for next in [120_000, 240_000] {
+        let waited = fixture.stats.next_wake.lock().unwrap().unwrap().0;
+        fixture.clock.set(UnixMs(waited));
+        assert_eq!(fixture.state.model_readiness(&bot).await.state, "ready");
+        ModelAccessService::<TestAuthorizer>::get_quota(
+            &fixture.rpc,
+            TestCaller,
+            GetQuotaRequest {},
+        )
+        .await
+        .unwrap();
+        assert_eq!(limit_met(&fixture, None).await, next);
+    }
+    // The CLI names the time at last, and a turn that knows less does not take it back.
+    let at = UnixMs(fixture.clock.now().0 + 5_000_000);
+    assert_eq!(limit_met(&fixture, Some(at)).await, 5_000_000);
+    assert_eq!(limit_met(&fixture, None).await, 5_000_000);
+    assert_eq!(
+        fixture.state.model_readiness(&bot).await.fix,
+        Some(sigo_model_access::ModelReadinessFix::WaitForReset {
+            resets_at: Some(at.0)
+        })
+    );
+    // Much later it is a new limit.
+    fixture.clock.set(UnixMs(at.0));
+    fixture.state.model_readiness(&bot).await;
+    fixture.clock.set(UnixMs(at.0 + 3_600_000));
+    assert_eq!(limit_met(&fixture, None).await, 60_000);
+    fixture.cleanup();
+}
+
+#[tokio::test]
+async fn the_end_of_a_limit_and_a_sign_out_are_told() {
+    let fixture = Fixture::new().await;
+    let bot = BotId::from_static("bot_alpha");
+    has_plan(&fixture, "codex").await;
+    let told = Arc::new(tokio::sync::Notify::new());
+    let tell = Arc::clone(&told);
+    fixture
+        .state
+        .set_on_readiness_changed(Arc::new(move || tell.notify_one()));
+
+    let soon = UnixMs(fixture.clock.now().0 + 50);
+    limit_met(&fixture, Some(soon)).await;
+    told.notified().await;
+    fixture.clock.set(soon);
+    tokio::time::timeout(Duration::from_secs(10), told.notified())
+        .await
+        .expect("the timer tells that the limit is over");
+    assert_eq!(fixture.state.model_readiness(&bot).await.state, "ready");
+
+    fixture.state.report_cli_signed_out("codex").await;
+    told.notified().await;
+    assert_eq!(
+        fixture.state.model_readiness(&bot).await.state,
+        "sign_in_required"
+    );
+    fixture.cleanup();
+}
+
+#[tokio::test]
+async fn a_limit_of_one_model_leaves_the_plan_to_the_others() {
+    let fixture = Fixture::new().await;
+    let bot = BotId::from_static("bot_alpha");
+    has_plan(&fixture, "codex").await;
+    let soon = Some(UnixMs(fixture.clock.now().0 + 60_000));
+    let report = async |model: &'static str| {
+        let model = sigo_types::id::ModelId::from_static(model);
+        let state = &fixture.state;
+        state
+            .report_cli_quota_exhausted("codex", Some(&model), "usage limit", soon, Vec::new())
+            .await;
+    };
+    report("fast").await;
+    assert_eq!(fixture.state.model_readiness(&bot).await.state, "ready");
+    report("default").await;
+    let limited = fixture.state.model_readiness(&bot).await;
+    assert_eq!(limited.state, "limit_reached");
+    assert!(matches!(
+        limited.fix,
+        Some(sigo_model_access::ModelReadinessFix::WaitForReset { resets_at: Some(_) })
+    ));
+    fixture.clock.advance(Duration::from_secs(60));
+    assert_eq!(fixture.state.model_readiness(&bot).await.state, "ready");
+    fixture.cleanup();
+}
+
+#[tokio::test]
+async fn a_rate_limit_of_an_api_key_ends_by_itself() {
+    let fixture = Fixture::new().await;
+    let bot = BotId::from_static("bot_alpha");
+    fixture
+        .sqlite
+        .write_async(|conn| {
+            conn.execute_batch(
+                r#"INSERT INTO model_credentials
+                       (id, environment_id, provider, mode, status, encrypted_key_json, created_at, updated_at)
+                   VALUES ('cred_1', 'env-contract', 'deepseek', 'byok_api', 'ok', '{}', 1, 1);
+                   INSERT INTO model_bot_models (bot_id, brain_json, updated_at) VALUES ('bot_alpha',
+                       '{"mode":"byok_api","provider":"deepseek","modelId":"m","credentialId":"cred_1"}', 1);"#,
+            )?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let key = "cred_1".parse().unwrap();
+    let report = |resets_at| {
+        fixture
+            .state
+            .report_credential_limit(&key, "HTTP 429", resets_at, Vec::new())
+    };
+    report(Some(UnixMs(fixture.clock.now().0 + 20_000))).await;
+    let limited = fixture.state.model_readiness(&bot).await;
+    assert_eq!(limited.state, "limit_reached");
+    assert!(matches!(
+        limited.fix,
+        Some(sigo_model_access::ModelReadinessFix::WaitForReset { resets_at: Some(_) })
+    ));
+    fixture.clock.advance(Duration::from_secs(20));
+    assert_eq!(fixture.state.model_readiness(&bot).await.state, "ready");
+
+    fixture
+        .state
+        .report_credential_runtime_failure(&key, "out_of_credit")
+        .await;
+    assert!(matches!(
+        fixture.state.model_readiness(&bot).await.fix,
+        Some(sigo_model_access::ModelReadinessFix::AddCredit { .. })
+    ));
+    fixture.cleanup();
+}

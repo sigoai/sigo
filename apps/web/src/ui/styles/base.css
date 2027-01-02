@@ -292,3 +292,27 @@
     scale: 0.39;
   }
 }
+
+/* What a link leads to is lit once. Without motion the light only comes and goes. */
+@keyframes sigo-linked-light {
+  0% {
+    background: transparent;
+  }
+  10%,
+  70% {
+    background: var(--fill-selected);
+  }
+  100% {
+    background: transparent;
+  }
+}
+[data-message][data-lit] {
+  border-radius: var(--radius-row);
+  background: var(--fill-selected);
+  animation: sigo-linked-light var(--duration-pulse) var(--ease-standard) forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-message][data-lit] {
+    animation: none;
+  }
+}

@@ -125,7 +125,7 @@ pub enum SkippedReason {
 
 /// What the model of one request gets of the images of a message.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub enum Sight {
+pub(crate) enum Sight {
     /// It sees no images.
     #[default]
     Blind,

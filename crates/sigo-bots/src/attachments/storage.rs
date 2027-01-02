@@ -350,7 +350,6 @@ pub struct StageAttachment<'a> {
 
 /// An image as a model gets it.
 pub(crate) struct ModelPicture {
-    pub id: AttachmentId,
     pub format: ImageFormat,
     pub bytes: Vec<u8>,
 }
@@ -730,11 +729,7 @@ impl Attachments {
         let format = ImageHeader::read(&bytes)
             .ok_or(PictureRefusal::CannotOpen)?
             .format;
-        Ok(Some(ModelPicture {
-            id: id.clone(),
-            format,
-            bytes,
-        }))
+        Ok(Some(ModelPicture { format, bytes }))
     }
 
     /// The owner removes one. A staged one is deleted, and nothing is returned. One of a message

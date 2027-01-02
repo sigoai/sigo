@@ -2867,6 +2867,8 @@ export interface WebSurfaceSnapshot {
   reducedMotion: boolean;
   serviceOrigin: string;
   accountId: string;
+  /** How many messages to Bots only this Mac has. Signing out deletes them. */
+  keptMessages: number;
   lastFocusTarget: string;
   blockedBridgeCount: number;
   blockedNavigationCount: number;

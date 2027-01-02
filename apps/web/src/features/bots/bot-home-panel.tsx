@@ -43,6 +43,7 @@ import { LocalTaskChangesDialog } from "./local-task-card.tsx";
 import { LocalTaskView } from "./local-task-view.tsx";
 import type { ShownTaskWork } from "./task-work-peek.tsx";
 import { useBotModel } from "./use-bot-model.ts";
+import type { FindLinkedMessage } from "./use-bot-page-links.ts";
 import type { useLivePreview } from "./use-live-preview.ts";
 
 /** A page that opens takes the keyboard from what it replaced: to the way back, or to its tab. */
@@ -86,6 +87,8 @@ export interface BotHomePanelProps
   readonly modelReadiness: BotModelReadiness | undefined;
   /** The conversation state of the Bot's page. A conversation that opens in the panel shows through it. */
   readonly conversation: BotConversationStore;
+  /** The message in the conversation of a Task that a link leads to. */
+  readonly linkedIn?: ((taskId: string) => FindLinkedMessage | undefined) | undefined;
   /** What this device keeps of the Outside conversations, for when the computer is away. */
   readonly savedOutside?: readonly OutsideWindow[] | undefined;
   readonly savingDocument: boolean;
@@ -221,12 +224,14 @@ function BotHomePageOf({
           bot={bot}
           task={task}
           conversation={props.conversation}
+          message={props.linkedIn?.(task.id)}
           answers={tasks.cards.filter(
             (card) => card.task.id === task.id && card.kind === "answers",
           )}
           onCorrect={tasks.answer}
           computerName={tasks.place.computer}
           offline={offline}
+          waitsFor={tasks.place.waitsFor}
           livePreview={props.livePreview}
           onBack={onBack}
           onTell={write}

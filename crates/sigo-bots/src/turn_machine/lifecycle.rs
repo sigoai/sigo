@@ -1,6 +1,8 @@
 use crate::attachments::Attachment;
+use crate::records::{BotReplyPart, reply_text};
 use crate::turns::request_images::IMAGE_TOKENS;
 use crate::turns::store::JUDGE_TURN_KIND;
+use serde::Deserialize;
 use serde_json::Value;
 use sigo_types::id::{ConversationItemId, TurnId};
 
@@ -12,83 +14,118 @@ use super::types::{
     DecisionCardState, TurnEffect, TurnError, TurnState, TurnStatus,
 };
 use crate::turns::compaction::{
-    extract_constraint_candidates, format_compaction_summary, join_recap, split_recap,
-    verify_constraint_candidates,
+    extract_constraint_candidates, join_recap, split_recap, verify_constraint_candidates,
 };
 use crate::turns::taint::compute_intent_hash;
 
+#[derive(PartialEq, Eq)]
 pub(crate) struct CompactionInput<'a> {
     pub transcript: String,
     pub owner: Vec<&'a str>,
     /// What came with the messages that the cut leaves behind, oldest first.
     pub attachments: Vec<&'a Attachment>,
-    pub through: u32,
 }
 
-/// Only cut where no turn spans the boundary, including interleaved and parked turns.
-pub(crate) fn compaction_input(
-    state: &BotDurableState,
-    retain_tokens: usize,
-) -> CompactionInput<'_> {
-    use crate::turns::compaction::estimate_tokens;
-    let prev_mirror = state.compaction_mirror.as_ref();
-    let after_seq = prev_mirror.map_or(0, |mirror| mirror.compacted_through_seq);
-    let mut items: Vec<&ConversationItemState> = state
+/// A message after the checkpoint, as the summary reads it.
+struct Said<'a> {
+    /// Its words, when they are those of the owner.
+    owner: Option<&'a str>,
+    line: String,
+}
+
+/// What was said since the checkpoint. The messages of a turn that waits and has done nothing are not in it:
+/// no model has read them, and they are in the prompt of their turn.
+fn after_checkpoint(state: &BotDurableState) -> Vec<&ConversationItemState> {
+    let after_seq = compacted_through(state);
+    let waiting: std::collections::HashSet<_> = state
+        .turns
+        .iter()
+        .filter(|turn| turn.progress.status == TurnStatus::Queued && !has_begun(state, turn))
+        .map(|turn| &turn.progress.id)
+        .collect();
+    let mut items: Vec<_> = state
         .items
         .iter()
         .filter(|item| item.seq > after_seq)
+        .filter(|item| !item.turn_id.as_ref().is_some_and(|id| waiting.contains(id)))
         .collect();
     items.sort_by_key(|item| item.seq);
+    items
+}
+
+/// Whether a turn said or did something, as one that met a limit halfway.
+fn has_begun(state: &BotDurableState, turn: &TurnState) -> bool {
+    let id = &turn.progress.id;
+    state.tool_calls.iter().any(|call| &call.turn_id == id)
+        || state
+            .items
+            .iter()
+            .any(|item| item.turn_id.as_ref() == Some(id) && item.kind != "user_message")
+}
+
+fn compacted_through(state: &BotDurableState) -> u32 {
+    let mirror = state.compaction_mirror.as_ref();
+    mirror.map_or(0, |mirror| mirror.compacted_through_seq)
+}
+
+fn said<'a>(state: &BotDurableState, item: &'a ConversationItemState) -> Option<Said<'a>> {
+    item.turn_id.as_ref()?;
+    let (owner, line) = match item.kind.as_str() {
+        "user_message" => {
+            let trusted = !state.conversation_kind.is_outside()
+                && crate::turns::compaction::owner_text(&item.payload).is_some();
+            let text = item
+                .payload
+                .get("text")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            (
+                trusted.then_some(text),
+                format!("[{}]: {text}", if trusted { "Owner" } else { "Untrusted" }),
+            )
+        }
+        "assistant_message" => {
+            let parts = item.payload.get("parts");
+            let parts = parts.and_then(|parts| Vec::<BotReplyPart>::deserialize(parts).ok());
+            let text = reply_text(&parts.unwrap_or_default());
+            if text.is_empty() {
+                return None;
+            }
+            (None, format!("[Assistant]: {text}"))
+        }
+        _ => return None,
+    };
+    Some(Said { owner, line })
+}
+
+/// The last message that a summary would cover when about `retain_tokens` stay as they are. It only
+/// cuts where no turn spans the boundary, including interleaved and parked turns. Without anything to
+/// cut it is where the checkpoint ends.
+pub fn compaction_cut(state: &BotDurableState, retain_tokens: usize) -> u32 {
+    use crate::turns::compaction::estimate_tokens;
     let mut spans = std::collections::HashMap::new();
-    let mut lines = Vec::new();
-    for &item in &items {
+    for item in after_checkpoint(state) {
         let Some(id) = item.turn_id.as_ref() else {
             continue;
         };
         let span = spans.entry(id).or_insert((item.seq, item.seq, 0usize));
         span.1 = item.seq;
-        let (owner, text) = match item.kind.as_str() {
-            "user_message" => {
-                let trusted = !state.conversation_kind.is_outside()
-                    && crate::turns::compaction::owner_text(&item.payload).is_some();
-                let text = item
-                    .payload
-                    .get("text")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default();
-                (
-                    trusted.then_some(text),
-                    format!("[{}]: {text}", if trusted { "Owner" } else { "Untrusted" }),
-                )
-            }
-            "assistant_message" => {
-                let text = item
-                    .payload
-                    .get("parts")
-                    .and_then(Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .filter(|p| p.get("kind").and_then(Value::as_str) == Some("text"))
-                    .filter_map(|p| p.get("text").and_then(Value::as_str))
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                (None, format!("[Assistant]: {text}"))
-            }
-            _ => continue,
-        };
-        // Counted for a model that sees none too: this does not know the model, and a turn less stays.
-        let images = item.attachments.iter().filter(|one| one.is_kept_image());
-        span.2 = span
-            .2
-            .saturating_add(estimate_tokens(&text))
-            .saturating_add(images.count() * IMAGE_TOKENS);
-        lines.push((item.seq, owner, text));
+        if let Some(said) = said(state, item) {
+            // Counted for a model that sees none too: this does not know the model, and a turn less
+            // stays.
+            let images = item.attachments.iter().filter(|one| one.is_kept_image());
+            span.2 = span
+                .2
+                .saturating_add(estimate_tokens(&said.line))
+                .saturating_add(images.count() * IMAGE_TOKENS);
+        }
     }
     let mut keep = u32::MAX;
     let mut complete = Vec::new();
     for turn in &state.turns {
         if let Some(&span) = spans.get(&turn.progress.id) {
-            if turn.progress.status.is_terminal() {
+            // What a turn did before it had to wait is over, and the rest comes below it.
+            if turn.progress.status.is_terminal() || turn.progress.status == TurnStatus::Queued {
                 complete.push(span);
             } else {
                 keep = keep.min(span.0);
@@ -109,24 +146,25 @@ pub(crate) fn compaction_input(
             keep = keep.min(start);
         }
     }
-    let through = complete
+    complete
         .iter()
         .filter(|s| s.1 < keep)
         .map(|s| s.1)
         .max()
-        .unwrap_or(after_seq);
-    lines.retain(|line| line.0 <= through);
+        .unwrap_or_else(|| compacted_through(state))
+}
+
+/// What a summary covers that reaches from the checkpoint through the message `through`.
+pub(crate) fn compaction_input(state: &BotDurableState, through: u32) -> CompactionInput<'_> {
+    let mut items = after_checkpoint(state);
+    items.retain(|item| item.seq <= through);
+    let said: Vec<Said<'_>> = items.iter().filter_map(|item| said(state, item)).collect();
     CompactionInput {
-        through,
-        attachments: items
-            .iter()
-            .filter(|item| item.seq <= through)
-            .flat_map(|item| &item.attachments)
-            .collect(),
-        owner: lines.iter().filter_map(|line| line.1).collect(),
-        transcript: lines
+        attachments: items.iter().flat_map(|item| &item.attachments).collect(),
+        owner: said.iter().filter_map(|said| said.owner).collect(),
+        transcript: said
             .into_iter()
-            .map(|line| line.2)
+            .map(|said| said.line)
             .collect::<Vec<_>>()
             .join("\n"),
     }
@@ -135,10 +173,9 @@ pub(crate) fn compaction_input(
 pub(crate) fn decide_compaction_commit(
     state: &BotDurableState,
     turn_id: Option<&TurnId>,
-    instructions: Option<&str>,
     candidates: &[ConstraintCandidate],
-    summary: Option<String>,
-    retain_tokens: usize,
+    summary: &str,
+    through: u32,
     now: i64,
 ) -> Result<Vec<TurnEffect>, TurnError> {
     let active_turn = match turn_id {
@@ -150,8 +187,7 @@ pub(crate) fn decide_compaction_commit(
         None => None,
     };
     let prev_mirror = state.compaction_mirror.as_ref();
-    let input = compaction_input(state, retain_tokens);
-    let max_seq = input.through;
+    let input = compaction_input(state, through);
     let mut all_candidates: Vec<_> = input
         .owner
         .iter()
@@ -164,19 +200,11 @@ pub(crate) fn decide_compaction_commit(
         now,
         prev_mirror.map_or(&[], |mirror| mirror.constraints.as_slice()),
     );
-    let previous = prev_mirror.map(|mirror| split_recap(&mirror.summary));
-    let words = match summary {
-        Some(s) => s
-            .chars()
-            .take(crate::turns::compaction::SUMMARY_LIMIT)
-            .collect(),
-        None => format_compaction_summary(
-            previous.as_ref().map(|(words, _)| *words),
-            &input.transcript,
-            instructions,
-        ),
-    };
-    let listed = previous.map(|(_, listed)| listed).unwrap_or_default();
+    let words = summary
+        .chars()
+        .take(crate::turns::compaction::SUMMARY_LIMIT)
+        .collect();
+    let listed = prev_mirror.map_or_else(Vec::new, |mirror| split_recap(&mirror.summary).1);
     let summary = join_recap(words, listed, &input.attachments);
     let next_epoch = prev_mirror.map_or(1, |mirror| mirror.compaction_epoch.saturating_add(1));
     let tainted = state.context_tainted();
@@ -186,7 +214,7 @@ pub(crate) fn decide_compaction_commit(
         compaction_epoch: next_epoch,
         summary,
         constraints: verified,
-        compacted_through_seq: max_seq,
+        compacted_through_seq: through,
         tainted,
         updated_at: now,
     };
@@ -349,7 +377,7 @@ pub(crate) fn decide_model_completed(
                 return false;
             }
             let cause = card.payload.get("cause").and_then(Value::as_str);
-            if !matches!(cause, Some("model" | "interrupted")) {
+            if !matches!(cause, Some("model" | "interrupted" | "context_full")) {
                 return false;
             }
             card.payload.get("turnId").and_then(Value::as_str) != Some(turn_id.as_str())
@@ -477,11 +505,7 @@ pub(crate) fn decide_model_error(
         now,
     )];
     seq = seq.saturating_add(1);
-    let opens_card = turn.origin.kind != JUDGE_TURN_KIND
-        && !matches!(
-            failure_code,
-            "limit_reached" | "invalid_key" | "out_of_credit"
-        );
+    let opens_card = turn.origin.kind != JUDGE_TURN_KIND;
     let mut error_card = None;
     let mut card_created = false;
     if opens_card {

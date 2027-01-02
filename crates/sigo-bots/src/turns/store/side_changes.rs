@@ -170,6 +170,12 @@ impl super::TurnStore {
                     [bot.as_str(), conversation.as_str()],
                 )?;
                 tx.execute(
+                    "INSERT INTO bot_deleted_sides (bot_id, conversation_id, opened_by_operation)
+                     SELECT bot_id, id, opened_by_operation FROM bot_conversations
+                     WHERE bot_id = ?1 AND id = ?2",
+                    [bot.as_str(), conversation.as_str()],
+                )?;
+                tx.execute(
                     "DELETE FROM bot_conversations WHERE bot_id = ?1 AND id = ?2 AND scope = 'side'",
                     [bot.as_str(), conversation.as_str()],
                 )?;

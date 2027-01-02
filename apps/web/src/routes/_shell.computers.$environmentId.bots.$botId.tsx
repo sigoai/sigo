@@ -1,4 +1,4 @@
-import { readConversationSearch, readDecisionSearch } from "@sigo/bots/contract";
+import { readBotPlace } from "@sigo/bots/contract";
 import { isRelayId } from "@sigo/relay/contract";
 import { createFileRoute, Link, useLocation } from "@tanstack/react-router";
 
@@ -20,10 +20,9 @@ function BotRoutePage() {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   // The router coerces JSON-like search values. Read the original string for opaque IDs.
-  const decision = useLocation({ select: ({ searchStr }) => readDecisionSearch(searchStr) });
+  const place = readBotPlace(useLocation({ select: ({ searchStr }) => searchStr }));
   // An ID that the router wrote is read back as it was given; one that looks like JSON only the address has as text.
-  const typed = useLocation({ select: ({ searchStr }) => readConversationSearch(searchStr) });
-  const conversation = search.conversation ?? typed;
+  const conversation = search.conversation ?? place.conversation;
   const desktopHost = useDesktopHost();
   const service = selectedService(search, desktopHost);
   if (!service) return <MissingService />;
@@ -35,7 +34,7 @@ function BotRoutePage() {
       <BotPage
         environmentId={environmentId}
         botId={botId}
-        decision={decision}
+        decision={place.decision}
         address={{
           id: conversation,
           go: (id, how = "push") =>
@@ -52,9 +51,17 @@ function BotRoutePage() {
         request={{
           connectors: search.connectors,
           outside: search.outside,
+          task: place.task,
+          message: place.message,
           onTaken: () =>
             void navigate({
-              search: ({ connectors: _shown, outside: _outside, ...rest }) => rest,
+              search: ({
+                connectors: _shown,
+                outside: _outside,
+                task: _task,
+                message: _message,
+                ...rest
+              }) => rest,
               state: true,
               replace: true,
             }),

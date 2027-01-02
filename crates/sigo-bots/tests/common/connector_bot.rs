@@ -1,7 +1,6 @@
 //! A Bot whose fake CLI calls tools of a fake Linear through the MCP bridge.
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -23,6 +22,7 @@ use sigo_protocol::bots::v1::{
 };
 use sigo_types::BoxFuture;
 use sigo_types::id::{BotId, DecisionCardId, TurnId};
+use sigo_types::time::FakeClock;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use uuid::Uuid;
@@ -42,6 +42,8 @@ pub(crate) struct FakeConnectors {
     linear: Mutex<Linear>,
     /// Nobody is signed in to Notion until this is set.
     notion: Mutex<bool>,
+    /// The service takes its time with an approved action.
+    slow: Mutex<bool>,
 }
 
 /// How the Bot stands with Linear.
@@ -59,6 +61,10 @@ impl FakeConnectors {
     /// `settle_connection_waits`, as the Runtime does.
     pub(crate) fn set(&self, linear: Linear) {
         *self.linear.lock().unwrap() = linear;
+    }
+
+    pub(crate) fn be_slow(&self, slow: bool) {
+        *self.slow.lock().unwrap() = slow;
     }
 
     pub(crate) fn connect_notion(&self) {
@@ -97,6 +103,19 @@ impl FakeConnectors {
 }
 
 impl ConnectorsPort for FakeConnectors {
+    fn called_service<'a>(
+        &'a self,
+        _connection: &'a sigo_types::id::ConnectionId,
+        tool: &'a str,
+    ) -> BoxFuture<'a, Option<sigo_connectors::CalledService>> {
+        Box::pin(async move {
+            Some(sigo_connectors::CalledService {
+                name: "Linear".to_owned(),
+                reads: Some(tool == READ_TOOL),
+            })
+        })
+    }
+
     fn describe_proposal_connections(&self) -> BoxFuture<'_, Result<String, ConnectorsError>> {
         Box::pin(async { Ok(String::new()) })
     }
@@ -170,6 +189,9 @@ impl ConnectorsPort for FakeConnectors {
                     tainted: true,
                 }));
             }
+            while *self.slow.lock().unwrap() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
             let text = format!("{} finished", request.tool_name);
             self.executed.lock().unwrap().push(request);
             Ok(ConnectorToolResult::Success {
@@ -222,11 +244,20 @@ pub(crate) struct Fixture {
     pub(crate) state: Arc<BotsServiceState>,
     pub(crate) connectors: Arc<FakeConnectors>,
     pub(crate) bot_id: BotId,
+    pub(crate) clock: Arc<FakeClock>,
 }
 
 pub(crate) async fn open_bots(
     root: &Path,
     connectors: &Arc<FakeConnectors>,
+) -> Arc<BotsServiceState> {
+    open_bots_at(root, connectors, &clock()).await
+}
+
+pub(crate) async fn open_bots_at(
+    root: &Path,
+    connectors: &Arc<FakeConnectors>,
+    clock: &Arc<FakeClock>,
 ) -> Arc<BotsServiceState> {
     let state_dir = root.join("state");
     let port: Arc<dyn ConnectorsPort> = Arc::<FakeConnectors>::clone(connectors);
@@ -241,7 +272,7 @@ pub(crate) async fn open_bots(
         TaskTracker::new(),
         Arc::new(super::SavedSocket(None)),
     )
-    .with_clock(clock())
+    .with_clock(Arc::<FakeClock>::clone(clock))
     .with_model_access(Arc::new(CliModelAccess {
         executable: root.join("codex"),
     }))
@@ -267,22 +298,20 @@ use_tool() {{
   call connectors_call_tool '{{"connectionId":"{CONNECTION}","toolName":"'"$1"'","args":'"$2"'}}'
 }}
 say() {{
-  echo '{{"type":"item.completed","item":{{"type":"agent_message","text":"'"$1"'"}}}}'
+  echo '{{"method":"item/completed","params":{{"item":{{"type":"agentMessage","text":"'"$1"'"}}}}}}'
 }}
 case "$input" in
   *"[ToolResult "*) say "Resumed after the decision." ;;
   *) {first_run} ;;
 esac
-echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}'
 "#,
             root = root.display(),
         );
-        let executable = root.join("codex");
-        fs::write(&executable, script).unwrap();
-        fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+        super::install_codex(&root, &script);
 
         let connectors = Arc::new(FakeConnectors::default());
-        let state = open_bots(&root, &connectors).await;
+        let clock = clock();
+        let state = open_bots_at(&root, &connectors, &clock).await;
         let bot_id = state
             .create_bot(CreateBotRequest {
                 name: "Approver".to_owned(),
@@ -305,12 +334,13 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
             state,
             connectors,
             bot_id,
+            clock,
         }
     }
 
     /// Hold the fake CLI after it sees the result of a parked tool call.
     pub(crate) fn gate_resumptions(&self) {
-        let script = fs::read_to_string(self.root.join("codex")).unwrap();
+        let script = fs::read_to_string(self.root.join("turn")).unwrap();
         let gated = script.replace(
             r#"*"[ToolResult "*)"#,
             r#"*"[ToolResult "*)
@@ -321,7 +351,7 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
             "#,
         );
         assert_ne!(script, gated);
-        fs::write(self.root.join("codex"), gated).unwrap();
+        fs::write(self.root.join("turn"), gated).unwrap();
     }
 
     pub(crate) fn runs(&self) -> String {
@@ -346,12 +376,17 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
     }
 
     pub(crate) async fn send_as(&self, operation_id: &str) -> TurnId {
+        self.write("File the checkout bug", operation_id).await
+    }
+
+    pub(crate) async fn write(&self, text: &str, operation_id: &str) -> TurnId {
         self.state
             .turns
             .send_message(SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: self.bot_id.to_string(),
                 bot_id: self.bot_id.to_string(),
-                text: "File the checkout bug".to_owned(),
+                text: text.to_owned(),
                 operation_id: operation_id.to_owned(),
                 untrusted_source: String::new(),
                 opens_conversation: false,

@@ -2,10 +2,11 @@ import { botTurnConversation, type BotConversationStore } from "@sigo/bots/clien
 import { useShallow, useStore } from "@sigo/state/react";
 import { createStreamingTextSmoother } from "@sigo/streaming-render";
 import { useEffect, useRef, useState } from "react";
-import { AppState, View } from "react-native";
+import { View } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
 
 import { BotReplyBubble } from "./bot-reply-bubble.tsx";
+import { useForeground } from "./use-foreground.ts";
 
 interface LiveReplyProps {
   readonly turnId: string;
@@ -22,15 +23,7 @@ export function BotLiveReply({ turnId, conversation, active }: LiveReplyProps) {
     }),
   );
   const reducedMotion = useReducedMotion();
-  const [foreground, setForeground] = useState(
-    () => AppState.currentState !== "background" && AppState.currentState !== "inactive",
-  );
-  useEffect(() => {
-    const subscription = AppState.addEventListener("change", (state) =>
-      setForeground(state === "active"),
-    );
-    return () => subscription.remove();
-  }, []);
+  const foreground = useForeground();
 
   if (partIds.length === 0) return null;
   return (
@@ -64,7 +57,7 @@ function LiveTextPart({
     replyBaselines.get(turnId)?.get(partId),
   );
   const immediate = !active || snapshot?.completed === true;
-  const [visible, setVisible] = useState({ text, snapshot });
+  const [visible, setVisible] = useState({ text, snapshot, fresh: 0 });
   const cursor = useRef<
     | {
         text: string;
@@ -92,12 +85,13 @@ function LiveTextPart({
     let frame: number | undefined;
     function reveal(at: number) {
       const next = smoother.read(at);
+      const fresh = smoother.fresh(at);
       setVisible((previous) =>
-        previous.text === next.text && previous.snapshot === snapshot
+        previous.text === next.text && previous.snapshot === snapshot && previous.fresh === fresh
           ? previous
-          : { text: next.text, snapshot },
+          : { text: next.text, snapshot, fresh },
       );
-      if (next.pending) frame = requestAnimationFrame(reveal);
+      if (next.pending || fresh > 0) frame = requestAnimationFrame(reveal);
     }
     reveal(now);
     return () => {
@@ -105,9 +99,13 @@ function LiveTextPart({
     };
   }, [text, snapshot, immediate]);
 
-  const rendered =
-    immediate || visible.snapshot !== snapshot || !text.startsWith(visible.text)
-      ? text
-      : visible.text;
-  return rendered ? <BotReplyBubble text={rendered} streaming={!snapshot?.completed} /> : null;
+  const whole = immediate || visible.snapshot !== snapshot || !text.startsWith(visible.text);
+  const rendered = whole ? text : visible.text;
+  return rendered ? (
+    <BotReplyBubble
+      text={rendered}
+      streaming={!snapshot?.completed}
+      fresh={whole ? 0 : visible.fresh}
+    />
+  ) : null;
 }

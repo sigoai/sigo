@@ -1,12 +1,13 @@
 use super::*;
 use crate::attachments::PicturesSeen;
+use crate::memory::HeldMemory;
 use crate::store::{BotStore, InsertBotRecord};
 use crate::turn_machine::{
     CardStatus, ToolCallStatus, TurnEffect, TurnError, TurnEvent, TurnStatus, step,
 };
 use crate::turns::provider::BrainMessage;
 use sigo_store::ensure_private_dir;
-use sigo_types::id::DecisionCardId;
+use sigo_types::id::{DecisionCardId, TurnId};
 use sigo_types::time::UnixMs;
 use uuid::Uuid;
 
@@ -61,7 +62,7 @@ fn a_cursor_covers_the_attachments_that_the_session_has_seen() {
             ..test_msg("user", "Look")
         };
         let model = "claude-sonnet-4-5".parse().unwrap();
-        compute_cli_cursor_prefix_hash("claude-agent-sdk", &model, "", &[message])
+        compute_cli_cursor_prefix_hash(basis("claude-agent-sdk", &model, ""), &[message])
     };
     let sees = |id: &str| Sight::Sees(vec![id.parse().unwrap()]);
     let removed = AttachmentBytes::Removed {
@@ -78,6 +79,44 @@ fn a_cursor_covers_the_attachments_that_the_session_has_seen() {
     ] {
         assert_ne!(seen, other);
     }
+}
+
+fn basis<'a>(
+    adapter: &'a str,
+    model_id: &'a ModelId,
+    system_prompt: &'a str,
+) -> CliSessionBasis<'a> {
+    CliSessionBasis {
+        adapter,
+        model_id,
+        system_prompt,
+        tools: &[],
+    }
+}
+
+/// A session has the calls of its tools in it, and a CLI reads the tools once.
+#[test]
+fn a_session_does_not_go_on_with_other_tools() {
+    let tool = |name: &str, description: &str| BrainToolSpec {
+        name: name.to_owned(),
+        description: description.to_owned(),
+        parameters: serde_json::json!({"type": "object"}),
+    };
+    let model = "default".parse().unwrap();
+    let hash = |tools: &[_]| {
+        let basis = CliSessionBasis {
+            tools,
+            ..basis("claude-agent-sdk", &model, "")
+        };
+        compute_cli_cursor_prefix_hash(basis, &[])
+    };
+    let both = [tool("read", "Reads"), tool("write", "Writes")];
+    assert_eq!(hash(&both), hash(&both.clone()));
+    assert_ne!(hash(&both), hash(&both[..1]));
+    assert_ne!(
+        hash(&both[..1]),
+        hash(&[tool("read", "Reads what you name")])
+    );
 }
 
 #[tokio::test]
@@ -98,9 +137,11 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
         let turn_store = TurnStore::new(bot_store.sqlite().clone());
 
         let prefix_hash = compute_cli_cursor_prefix_hash(
-            "claude-agent-sdk",
-            &"claude-sonnet-4-5".parse().unwrap(),
-            sys_v1,
+            basis(
+                "claude-agent-sdk",
+                &"claude-sonnet-4-5".parse().unwrap(),
+                sys_v1,
+            ),
             &messages_turn1,
         );
         turn_store
@@ -114,6 +155,7 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
                     synced_message_count: u32::try_from(messages_turn1.len()).unwrap(),
                     prefix_hash,
                     updated_at: 2_000,
+                    memory: HeldMemory::default(),
                 },
                 PicturesSeen::default(),
             )
@@ -133,10 +175,12 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
     let res = turn_store
         .resolve_cli_cursor(
             &"bot_1".parse().unwrap(),
-            "claude-agent-sdk",
-            &"claude-sonnet-4-5".parse().unwrap(),
             0,
-            sys_v1,
+            basis(
+                "claude-agent-sdk",
+                &"claude-sonnet-4-5".parse().unwrap(),
+                sys_v1,
+            ),
             &messages_turn2,
         )
         .await
@@ -153,10 +197,12 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
     let model_changed = turn_store
         .resolve_cli_cursor(
             &"bot_1".parse().unwrap(),
-            "claude-agent-sdk",
-            &"claude-opus-4-5".parse().unwrap(),
             0,
-            sys_v1,
+            basis(
+                "claude-agent-sdk",
+                &"claude-opus-4-5".parse().unwrap(),
+                sys_v1,
+            ),
             &messages_turn2,
         )
         .await
@@ -172,9 +218,11 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
 
     // Re-save cursor to test prompt-change invalidation.
     let prefix_hash = compute_cli_cursor_prefix_hash(
-        "claude-agent-sdk",
-        &"claude-sonnet-4-5".parse().unwrap(),
-        sys_v1,
+        basis(
+            "claude-agent-sdk",
+            &"claude-sonnet-4-5".parse().unwrap(),
+            sys_v1,
+        ),
         &messages_turn1,
     );
     turn_store
@@ -188,6 +236,7 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
                 synced_message_count: u32::try_from(messages_turn1.len()).unwrap(),
                 prefix_hash,
                 updated_at: 3_000,
+                memory: HeldMemory::default(),
             },
             PicturesSeen::default(),
         )
@@ -198,10 +247,12 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
     let prompt_changed = turn_store
         .resolve_cli_cursor(
             &"bot_1".parse().unwrap(),
-            "claude-agent-sdk",
-            &"claude-sonnet-4-5".parse().unwrap(),
             0,
-            "<soul>\nUpdated soul.\n</soul>",
+            basis(
+                "claude-agent-sdk",
+                &"claude-sonnet-4-5".parse().unwrap(),
+                "<soul>\nUpdated soul.\n</soul>",
+            ),
             &messages_turn2,
         )
         .await
@@ -210,9 +261,7 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
 
     // 4. Compaction epoch bump deletes prior epoch cursors atomically.
     let prefix_hash = compute_cli_cursor_prefix_hash(
-        "codex-app-server",
-        &"gpt-5-codex".parse().unwrap(),
-        sys_v1,
+        basis("codex-app-server", &"gpt-5-codex".parse().unwrap(), sys_v1),
         &messages_turn1,
     );
     turn_store
@@ -226,6 +275,7 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
                 synced_message_count: u32::try_from(messages_turn1.len()).unwrap(),
                 prefix_hash,
                 updated_at: 4_000,
+                memory: HeldMemory::default(),
             },
             PicturesSeen::default(),
         )
@@ -253,6 +303,8 @@ async fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
 async fn insert_turn(store: &TurnStore, turn_id: &str, tainted: bool, now_ms: i64) {
     store
         .insert_user_turn_and_message(InsertUserTurnInput {
+            unanswerable: Unanswerable::Refuse,
+            wanted_at: None,
             opens: None,
             conversation_id: sigo_types::id::ConversationId::owner(&"bot_1".parse().unwrap()),
             speaker: None,
@@ -558,6 +610,7 @@ async fn session_cursors_survive_another_conversations_reset() {
                     synced_message_count: 1,
                     prefix_hash: "hash".into(),
                     updated_at: 2_000,
+                    memory: HeldMemory::default(),
                 },
                 PicturesSeen::default(),
             )
@@ -783,6 +836,8 @@ async fn startup_stops_work_left_in_closed_outside_conversations_once() {
             .unwrap();
         let turn = store
             .insert_user_turn_and_message(InsertUserTurnInput {
+                unanswerable: Unanswerable::Refuse,
+                wanted_at: None,
                 opens: None,
                 conversation_id: group.clone(),
                 speaker: Some("Mei".to_owned()),
@@ -859,6 +914,8 @@ async fn a_chat_message_goes_on_once_after_a_restart_unless_a_cli_began_it() {
         let store = TurnStore::new(bots.sqlite().clone());
         let turn = store
             .insert_user_turn_and_message(InsertUserTurnInput {
+                unanswerable: Unanswerable::Refuse,
+                wanted_at: None,
                 opens: None,
                 conversation_id: sigo_types::id::ConversationId::owner(&bot),
                 speaker: None,
@@ -924,6 +981,8 @@ async fn routine_decisions_release_shared_capacity_and_stay_out_of_main() {
         Ok(())
     }).await.unwrap();
     let hit = |i| InsertUserTurnInput {
+        unanswerable: Unanswerable::Refuse,
+        wanted_at: None,
         opens: Some(OpenedConversation::Routine(RoutineContext {
             text: "Check".into(),
             webhook_verified: (i == 6).then_some(false),
@@ -1157,4 +1216,69 @@ async fn routine_decisions_release_shared_capacity_and_stay_out_of_main() {
     assert!(state.context_tainted());
     bots.close().await;
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The owner reads every change of the memory, also after a turn that has nothing else to say.
+#[tokio::test]
+async fn a_turn_that_ends_with_a_decision_still_tells_what_it_changed_in_the_memory() {
+    let dir = std::env::temp_dir().join(format!("sigo-quiet-memory-{}", Uuid::new_v4()));
+    ensure_private_dir(&dir).unwrap();
+    let bot: sigo_types::id::BotId = "bot_1".parse().unwrap();
+    let bots = BotStore::open_in_state_dir(&dir).await.unwrap();
+    seed_test_bot(&bots, "bot_1").await;
+    let store = TurnStore::new(bots.sqlite().clone());
+    for (name, note) in [("turn_quiet", None), ("turn_noted", Some("Ada is away"))] {
+        let turn: TurnId = name.parse().unwrap();
+        let quiet = InsertQuietTurnInput {
+            bot_id: bot.clone(),
+            place: QuietPlace::Main,
+            turn_id: turn.clone(),
+            operation_id: name.parse().unwrap(),
+            kind: WAKE_TURN_KIND.to_owned(),
+            prompt_text: "The owner answered.".to_owned(),
+            item: None,
+            attachments: crate::MessageAttachments::default(),
+            tainted: false,
+            reply: crate::turns::TurnReply::Always,
+            only_when_idle: false,
+            now_ms: 2_000,
+        };
+        store.insert_quiet_turn(quiet).await.unwrap();
+        if let Some(note) = note {
+            let change = crate::memory::MemoryChange {
+                id: "change_1".to_owned(),
+                note_id: "note_1".parse().unwrap(),
+                before: None,
+                after: Some(note.to_owned()),
+                removed_lines: None,
+                below_line: None,
+                conversation_id: None,
+                turn_id: Some(turn.clone()),
+                undoes: None,
+                created_at: 2_500,
+            };
+            let bot = bot.clone();
+            let insert = move |conn: &mut _| crate::memory::insert_changes(conn, &bot, &[change]);
+            bots.sqlite().write_async(insert).await.unwrap();
+        }
+        assert!(store.end_with_decision(&turn).await.unwrap());
+        let (items, ..) = store
+            .settle_turn_done(&bot, &turn, "", &[], 1_000, 3_000)
+            .await
+            .unwrap()
+            .unwrap();
+        let told: Vec<Value> = items
+            .iter()
+            .map(|item| serde_json::from_str(&item.payload_json).unwrap())
+            .collect();
+        match note {
+            None => assert_eq!(told.len(), 0),
+            Some(note) => {
+                assert_eq!(told.len(), 1);
+                assert_eq!(told[0]["entries"][0]["after"], note);
+            }
+        }
+    }
+    bots.close().await;
+    std::fs::remove_dir_all(&dir).unwrap();
 }

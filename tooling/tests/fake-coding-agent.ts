@@ -1,12 +1,11 @@
 // Scripted stand-in for `codex` in Playwright specs (ADR-0057). Production Host daemon has no
 // scripted model, so specs that need a Bot to answer put this agent on the login shell's PATH:
 // host runtime discovery finds it as a Ready Codex coding plan, a new Bot picks it automatically,
-// and each Bot turn runs it like the real agent. It reads the prompt Host daemon writes on stdin,
-// answers with the scripted Bot replies from `@sigo/bots` test support, and prints
-// `codex exec --json` events (a Sigo tool call is a `tool_call` line, as the Bot brain expects).
+// and each Bot turn runs it. It reads the prompt of the turn on stdin, answers with the scripted Bot
+// replies from `@sigo/bots` test support, and calls the tools of Sigo over the bridge of the thread.
 //
-// Run as `node fake-coding-agent.ts <codex args>` by the shim `installScriptedCodingAgent` writes.
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+// Run as `node fake-coding-agent.ts new|resumed <thread> kept|once` by the fake app-server (`fake-codex.ts`).
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -14,6 +13,7 @@ import {
   createScriptedBotResponder,
   type DefaultBotResponderRequest,
 } from "../../contexts/bots/src/testing/index.ts";
+import { installFakeCodex } from "./fake-codex.ts";
 
 type TranscriptMessage = DefaultBotResponderRequest["messages"][number];
 
@@ -48,26 +48,33 @@ export function parseCodingPlanPrompt(
   return { systemPrompt, messages };
 }
 
-/** The Sigo tools offered this turn, read from the turn's MCP bridge; none when it has no bridge. */
-async function offeredToolNames(): Promise<string[]> {
+/** One request to the bridge of the thread. `undefined` when it has none. */
+async function askBridge(
+  method: string,
+  params: object,
+): Promise<Record<string, unknown> | undefined> {
   const url = process.env["SIGO_MCP_URL"];
   const token = process.env["SIGO_MCP_TOKEN"];
-  if (!url || !token) return [];
+  if (!url || !token) return undefined;
   const response = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
   });
-  const body: unknown = await response.json();
-  const result =
-    body && typeof body === "object" && "result" in body ? (body.result ?? undefined) : undefined;
-  const tools = result && typeof result === "object" && "tools" in result ? result.tools : [];
-  if (!Array.isArray(tools)) return [];
-  return tools.flatMap((tool: unknown) =>
-    tool && typeof tool === "object" && "name" in tool && typeof tool.name === "string"
-      ? [tool.name]
-      : [],
-  );
+  const body = (await response.json()) as { result?: Record<string, unknown> };
+  return body.result;
+}
+
+async function offeredToolNames(): Promise<string[]> {
+  const offered = await askBridge("tools/list", {});
+  const tools = (offered?.["tools"] ?? []) as { name: string }[];
+  return tools.map((tool) => tool.name);
+}
+
+async function callTool(name: string, args: object): Promise<string> {
+  const answer = await askBridge("tools/call", { name, arguments: args });
+  const content = (answer?.["content"] ?? []) as { text?: string }[];
+  return content.map((part) => part.text ?? "").join("\n");
 }
 
 async function readStdin(): Promise<string> {
@@ -80,30 +87,31 @@ function print(event: Record<string, unknown>): void {
   process.stdout.write(`${JSON.stringify(event)}\n`);
 }
 
-async function main(args: readonly string[]): Promise<number> {
-  if (args[0] === "--version") {
-    process.stdout.write("codex 0.99.0\n");
-    return 0;
+async function main([start, thread]: readonly string[]): Promise<void> {
+  // The model keeps what it has read in the thread; a turn brings only what is new.
+  const session = join(process.env["SIGO_SCRIPTED_SESSIONS"] ?? ".", `${thread}.txt`);
+  const before = start === "resumed" ? `${readFileSync(session, "utf8")}\n\n` : "";
+  const prompt = (await readStdin()).trimEnd();
+  writeFileSync(session, before + prompt);
+  const { systemPrompt, messages: read } = parseCodingPlanPrompt(before + prompt);
+  const messages = [...read];
+  const toolNames = await offeredToolNames();
+  const respond = createScriptedBotResponder();
+  const remember = (entry: string) => appendFileSync(session, `\n\n${entry}`);
+  for (;;) {
+    const step = respond({ systemPrompt, messages, toolNames });
+    if (step.text) {
+      const item = { type: "agentMessage", text: step.text };
+      print({ method: "item/completed", params: { item } });
+      remember(`[Assistant]: ${step.text}`);
+      messages.push({ role: "assistant", text: step.text });
+    }
+    if (step.kind !== "tool_call") return;
+    const toolCallId = step.id ?? `call_${Date.now().toString(36)}`;
+    const text = await callTool(step.name, step.args);
+    remember(`[ToolResult ${step.name} (${toolCallId})]: ${text}`);
+    messages.push({ role: "toolResult", text, toolName: step.name, toolCallId });
   }
-  if (args[0] === "login") return 0;
-  if (args[0] !== "exec") return 2;
-  const transcript = parseCodingPlanPrompt(await readStdin());
-  const step = createScriptedBotResponder()({
-    ...transcript,
-    toolNames: await offeredToolNames(),
-  });
-  if (step.text)
-    print({ type: "item.completed", item: { type: "agent_message", text: step.text } });
-  if (step.kind === "tool_call") {
-    print({
-      type: "tool_call",
-      id: step.id ?? `call_${Date.now().toString(36)}`,
-      name: step.name,
-      arguments: step.args,
-    });
-  }
-  print({ type: "turn.completed", usage: { input_tokens: 1, output_tokens: 1 } });
-  return 0;
 }
 
 /**
@@ -114,12 +122,10 @@ export function installScriptedCodingAgent(home: string): void {
   const bin = join(home, "scripted-agent-bin");
   mkdirSync(bin, { recursive: true });
   const script = fileURLToPath(import.meta.url);
-  const shim = join(bin, "codex");
-  writeFileSync(
-    shim,
-    `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(script)} "$@"\n`,
+  installFakeCodex(
+    bin,
+    `SIGO_SCRIPTED_SESSIONS="$(dirname "$0")" exec ${JSON.stringify(process.execPath)} ${JSON.stringify(script)} "$@"\n`,
   );
-  chmodSync(shim, 0o755);
   // Each login shell reads one of these profiles.
   for (const profile of [".zprofile", ".bash_profile", ".profile"]) {
     writeFileSync(join(home, profile), `export PATH="${bin}:$PATH"\n`);
@@ -127,5 +133,5 @@ export function installScriptedCodingAgent(home: string): void {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  process.exitCode = await main(process.argv.slice(2));
+  await main(process.argv.slice(2));
 }

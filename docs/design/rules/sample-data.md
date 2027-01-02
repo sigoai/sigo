@@ -85,6 +85,9 @@ Besides its Main conversation, zio-314 has five Side conversations with Iris and
 - In `Safari 15 support`, on Dec 9 at 16:20: `Can we stop supporting Safari 15?`, `Yes. 5 of 100 customers have a Safari older than 16. I would keep the pay button working there and stop testing the rest.`
 - A conversation that has no message yet asks `What is this one about?`
 
+- In the Main conversation, what waits, fails or is written is always `Write the release notes for 0.2.0 from what was merged.`, then `And a shorter one for Telegram.` and `Leave out what only changed in the tests.`; for Sentry on-call `Look at the coupon tests too.` The plan that is used up is Codex, until 14:30; the message that waited longer than six hours was sent at 7:12.
+- Memory: `Use pnpm, never npm` is remembered, `Release on Fridays` is corrected to `Release on Thursdays`, and `Ken is away until January 12` is forgotten.
+
 ## Outside conversations of Iris
 
 People talk to Iris in two groups of Telegram, `#eng (Telegram)` and `Payments (Telegram)`. A third, `Checkout beta (Telegram)`, was removed.

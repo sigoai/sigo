@@ -24,6 +24,7 @@ mod foreman;
 mod lending;
 mod live_preview;
 mod local_tasks;
+mod memory;
 mod presets;
 mod records;
 mod skills_sink;
@@ -74,6 +75,7 @@ pub use live_preview::LivePreview;
 pub use local_tasks::LocalTaskWork;
 pub use records::{
     BotAvatar, BotConversationItem, BotDocument, BotGuardrailRule, BotReplyPart, BotSummary,
+    WaitReason,
 };
 pub use skills_sink::BotSkillsEventSink;
 pub use snapshots::crypto::{
@@ -92,12 +94,17 @@ pub use turn_machine::{
     BotDurableState, CardStatus, CliCursorState, ConnectionWait, ConnectionWaitEnd,
     ConnectionWaitKind, ConstraintCandidate, ConversationKind, DecisionCardState, OutsideAccess,
     OwnerScope, ToolCallState, ToolCallStatus, ToolEffect, ToolExecutionResultState, TurnEffect,
-    TurnError, TurnEvent, TurnSnapshot, TurnState, TurnStatus, apply_effect, pending_intent_counts,
-    reconcile_on_startup, sorted_cards, sorted_tool_calls, sorted_turns, step,
+    TurnError, TurnEvent, TurnSnapshot, TurnState, TurnStatus, apply_effect, compaction_cut,
+    pending_intent_counts, reconcile_on_startup, sorted_cards, sorted_tool_calls, sorted_turns,
+    step,
 };
+pub use turns::adapters::kept::KeepCliProcesses;
 pub use turns::adapters::{cli_sees_images, minimum_isolated_cli_version};
 pub use turns::provider::ResolvedBrainTarget;
-pub use turns::store::{DecisionCardView, DeletedSide, NotSide, OwnerChange, TurnStore};
+pub use turns::store::{
+    DecisionCardView, DeletedSide, NotSide, OwnerChange, TurnStore, UnreadReply,
+    context_tainted_conn,
+};
 pub use turns::{
     ChatMessage, ChatTarget, DecisionEvents, DecisionOpened, DirectReply, FailureCause,
     FinishedTurn, MessageSource, OutsideError, OutsideMessage, OutsideReply, Overheard,

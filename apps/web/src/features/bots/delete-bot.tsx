@@ -16,6 +16,7 @@ import {
 import { useAccountInbox } from "../inbox/account-inbox.ts";
 import { CloseDialog } from "../workbench/close-dialog.tsx";
 import { forgetBotWork } from "./bot-drafts.ts";
+import { botOutgoing } from "./bot-outgoing-storage.ts";
 
 /** The sidebar can delete a Bot on another computer without opening its conversation. */
 export function DeleteBot({
@@ -34,10 +35,11 @@ export function DeleteBot({
   function confirm() {
     if (busy) return;
     setBusy(true);
-    const { connectedRpc } = clientFor(environmentId);
+    const { connectedRpc, target } = clientFor(environmentId);
     void deleteBot(connectedRpc, id, AbortSignal.timeout(20_000)).then(
       () => {
         forgetBotWork({ environmentId, botId: id });
+        if (target.via === "relay") botOutgoing(target.service.origin, environmentId, id).forget();
         if (selected) void navigate({ to: "/" });
         onClose();
       },

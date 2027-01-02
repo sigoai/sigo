@@ -194,9 +194,11 @@ pub struct RoutineHit {
 }
 
 /// The conversation of one Routine hit, as the Bot names it to its model: the name of the Routine
-/// and when the hit was made.
+/// and when the hit was made. The Routine and the turn are its address in the apps.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HitConversation {
+    pub routine_id: RoutineId,
+    pub turn_id: TurnId,
     pub conversation_id: sigo_types::id::ConversationId,
     pub name: String,
     pub created_at: i64,

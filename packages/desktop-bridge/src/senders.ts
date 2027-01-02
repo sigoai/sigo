@@ -37,6 +37,7 @@ export interface DesktopBridgeWebSurfaceSenders {
   notifyWebSurfaceReady(route: string, mountedTabs: number): void;
   reportExplainerSummary(input: DesktopBridgeExplainerSummaryInput): void;
   reportWaitingMentions(waiting: boolean): void;
+  reportKeptMessages(count: number): void;
   reportUnsyncedChanges(input: DesktopBridgeUnsyncedChanges): void;
   requestDesktopUpdate(): void;
   respondPaletteSearch(input: DesktopBridgePaletteSearchResponseInput): void;
@@ -168,6 +169,10 @@ export function createWebSurfaceSenders(
         requestId: "",
         payload: { case: "reportUnsyncedChanges", value: { changes, syncStopped } },
       });
+    },
+    reportKeptMessages(count: number) {
+      if (isDisposed()) return;
+      sendRaw({ requestId: "", payload: { case: "reportKeptMessages", value: { count } } });
     },
     requestDesktopUpdate() {
       if (isDisposed()) return;

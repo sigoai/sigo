@@ -1,5 +1,6 @@
 // What stands above the message field of a Bot (IOSBotChat board, decision 0225), one thing at a time: what the Bot or
-// one of its agents asks, then which terminal to lend, else what keeps the Bot from working, else the model it needs.
+// one of its agents asks, then which terminal to lend, then whether old messages are still wanted, else what keeps the Bot
+// from working, else the model it needs. An offline computer comes back by itself, so it is a line and no card (0277).
 import {
   agentOf,
   failureWords,
@@ -12,7 +13,13 @@ import {
   type BotSummary,
   type CoreTerminalRef,
 } from "@sigo/bots/contract";
-import type { BotActionTarget, BotAsk, BotReply, LocalTaskAnswer } from "@sigo/bots/headless";
+import type {
+  BotActionTarget,
+  BotAsk,
+  BotReply,
+  LocalTaskAnswer,
+  WaitingQuestion,
+} from "@sigo/bots/headless";
 import type { CliSubscriptionKind } from "@sigo/model-access/contract";
 import { modelAccessOverviewQueryOptions } from "@sigo/model-access/headless";
 import { useQuery } from "@tanstack/react-query";
@@ -32,6 +39,7 @@ import { useAfter } from "../ui/patterns/chat-thread/useAfter.ts";
 import { NEW_CARD_MS } from "../ui/patterns/request-card/useChatAnswer.ts";
 import { BotModelFixCard } from "./bot-model-fix-card.tsx";
 import { BotProposalCard } from "./bot-proposal-card.tsx";
+import { StillWantedNote } from "./bot-waiting-field.tsx";
 import type { ConnectorCards } from "./connectors/use-connector-cards.tsx";
 
 /** What keeps the Bot from working, whatever is written to it. */
@@ -53,6 +61,8 @@ export interface BotChatTopProps {
   readonly target: BotActionTarget | undefined;
   /** What waits for the owner; the card shows the first. */
   readonly ask: BotAsk | undefined;
+  /** Whether messages that waited for hours are still wanted. */
+  readonly question: WaitingQuestion | undefined;
   /** Terminals that the Bot offers to look after. */
   readonly proposal: LendProposalCardProps | undefined;
   /** Why the last answer to the ask did not leave. */
@@ -63,7 +73,6 @@ export interface BotChatTopProps {
   /** The computer cannot be reached at all. */
   readonly offline: boolean;
   readonly environmentName: string;
-  readonly queuedEvents: number;
   readonly resetTimeLabel: string | undefined;
   readonly modelReadiness: BotModelReadiness | undefined;
   readonly signingIn: boolean;
@@ -74,12 +83,13 @@ export interface BotChatTopProps {
   readonly onOpenTerminal: (terminal: CoreTerminalRef, title: string) => void;
   readonly onOpenSettings: () => void;
   readonly onOpenModel: () => void;
+  /** Opens the question `Start fresh?` about the conversation that a card came from. */
+  readonly onStartFresh: (card: BotDecisionCardView) => void;
   readonly onOpenOutside: (id: string) => void;
   readonly onSignIn: (codingPlan: CliSubscriptionKind) => void;
   readonly onResume: () => void;
   readonly onViewPlans: (() => void) | undefined;
   readonly onMoveBackToLocal: (() => void) | undefined;
-  readonly onMoveToCloud: (() => void) | undefined;
 }
 
 /** `typing`: the keyboard is up, so an ask is one line until it is down again. */
@@ -109,17 +119,8 @@ export function botChatTop(props: BotChatTopProps, reply: BotReply, typing: bool
     ) : (
       <LendProposalCard {...proposal} />
     );
-  if (block === "offline") {
-    const waits = props.queuedEvents;
-    return (
-      <ChatNote
-        testID="bot-chat-offline"
-        title={`${props.environmentName} is offline`}
-        text={`${bot.name} goes on by itself when it is back.${waits > 0 ? ` ${waits} ${waits === 1 ? "event waits" : "events wait"} for it.` : ""}`}
-        buttons={button("Move to the cloud\u2026", "bot-chat-move-cloud", props.onMoveToCloud)}
-      />
-    );
-  }
+  if (props.question) return <StillWantedNote question={props.question} typing={typing} />;
+  if (block === "offline") return null;
   if (block === "paused")
     return (
       <ChatNote
@@ -179,6 +180,7 @@ function Ask({
         offlineComputer={props.offline ? props.environmentName : undefined}
         onAnswer={(answer) => props.onAnswer(card, answer)}
         onUseAnotherModel={props.onOpenModel}
+        onStartFresh={() => props.onStartFresh(card)}
         onOpenBotSettings={props.onOpenSettings}
         onOpenOutside={props.onOpenOutside}
       />

@@ -38,6 +38,8 @@ pub(crate) enum BotError {
     Store(#[from] StoreError),
     #[error("{0}")]
     Document(#[from] std::io::Error),
+    #[error("{0}")]
+    Memory(#[from] crate::memory::MemoryError),
 }
 
 impl IntoDomainError for BotError {
@@ -52,7 +54,12 @@ impl IntoDomainError for BotError {
                 ErrorKind::FailedPrecondition,
                 codes::BOT_CONVERSATION_VERSION_MISMATCH,
             ),
-            Self::GeneratedId(_) | Self::Store(_) | Self::Document(_) => (ErrorKind::Internal, ""),
+            Self::Memory(crate::memory::MemoryError::ChangedAgain) => {
+                (ErrorKind::FailedPrecondition, codes::MEMORY_CHANGED_AGAIN)
+            }
+            Self::GeneratedId(_) | Self::Store(_) | Self::Document(_) | Self::Memory(_) => {
+                (ErrorKind::Internal, "")
+            }
         };
         DomainError::new(kind, code, self.to_string())
     }

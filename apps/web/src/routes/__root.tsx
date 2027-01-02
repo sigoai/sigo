@@ -8,7 +8,7 @@ import {
   retainSearchParams,
   Scripts,
 } from "@tanstack/react-router";
-import type { ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 import { z } from "zod";
 
 import { SignOutGate } from "../features/account/sign-out-gate.tsx";
@@ -23,6 +23,13 @@ import { MotionProvider } from "../ui/motion/index.ts";
 import { Toaster } from "../ui/sonner.tsx";
 
 import stylesUrl from "../styles.css?url";
+
+/** Not in the first load of a browser, which has no use for it. */
+const DesktopKeptMessages = lazy(() =>
+  import("../features/desktop-host/desktop-kept-messages.tsx").then((module) => ({
+    default: module.DesktopKeptMessages,
+  })),
+);
 
 /**
  * Root route search params: `settings` opens the Settings modal; `service` points to the user-chosen Sigo Service (Account + Relay), accepting only https origins
@@ -97,7 +104,14 @@ function RootLayout() {
   const { queryClient, desktopHost } = Route.useRouteContext();
   const content = (
     <>
-      {desktopHost && <DesktopHostBridgeSync />}
+      {desktopHost && (
+        <>
+          <DesktopHostBridgeSync />
+          <Suspense>
+            <DesktopKeptMessages desktopHost={desktopHost} />
+          </Suspense>
+        </>
+      )}
       <Outlet />
       <DevHud />
       <Toaster containerAriaLabel="Notifications" />

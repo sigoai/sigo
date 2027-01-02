@@ -1,4 +1,4 @@
-import type { CoreTerminalRef, CreateBotRequest } from "@sigo/bots/contract";
+import type { CoreTerminalRef, CreateBotRequest, MessageWait } from "@sigo/bots/contract";
 import {
   botMutationPolicy,
   createBotOnEnvironment,
@@ -7,6 +7,7 @@ import {
   useBotConversationSubscription,
   useBotMutations,
   useLocalTaskCards,
+  useMessageWait,
   type BotActionTarget,
   type BotsProblem,
   type LocalTaskReach,
@@ -34,7 +35,12 @@ import {
 } from "../environment/environment-context.ts";
 import { useEnvironmentTopology } from "../environment/environment-projection.ts";
 import { localPreferenceStorage } from "../preferences/local-preference-storage.ts";
-import { paletteAccountKey, usePaletteAccount } from "../preferences/palette-account.ts";
+import {
+  LOCAL_PALETTE_ORIGIN,
+  paletteAccountKey,
+  usePaletteAccount,
+} from "../preferences/palette-account.ts";
+import { botOutgoing } from "./bot-outgoing-storage.ts";
 
 // A previously hidden section can still be shown from the command palette.
 const sidebarHidden = createPersistedStore({
@@ -87,7 +93,7 @@ export function useBotsSidebarHidden() {
 /** A stuck link must not leave a click without an answer. */
 const mutationSignal = (timeout: number) => AbortSignal.timeout(timeout);
 
-function webBotTarget(
+export function webBotTarget(
   workbench: EnvironmentSession,
   desktopHost: DesktopHost | undefined,
   environmentId: string,
@@ -100,6 +106,8 @@ function webBotTarget(
     environmentKey: environmentKey(client.target),
     rpc,
     mutationSignal,
+    outgoing: (botId) =>
+      botOutgoing(workbench.service?.origin ?? LOCAL_PALETTE_ORIGIN, environmentId, botId),
     snapshots: {
       readPresence: () => fetchDecryptedBotPresence(workbench, environmentId, desktopHost),
       readConversation: (botId) =>
@@ -261,7 +269,8 @@ export function useBotComputer(environmentId: string) {
     environmentId,
     cloudEnv !== undefined && (cloudEnv.state !== "running" || Boolean(usage?.exhausted)),
   );
-  return { cloudEnv, avoidWake, name: cloudEnv?.name ?? name };
+  const waitsFor = useMessageWait(cloudEnv !== undefined && Boolean(usage?.exhausted));
+  return { cloudEnv, avoidWake, name: cloudEnv?.name ?? name, waitsFor };
 }
 
 function useBotReach(environmentId: string, cloudAvoidWake: boolean) {
@@ -279,7 +288,12 @@ function useBotReach(environmentId: string, cloudAvoidWake: boolean) {
 
 export const newOperationId = () => `web_${crypto.randomUUID()}`;
 
-export function useBotConversation(environmentId: string, botId: string, avoidWake: boolean) {
+export function useBotConversation(
+  environmentId: string,
+  botId: string,
+  avoidWake: boolean,
+  waitsFor: MessageWait,
+) {
   const workbench = useEnvironmentContext();
   const desktopHost = useDesktopHost();
   const target = { ...webBotTarget(workbench, desktopHost, environmentId), avoidWake };
@@ -295,11 +309,12 @@ export function useBotConversation(environmentId: string, botId: string, avoidWa
     ...subscription,
     ...mutations,
     /** How far its Local Tasks can be read and answered now. */
-    tasksReach: { live: !offline && subscription.read?.source === "live", offline },
+    tasksReach: { live: !offline && subscription.read?.source === "live", offline, waitsFor },
     readOnlySource: avoidWake || snapshot ? ("snapshot" as const) : ("live" as const),
     offlineComputerName:
       snapshot?.presence?.plaintext?.environmentName ?? snapshot?.snapshot.environmentName,
-    offlineQueuedCount: snapshot?.presence?.queuedCount ?? 0,
+    /** What keeps a message on this device while the computer cannot be reached. */
+    waitsFor,
   };
 }
 
@@ -312,7 +327,9 @@ export function useBotLocalTasks(
     offline,
     computerName,
     isCloud,
+    waitsFor,
   }: Pick<LocalTaskReach, "live" | "offline"> & {
+    readonly waitsFor: MessageWait;
     readonly computerName: string;
     readonly isCloud: boolean;
   },
@@ -342,7 +359,7 @@ export function useBotLocalTasks(
     const core = topology.projection?.directory.cores.find((item) => item.coreId === coreId);
     return Boolean(core?.terminals.some((terminal) => terminal.terminalId === terminalId));
   }
-  const place = { environmentId, computer: computerName, live };
+  const place = { environmentId, computer: computerName, live, waitsFor };
   return { ...tasks, target, place, hasTerminal };
 }
 

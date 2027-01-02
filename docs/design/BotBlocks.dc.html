@@ -32,7 +32,6 @@ body{margin:0}
   </sc-if>
 
   <!-- A message of the owner that has to wait (decision 0238): every place where Iris can answer at once is taken. One plain line under the message says what it waits for and that it goes on by itself. Nothing moves, because nothing works yet, and there is nothing to press -->
-  <sc-if value="{{waiting}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.waiting}}">{{waiting}}</p></sc-if>
 
   <!-- One card for all that was given out in this turn. It stays where the work was given out, and its rows change in place: the same row is there when the work starts, when it needs the owner and when it is done. A press opens the Task beside the conversation, or the other Bot -->
   <sc-if value="{{rows}}" hint-placeholder-val="{{ true }}">
@@ -61,7 +60,7 @@ body{margin:0}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"block":{"editor":"enum","options":["tasks","tasksMixed","task","taskWaits","taskAgain","taskFromRoutine","tasksStuck","routineMade","botAsked","botAnswered","botOffline","fromBot","fromRoutine","fromRoutines","startedSchedule","startedLate","startedCondition","startedWebhook","startedUnsigned","startedByYou","waitsTurn"],"default":"tasksMixed"},"bare":{"editor":null},"$preview":{"width":680,"height":240}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"block":{"editor":"enum","options":["tasks","tasksMixed","task","taskWaits","taskAgain","taskFromRoutine","tasksStuck","routineMade","botAsked","botAnswered","botOffline","fromBot","fromRoutine","fromRoutines","startedSchedule","startedLate","startedCondition","startedWebhook","startedUnsigned","startedByYou"],"default":"tasksMixed"},"bare":{"editor":null},"$preview":{"width":680,"height":240}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark', platform = this.props.platform ?? 'desk', phone = platform !== 'desk', ios = platform === 'ios';
@@ -72,7 +71,6 @@ class Component extends DCLogic {
     // fromBot: in the conversation of the Bot that was asked. fromRoutine: in the Main conversation, a Routine reported something. fromRoutines: two of them, one after the other.
     // started*: the top of a Routine conversation: which Routine, when, and what started it. startedLate: the computer was off at the time it was due. startedUnsigned: a webhook without a signature. startedByYou: Start now
     // routineMade: a Routine the owner asked for in the conversation. It stands there as what it is, with when it runs; a press opens its page (decision 0233)
-    // waitsTurn: in a Side conversation, under a message of the owner that Iris cannot answer yet, because it answers in as many conversations as it can at once
     const block = this.props.block ?? 'tasksMixed';
     // sign: needs, working, or nothing. The words never repeat it as a label, they say what is going on
     const row = (who, name, line, o = {}) => ({ who, next: !who && !o.clock, clock: !!o.clock, name, line, quiet: String(!!o.quiet), sign: o.sign ?? '', button: o.button ?? '', says: o.says ?? '', film: !!o.film });
@@ -101,12 +99,10 @@ class Component extends DCLogic {
       theme, platform, block, themeClass: (phone ? (ios ? 'si-' : 'sa-') : 'sd-') + (theme === 'light' ? 'light' : 'dark'),
       began: { fromBot: { when: 'Today, 9:12', by: '', how: '' }, startedSchedule: { when: 'Today, 9:00', by: sentry, how: 'Weekdays at 9:00' }, startedLate: { when: 'Today, 9:38', by: sentry, how: 'Was due at 9:00' }, startedCondition: { when: 'Today, 8:47', by: 'Tell me when CI fails', how: 'CI failed in acme-app' }, startedWebhook: { when: 'Today, 8:52', by: payouts, how: 'Called by another service' }, startedUnsigned: { when: 'Today, 8:52', by: payouts, how: 'Called without a signature' }, startedByYou: { when: 'Today, 9:39', by: sentry, how: 'Started by you' } }[block] ?? null,
       lines: { fromRoutine: [reported], fromRoutines: [{ when: 'Today, 8:52', name: payouts, report: 'The payout to Nordwind failed because its bank account is closed. No fix is needed.' }, reported] }[block]?.map((l) => ({ ...l, label: l.when + ', ' + l.name + ': ' + l.report })) ?? null,
-      waiting: block === 'waitsTurn' ? 'Iris is busy in three other conversations. It answers here when one of them is done.' : '',
       label: block.startsWith('task') ? 'Tasks' : list ? list[0].name : '', markSize: mark, signSize: phone ? 18 : 14,
       rows: list && list.map((r, i) => ({ ...r, label: r.name + '. ' + r.line, box: i ? 'box-shadow: 0 -.5px 0 var(--line-hair);' : '', lineStyle: small + ' ' + one + ' color: ' + (r.sign === 'needs' ? 'var(--fg)' : 'var(--fg-muted)') + ';' })),
       s: {
         root: 'box-sizing: border-box; width: 100%; display: flex; flex-direction: column; gap: 16px; color: var(--fg); font-family: ' + font + '; ' + text + ' -webkit-font-smoothing: antialiased;' + (bare ? '' : ' min-height: 100vh; padding: 20px; background: ' + (phone ? 'var(--surface-grouped)' : 'var(--surface-pane)') + ';'),
-        waiting: 'margin: 0; ' + (phone ? 'padding: 0 16px; font-size: 15px; line-height: 20px;' : 'font-size: 14px; line-height: 20px;') + ' color: var(--fg-muted); text-wrap: pretty;',
         began: 'display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: ' + (phone ? '10px 2px' : '2px') + '; ' + (phone ? 'font-size: 13px; line-height: 18px;' : 'font-size: 12px; line-height: 16px;') + ' color: ' + (phone ? 'var(--fg-muted)' : 'var(--fg-subtle)') + ';',
         beganBy: quiet + ' min-height: ' + (phone ? 44 : 24) + 'px; margin: ' + (phone ? '-13px' : '-4px') + ' 0; padding: 0 6px; border-radius: var(--radius-row); font-weight: 500; color: var(--fg-muted);',
         beganHow: phone ? 'flex: 1 0 100%; margin-top: -8px; text-align: center;' : '',

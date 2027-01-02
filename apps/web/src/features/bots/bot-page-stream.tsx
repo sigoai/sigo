@@ -4,16 +4,17 @@ import type {
   BotConversationItem,
   BotDecisionCardView,
   BotSummary,
-  BotTurnWait,
 } from "@sigo/bots/contract";
 import type { ComponentProps, RefObject } from "react";
 
 import type { RoutineReports } from "../routines/routine-reports.tsx";
-import { BotChatTimeline, type TimelineMemory } from "./bot-chat-timeline.tsx";
+import { BotChatTimeline, type FailedSummary } from "./bot-chat-timeline.tsx";
 import { BotFirstPage, BotNewConversationPage } from "./bot-first-message.tsx";
+import type { TimelineMemory } from "./bot-memory-lines.tsx";
 import type { AttachmentReach } from "./bot-message-attachments.tsx";
 import type { BotTimelineHandle } from "./bot-timeline.tsx";
 import { BotWorkCards } from "./bot-work-cards.tsx";
+import type { LinkedMessage } from "./use-bot-page-links.ts";
 
 type WorkCards = ComponentProps<typeof BotWorkCards>;
 
@@ -28,9 +29,13 @@ export function BotPageStream({
   shows,
   timelineRef,
   linked,
+  message,
   items,
+  outgoing,
+  waiting,
+  onRetryCard,
   activeTurn,
-  waits,
+  failedSummary,
   conversation,
   bot,
   cardsById,
@@ -53,10 +58,10 @@ export function BotPageStream({
   readonly shows: "main" | "first" | "side" | "new";
   readonly timelineRef: RefObject<BotTimelineHandle | null>;
   readonly linked: string | undefined;
+  readonly message: LinkedMessage | undefined;
   readonly items: readonly BotConversationItem[];
   readonly activeTurn: ActiveBotTurn | null;
-  /** What the turn of a Side conversation waits for, while the shared slots of the Bot are taken. */
-  readonly waits: BotTurnWait | undefined;
+  readonly failedSummary: FailedSummary | undefined;
   readonly conversation: BotConversationStore;
   readonly bot: BotSummary;
   readonly cardsById: ReadonlyMap<string, BotDecisionCardView>;
@@ -74,9 +79,11 @@ export function BotPageStream({
   readonly onPick: (idea: string) => void;
   readonly reach: AttachmentReach;
   readonly onChangeModel: () => void;
-} & Pick<WorkCards, "onOpenTask" | "onRequestChanges" | "onOpenPreview" | "onOpenOutside">) {
-  if (shows === "new") return <BotNewConversationPage bot={bot} />;
-  const main = shows !== "side";
+} & Pick<ComponentProps<typeof BotChatTimeline>, "outgoing" | "waiting" | "onRetryCard"> &
+  Pick<WorkCards, "onOpenTask" | "onRequestChanges" | "onOpenPreview" | "onOpenOutside">) {
+  const wrote = outgoing.messages.length > 0;
+  if (shows === "new" && !wrote) return <BotNewConversationPage bot={bot} />;
+  const main = shows === "main" || shows === "first";
   const { has, loading, load } = main ? earlier : NO_EARLIER;
   return (
     <>
@@ -85,13 +92,17 @@ export function BotPageStream({
           {notice}
         </p>
       )}
-      {shows === "first" ? (
+      {shows === "first" && !wrote ? (
         <BotFirstPage bot={bot} onPick={onPick} />
       ) : (
         <BotChatTimeline
           timelineRef={timelineRef}
           linked={linked}
+          message={message}
           items={items}
+          outgoing={outgoing}
+          waiting={waiting}
+          onRetryCard={onRetryCard}
           {...(main && { routines })}
           // A Local Task is told in the conversation in which the owner asked for it.
           taskCards={
@@ -107,7 +118,7 @@ export function BotPageStream({
           }
           onOpenTask={onOpenTask}
           activeTurn={activeTurn}
-          waits={waits}
+          failedSummary={failedSummary}
           conversation={conversation}
           bot={bot}
           cardsById={cardsById}

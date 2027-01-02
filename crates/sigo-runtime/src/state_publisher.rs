@@ -13,7 +13,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use sigo_bots::{BotSummary, BotsServiceState, DecisionCardView, ShownLoan, StreamEventEnvelope};
+use sigo_bots::{
+    BotSummary, BotsServiceState, DecisionCardView, ShownLoan, StreamEventEnvelope, UnreadReply,
+};
 use sigo_connectors::ConnectorDegradation;
 use sigo_routines::RoutinesServiceState;
 use sigo_types::id::{BotId, ConversationId, EnvironmentId, RoutineId};
@@ -94,6 +96,7 @@ struct LastRead {
     accounts: Vec<sigo_chat_apps::AccountPresence>,
     tasks: Vec<ShownTask>,
     cards: Vec<DecisionCardView>,
+    replies: Vec<UnreadReply>,
     side_conversations: HashSet<ConversationId>,
     loans: Vec<ShownLoan>,
     has_pending_work: bool,
@@ -101,13 +104,16 @@ struct LastRead {
 }
 
 impl LastRead {
-    async fn refresh(&mut self, state: &BotsServiceState) {
+    async fn refresh(&mut self, state: &BotsServiceState, now_ms: i64) {
         update(&mut self.bots, "Bots", state.summaries().await);
         let tasks = state.open_local_tasks().await;
         let tasks = tasks.map(|tasks| tasks.iter().filter_map(conversion::shown_task).collect());
         update(&mut self.tasks, "Local Tasks", tasks);
         let cards = state.list_push_decision_cards().await;
         update(&mut self.cards, "decision cards", cards);
+        let news = i64::try_from(alerts::REPLY_IS_NEWS_MS).unwrap_or(i64::MAX);
+        let replies = state.unread_replies(now_ms.saturating_sub(news)).await;
+        update(&mut self.replies, "unread replies", replies);
         let sides = state.side_conversations().await;
         update(&mut self.side_conversations, "Side conversations", sides);
         update(&mut self.loans, "loans", state.terminal_loans().await);
@@ -244,7 +250,7 @@ impl RuntimeStatePublisher {
     async fn compute_snapshot(&self, last_read: &mut LastRead, now_ms: i64) -> Snapshot {
         let bots_state = self.inner.bots.as_ref();
         if let Some(state) = bots_state {
-            last_read.refresh(state).await;
+            last_read.refresh(state, now_ms).await;
         }
         if let Some(sqlite) = &self.inner.chat_apps {
             update(
@@ -258,6 +264,7 @@ impl RuntimeStatePublisher {
             bots,
             tasks,
             cards,
+            replies,
             side_conversations,
             loans,
             has_pending_work,
@@ -304,6 +311,12 @@ impl RuntimeStatePublisher {
             tasks,
             &routines_snapshot.pushable_reports,
         );
+        push_alerts.extend(alerts::replies(
+            &self.inner.environment_id,
+            &bots_by_id,
+            replies,
+            &routines_snapshot.pushable_reports,
+        ));
         // Only the owner chat needs these references. The body stays in Bots.
         let reports = routines_snapshot
             .pushable_reports

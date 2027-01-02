@@ -59,7 +59,7 @@ A Bot's Tasks are Local Tasks, kept on one computer. Web and Mobile read them th
 | Away from the conversation | Over the page, from `Agents` | No            | Over the page, from `Agents` |
 | From a notification        | No push                      | Opens it only | Opens it only                |
 
-While the computer cannot be reached, all three say `Computer offline` and take no answer. Nothing is kept to be sent later.
+While the computer cannot be reached, all three say `Computer offline` and take no answer. An answer is never kept to be sent later; a message to the Bot is.
 
 ### A Bot's conversations
 
@@ -73,7 +73,35 @@ A Bot has its Main conversation and any number of Side conversations with its ow
 | Not read, for each conversation and on the Bot's row | Yes                                   | Yes                                      | Yes                                |
 | Rename, archive and delete a Side conversation       | From its row and from its name        | Yes                                      | Yes, the Web page                  |
 
-The sidebar keeps one row for each Bot on every client. A link to a decision opens the conversation that its card is in. On Desktop such a card has no place of its own outside of the conversation: the row of the Bot is bold, and the row of the conversation in `Conversations` has the red dot and opens it. A push about a card in a Side conversation names that conversation, and pushes stay grouped by Bot. An address that names a conversation the Bot does not have leads to the Main conversation and says so. The Main conversation, a Routine conversation and an Outside conversation cannot be renamed, archived or deleted, and the computer refuses it from any client. A conversation that is archived or deleted on one client is so on all of them; the next message brings an archived one back. While the computer is offline, none of the three is offered.
+The sidebar keeps one row for each Bot on every client. A link to a decision opens the conversation that its card is in. A link to one message, as a Bot writes it for what it found, opens the conversation there on every client, lights the message for a moment, and says so when it is gone. In the chat of the same Bot it opens in place; elsewhere it opens in the browser. On Desktop such a card has no place of its own outside of the conversation: the row of the Bot is bold, and the row of the conversation in `Conversations` has the red dot and opens it. A push about a card in a Side conversation names that conversation, and pushes stay grouped by Bot. An address that names a conversation the Bot does not have leads to the Main conversation and says so. The Main conversation, a Routine conversation and an Outside conversation cannot be renamed, archived or deleted, and the computer refuses it from any client. A conversation that is archived or deleted on one client is so on all of them; the next message brings an archived one back. While the computer is offline, none of the three is offered.
+
+### Messages while the computer is offline
+
+Every client takes words while the computer of the Bot, the Cloud computer or its own connection is away, and keeps them on the device ([decision 0277](./design/decisions/0277-every-message-to-a-bot-has-an-outcome.md)). They go in their order once the computer answers, each once. After six hours the owner is asked first. Images, files and answers to a card need the computer.
+
+| What                                           | Web                               | Mobile                                   | Desktop                                   |
+| ---------------------------------------------- | --------------------------------- | ---------------------------------------- | ----------------------------------------- |
+| Kept until the computer has it, over a restart | Yes, in this browser              | Yes, on this phone                       | Yes, on this Mac, for a Bot elsewhere too |
+| `Edit`, `Cancel`, `Undo`                       | Yes                               | Yes, also in the menu of the message     | Yes, the Web page                         |
+| Sent without opening the Bot                   | Yes, while a page of Sigo is open | Yes, while the app is open               | Yes, while the window of Sigo is open     |
+| Sent while closed or in the background         | No                                | No                                       | No                                        |
+| Says before sign-out how many are deleted      | Yes                               | Yes, also before another account is used | Yes, in the menu and in Settings          |
+
+None of them wakes a Cloud computer that sleeps. Revoking a device deletes what it keeps for that computer.
+
+### What becomes of a message that the computer has
+
+The computer decides it, and all three clients show the same words: Web, Mobile, and the Web page in Desktop ([decision 0277](./design/decisions/0277-every-message-to-a-bot-has-an-outcome.md)).
+
+- A message that meets a limit, a sign-out, a missing model or a paused Bot waits and goes on by itself. Until then it has `Edit` and `Cancel`, also from a client that did not write it.
+- A message that is sent while the Bot works reaches the work after the tool that runs. One that is sent while an answer is written is answered next.
+- The answer of an API model, Claude Code and Codex shows as it is written. Antigravity does not say whether it ran a tool of its own, so its answer shows when it is complete.
+- One line says in plain words what the Bot does now.
+- An answer that nobody has read ten seconds after it ended sends a push to the phone. Web has no push, and Desktop marks the row of the Bot.
+
+### What a Bot remembers
+
+The computer keeps what a Bot changed in Memory and what can be undone, so Web, Mobile and the Web page in Desktop show the same lines under a turn: `Remembered:`, `Corrected:` or `Forgot:` with `Undo`, and `Undone:` after it ([decision 0277](./design/decisions/0277-every-message-to-a-bot-has-an-outcome.md)). `Undo` goes on every client when the note was changed again. While the computer is offline, nothing can be undone.
 
 ### Images and files in a Bot conversation
 

@@ -132,9 +132,8 @@ A Bot has a **Main conversation** and any number of **Side conversations** with 
 | The fold at the end of the list | `Archived`, and how many                                                                                                            |
 | Above the field of an archived  | `Archived. Your next message brings it back.`                                                                                       |
 | Before it is deleted            | `Delete “<name>”?` `Its messages and the cards in it that you have not answered are deleted for good, but its Tasks stay.` `Delete` |
-| A message that has to wait      | `Iris is busy in three other conversations. It answers here when one of them is done.`                                              |
 
-At the end of a row stands the time of the last message, or the one mark that matters more, in this order:
+A message that has to wait is under [Messages to a Bot](#messages-to-a-bot). At the end of a row stands the time of the last message, or the one mark that matters more, in this order:
 
 | The conversation        | Look                                     |
 | ----------------------- | ---------------------------------------- |
@@ -143,6 +142,57 @@ At the end of a row stands the time of the last message, or the one mark that ma
 | Answered and not opened | Green dot of `Done`, and the name in 600 |
 | Open, on the desk       | The row lies on `fill-selected`          |
 | Archived                | The name in `fg-muted`, under `Archived` |
+
+## Messages to a Bot
+
+A message stands in the text the moment it is sent, and while all goes well nothing is said about it ([0277](../decisions/0277-every-message-to-a-bot-has-an-outcome.md)). A filled bubble is with the Bot; an outlined one is not yet. Never `Sending`, `Sent`, `Delivered`, `Queued` or `Pending`.
+
+| What became of it                                  | Bubble   | The line under it                                                                                                                       | To press                                          |
+| -------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| The Bot has it                                     | Filled   | None                                                                                                                                    |                                                   |
+| Taken into the work it is at                       | Filled   | `Seen`                                                                                                                                  |                                                   |
+| Sent while an answer is written                    | Outlined | `Iris answers this next`                                                                                                                | `Edit`, `Cancel`                                  |
+| The plan is used up                                | Outlined | `Waits for your Codex plan, back at 14:30`; on another day `back on Thursday at 9:00`; without a known time `Waits for your Codex plan` | `Use another model`, `Edit`, `Cancel`             |
+| Signed out, no model, paused                       | Outlined | `Waits until you sign in to Codex`, `Waits until Iris has a model`, `Waits until you resume Iris`                                       | `Edit`, `Cancel`; the card has the fix            |
+| The computer is offline                            | Outlined | `Waits for Mac mini. Kept on this iPhone and sent while Sigo is open.`; also `on this phone`, `in this browser` and `on this Mac`       | `Edit`, `Cancel`                                  |
+| This device is offline                             | Outlined | `Waits for a connection. Kept on this iPhone and sent while Sigo is open.`                                                              | `Edit`, `Cancel`                                  |
+| The Cloud computer is used up for today            | Outlined | `Waits for the Cloud computer. Kept on this iPhone and sent while Sigo is open.`                                                        | `Edit`, `Cancel`; the card has the fix            |
+| The device has no room to keep it                  | Outlined | `Waits for Mac mini. There is no room to keep it on this iPhone, so leave Sigo open.`                                                   | `Edit`, `Cancel`                                  |
+| It may have arrived; the computer was not read yet | Outlined | As above for what it waits for                                                                                                          | None: a changed message could become a second one |
+| Three other conversations are answered first       | Outlined | `Waits for its turn. Iris is busy in three other conversations.`; also `in two other conversations and one Outside conversation`        | `Edit`, `Cancel`                                  |
+| The conversation is full                           | Outlined | `Waits until there is room`                                                                                                             | `Edit`, `Cancel`; the card has the fix            |
+| The computer said no                               | Outlined | `Not sent. MacBook Pro is out of space.`                                                                                                | `Try again`, `Edit`, `Cancel`                     |
+| No answer came                                     | Filled   | `No answer. DeepSeek did not reply.`                                                                                                    | `Try again`, `Use another model`                  |
+| Canceled                                           | None     | `Canceled`                                                                                                                              | `Undo`                                            |
+
+Before anything waits, one line above the field: `Your Codex plan is used up until 14:30. What you send waits.`, `Mac mini is offline. What you send waits on this iPhone.`, and with something in the tray `Mac mini is offline. Images and files can be sent when it is back.`
+
+Signing out deletes what waits on the device, and the question before it says so: `2 messages that wait on this iPhone are deleted.`
+
+**What the Bot does now** is a verb in `-ing` and the thing, in the words of the person: no name of a tool, no dots at the end. The name of the thing stands in place of the general word when it is known: `Reading Refund rules in Notion`. A tool without words is a mistake that a test finds.
+
+| The Bot                                       | Words                                                      |
+| --------------------------------------------- | ---------------------------------------------------------- |
+| Uses no tool, or a step is over               | `Thinking`                                                 |
+| Reads its Tasks; writes one                   | `Looking at its Tasks`; `Writing down the Task`            |
+| Starts, starts again, stops an agent          | `Starting an agent`; `Stopping the agent`                  |
+| Answers an agent; sends a result back         | `Answering the agent`; `Asking the agent for a correction` |
+| Reads a result; gives it to you               | `Checking the result`; `Preparing the result for you`      |
+| Reads terminals; offers to look after them    | `Looking at your terminals`                                |
+| Reads rules, memory or a skill; keeps a skill | `Looking up how you want it done`; `Saving a skill`        |
+| Changes its memory                            | `Updating its memory`                                      |
+| Searches older messages                       | `Looking through your earlier messages`                    |
+| Reads, makes, changes or deletes Routines     | `Looking at its Routines`; `Preparing the Routine`         |
+| Uses a connector; asks for one                | `Reading Linear`, `Writing to Linear`; `Asking for Notion` |
+| Looks for what its connectors can do          | `Looking at your connected services`                       |
+| Uses a service that Sigo cannot name          | `Using a connected service`                                |
+| Reads a file that you sent                    | `Reading the file`                                         |
+| Asks you something; proposes a Bot            | `Preparing a question for you`; `Preparing a new Bot`      |
+| Prepares something to send                    | `Preparing a message`                                      |
+| Waits for a service for more than ten seconds | `Waiting for Linear`                                       |
+| Has no way to its model; two tries failed     | `Cannot reach the model, trying again`                     |
+
+**What it did** stands under its text: `Stopped`; `Withdrawn.` and why; `Remembered:`, `Corrected:`, `Forgot:` with `Undo`, then `Undone:`; `Remembered 5 things` with `Show`, or `Corrected`, `Forgot`, and `Changed 5 things` when they are not all the same.
 
 ## Rules
 

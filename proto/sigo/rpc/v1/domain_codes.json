@@ -69,6 +69,7 @@
     "link_changed",
     "local_state_failed",
     "manifest_changed_during_review",
+    "memory_changed_again",
     "model_not_ready",
     "not_directory",
     "not_file",

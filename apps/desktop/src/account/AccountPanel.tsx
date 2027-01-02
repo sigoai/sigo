@@ -7,6 +7,7 @@ import {
   formatCliLinkedNotice,
   formatFailureDescription,
 } from "./account-format.ts";
+import { signOut } from "./sign-out.ts";
 
 export interface AccountPanelProps {
   readonly account: Accessor<AccountSnapshot>;
@@ -69,7 +70,7 @@ export function AccountPanel(props: AccountPanelProps) {
               <SettingsButton
                 testID="desktop-account-sign-out"
                 label="Sign out"
-                onPress={() => send(SigoAccount.signOut())}
+                onPress={() => send(signOut())}
               />
             </Who>
           );

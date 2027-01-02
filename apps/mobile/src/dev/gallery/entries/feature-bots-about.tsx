@@ -46,6 +46,8 @@ const RULES: BotDocument = {
     "Checkout and payments in acme-app\n- Never push to main\n- Run the checkout tests first",
   updatedAt: FIXED_NOW,
   updatedBy: "user",
+  undoableChanges: [],
+  undoneChanges: [],
 };
 
 const skill = (

@@ -5,12 +5,13 @@ use crate::records::TitleSource;
 
 /// The rows that name `conversation`, table by table.
 async fn rows_of(bench: &Bench, conversation: &'static str) -> Vec<(&'static str, u32)> {
-    const TABLES: [(&str, &str); 9] = [
+    const TABLES: [(&str, &str); 10] = [
         ("bot_conversations", "id = ?1"),
         ("bot_conversation_items", "conversation_id = ?1"),
         ("bot_turns", "conversation_id = ?1"),
         ("bot_turn_messages", "conversation_id = ?1"),
         ("bot_tool_idempotency", "conversation_id = ?1"),
+        ("bot_tool_summaries", "conversation_id = ?1"),
         ("bot_decision_cards", "conversation_id = ?1"),
         ("bot_compaction_mirror", "conversation_id = ?1"),
         ("bot_cli_cursors", "conversation_id = ?1"),
@@ -64,6 +65,11 @@ async fn fill(bench: &Bench, conversation: &'static str) {
                  VALUES ('bot_1', ?1, 'call_1', ?2, 'bot_external_send', 'external', '{}', 'hash',
                     'parked', ?3, 1)",
                 [conversation, turn.as_str(), card.as_str()],
+            )?;
+            conn.execute(
+                "INSERT INTO bot_tool_summaries
+                 VALUES ('bot_1', ?1, 'call_1', ?2, 'bot_external_send', 'Sent.', 1)",
+                [conversation, turn.as_str()],
             )?;
             conn.execute(
                 "INSERT INTO bot_compaction_mirror (bot_id, conversation_id, compaction_epoch,

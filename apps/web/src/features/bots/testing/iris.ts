@@ -33,12 +33,22 @@ export const iris: BotSummary = {
 };
 
 export const irisDocuments: readonly BotDocument[] = [
-  { kind: "soul", fileName: "SOUL.md", content: "# Iris", updatedAt: 1_000, updatedBy: "user" },
+  {
+    kind: "soul",
+    fileName: "SOUL.md",
+    content: "# Iris",
+    updatedAt: 1_000,
+    updatedBy: "user",
+    undoableChanges: [],
+    undoneChanges: [],
+  },
   {
     kind: "memory",
     fileName: "MEMORY.md",
     content: "- Use pnpm",
     updatedAt: 1_500,
     updatedBy: "bot",
+    undoableChanges: [],
+    undoneChanges: [],
   },
 ];

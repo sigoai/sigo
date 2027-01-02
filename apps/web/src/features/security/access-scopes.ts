@@ -21,6 +21,7 @@ import { eraseWorkspaceSyncReplicas, workspacesCleanup } from "@sigo/workspaces/
 import type { QueryClient } from "@tanstack/react-query";
 
 import { forgetBotDrafts } from "../bots/bot-draft-storage.ts";
+import { forgetBotOutgoing } from "../bots/bot-outgoing-storage.ts";
 import { forgetComputerChatViews } from "../conversations/chat-view-choices.ts";
 import {
   eraseAllDocumentOfflineReasons,
@@ -156,6 +157,7 @@ export const webAccess = createAccessScopeCoordinator((scope, affected) =>
       Promise.resolve().then(() => eraseLastComputer(scope, affected)),
       Promise.resolve().then(() => forgetPaletteFavorites(scope)),
       Promise.resolve().then(() => forgetBotDrafts(scope)),
+      Promise.resolve().then(() => forgetBotOutgoing(scope)),
     ]);
     for (const result of results) if (result.status === "rejected") throw result.reason;
   }),

@@ -100,6 +100,7 @@ impl Office {
 
     async fn says(&self, text: &str) {
         let request = SendBotMessageRequest {
+            wanted_at: None,
             conversation_id: self.bot.clone(),
             bot_id: self.bot.clone(),
             text: text.to_owned(),
@@ -574,6 +575,29 @@ fn a_wake_up_that_is_cut_off_again_and_again_is_left_to_the_owner() {
             let card = office.card("error").await;
             assert_eq!(card["payload"]["title"], "Work on a Task was interrupted");
             assert!(card["payload"].get("retryItemId").is_none());
+            bench.brain_replies(&presents());
+            office.answer(&card, json!({ "decision": "retry" })).await;
+            office.until_said("Have a look.").await;
+            assert_eq!(office.tasks().await[0].revisions.len(), 1);
+            office.stop().await;
+        },
+    );
+}
+
+/// It does not wait for the limit as a message of the owner does, but its news stays.
+#[test]
+fn a_wake_up_that_meets_a_limit_is_run_again_by_the_owner() {
+    isolated(
+        a_wake_up_that_meets_a_limit_is_run_again_by_the_owner,
+        async |bench| {
+            let office = Office::new(&bench).await;
+            let agent = bench.next_agent([Step::Stop]);
+            bench.brain_replies(&creates(&bench.repo("app")));
+            office.says("Fix the login page").await;
+            bench.brain_replies(&Reply::when("its agent reported it done").meet_a_limit());
+            office.report(&agent, DONE, "Fixed it").await;
+            let card = office.card("error").await;
+            assert_eq!(card["payload"]["failureCode"], "limit_reached", "{card}");
             bench.brain_replies(&presents());
             office.answer(&card, json!({ "decision": "retry" })).await;
             office.until_said("Have a look.").await;
@@ -1451,6 +1475,7 @@ fn a_bot_gets_the_owners_checkout_only_when_the_owner_named_it() {
             // What came in from outside is not the owner's word, and neither is a longer path.
             bench.brain_replies(&Reply::when("Somebody opened an issue").say("Noted."));
             let request = SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: office.bot.clone(),
                 bot_id: office.bot.clone(),
                 text: format!("Somebody opened an issue about {path}"),

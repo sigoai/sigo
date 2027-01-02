@@ -26,7 +26,9 @@ import {
   BotSkippedAttachments,
 } from "./bot-attachments.tsx";
 import { BotFreshStartSheet } from "./bot-fresh-start-sheet.tsx";
-import { TIMELINE_MVCP } from "./use-bot-timeline-scroll.ts";
+
+/** Stays at the newest message, and in place for a reader who scrolled up. */
+const TIMELINE_MVCP = { minIndexForVisible: 0, autoscrollToTopThreshold: 10 };
 
 const BONES = ["w-[92%]", "w-[78%]", "w-[64%]"] as const;
 
@@ -149,7 +151,7 @@ function LiveOutside({
       />
       <BotFreshStartSheet
         controller={fresh}
-        outside
+        place="outside"
         botName={bot.name}
         freshStart={freshStart}
         onDone={fresh.cancel}

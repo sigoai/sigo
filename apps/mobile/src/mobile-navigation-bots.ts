@@ -1,11 +1,15 @@
 // The pages of a Bot's conversations on the navigation stack (design rule T24): the list above the Main conversation,
 // and each Side conversation above the list, or above whatever was there when a notification was pressed.
+import type { BotPlace } from "@sigo/bots/contract";
+
+import type { SelectedBotRef } from "./bots/bots-list-screen.tsx";
 import {
   allocateDetailKey,
   botEntry,
   sameBotRef,
   topMobileDetail,
   type MobileBotConversationDetail,
+  type MobileBotDetail,
   type MobileNavigationState,
   type OpenBotConversationInput,
 } from "./mobile-navigation.ts";
@@ -31,7 +35,7 @@ export function openBotConversations(state: MobileNavigationState): MobileNaviga
 
 function botConversationEntry(
   key: string | undefined,
-  { ref, conversation, decision, name }: OpenBotConversationInput,
+  { ref, conversation, decision, name, link }: OpenBotConversationInput,
 ): MobileBotConversationDetail {
   const { environmentId, botId } = ref;
   return {
@@ -41,7 +45,25 @@ function botConversationEntry(
     conversation,
     ...(name !== undefined && { name }),
     ...(decision !== undefined && { decision }),
+    ...(link !== undefined && { link }),
   };
+}
+
+/** The place in the conversations of a Bot that a link names, over the Main conversation of that Bot. */
+export function openBotPlace(
+  state: MobileNavigationState,
+  { ref, place: link }: { readonly ref: SelectedBotRef; readonly place: BotPlace },
+): MobileNavigationState {
+  const open = state.stack.find(
+    (entry): entry is MobileBotDetail => entry.kind === "bot" && sameBotRef(entry.ref, ref),
+  );
+  const { conversation, decision } = link;
+  if (conversation === undefined)
+    return { tab: "bots", stack: [botEntry(open, { ref, decision, link })] };
+  return openBotConversation(
+    { tab: "bots", stack: [botEntry(open, { ref })] },
+    { ref, conversation, decision, link },
+  );
 }
 
 /**

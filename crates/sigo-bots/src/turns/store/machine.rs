@@ -299,7 +299,8 @@ pub(crate) fn load_conversation_state_conn(
 ) -> Result<Option<BotDurableState>, StoreError> {
     let conversation = conn
         .query_row(
-            "SELECT b.id, b.name, b.status, b.needs_you_count, c.kind, c.access_level, c.scope, c.webhook_verified
+            "SELECT b.id, b.name, b.status, b.needs_you_count, c.kind, c.access_level, c.scope, c.webhook_verified,
+                    c.summary_failed_at
          FROM bot_conversations c JOIN bot_bots b ON b.id = c.bot_id
          WHERE c.id = ?1",
             [conversation_id.as_str()],
@@ -311,11 +312,13 @@ pub(crate) fn load_conversation_state_conn(
                     row.get::<_, String>(2)? == "active",
                     row.get(3)?,
                     kind,
+                    row.get(8)?,
                 ))
             },
         )
         .optional()?;
-    let Some((bot_id, bot_name, bot_active, needs_you_count, conversation_kind)) = conversation
+    let Some((bot_id, bot_name, bot_active, needs_you_count, conversation_kind, summary_failed_at)) =
+        conversation
     else {
         return Ok(None);
     };
@@ -323,14 +326,15 @@ pub(crate) fn load_conversation_state_conn(
     let mut stmt = conn.prepare(
         "SELECT id, bot_id, operation_id, kind, status, tainted, taint_source,
                 started_at, finished_at, steering_count, parked_card_id,
-                parked_call_id, prompt_text, updated_at, conversation_id, reply, model_retry, routine_interruptions
+                parked_call_id, prompt_text, updated_at, conversation_id, reply, during_turn_id,
+                model_retry, routine_interruptions
          FROM bot_turns WHERE conversation_id = ?1 ORDER BY started_at ASC, id ASC",
     )?;
     let rows = stmt.query_map(params![conversation_id.as_str()], |row| {
         Ok(turn_state_from_record(
             map_turn_row(row)?,
-            row.get(16)?,
             row.get(17)?,
+            row.get(18)?,
         ))
     })?;
     let mut turns = Vec::new();
@@ -364,6 +368,7 @@ pub(crate) fn load_conversation_state_conn(
         tool_calls,
         cards,
         compaction_mirror: load_mirror(conn, conversation_id)?,
+        summary_failed_at,
         cli_cursors: load_cli_cursors(conn, conversation_id)?,
         items,
         turn_messages,
@@ -697,6 +702,18 @@ fn store_checkpoint(
         "DELETE FROM bot_cli_cursors WHERE conversation_id = ?1 AND (?2 IS NULL OR compaction_epoch < ?2)",
         params![conversation.as_str(), keep_from_epoch],
     )?;
+    note_summary_failure(conn, conversation, None)
+}
+
+fn note_summary_failure(
+    conn: &Connection,
+    conversation: &ConversationId,
+    failed_at: Option<i64>,
+) -> Result<(), StoreError> {
+    conn.execute(
+        "UPDATE bot_conversations SET summary_failed_at = ?2 WHERE id = ?1",
+        params![conversation.as_str(), failed_at],
+    )?;
     Ok(())
 }
 
@@ -770,6 +787,11 @@ pub(crate) fn apply_effect_tx(conn: &Connection, effect: &TurnEffect) -> Result<
                     params![taint_source, now, message.turn_id.as_str()],
                 )?;
             }
+            if let Some(result) = &tool_call.result {
+                let (turn, call, tool) =
+                    (&tool_call.turn_id, &tool_call.call_id, &tool_call.tool_name);
+                super::searching::save_summary_tx(conn, turn, call, tool, &result.text, *now)?;
+            }
             insert_turn_message_tx(conn, message)?;
         }
         TurnEffect::RecordToolOutcomeUnknown { tool_call, message } => {
@@ -810,6 +832,10 @@ pub(crate) fn apply_effect_tx(conn: &Connection, effect: &TurnEffect) -> Result<
                 update_turn_row_tx(conn, turn)?;
             }
         }
+        TurnEffect::RecordSummaryFailure {
+            conversation_id,
+            now,
+        } => note_summary_failure(conn, conversation_id, Some(*now))?,
         TurnEffect::StartCleanContext { record } => store_checkpoint(conn, record, None)?,
         TurnEffect::SettleTurnDone {
             turn,

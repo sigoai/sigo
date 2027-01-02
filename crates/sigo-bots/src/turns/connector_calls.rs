@@ -87,6 +87,18 @@ enum BadConnectorCall {
 }
 
 impl ConnectorCall {
+    /// As a model asks for it.
+    pub(super) fn as_asked(&self) -> ModelToolCall {
+        ModelToolCall {
+            id: self.call_id.clone(),
+            name: CALL_TOOL.to_owned(),
+            arguments: serde_json::json!({
+                "connectionId": self.connection_id,
+                "toolName": self.tool_name,
+            }),
+        }
+    }
+
     fn parse(call: &ModelToolCall) -> Result<Self, BadConnectorCall> {
         let text = |key: &'static str| {
             call.arguments
@@ -119,7 +131,19 @@ impl TurnEngine {
         bot_id: &'a BotId,
         turn_id: &'a TurnId,
         call: ModelToolCall,
-        preapproved_call_id: Option<&'a ToolCallId>,
+    ) -> BoxFuture<'a, Result<ToolCallFlow, ToolRunError>> {
+        Box::pin(async move {
+            let shown = call.clone();
+            let run = self.run_shown_call(bot_id, turn_id, call);
+            self.show_step(bot_id, turn_id, &shown, run).await
+        })
+    }
+
+    fn run_shown_call<'a>(
+        &'a self,
+        bot_id: &'a BotId,
+        turn_id: &'a TurnId,
+        call: ModelToolCall,
     ) -> BoxFuture<'a, Result<ToolCallFlow, ToolRunError>> {
         Box::pin(async move {
             let state = self
@@ -164,9 +188,7 @@ impl TurnEngine {
                     .await;
             }
             if call.name != CALL_TOOL {
-                return self
-                    .handle_tool_call(bot_id, turn_id, call, preapproved_call_id, state)
-                    .await;
+                return Box::pin(self.handle_tool_call(bot_id, turn_id, call, state)).await;
             }
             match ConnectorCall::parse(&call) {
                 Ok(call) => {
@@ -239,7 +261,7 @@ impl TurnEngine {
                 is_error,
                 details: None,
             },
-            memory_receipt: None,
+            activity: Vec::new(),
             documents_updated: false,
             tainted_output: false,
         };
@@ -493,7 +515,7 @@ impl TurnEngine {
                     is_error,
                     details: None,
                 },
-                memory_receipt: None,
+                activity: Vec::new(),
                 documents_updated: false,
                 tainted_output,
             })

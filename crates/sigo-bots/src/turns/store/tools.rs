@@ -6,9 +6,55 @@ use super::{
     query_card_by_id, query_tool_call, recompute_needs_you_count_tx, short_hex_12,
     truncate_preview,
 };
+use crate::turn_machine::outcome_unknown;
 use rusqlite::params;
 use sigo_types::BoxFuture;
 use sigo_types::id::{BotId, DecisionCardId, ToolCallId, TurnId};
+
+/// The calls of `turn` that began and did not end, now that its model is gone. Nobody knows whether they
+/// did their work, so they are not run again, and the model reads that.
+pub(super) fn give_up_calls_tx(
+    conn: &rusqlite::Connection,
+    turn: &super::TurnRecord,
+    now_ms: i64,
+) -> Result<(), StoreError> {
+    let calls: Vec<(ToolCallId, String)> = {
+        let mut stmt = conn.prepare(
+            "SELECT pi_tool_call_id, tool_name FROM bot_tool_idempotency
+             WHERE conversation_id = ?1 AND turn_id = ?2 AND status = 'in_flight' ORDER BY rowid",
+        )?;
+        let rows = stmt.query_map([turn.conversation_id.as_str(), turn.id.as_str()], |row| {
+            Ok((sigo_store::row_id(row, 0)?, row.get(1)?))
+        })?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    for (call, tool) in calls {
+        let result = outcome_unknown(&tool, "the model stopped while it ran");
+        let stored = serde_json::to_string(&result).map_err(std::io::Error::other)?;
+        conn.execute(
+            "UPDATE bot_tool_idempotency SET status = 'uncertain', result_json = ?3, updated_at = ?4
+             WHERE conversation_id = ?1 AND pi_tool_call_id = ?2",
+            params![
+                turn.conversation_id.as_str(),
+                call.as_str(),
+                stored,
+                now_ms
+            ],
+        )?;
+        append_turn_message_tx(
+            conn,
+            &turn.bot_id,
+            &turn.id,
+            "toolResult",
+            Some(&tool),
+            Some(&call),
+            &result.text,
+            false,
+            now_ms,
+        )?;
+    }
+    Ok(())
+}
 
 impl TurnStore {
     /// The call `call_id` of the conversation in which `turn_id` runs. Call IDs are unique
@@ -155,6 +201,14 @@ impl TurnStore {
                         params![now_ms, turn_id.as_str()],
                     )?;
                 }
+                super::searching::save_summary_tx(
+                    &tx,
+                    &turn_id,
+                    &call_id,
+                    &tool_name,
+                    &result_text,
+                    now_ms,
+                )?;
                 append_turn_message_tx(
                     &tx,
                     &bot_id,

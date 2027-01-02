@@ -70,7 +70,7 @@ pub(super) fn reset_marker(
         "INSERT INTO bot_conversation_items (bot_id, conversation_id, seq, id, kind, payload_json, created_at)
          VALUES (?1, ?2, (SELECT COALESCE(MAX(seq), 0) + 1 FROM bot_conversation_items WHERE conversation_id = ?2),
                  ?3, 'system_notice', ?4, ?5)
-         RETURNING id, bot_id, seq, kind, turn_id, payload_json, created_at, conversation_id, NULL",
+         RETURNING id, bot_id, seq, kind, turn_id, payload_json, created_at, conversation_id, NULL, 0, 0",
         params![bot.as_str(), conversation.as_str(), id, payload.to_string(), now], map_item_row,
     )?)
 }
@@ -88,6 +88,7 @@ pub(in crate::turns) fn outside_reply(
                 (SELECT json_extract(i.payload_json, '$.parts[0].text')
                    FROM bot_conversation_items i
                   WHERE i.turn_id = t.id AND i.kind = 'assistant_message'
+                                AND json_extract(i.payload_json, '$.parts[0].kind') = 'text'
                   ORDER BY i.seq DESC LIMIT 1),
                 EXISTS (SELECT 1 FROM bot_decision_cards c
                    JOIN bot_proposal_lines l ON l.card_id = c.id

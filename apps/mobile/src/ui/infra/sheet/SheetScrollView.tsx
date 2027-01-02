@@ -1,6 +1,7 @@
 // Scroll container portal inside a native sheet: the sole scroll container for short content, forms, and short lists.
 // Inside `<Sheet>`, it claims itself as the native sheet's scrollable -- nested scrolling, pull-to-dismiss handoff,
 // auto-height measurement, and scrolling to focused inputs on keyboard open all rely on this claim. Outside a native sheet, it acts as a plain ScrollView.
+import { useImperativeHandle, type Ref } from "react";
 import { ScrollView, View, type ScrollViewInstance, type ScrollViewProps } from "react-native";
 
 import { SHEET_HEADER_HEIGHT_PX } from "./nativeSheetMetrics.ts";
@@ -10,10 +11,18 @@ import { useClaimSheetScrollable } from "./useClaimSheetScrollable.ts";
 export interface SheetScrollViewProps extends ScrollViewProps {
   /** Pass when placed immediately after `SheetHeader`: extends the scroll area under the floating header and pads the top by the same height. */
   readonly underHeader?: boolean;
+  /** For content that brings a part of itself into view. */
+  readonly scroller?: Ref<ScrollViewInstance>;
 }
 
-export function SheetScrollView({ underHeader = false, children, ...props }: SheetScrollViewProps) {
+export function SheetScrollView({
+  underHeader = false,
+  scroller,
+  children,
+  ...props
+}: SheetScrollViewProps) {
   const ref = useClaimSheetScrollable<ScrollViewInstance>(true);
+  useImperativeHandle(scroller, () => ref.current!, [ref]);
   const scope = useSheetScope();
   if (!underHeader || scope === null)
     return (

@@ -296,7 +296,19 @@ pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[13];
 ///   shared slot of its Bot, and what holds those slots (ADR-0116).
 /// - 12: Task conversations. A `task_result` item says what a result says where the owner asked for the
 ///   Task, and a Decision card says when it is in the conversation of a Task (ADR-0116).
-pub const BOT_CONVERSATION_PROTOCOL_VERSION: u32 = 12;
+/// - 13: A `memory_receipt` says what the note said before and after, a document names the changes that
+///   can be undone and that were, and `UndoBotMemoryChange` takes one back (ADR-0133).
+/// - 14: A message of the owner's device names the `operationId` that sent it, so that the device
+///   shows one message for both its own copy and the one that arrived (ADR-0133).
+///   `BotConversationSummary.summary_failed` tells that the older messages could not be summed up, and
+///   an error card may have the cause `context_full` (decision 0277).
+///   An item has `waits` while its turn has not started. Its turn and its `seq` are other ones once the
+///   turn that runs takes it in or its own turn starts. The part `seen` of a running turn names the
+///   messages that its model took in since it wrote last.
+///   A part of the kind `withdrawn` is text that was shown and does not count (ADR-0032).
+///   A message that no model can answer waits: `waits` and `message_waits_updated` say for what,
+///   `ChangeWaitingMessages` changes it, and a `canceled_message` item is one that is no longer wanted.
+pub const BOT_CONVERSATION_PROTOCOL_VERSION: u32 = 14;
 
 /// Negotiates `Hello` protocol version and feature intersection between client and daemon.
 pub fn negotiate_hello(

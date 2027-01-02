@@ -72,6 +72,7 @@ pub const LIMIT_EXCEEDED: &str = "limit_exceeded";
 pub const LINK_CHANGED: &str = "link_changed";
 pub const LOCAL_STATE_FAILED: &str = "local_state_failed";
 pub const MANIFEST_CHANGED_DURING_REVIEW: &str = "manifest_changed_during_review";
+pub const MEMORY_CHANGED_AGAIN: &str = "memory_changed_again";
 pub const MODEL_NOT_READY: &str = "model_not_ready";
 pub const NOT_DIRECTORY: &str = "not_directory";
 pub const NOT_FILE: &str = "not_file";
@@ -234,6 +235,7 @@ pub const ALL: &[&str] = &[
     LINK_CHANGED,
     LOCAL_STATE_FAILED,
     MANIFEST_CHANGED_DURING_REVIEW,
+    MEMORY_CHANGED_AGAIN,
     MODEL_NOT_READY,
     NOT_DIRECTORY,
     NOT_FILE,

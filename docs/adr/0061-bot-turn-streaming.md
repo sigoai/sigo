@@ -4,7 +4,7 @@ status: accepted
 
 # Bot Turns Stream Append-Only Deltas Derived from the Durable Live Generation
 
-> Amended 2027-01-01 by [ADR-0133](./0133-a-bot-is-a-personal-agent-with-hands.md): the text of a subscription CLI is shown as it is written. Not implemented yet.
+> Amended 2027-01-01 by [ADR-0133](./0133-a-bot-is-a-personal-agent-with-hands.md): the text of a subscription CLI is shown as it is written. Claude Code does since SIGO-1579 and Codex since SIGO-1585; Antigravity does not yet.
 
 Date: 2026-12-11. Decided by the owner.
 
@@ -21,7 +21,8 @@ Bot replies appeared only when a Bot turn settled, although most of a streaming 
 - **Recovery.** When Companion restarts with a turn still `running`, reconciliation reads the partial reply from `pi.live`, keeps it, and ends the turn `interrupted` with its `Error` card ([ADR-0057](./0057-bots-answer-only-with-a-real-model.md)).
 - **Stop is a command, not a disconnect.** A client disconnecting never ends a turn. Stop cancels the provider request, keeps the partial reply and ends the turn as `stopped`.
 - **API model deltas.** The Host daemon requests streaming from Anthropic Messages and OpenAI-compatible endpoints. Each SSE text delta reaches the Bot conversation as it arrives. Tool calls wait for the completed answer. Endpoints that send a single JSON response publish one block.
-- **Subscription CLI isolation (SIGO-1387).** [ADR-0032](./0032-stateful-subscription-cli-provider-adapter-and-quota-coalescing.md) supersedes the original CLI streaming decision. Claude still emits partial messages, and the adapter deduplicates the final assistant block. CLI text stays private while the process runs so an unexpected tool event can discard the answer before any device sees it.
+- **Subscription CLI isolation (SIGO-1387).** [ADR-0032](./0032-stateful-subscription-cli-provider-adapter-and-quota-coalescing.md) supersedes the original CLI streaming decision. Claude still emits partial messages, and the adapter deduplicates the final assistant block. The text of Antigravity stays private while the process runs, so that an unexpected tool event can discard the answer before any device sees it. Claude Code and Codex show it, under the rules in ADR-0032.
+- **Shown text is never taken back (SIGO-1579).** The Runtime saves text in `bot_turns.shown_text` before it sends it, at most every 100 ms. When a turn fails, is stopped or is cut off by the end of the Runtime, that text becomes its `assistant_message`. When the agent used a tool that it may not use, the part has the kind `withdrawn` instead of `text`. `part_reset` follows text that was moved into the conversation while its turn goes on. A reply that an API model wrote before a tool call still gives way to its last step.
 - **Bot output is untrusted.** Rendered Markdown never renders raw HTML, allows only `https`, `http`, and `mailto` links, and loads no remote images by default.
 
 ## Considered Options

@@ -562,6 +562,50 @@ pub(crate) const BOTS_MIGRATIONS: &[Migration] = &[
         name: "attempt_conversations",
         sql: include_str!("../../../sigo-attempts/src/attempt_conversations.sql"),
     },
+    Migration {
+        version: 44,
+        name: "tool_summaries",
+        sql: include_str!("tool_summaries.sql"),
+    },
+    Migration {
+        version: 45,
+        name: "memory_changes",
+        sql: include_str!("memory_changes.sql"),
+    },
+    Migration {
+        version: 46,
+        name: "summary_failures",
+        sql: "ALTER TABLE bot_conversations ADD COLUMN summary_failed_at INTEGER;",
+    },
+    Migration {
+        version: 47,
+        name: "messages_during_turns",
+        sql: include_str!("messages_during_turns.sql"),
+    },
+    Migration {
+        version: 48,
+        name: "turn_waits",
+        sql: include_str!("turn_waits.sql"),
+    },
+    Migration {
+        version: 49,
+        name: "shown_text",
+        sql: "ALTER TABLE bot_turns ADD COLUMN shown_text TEXT NOT NULL DEFAULT '';",
+    },
+    Migration {
+        version: 50,
+        name: "held_memory",
+        // A session from before has a memory in its prompt that nobody kept, so its hash no longer
+        // fits and the next turn begins a new one.
+        sql: "ALTER TABLE bot_cli_cursors ADD COLUMN memory_begun_with TEXT NOT NULL DEFAULT '';
+              ALTER TABLE bot_cli_cursors ADD COLUMN memory_known TEXT NOT NULL DEFAULT '';
+              ALTER TABLE bot_cli_cursors ADD COLUMN memory_told_through TEXT;",
+    },
+    Migration {
+        version: 51,
+        name: "deleted_sides",
+        sql: include_str!("deleted_sides.sql"),
+    },
 ];
 
 /// The migration that writes into the `tasks` namespace.
