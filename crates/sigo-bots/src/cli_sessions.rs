@@ -393,6 +393,7 @@ mod tests {
     use super::*;
     use crate::KeepCliProcesses;
     use crate::turns::adapters::codex_server::CodexServers;
+    use crate::turns::adapters::prepare_codex;
 
     struct NoLease;
 
@@ -431,6 +432,49 @@ mod tests {
         async fn delete(&self, adapter: &str, id: &str) -> bool {
             let id = id.parse().unwrap();
             self.folders.delete(adapter, &id).await.unwrap()
+        }
+
+        async fn bench(&self) -> Bench {
+            let state = self.dir.join("state");
+            let store = crate::BotsStore::open_in_state_dir(&state).await.unwrap();
+            let sqlite = store.sqlite().clone();
+            let codex = Arc::new(CodexServers::new());
+            let keep = KeepCliProcesses::default();
+            let kept = KeptSessions::new(keep, Arc::new(NoLease), Arc::clone(&codex));
+            let sessions = CliSessions::new(
+                sqlite.clone(),
+                self.folders.clone(),
+                Arc::new(sigo_types::time::SystemClock),
+                Arc::new(kept),
+            );
+            Bench {
+                state,
+                sqlite,
+                codex,
+                sessions: Arc::new(sessions),
+            }
+        }
+    }
+
+    struct Bench {
+        state: PathBuf,
+        sqlite: SqliteStore,
+        codex: Arc<CodexServers>,
+        sessions: Arc<CliSessions>,
+    }
+
+    impl Bench {
+        fn launch(&self, adapter: &str, program: &Path) -> Launch {
+            Launch {
+                adapter: adapter.to_owned(),
+                executable_path: program.to_string_lossy().into_owned(),
+                model_id: "default".parse().unwrap(),
+                effort: None,
+                system_prompt: String::new(),
+                tools: Vec::new(),
+                persists: true,
+                state_dir: self.state.clone(),
+            }
         }
     }
 
@@ -527,44 +571,56 @@ mod tests {
     #[tokio::test]
     async fn a_session_in_use_goes_when_its_turn_is_over() {
         let home = Home::new();
-        let state = home.dir.join("state");
-        let store = crate::BotsStore::open_in_state_dir(&state).await.unwrap();
-        let sqlite = store.sqlite().clone();
-        let clock = Arc::new(sigo_types::time::SystemClock);
-        let codex = Arc::new(CodexServers::new());
-        let keep = KeepCliProcesses::default();
-        let kept = KeptSessions::new(keep, Arc::new(NoLease), Arc::clone(&codex));
-        let sessions = Arc::new(CliSessions::new(
-            sqlite.clone(),
-            home.folders.clone(),
-            clock,
-            Arc::new(kept),
-        ));
+        let bench = home.bench().await;
         let file = home.write(&format!("projects/-tmp-one/{MINE}.jsonl"));
         // Its conversation is gone already, as when the Bot is deleted during a turn.
         let gone = ConversationId::from_static("gone");
-        let turn = SessionsOfTurn::new(&sessions, &gone, &PicturesSeen::default(), true);
-        let launch = Launch {
-            adapter: CLAUDE_CODE.to_owned(),
-            executable_path: "claude".to_owned(),
-            model_id: "default".parse().unwrap(),
-            effort: None,
-            system_prompt: String::new(),
-            tools: Vec::new(),
-            persists: true,
-            state_dir: state.clone(),
-        };
+        let turn = SessionsOfTurn::new(&bench.sessions, &gone, &PicturesSeen::default(), true);
+        let launch = bench.launch(CLAUDE_CODE, Path::new("claude"));
         let resume = MINE.parse().unwrap();
         let (used, kept) = UsedSessions::begin(Some(&turn), &launch, Some(&resume)).await;
         assert!(kept.is_none());
-        assert!(sessions.sweeper().await.sweep().await.unwrap().is_empty());
+        assert!(
+            bench
+                .sessions
+                .sweeper()
+                .await
+                .sweep()
+                .await
+                .unwrap()
+                .is_empty()
+        );
         assert!(file.exists());
-        Box::pin(used.end(CliSession::new(launch, &codex))).await;
+        Box::pin(used.end(CliSession::new(launch, &bench.codex))).await;
         assert!(!file.exists());
-        let rows = sqlite.read_async(|conn| {
+        let rows = bench.sqlite.read_async(|conn| {
             let count = "SELECT count(*) FROM bot_cli_sessions";
             Ok(conn.query_row(count, [], |row| row.get::<_, i64>(0))?)
         });
         assert_eq!(rows.await.unwrap(), 0);
+    }
+
+    /// No turn has told of the thread that is opened ahead, so the opening has to.
+    #[tokio::test]
+    async fn a_thread_that_was_opened_ahead_goes_with_its_conversation() {
+        let home = Home::new();
+        let bench = home.bench().await;
+        let folder = home.dir.join("sessions");
+        fs::create_dir(&folder).unwrap();
+        let program = home.write("codex");
+        fs::write(
+            &program,
+            include_str!("../tests/test_bench/codex_app_server.py"),
+        )
+        .unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        let gone = ConversationId::from_static("gone");
+        let turn = SessionsOfTurn::new(&bench.sessions, &gone, &PicturesSeen::default(), true);
+        let launch = bench.launch(CODEX, &program);
+        Box::pin(prepare_codex(launch, None, &turn, &bench.codex)).await;
+        assert!(bench.sessions.kept.take(&gone).is_none());
+        // The fake wrote a file there when it opened the thread.
+        assert!(fs::read_dir(&folder).unwrap().next().is_some());
+        assert!(files_below(&folder, 3, |_| true).await.is_empty());
     }
 }

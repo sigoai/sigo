@@ -725,13 +725,16 @@ pub(crate) async fn prepare_codex(
     sessions: &SessionsOfTurn,
     servers: &Arc<CodexServers>,
 ) {
-    let (used, kept) = UsedSessions::begin(Some(sessions), &launch, resume).await;
+    let (mut used, kept) = UsedSessions::begin(Some(sessions), &launch, resume).await;
     let session = if let Some(kept) = kept {
         kept
     } else {
         let mut session = CliSession::new(launch, servers);
-        if let Err(error) = session.prepare(resume).await {
-            tracing::debug!(%error, "Codex is not ready before the next message");
+        match session.prepare(resume).await {
+            Ok(opened) => used.note(opened.as_ref()).await,
+            Err(error) => {
+                tracing::debug!(%error, "Codex is not ready before the next message");
+            }
         }
         session
     };

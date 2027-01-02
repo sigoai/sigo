@@ -195,14 +195,22 @@ impl CliSession {
         self.running.as_mut().is_some_and(Running::is_ready)
     }
 
-    /// Gets ready for a turn that may come, without a model. Only for Codex.
-    pub(crate) async fn prepare(&mut self, resume: Option<&CliSessionId>) -> std::io::Result<()> {
+    /// Gets ready for a turn that may come, without a model. Only for Codex. Returns the session that
+    /// Codex writes to from now on, which has no turn yet that could tell of it.
+    pub(crate) async fn prepare(
+        &mut self,
+        resume: Option<&CliSessionId>,
+    ) -> std::io::Result<Option<CliSessionId>> {
         debug_assert!(self.launch.is_codex());
         let nothing = Prompt::nothing();
         let running = Running::start(&self.launch, &self.servers, resume, &nothing).await?;
+        let opened = match &running {
+            Running::Codex { thread, .. } => Some(thread.id.clone()),
+            Running::Process(_) => None,
+        };
         self.running = Some(running);
         self.id = resume.cloned();
-        Ok(())
+        Ok(opened)
     }
 
     /// Hands a turn to the CLI. `prompt` is what the session `resume` does not hold yet, or everything

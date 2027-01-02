@@ -229,6 +229,15 @@ def run_program(turn):
     turn.ends(ended["status"], ended.get("error"))
 
 
+def keep_file(thread):
+    """The session file of the thread, when there is a folder `sessions` beside this file."""
+    sessions = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sessions")
+    if os.path.isdir(sessions) and not thread.resumed:
+        day = os.path.join(sessions, "2026", "12", "30")
+        os.makedirs(day, exist_ok=True)
+        open(os.path.join(day, f"rollout-2026-12-30T01-02-03-{thread.id}.jsonl"), "w").close()
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["--version"]:
         print("codex-cli 0.180.0")
@@ -237,4 +246,4 @@ if __name__ == "__main__":
         sys.exit()
     if sys.argv[1:2] != ["app-server"]:
         sys.exit("only `codex app-server`")
-    Server(run_program).serve()
+    Server(run_program, keep_file).serve()
