@@ -26,10 +26,11 @@ impl BotDurableState {
                             == Some("chat_account")
                 })
                 && !self.tool_calls.iter().any(|call| &call.turn_id == id)
-                && !self
-                    .items
-                    .iter()
-                    .any(|item| item.turn_id.as_ref() == Some(id) && item.kind != "user_message")
+                && !self.items.iter().any(|item| {
+                    // Text that was cut off did nothing. It stays, and the turn answers again.
+                    item.turn_id.as_ref() == Some(id)
+                        && !matches!(item.kind.as_str(), "user_message" | "assistant_message")
+                })
                 && self
                     .turn_messages
                     .iter()

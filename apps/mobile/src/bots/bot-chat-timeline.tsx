@@ -23,18 +23,15 @@ import { mobileDeviceLabel } from "../environment/device-label.ts";
 import { InvertedListFrame } from "../page-header/inverted-list-frame.tsx";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { BotDecisionCard, BotReplyNote, Button, Icon, useColumnWidth } from "../ui/index.ts";
-import {
-  BotAttachments,
-  BotAttachmentsProvider,
-  BotSkippedAttachments,
-} from "./bot-attachments.tsx";
+import { BotAttachmentsProvider } from "./bot-attachments.tsx";
 import { BotLiveActivity, ActivitySummaryBlock } from "./bot-chat-activity.tsx";
 import { botChatStyles as styles } from "./bot-chat-styles.ts";
 import { BotLiveReply } from "./bot-live-reply.tsx";
 import { BotMemoryLines } from "./bot-memory-lines.tsx";
 import { BotOwnerMessage } from "./bot-owner-message.tsx";
 import { BotProposalLine } from "./bot-proposal-card.tsx";
-import { BotReplyBubble } from "./bot-reply-bubble.tsx";
+import { BotReplyBubble, BotStoppedNote } from "./bot-reply-bubble.tsx";
+import { BotReplyMessage } from "./bot-reply-message.tsx";
 import type { RoutineSelection } from "./bot-routine-conversation.tsx";
 import { routineTime } from "./bot-routine-list.tsx";
 import { BotSight } from "./bot-sight.tsx";
@@ -136,8 +133,8 @@ export function BotChatTimeline({
       const liveTurn = { turnId: item.turnId, conversation: conversation.liveConversation };
       return (
         <View className="gap-3">
-          <BotLiveActivity {...liveTurn} />
           <BotLiveReply {...liveTurn} active={active} />
+          <BotLiveActivity {...liveTurn} />
         </View>
       );
     }
@@ -203,22 +200,13 @@ export function BotChatTimeline({
     }
     if (item.kind === "assistant_message")
       return (
-        <View testID={`bot-msg-assistant-${item.seq}`} className="gap-1.5">
-          <BotAttachments
-            attachments={item.attachments}
-            botId={item.botId}
-            conversationId={item.conversationId}
-            side="start"
-          />
-          <View className="gap-[8px]">
-            {item.parts.map(
-              (part) =>
-                part.kind === "text" &&
-                part.text && <BotReplyBubble key={part.id} text={part.text} />,
-            )}
-          </View>
-          <BotSkippedAttachments skipped={item.skippedAttachments} botName={botName} side="start" />
-        </View>
+        <BotReplyMessage
+          item={item}
+          items={state.items}
+          botName={botName}
+          cards={cardsById.values()}
+          onRetryCard={live ? onRetryCard : undefined}
+        />
       );
     if (item.kind === "task_result")
       return (
@@ -274,12 +262,7 @@ export function BotChatTimeline({
         />
       ) : null;
     }
-    if (item.code === "stopped")
-      return (
-        <Text testID="bot-turn-stopped" className="px-[16px] text-body text-fg-muted">
-          {item.text}
-        </Text>
-      );
+    if (item.code === "stopped") return <BotStoppedNote />;
     return (
       <View
         accessibilityLabel={item.code === "created" ? "New" : "Notice"}

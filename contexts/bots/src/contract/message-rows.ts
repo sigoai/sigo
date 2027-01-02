@@ -1,5 +1,5 @@
 // Where the messages of the owner stand in a conversation.
-import type { ActiveBotTurn, BotConversationItem } from "./conversation-schemas.ts";
+import type { BotConversationItem } from "./conversation-schemas.ts";
 import type { OutgoingMessage, TurnProgress } from "./message-delivery.ts";
 
 export interface OutgoingRow {
@@ -33,30 +33,14 @@ export function aroundAnswer<
   Row extends BotConversationItem | OutgoingRow | { readonly kind: "report" },
 >(
   rows: readonly Row[],
-  { writes }: TurnProgress,
+  { answers }: TurnProgress,
 ): { readonly above: readonly Row[]; readonly below: readonly Row[] } {
   const waits = (row: Row) => row.kind === "user_message" && row.waits === true;
   const last = rows.findLastIndex((row) => row.kind !== "outgoing" && !waits(row));
   const isNext = (row: Row, at: number) => waits(row) || at > last;
   const above = rows.filter((row, at) => !isNext(row, at));
   const below = rows.filter(isNext);
-  return writes ? { above, below } : { above: [...above, ...below], below: [] };
-}
-
-/**
- * Whether the answer of the turn that runs is among the items already. A turn that stopped at a limit left what it had
- * written there, and starts again later: that is no answer of what runs now.
- */
-export function isAnswered(
-  items: readonly BotConversationItem[],
-  turn: Pick<ActiveBotTurn, "turnId" | "startedAt">,
-): boolean {
-  return items.some(
-    (item) =>
-      item.kind === "assistant_message" &&
-      item.turnId === turn.turnId &&
-      item.createdAt >= turn.startedAt,
-  );
+  return answers ? { above, below } : { above: [...above, ...below], below: [] };
 }
 
 /** The same for what this device wrote and for what the computer has of it. */

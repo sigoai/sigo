@@ -18,7 +18,7 @@ Sigo Bots treat model access as orthogonal to the runtime environment: users can
 
 ## CLI isolation (SIGO-1387, ADR-0105)
 
-Each process starts in a new private empty directory and keeps the login home. Since SIGO-1576 a process of Claude Code can take many turns; what follows for the directory, the bridge and the cursor is in [The process between turns](#the-process-between-turns-sigo-1576). Since SIGO-1581 all conversations with Codex share one server, see [One server for Codex](#one-server-for-codex-sigo-1581). Claude Code keeps another sign-in for each value of `CLAUDE_CONFIG_DIR`, so Sigo passes the variable only when the owner set it. Sigo consumes a resume cursor before the CLI can change the session and saves the next cursor only after a successful step. The new cursor hash invalidates sessions created before these restrictions. CLI text stays private until the turn finishes. An unexpected tool event ends the turn, stops the process group and discards the answer and stderr. The Bot conversation continues to support all three adapters.
+Each process starts in a new private empty directory and keeps the login home. Since SIGO-1576 a process of Claude Code can take many turns; what follows for the directory, the bridge and the cursor is in [The process between turns](#the-process-between-turns-sigo-1576). Since SIGO-1581 all conversations with Codex share one server, see [One server for Codex](#one-server-for-codex-sigo-1581). Claude Code keeps another sign-in for each value of `CLAUDE_CONFIG_DIR`, so Sigo passes the variable only when the owner set it. Sigo consumes a resume cursor before the CLI can change the session and saves the next cursor only after a successful step. The new cursor hash invalidates sessions created before these restrictions. The text of Codex and Antigravity stays private until the turn finishes, and an unexpected tool event ends the turn, stops the process group and discards the answer and stderr. Claude Code shows its text as it is written since SIGO-1579; what an unexpected tool does there is in [Text as it is written](#text-as-it-is-written-sigo-1579). The Bot conversation continues to support all three adapters.
 
 Sigo writes the prompt of a turn as texts and the pictures between them, on a fresh session and on a resume alike, and hands it over in the form each CLI reads (amended by SIGO-1488, SIGO-1495 and SIGO-1496, [ADR-0124](./0124-a-bot-conversation-takes-images-and-files.md)):
 
@@ -76,7 +76,7 @@ A conversation with Claude Code keeps its process for the next turn ([ADR-0133](
 
 - **How long:** 10 minutes after its last turn. When the operating system reports that memory is short, the process that waited longest goes first and the last used one stays; when memory is critical, that one goes too. A waiting process keeps the Runtime awake, which would otherwise end after 7 idle minutes.
 - **What ends a session:** another model, system prompt or set of tools. The tools are now part of the cursor hash, because a CLI reads them once and its session holds their calls. Another effort needs another process, and the session goes on.
-- **A lost process:** one that ended between two turns is replaced by one that resumes. One that ends with a turn in it, or whose sign-in is no longer valid, gives the turn to a new session built from the record, once, and only when no tool was called. After a tool the turn fails as it always did.
+- **A lost process:** one that ended between two turns is replaced by one that resumes. One that ends with a turn in it, or whose sign-in is no longer valid, gives the turn to a new session built from the record, once, and only when no tool was called and the owner read no text of it. After either the turn fails, and what the owner read stays.
 - **A stop** is an `interrupt` request on stdin, not a signal. Claude Code ends the turn, keeps what it wrote until then in the session, and waits. The cursor is saved with the record of the stopped turn, unless a message joined the turn meanwhile. When the turn has not ended 3 s later, the process is ended and the next turn starts from the record.
 
 The isolation rules hold for each turn of a process:
@@ -87,7 +87,7 @@ The isolation rules hold for each turn of a process:
 | Environment and launch arguments      | Those of the start of the process. The owner's deny rules are read again before each turn                                                                                                                                       |
 | Bridge, its token and its config file | Go with the process. The bridge lists the same tools for all its turns, because other tools need another process                                                                                                                |
 | The right to run a tool               | Only while a turn is open, and only on a connection that was made in it. A late call gets an error. Before a turn opens, the bridge has accepted every earlier connection, so none of them can be taken for one of the new turn |
-| Check for unexpected tools            | The same for every event. It ends the process and discards the answer                                                                                                                                                           |
+| Check for unexpected tools            | For every event of every turn, see [Text as it is written](#text-as-it-is-written-sigo-1579). A tool that ran ends the process and withdraws the answer                                                                         |
 | Session file                          | In use as long as the process lives. When an Attachment, a conversation or a Bot is removed, also because the Bot moved, its process is ended before the file is deleted                                                        |
 
 **No process outlives its Runtime.** A Runtime that stops ends them. For one that is killed, each process has a guard: a small `/bin/sh` that waits for the end of its input, which the Runtime holds, and then kills the process group. Claude Code also ends by itself when its input ends, but only after about 5 s, or after it finished the answer it works on.
@@ -100,6 +100,41 @@ Seen with Claude Code 2.1.358 on 2027-01-01, with the arguments of Sigo:
 - An interrupt that is sent before the `init` event of a turn is confirmed, and the turn runs on. So Sigo sends it after `init`. It also waits for the confirmation, or the next turn would read it.
 - The text that was written before a stop is in the session, down to the word at which it was cut off.
 - Without the files in `CLAUDE_CODE_TMPDIR` the process goes on and still knows the pictures.
+
+## Text as it is written (SIGO-1579)
+
+The owner reads the answer of Claude Code while it is written. This relaxes a trust boundary: until now no text left the Runtime before the end of a turn, so that an unexpected tool could discard all of it. Two rules replace that.
+
+**A call that Claude Code refused does not end the turn. Every other call of a tool that is not Sigo's does.** A call counts as refused only when all of this holds:
+
+1. The `init` event of the same turn did not list the tool. Sigo starts Claude Code with no native tool (`--tools ""`), so the program has nothing to run.
+2. The call has an ID, belongs to the turn itself and not to a subagent, and is a `tool_use`, not a tool that runs at the provider.
+3. The result of this call has `is_error`, and the field `tool_result_meta`, which Claude Code writes beside the message, says `"call_ended": "target_unavailable"` for its ID and has no `permission_decision`. What a tool gives back is inside of the message, so a tool cannot write this field.
+4. The result comes before the next message of the model and before the end of the turn.
+
+Where 1 or 2 does not hold, the process is killed as soon as the call begins. Where 3 or 4 does not hold, nobody can tell, so the call counts as one that ran. A program that does not write the field, such as an older or a later version, therefore ends the turn as before.
+
+Seen with Claude Code 2.1.358 and the arguments of Sigo on 2027-01-01 and 2027-01-02. The calls that ran needed `--tools Bash`, which Sigo never passes:
+
+| The call                                     | `is_error` | `tool_result_meta`                                                    |
+| -------------------------------------------- | ---------- | --------------------------------------------------------------------- |
+| `Bash`, which was not offered                | `true`     | `call_ended: target_unavailable`                                      |
+| `mcp__sigo__missing`, which the bridge lacks | `true`     | `call_ended: target_unavailable`                                      |
+| A tool of the bridge that ran                | absent     | `permission_decision: accept`                                         |
+| `Bash` that ran                              | `false`    | `permission_decision: accept`                                         |
+| `Bash` that ran and ended with code 1        | `true`     | `permission_decision: accept`                                         |
+| `Bash` that was offered and not allowed      | `true`     | `non_execution_kind: user-rejected` and `permission_decision: reject` |
+
+The result of a refused call came within 0.1 s. Its text, `No such tool available`, is not used as proof.
+
+**Text that was shown is never replaced.** It stays as it is, or it is stored as `withdrawn` when a tool ran. Withdrawn text is another kind of part, not a text with a mark, so whatever reads what a Bot said leaves it out without knowing of it: the next prompt, a summary, the search through the history, a chat app and the lists. Only the owner sees it, struck through.
+
+- **Before any device gets text, it is in `bots.sqlite`** (`bot_turns.shown_text`), in pieces of what came within 100 ms. So after a `SIGKILL` of the Runtime everything that was on a screen is still there. What the program had written in those last 100 ms, and was not shown, is lost. After a loss of power the last commits of SQLite can be missing too.
+- **A lost process is not replaced in silence once text was shown.** A new session would write a second answer under the first. The turn fails, the text stays and the owner can try again.
+- **A turn that waits for its owner** leaves its text in the conversation and goes on with another one.
+- **Nothing changes what a Bot wrote.** No secret was ever taken out of a finished answer, and the taint of a turn follows its tools, not its text. So live text needs no step of its own. It goes only where the finished answer goes among the owner's devices, inside the encrypted tunnel. Chat apps, notifications and the encrypted snapshots get nothing that is still being written.
+
+Whether text can be shown is a property of each adapter (`SHOWS_TEXT_AS_WRITTEN`). Codex and Antigravity have it off.
 
 ## One server for Codex (SIGO-1581)
 
