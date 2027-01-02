@@ -8,6 +8,8 @@ Date: 2026-12-30. The owner accepted these rules in an interview, under the brie
 
 The first team customer works in Lark and wants its people to enter Sigo with their Lark account. Sigo has no Lark ISV certification, so it cannot publish one app for every company. An Account also holds a person's own Bots and Computers, which an employer must not control.
 
+> Amended 2027-01-02 by [ADR-0135](./0135-the-path-names-the-page.md) (accepted, not built): every Workspace has an address from its creation, the UI calls it `Workspace URL`, connecting Lark no longer makes one, and Lark sign-in asks for it instead of the Workspace name.
+
 ## Decision
 
 ### A Workspace may require proof of a Lark company (P2)
