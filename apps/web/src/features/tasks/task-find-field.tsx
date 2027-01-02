@@ -77,7 +77,7 @@ function OpenField({
   return (
     <div
       role="search"
-      className="mr-1 ml-2 flex h-7 max-w-54 min-w-32 flex-[0_1_13.5rem] items-center gap-1.75 rounded-capsule bg-fill-faint pr-0.75 pl-2.5 text-fg-subtle focus-within:ring-2 focus-within:ring-line-focus"
+      className="mr-1 ml-2 flex h-7 max-w-54 min-w-32 flex-[0_1_13.5rem] items-center gap-1.75 rounded-capsule bg-fill-faint pr-0.75 pl-2.5 text-fg-subtle focus-within:ring-2 focus-within:ring-line-focus @max-[40rem]:order-last @max-[40rem]:mx-0 @max-[40rem]:max-w-none @max-[40rem]:basis-full"
     >
       <Search aria-hidden="true" className="size-3.5 flex-none" />
       <input

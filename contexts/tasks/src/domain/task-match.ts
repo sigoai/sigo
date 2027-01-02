@@ -114,6 +114,14 @@ function identifierOf(task: MatchableTask): string {
   return task.identifier ?? (task.number === null ? "" : String(task.number));
 }
 
+/** Does ahead of a query what the first one does once for each row, so that the query only searches. */
+export function prepareTaskSearch(task: MatchableTask): void {
+  const folded = foldedTask(task);
+  const source = task.descriptionMarkdown;
+  if (source && !(folded.hasPlainDescription ??= isPlainText(source)))
+    folded.description ??= foldTaskText(source);
+}
+
 /** The words that are not in the first circle: the number, the title and `foldedLabelNames`. */
 export function wordsMissingFromTask(
   query: TaskQuery,

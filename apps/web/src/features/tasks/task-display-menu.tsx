@@ -93,7 +93,7 @@ export function TaskDisplayMenu({
           className={cn(FILTER_CHIP_CLASS, "bg-fill-regular text-fg-muted hover:bg-fill-hover")}
         >
           <SlidersHorizontal aria-hidden="true" className="size-3.5" />
-          Display
+          <span className="@max-[28rem]:sr-only">Display</span>
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" aria-label="Display">

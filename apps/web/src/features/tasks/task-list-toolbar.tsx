@@ -114,7 +114,8 @@ export function TaskListToolbar({
     <div data-slot="task-list-toolbar" className="@container flex-none">
       <header
         data-slot="task-list-header"
-        className="flex h-12 min-w-0 items-center gap-1.5 pr-3 pl-3"
+        // In a narrow page the field of `Find in view` has a line of its own.
+        className="flex min-h-12 min-w-0 items-center gap-1.5 px-3 py-2.5 @max-[40rem]:flex-wrap"
       >
         {isProjectList ? (
           <span className="flex-1" />
@@ -140,7 +141,7 @@ export function TaskListToolbar({
               )}
             >
               <ListFilter aria-hidden="true" className="size-3.5" />
-              Filter
+              <span className="@max-[28rem]:sr-only">Filter</span>
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent

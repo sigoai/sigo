@@ -147,6 +147,7 @@ export {
 export {
   matchTask,
   parseTaskQuery,
+  prepareTaskSearch,
   type MatchableTask,
   type MatchableTaskLabel,
   type TaskMatch,

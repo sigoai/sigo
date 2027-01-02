@@ -24,55 +24,55 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=project-filter, platform=desktop, width=wide / narrow | desktop | partial | 2 |
-| state=project-group, platform=desktop | desktop | partial | 1 |
-| state=project-filter, platform=web, width=wide / narrow | web | partial | 2 |
-| state=project-group, platform=web | web | partial | 1 |
-| state=mine / all / empty, platform=desktop | desktop | partial | 3 |
-| state=mine / all / empty, platform=web | web | partial | 3 |
-| state=board, platform=desktop, width=wide / narrow | desktop | partial | 2 |
+| state=project-filter, platform=desktop, width=wide / narrow | desktop | partial | 1 |
+| state=project-group, platform=desktop | desktop | partial | 0 |
+| state=project-filter, platform=web, width=wide / narrow | web | partial | 1 |
+| state=project-group, platform=web | web | partial | 0 |
+| state=mine / all / empty, platform=desktop | desktop | partial | 2 |
+| state=mine / all / empty, platform=web | web | partial | 2 |
+| state=board, platform=desktop, width=wide / narrow | desktop | partial | 1 |
 | state=members / switcher / switcherDeleted / display, platform=desktop | desktop | not-started | 0 |
-| state=bulk, platform=desktop | desktop | partial | 1 |
-| state=board, platform=web, width=wide / narrow | web | partial | 2 |
+| state=bulk, platform=desktop | desktop | partial | 0 |
+| state=board, platform=web, width=wide / narrow | web | partial | 1 |
 | state=members / switcher / switcherDeleted / display, platform=web | web | not-started | 0 |
-| state=bulk, platform=web | web | partial | 1 |
+| state=bulk, platform=web | web | partial | 0 |
 | state=mine / all / empty / members / switcher / switcherDeleted / board / display / bulk, platform=desktop | desktop | not-started | 0 |
 | state=mine / all / empty / members / switcher / switcherDeleted / board / display / bulk, platform=web | web | not-started | 0 |
 | state=noWorkspaces / loading / unavailable / offline / loadError, platform=desktop | desktop | implemented | 0 |
 | state=noWorkspaces / loading / unavailable / offline / loadError, platform=web | web | implemented | 0 |
-| state=pending-number / offline-pending / undo-toast / guest / first-load, platform=desktop | desktop | partial | 2 |
-| state=pending-number / offline-pending / undo-toast / guest / first-load, platform=web | web | partial | 2 |
-| state=nested / long-numbers / progress-tip, width=wide / narrow, platform=desktop | desktop | partial | 2 |
-| state=parent-deleted, width=wide / narrow, platform=desktop | desktop | partial | 1 |
-| state=nested / long-numbers / progress-tip, width=wide / narrow, platform=web | web | partial | 2 |
-| state=parent-deleted, width=wide / narrow, platform=web | web | partial | 1 |
-| state=filter-any, width=wide / narrow, platform=desktop | desktop | partial | 1 |
-| state=label-group / label-board / label-board-drag, width=wide / narrow, platform=desktop | desktop | partial | 1 |
+| state=pending-number / offline-pending / undo-toast / guest / first-load, platform=desktop | desktop | partial | 1 |
+| state=pending-number / offline-pending / undo-toast / guest / first-load, platform=web | web | partial | 1 |
+| state=nested / long-numbers / progress-tip, width=wide / narrow, platform=desktop | desktop | partial | 1 |
+| state=parent-deleted, width=wide / narrow, platform=desktop | desktop | partial | 0 |
+| state=nested / long-numbers / progress-tip, width=wide / narrow, platform=web | web | partial | 1 |
+| state=parent-deleted, width=wide / narrow, platform=web | web | partial | 0 |
+| state=filter-any, width=wide / narrow, platform=desktop | desktop | partial | 0 |
+| state=label-group / label-board / label-board-drag, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 | state=label-picker / labels-more / label-not-added / labels-undo-refused / filter-closed / filter-empty, width=wide / narrow, platform=desktop | desktop | not-started | 0 |
-| state=status-filter / scrolled-end / board-scrolled, width=wide / narrow, platform=desktop | desktop | partial | 2 |
-| state=filter-any, width=wide / narrow, platform=web | web | partial | 1 |
-| state=label-not-added, width=wide / narrow, platform=web | web | partial | 2 |
-| state=label-group / label-board / label-board-drag, width=wide / narrow, platform=web | web | partial | 1 |
+| state=status-filter / scrolled-end / board-scrolled, width=wide / narrow, platform=desktop | desktop | partial | 1 |
+| state=filter-any, width=wide / narrow, platform=web | web | partial | 0 |
+| state=label-not-added, width=wide / narrow, platform=web | web | partial | 1 |
+| state=label-group / label-board / label-board-drag, width=wide / narrow, platform=web | web | partial | 0 |
 | state=label-picker / labels-more / labels-undo-refused / filter-closed / filter-empty, width=wide / narrow, platform=web | web | not-started | 0 |
-| state=status-filter / scrolled-end / board-scrolled, width=wide / narrow, platform=web | web | partial | 2 |
-| state=label-picker, platform=web, width=wide | web | partial | 2 |
-| state=bulk-labels, width=wide / narrow, platform=web | web | partial | 1 |
-| state=label-picker, platform=desktop, width=wide | desktop | partial | 2 |
-| state=bulk-labels, width=wide / narrow, platform=desktop | desktop | partial | 1 |
-| state=drag-manual / drag-sorted, width=wide, platform=desktop | desktop | partial | 1 |
-| state=drag-denied, width=wide, platform=desktop | desktop | partial | 1 |
-| state=list-drag, width=wide, platform=desktop | desktop | partial | 1 |
-| state=keyboard-lift / keyboard-moved, width=wide, platform=desktop | desktop | partial | 1 |
-| state=drag-multi, width=wide, platform=desktop | desktop | partial | 1 |
-| state=display-board, width=wide, platform=desktop | desktop | partial | 2 |
-| state=move-menu, width=wide, platform=desktop | desktop | partial | 2 |
-| state=drag-manual / drag-sorted, width=wide, platform=web | web | partial | 1 |
-| state=drag-denied, width=wide, platform=web | web | partial | 1 |
-| state=list-drag, width=wide, platform=web | web | partial | 1 |
-| state=keyboard-lift / keyboard-moved, width=wide, platform=web | web | partial | 1 |
-| state=drag-multi, width=wide, platform=web | web | partial | 1 |
-| state=display-board, width=wide, platform=web | web | partial | 2 |
-| state=move-menu, width=wide, platform=web | web | partial | 2 |
+| state=status-filter / scrolled-end / board-scrolled, width=wide / narrow, platform=web | web | partial | 1 |
+| state=label-picker, platform=web, width=wide | web | partial | 1 |
+| state=bulk-labels, width=wide / narrow, platform=web | web | partial | 0 |
+| state=label-picker, platform=desktop, width=wide | desktop | partial | 1 |
+| state=bulk-labels, width=wide / narrow, platform=desktop | desktop | partial | 0 |
+| state=drag-manual / drag-sorted, width=wide, platform=desktop | desktop | partial | 0 |
+| state=drag-denied, width=wide, platform=desktop | desktop | partial | 0 |
+| state=list-drag, width=wide, platform=desktop | desktop | partial | 0 |
+| state=keyboard-lift / keyboard-moved, width=wide, platform=desktop | desktop | partial | 0 |
+| state=drag-multi, width=wide, platform=desktop | desktop | partial | 0 |
+| state=display-board, width=wide, platform=desktop | desktop | partial | 1 |
+| state=move-menu, width=wide, platform=desktop | desktop | partial | 1 |
+| state=drag-manual / drag-sorted, width=wide, platform=web | web | partial | 0 |
+| state=drag-denied, width=wide, platform=web | web | partial | 0 |
+| state=list-drag, width=wide, platform=web | web | partial | 0 |
+| state=keyboard-lift / keyboard-moved, width=wide, platform=web | web | partial | 0 |
+| state=drag-multi, width=wide, platform=web | web | partial | 0 |
+| state=display-board, width=wide, platform=web | web | partial | 1 |
+| state=move-menu, width=wide, platform=web | web | partial | 1 |
 | state=row / filter-menu, platform=desktop, width=wide | desktop | not-started | 0 |
 | state=row / filter-menu, platform=web, width=wide | web | not-started | 0 |
 | state=sub-tasks-display / swimlanes, platform=desktop, width=wide | desktop | not-started | 0 |
@@ -81,20 +81,20 @@ Manifest records (`docs/design/manifest.json`):
 | state=all / board, platform=web, width=small | web | not-started | 0 |
 | state=updates / updates-empty, platform=desktop, width=wide | desktop | partial | 4 |
 | state=updates / updates-empty, platform=web, width=wide | web | partial | 4 |
-| state=view / view-changed, platform=desktop, width=wide / narrow | desktop | partial | 1 |
-| state=view-menu / view-new / view-gone / view-label-gone, platform=desktop, width=wide | desktop | partial | 1 |
-| state=view-more, platform=desktop, width=narrow | desktop | partial | 1 |
-| state=view / view-changed, platform=web, width=wide / narrow | web | partial | 1 |
-| state=view-menu / view-new / view-gone / view-label-gone, platform=web, width=wide | web | partial | 1 |
-| state=view-more, platform=web, width=narrow | web | partial | 1 |
-| state=assignee-filter / assignee-picker / bulk-assign, platform=desktop | desktop | partial | 2 |
-| state=bulk-confirm, platform=desktop | desktop | partial | 2 |
-| state=assignee-filter / assignee-picker / bulk-assign, platform=web | web | partial | 2 |
-| state=bulk-confirm, platform=web | web | partial | 2 |
+| state=view / view-changed, platform=desktop, width=wide / narrow | desktop | partial | 0 |
+| state=view-menu / view-new / view-gone / view-label-gone, platform=desktop, width=wide | desktop | partial | 0 |
+| state=view-more, platform=desktop, width=narrow | desktop | partial | 0 |
+| state=view / view-changed, platform=web, width=wide / narrow | web | partial | 0 |
+| state=view-menu / view-new / view-gone / view-label-gone, platform=web, width=wide | web | partial | 0 |
+| state=view-more, platform=web, width=narrow | web | partial | 0 |
+| state=assignee-filter / assignee-picker / bulk-assign, platform=desktop | desktop | partial | 1 |
+| state=bulk-confirm, platform=desktop | desktop | partial | 1 |
+| state=assignee-filter / assignee-picker / bulk-assign, platform=web | web | partial | 1 |
+| state=bulk-confirm, platform=web | web | partial | 1 |
 | state=update-required / update-downloading / update-ready / server-behind, platform=desktop | desktop | implemented | 0 |
 | state=update-required / server-behind, platform=web | web | implemented | 0 |
-| state=filter-sub-tasks, platform=desktop, width=wide / narrow | desktop | partial | 1 |
-| state=filter-sub-tasks, platform=web, width=wide / narrow | web | partial | 1 |
+| state=filter-sub-tasks, platform=desktop, width=wide / narrow | desktop | partial | 0 |
+| state=filter-sub-tasks, platform=web, width=wide / narrow | web | partial | 0 |
 | state=find / find-results / find-descriptions / find-only-descriptions / find-number / find-elsewhere / find-none / find-board / find-board-results / find-board-descriptions / find-board-only-descriptions / find-board-number / find-board-elsewhere / find-board-none, platform=desktop, width=wide / narrow / small | desktop | not-started | 0 |
 | state=find / find-results / find-descriptions / find-only-descriptions / find-number / find-elsewhere / find-none / find-board / find-board-results / find-board-descriptions / find-board-only-descriptions / find-board-number / find-board-elsewhere / find-board-none, platform=web, width=wide / narrow / small | web | not-started | 0 |
 

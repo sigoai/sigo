@@ -7,8 +7,9 @@ import {
   type TaskRow,
   type TaskViewDefinition,
 } from "@sigo/tasks/contract";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 
+import { prepareTasksInSlices } from "./task-find-preparation.ts";
 import type { WorkspaceTaskLabels } from "./task-label-controls.tsx";
 import type { TaskFind } from "./use-task-find.ts";
 
@@ -60,7 +61,8 @@ export function useTaskFindQuery(
     readonly flat: boolean;
   },
 ): FoundTasks | undefined {
-  const { active, text, descriptions } = find;
+  const { open, active, text, descriptions } = find;
+  useEffect(() => (open ? prepareTasksInSlices(tasks) : undefined), [open, tasks]);
   // Each letter searches up to 10,000 Tasks. Nothing else that renders the list may do so again.
   const query = useMemo(() => {
     if (!active) return undefined;
