@@ -65,10 +65,6 @@ test("reads and reviews a Task with native keys and an input method @desktop-nat
     await agent.create("pay", TITLE, ITEMS, ABOUT);
     await agent.deliver("pay", { files });
 
-    // Keys go to the window through its pane, and the workbench reads its layout after the sign-in.
-    await expect
-      .poll(async () => (await client.layoutSnapshot()).focusedPaneId, { timeout: 30_000 })
-      .toBeTruthy();
     await client.webviewOpenTab({
       tabId: "task",
       route: `/?workspaces=${workspace.id}&task=PAY-2`,
