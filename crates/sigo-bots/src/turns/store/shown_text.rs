@@ -101,20 +101,25 @@ impl super::TurnStore {
             .await
     }
 
-    /// For a turn that goes on later, so that the text it showed does not vanish meanwhile.
+    /// For a turn that goes on later, so that the text it showed does not vanish meanwhile. Messages that came
+    /// after it began, and have no answer yet, stay below. Returns all that is new or has another place.
     pub(in crate::turns) async fn keep_shown_text(
         &self,
         bot: &BotId,
         turn: &TurnId,
         now_ms: i64,
-    ) -> Result<Option<BotConversationItem>, StoreError> {
+    ) -> Result<Vec<BotConversationItem>, StoreError> {
         let (bot, turn) = (bot.clone(), turn.clone());
         self.sqlite
             .write_async(move |conn| {
                 let tx = conn.transaction()?;
-                let item = keep_tx(&tx, &bot, &turn, REPLY_TEXT, now_ms)?;
+                let Some(kept) = keep_tx(&tx, &bot, &turn, REPLY_TEXT, now_ms)? else {
+                    return Ok(Vec::new());
+                };
+                let mut items = super::joining::place_later_last_tx(&tx, &turn)?;
+                items.push(kept);
                 tx.commit()?;
-                Ok(item)
+                Ok(items)
             })
             .await
     }

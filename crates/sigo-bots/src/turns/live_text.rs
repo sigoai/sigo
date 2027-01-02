@@ -7,8 +7,8 @@ use sigo_types::id::{BotId, ConversationItemId, TurnId};
 use tokio::sync::mpsc;
 use tokio::time::{Instant, timeout_at};
 
+use super::TurnEngine;
 use super::provider::{ProviderStreamEvent, ResolvedBrainTarget};
-use super::{TurnEngine, bot_item_to_json};
 
 /// At most this often a turn saves and sends its text.
 const TEXT_PAUSE: Duration = Duration::from_millis(100);
@@ -113,24 +113,15 @@ impl TurnEngine {
             .keep_shown_text(bot_id, turn_id, self.core.now_ms())
             .await;
         match kept {
-            Ok(Some(item)) => {
-                let rev = self.next_revision();
-                self.emit_event(
-                    "conversation_item",
-                    rev,
-                    Some(bot_id),
-                    &serde_json::json!({
-                        "kind": "conversation_item",
-                        "revision": rev,
-                        "botId": bot_id,
-                        "item": bot_item_to_json(&item),
-                    }),
-                );
+            Ok(items) => {
+                let Some(kept) = items.last() else {
+                    return;
+                };
+                self.core.emit_changed_items(&items).await;
                 self.supervisor.reset_reply(bot_id, turn_id).await;
-                self.emit_conversation_updated(bot_id, &item.conversation_id)
+                self.emit_conversation_updated(bot_id, &kept.conversation_id)
                     .await;
             }
-            Ok(None) => {}
             // It is still in its turn, and the next start keeps it.
             Err(error) => tracing::warn!(turn = %turn_id, %error, "Shown text was not kept"),
         }

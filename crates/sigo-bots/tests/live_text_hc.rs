@@ -433,6 +433,43 @@ async fn a_turn_that_waits_for_the_owner_keeps_its_text(agent: Agent, bench: Tes
 }
 on_both!(a_turn_that_waits_for_the_owner_keeps_its_text);
 
+/// The turn gives way as soon as its card is there, and its program can still write then.
+async fn a_message_to_a_turn_that_asks_stays_below_its_last_words(agent: Agent, bench: TestBench) {
+    let chat = open(agent, bench).await;
+    let bot = chat.bot().await;
+    let mut watcher = Watcher::of(&chat);
+    let post = json!({ "url": "http://127.0.0.1:9/", "payload": { "text": "Shipped" } });
+    let reply = Reply::when("Post it")
+        .write("I will post it.")
+        .call("bot_external_send", post)
+        .hang()
+        .write("Please allow it.");
+    let (script, turn) = ask(&chat, &bot, "Post it", reply).await;
+    watcher.reads("I will post it.").await;
+    while watcher.next().await["kind"] != "decision_card_updated" {}
+    let soon = Reply::when("And then").write("Soon.");
+    let (_, next) = ask(&chat, &bot, "And then?", soon).await;
+    script.wake();
+    let (mut first, mut second) = (false, false);
+    while !(first && second) {
+        let event = watcher.events.recv().await.unwrap();
+        let event: Value = serde_json::from_str(&event.event_json).unwrap();
+        if event["kind"] == "turn_finished" {
+            first |= event["turnId"] == turn;
+            second |= event["turnId"] == next;
+        }
+    }
+    let read = [
+        "Post it",
+        "I will post it.\n\nPlease allow it.",
+        "And then?",
+        "Soon.",
+    ];
+    assert_eq!(texts(&chat, &bot).await, read);
+    chat.close().await;
+}
+on_both!(a_message_to_a_turn_that_asks_stays_below_its_last_words);
+
 /// What the owner says meanwhile changes nothing of what they read: it is there once, and the rest comes after it.
 async fn a_message_that_comes_meanwhile_leaves_the_text_once(agent: Agent, bench: TestBench) {
     let chat = open(agent, bench).await;
