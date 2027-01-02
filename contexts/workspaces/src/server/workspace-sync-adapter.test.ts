@@ -157,6 +157,7 @@ it("answers an old client in its own shapes while the store sees current ones", 
   );
   expect(executeMutation).toHaveBeenCalledWith({
     accountId: "ada",
+    contractVersion: 1,
     mutationId: "m1",
     type: "notes.create",
     payload: { heading: "Plan" },

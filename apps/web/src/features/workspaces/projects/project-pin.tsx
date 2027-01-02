@@ -4,8 +4,8 @@ import {
   WorkspaceSyncMutationRejectedError,
 } from "@sigo/workspaces/client";
 import { useWorkspaceSyncCollection } from "@sigo/workspaces/headless";
-import { useRef, useState } from "react";
 import { Pin } from "lucide-react";
+import { useRef, useState } from "react";
 
 import { Button, cn, ContextMenuItem, DropdownMenuItem } from "../../../ui/index.ts";
 import { useWorkspaceTasksSession } from "../../tasks/workspace-tasks-sync-context.tsx";
