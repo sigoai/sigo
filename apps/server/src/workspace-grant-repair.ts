@@ -175,8 +175,9 @@ export async function restoreGrants(
     );
   }
   statements.push(
+    // Reassert the current address claim through the trigger in the same guarded write.
     db
-      .prepare(`UPDATE workspaces SET owner_account_id=?,key=?,version=?,roster_version=?,members_can_invite=?
+      .prepare(`UPDATE workspaces SET address=address,owner_account_id=?,key=?,version=?,roster_version=?,members_can_invite=?
  WHERE id=? AND deleted_at IS ? AND NOT EXISTS(SELECT 1 FROM workspace_purges WHERE workspace_id=?)
  AND EXISTS (SELECT 1 FROM workspace_routes WHERE workspace_id=? AND phase='open' AND binding_id=? AND recovery_generation=?)`)
       .bind(

@@ -54,6 +54,7 @@ export const workspaces: Table<
     membersCanInvite: integer("members_can_invite", { mode: "boolean" }).notNull().default(true),
   },
   (table) => [
+    uniqueIndex("workspaces_address_idx").on(table.address),
     uniqueIndex("workspaces_owner_key_idx").on(table.ownerAccountId, table.key),
     index("workspaces_deleted_at_idx").on(table.deletedAt),
   ],

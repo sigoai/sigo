@@ -1,4 +1,4 @@
-import { and, eq, exists, isNull, ne, sql, type SQL } from "drizzle-orm";
+import { and, eq, isNull, sql, type SQL } from "drizzle-orm";
 
 import { larkAvailable } from "./lark-admission.ts";
 import { workspaceAddresses, workspaceLarkApps } from "./lark-schema.ts";
@@ -13,18 +13,15 @@ export async function workspaceAddress(db: WorkspacesDatabase, id: string): Prom
   return row?.address ?? null;
 }
 
-export function addressTaken(db: WorkspacesDatabase, address: string, id?: string): SQL<boolean> {
-  return sql<boolean>`${exists(
-    db
-      .select({ id: workspaceAddresses.workspaceId })
-      .from(workspaceAddresses)
-      .where(
-        and(
-          eq(workspaceAddresses.address, address),
-          id ? ne(workspaceAddresses.workspaceId, id) : undefined,
-        ),
-      ),
-  )}`;
+// The permanent claims own former addresses. A current Workspace row also prevents reuse
+// while a damaged claim is awaiting repair.
+export function addressTaken(address: string | SQL, id?: string): SQL<boolean> {
+  const otherClaim = id ? sql`and workspace_id <> ${id}` : sql``;
+  const otherWorkspace = id ? sql`and id <> ${id}` : sql``;
+  return sql<boolean>`(
+    exists (select 1 from workspace_addresses where address = ${address} ${otherClaim})
+    or exists (select 1 from workspaces where address = ${address} ${otherWorkspace})
+  )`;
 }
 
 /** Find the first free suffix, including gaps. A former address is free only for its original Workspace. */
@@ -33,16 +30,16 @@ export async function checkAddress(
   address: string,
   id?: string,
 ): Promise<{ available: boolean; suggestion: string }> {
-  const foreign = id ? sql`and workspace_id <> ${id}` : sql``;
+  const taken = addressTaken(sql`value`, id);
   const row = await db.get<{ value: string }>(sql`WITH RECURSIVE candidates(n, value) AS (
     SELECT 1, ${address}
     UNION ALL
     SELECT n + 1, rtrim(substr(${address}, 1, 62 - length(n + 1)), '-') || '-' || (n + 1)
     FROM candidates
-    WHERE EXISTS (SELECT 1 FROM workspace_addresses WHERE address=value ${foreign})
+    WHERE ${taken}
   )
   SELECT value FROM candidates
-  WHERE NOT EXISTS (SELECT 1 FROM workspace_addresses WHERE address=value ${foreign})
+  WHERE NOT ${taken}
   LIMIT 1`);
   if (!row) throw new Error("Missing Workspace address suggestion");
   return { available: address === row.value, suggestion: row.value };

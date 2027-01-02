@@ -4231,6 +4231,13 @@
         }
       },
       "indexes": {
+        "workspaces_address_idx": {
+          "name": "workspaces_address_idx",
+          "columns": [
+            "address"
+          ],
+          "isUnique": true
+        },
         "workspaces_owner_key_idx": {
           "name": "workspaces_owner_key_idx",
           "columns": [

@@ -60,6 +60,7 @@ CREATE TABLE `__new_workspaces` (
 INSERT INTO `__new_workspaces`("id", "owner_account_id", "address", "name", "key", "color", "version", "roster_version", "created_at", "updated_at", "deleted_at", "members_can_invite") SELECT "id", "owner_account_id", "address", "name", "key", "color", "version", "roster_version", "created_at", "updated_at", "deleted_at", "members_can_invite" FROM `workspaces`;--> statement-breakpoint
 DROP TABLE `workspaces`;--> statement-breakpoint
 ALTER TABLE `__new_workspaces` RENAME TO `workspaces`;--> statement-breakpoint
+CREATE UNIQUE INDEX `workspaces_address_idx` ON `workspaces` (`address`);--> statement-breakpoint
 CREATE UNIQUE INDEX `workspaces_owner_key_idx` ON `workspaces` (`owner_account_id`,`key`);--> statement-breakpoint
 CREATE INDEX `workspaces_deleted_at_idx` ON `workspaces` (`deleted_at`);
 --> statement-breakpoint

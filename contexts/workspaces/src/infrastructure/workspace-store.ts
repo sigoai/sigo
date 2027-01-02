@@ -99,7 +99,7 @@ async function createWorkspaceOnce(
   const id = uuidv7(now);
   const taken = ownerKeyTaken(db, accountId, workspace.key);
   const live = liveOwnedCount(db, accountId);
-  const occupied = addressTaken(db, workspace.address);
+  const occupied = addressTaken(workspace.address);
   const insertWorkspace = db.insert(workspaces).select(
     db
       .select({
@@ -215,8 +215,7 @@ async function updateWorkspaceOnce(
   const before = refusal(await findWorkspace(db, accountId, update.id), update);
   if (before) return before;
   const taken = key === undefined ? NEVER : ownerKeyTaken(db, accountId, key, update.id);
-  const occupied =
-    update.address === undefined ? NEVER : addressTaken(db, update.address, update.id);
+  const occupied = update.address === undefined ? NEVER : addressTaken(update.address, update.id);
   const guard = and(
     eq(workspaces.id, update.id),
     eq(workspaces.ownerAccountId, accountId),
