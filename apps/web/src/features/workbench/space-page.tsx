@@ -20,6 +20,7 @@ import { SpaceFilesHost } from "../files/space-files-host.tsx";
 import { useAccountInbox } from "../inbox/account-inbox.ts";
 import { PeekHost } from "../peek/peek-host.tsx";
 import { usePeek } from "../peek/peek-slot.tsx";
+import { usePlaceTitle } from "../shell/page-title.ts";
 import { ONE_PANE_BELOW_PX } from "../shell/shell-layout.ts";
 import { useViewportWidth } from "../shell/viewport-width.ts";
 import { EmptySpace } from "./agent-menu.tsx";
@@ -44,7 +45,6 @@ import { TabStrip, tabDomId, tabPanelDomId, type TabStripActions } from "./tab-s
 import { useCoreLayout } from "./use-core-layout.ts";
 import { useFocusedPane } from "./use-focused-pane.ts";
 import { usePeekedTerminal } from "./use-peeked-terminal.ts";
-import { useWorkbenchTitle } from "./use-workbench-title.ts";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -131,7 +131,7 @@ function SpaceTabs({
   const terminal = peeked
     ? tabLabel({ panes: [peeked] }, core.terminals)
     : frontPane?.content?.terminal && paneTitle(frontPane, core);
-  useWorkbenchTitle(terminal ? `${terminal} - ${name}` : name);
+  usePlaceTitle(terminal ? `${terminal} - ${name}` : name);
   const scratch = useScratch(client, core, spaceId, frontPane);
   const scratchRoot = useStore(scratch.scratch.store, ({ session }) => session?.root);
   const tabGone = useLocation({ select: ({ state }) => state.tabGone === true });

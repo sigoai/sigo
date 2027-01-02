@@ -9,9 +9,9 @@ import { terminalRouteLink } from "../environment/computer-links.ts";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
 import { findSpace, useComputerPlaces } from "../environment/use-computer-places.ts";
 import { useEnvironment } from "../environment/use-environment.ts";
+import { usePlaceTitle } from "../shell/page-title.ts";
 import { useRestoredFallback } from "../shell/restore-location.ts";
 import { spaceTerminals, type SpaceTerminal } from "../shell/sidebar/places.ts";
-import { useWorkbenchTitle } from "../workbench/use-workbench-title.ts";
 import { offlineFor } from "./offline-for.ts";
 import { useWorkbenchUpdate, WorkbenchNeedsUpdate } from "./workbench-update.tsx";
 
@@ -118,7 +118,7 @@ export function ComputerIndexView() {
   useRestoredFallback(target);
   const name = computer?.name || directory?.name || "Computer";
   // A Space names itself.
-  useWorkbenchTitle(wanted ? undefined : name);
+  usePlaceTitle(wanted ? undefined : name);
   const update = useWorkbenchUpdate(client, live);
   if (update)
     return <WorkbenchNeedsUpdate client={client} computer={name} canUpdate={update.canUpdate} />;
