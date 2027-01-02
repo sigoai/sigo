@@ -1,3 +1,4 @@
+import { parsePageAddress } from "@sigo/commands";
 import { type Accessor, computed } from "nsh";
 import type { LayoutShellSnapshot, SidebarSpacesSliceVm, WebSurfaceSnapshot } from "sigo-native";
 
@@ -17,6 +18,7 @@ export function createSidebarFront(props: {
   readonly stageMode: Accessor<MainStageMode>;
 }) {
   const route = computed(() => stageRoute(props.webSurface?.()));
+  const page = computed(() => parsePageAddress(route()));
   const workInView = computed(() => {
     const mode = props.stageMode();
     return route() === "" && (mode === "workbench" || mode === "emptyWork");
@@ -34,7 +36,6 @@ export function createSidebarFront(props: {
       spaceId: activeSpaceId,
     });
   });
-  const has = (row: SidebarRow) =>
-    isInFront(row, { agent: agent(), space: space(), route: route() });
-  return { route, agent, has };
+  const has = (row: SidebarRow) => isInFront(row, { agent: agent(), space: space(), page: page() });
+  return { page, agent, has };
 }

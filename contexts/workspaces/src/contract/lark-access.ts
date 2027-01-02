@@ -10,6 +10,7 @@ export const larkAccessSchema: z.ZodObject<{
   id: z.ZodString;
   name: z.ZodString;
   key: z.ZodString;
+  address: z.ZodOptional<z.ZodString>;
   company: z.ZodString;
   deadline: z.ZodNumber;
   status: z.ZodEnum<{ pending: "pending"; paused: "paused" }>;
@@ -18,6 +19,8 @@ export const larkAccessSchema: z.ZodObject<{
   id: workspaceIdSchema,
   name: z.string(),
   key: z.string(),
+  /** An older Service does not send it. */
+  address: z.string().optional(),
   company: z.string(),
   deadline: z.int(),
   status: z.enum(["pending", "paused"]),

@@ -5,12 +5,12 @@ import { AttentionDot, Icon, IconButton, popupMenu, Tooltip } from "../ui/index.
 import { FootUpdateButton } from "../updater/FootUpdateButton.tsx";
 import type { SidebarActions } from "./sidebar-actions.ts";
 import { accountMenu } from "./sidebar-menus.ts";
+import type { PageInFront } from "./sidebar-row.ts";
 
 export interface SidebarFooterProps {
   readonly account: Accessor<AccountSnapshot | undefined>;
   readonly bots: Accessor<SidebarBotsSliceVm | undefined>;
-  /** Route of the page over the work area, or empty. */
-  readonly route: Accessor<string>;
+  readonly page: Accessor<PageInFront>;
   /** This computer needs attention (decision 0152). */
   readonly computerNotice: Accessor<boolean>;
   /** A device waits for approval on this computer. */
@@ -47,7 +47,10 @@ export function SidebarFooter(props: SidebarFooterProps) {
   // The list is read at sign-in. Until the Service answers it is absent, and Tasks stays: only an
   // account that is known to have no Workspace goes without. A mention proves one joined since.
   const tasks = computed(() => mentionWaits() || props.bots()?.workspaces?.length !== 0);
-  const tasksInFront = computed(() => props.route().startsWith("/?workspaces"));
+  const tasksInFront = computed(() => {
+    const page = props.page();
+    return page.kind === "workspaces" || "address" in page;
+  });
 
   const openSettings = () =>
     props.actions.openSettings(

@@ -7,10 +7,6 @@ import { useState } from "react";
 import { accountEnvironmentsQuery, accountSessionQuery } from "../account/account-session.ts";
 import { MissingService, AccountUnreachable } from "../account/account-states.tsx";
 import { selectedService } from "../account/service-choice.ts";
-import { DesktopHostAuthPending } from "../desktop-host/desktop-host-auth-pending.tsx";
-import type { DesktopHost } from "../desktop-host/desktop-host.ts";
-import { DesktopHostSurface } from "../desktop-host/desktop-web-tab-pool.tsx";
-import { useDesktopHost, useDesktopHostSnapshot } from "../desktop-host/use-desktop-host.ts";
 import { useAccountInbox } from "../inbox/account-inbox.ts";
 import { useWorkspacesApi } from "../workspaces/workspaces-api.ts";
 import { pageLink } from "../workspaces/workspaces-links.ts";
@@ -18,24 +14,14 @@ import { FirstUse } from "./first-use.tsx";
 import { OpeningComputer } from "./opening-computer.tsx";
 import { shownComputers } from "./workbench-computers.ts";
 
-// Page for the `/` route: First use inside the Web shell (Desktop renders DesktopHostSurface with zero Web chrome).
+// Page for the `/` route: First use inside the Web shell.
 
 const route = getRouteApi("/_shell/");
 
 export function ComputersHome() {
-  const desktopHost = useDesktopHost();
-  const service = selectedService(route.useSearch(), desktopHost);
+  const service = selectedService(route.useSearch());
   if (!service) return <MissingService />;
-  if (desktopHost) return <DesktopHome service={service} desktopHost={desktopHost} />;
   return <SignedInHome service={service} />;
-}
-
-/** Only native ends the account here. A Service that does not answer leaves the tabs as they are. */
-function DesktopHome({ service, desktopHost }: { service: URL; desktopHost: DesktopHost }) {
-  const account = useDesktopHostSnapshot(desktopHost);
-  if (account?.status === "signed_out")
-    return <DesktopHostAuthPending service={service} desktopHost={desktopHost} />;
-  return <DesktopHostSurface desktopHost={desktopHost} service={service} />;
 }
 
 function SignedInHome({ service }: { service: URL }) {

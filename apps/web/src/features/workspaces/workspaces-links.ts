@@ -1,6 +1,6 @@
 import { buildPageAddress, type Page } from "@sigo/commands";
 import { documentLinkReference } from "@sigo/documents/contract";
-import { projectLinkReference, type WorkspaceBrowserResource } from "@sigo/workspaces/contract";
+import { projectLinkReference } from "@sigo/workspaces/contract";
 import { z } from "zod";
 
 /** Workspace settings pages that can be opened, including Statuses. */
@@ -13,53 +13,15 @@ export const WORKSPACE_SETTINGS_PAGES = [
 ] as const;
 export type WorkspaceSettingsPage = (typeof WORKSPACE_SETTINGS_PAGES)[number];
 
-const workspaceSearchId = z
-  .preprocess(
-    (value) => (typeof value === "number" || typeof value === "boolean" ? String(value) : value),
-    z.string().min(1).max(256),
-  )
-  .optional()
-  .catch(undefined);
-
 export const workspaceSettingsSchema = z.enum(WORKSPACE_SETTINGS_PAGES).optional().catch(undefined);
 
-export const workspaceBrowserSearchSchema = z.object({
-  workspaces: workspaceSearchId,
-  workspaceSettings: workspaceSettingsSchema,
-  task: workspaceSearchId,
-  /** The comment of the open Task to go to. */
-  taskComment: workspaceSearchId,
-  taskLabel: z.string().min(1).max(64).optional().catch(undefined),
-  taskStatus: z.string().min(1).max(64).optional().catch(undefined),
-  taskView: z.string().min(1).max(64).optional().catch(undefined),
-  document: workspaceSearchId,
-  documentComment: workspaceSearchId,
-  project: workspaceSearchId,
-  sharedExplainer: z.uuid().optional().catch(undefined),
-  tab: z.enum(["projects", "documents", "explainers"]).optional().catch(undefined),
-  design: workspaceSearchId,
-});
-
 /** What an address shows of a Workspace. */
-export type LinkedWorkspaceResource = WorkspaceBrowserResource & {
+export type LinkedWorkspaceResource = {
+  readonly kind: "task" | "document" | "project";
+  readonly id: string;
   /** The comment to go to on a Task or Document. */
   readonly commentId?: string | undefined;
 };
-
-export function linkedWorkspaceResource(
-  search: z.infer<typeof workspaceBrowserSearchSchema>,
-): LinkedWorkspaceResource | undefined {
-  const entry = (["task", "document", "project", "design"] as const).find((kind) => search[kind]);
-  const id = entry && search[entry];
-  if (!entry || !id) return undefined;
-  const commentId =
-    entry === "task"
-      ? search.taskComment
-      : entry === "document"
-        ? search.documentComment
-        : undefined;
-  return { kind: entry, id, ...(commentId && { commentId }) };
-}
 
 export function pageLink(page: Page) {
   return { to: ".", href: buildPageAddress(page) } as const;

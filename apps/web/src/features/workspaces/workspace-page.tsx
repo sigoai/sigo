@@ -1,4 +1,4 @@
-import type { Page } from "@sigo/commands";
+import type { Page, parsePageAddress } from "@sigo/commands";
 import { useLocation } from "@tanstack/react-router";
 import { z } from "zod";
 
@@ -13,6 +13,15 @@ export type SharedPage = Extract<
   Page,
   { address: string } | { kind: "workspaces" | "explainers" | "explainer" }
 >;
+
+export function isSharedPage(page: ReturnType<typeof parsePageAddress>): page is SharedPage {
+  return (
+    "address" in page ||
+    page.kind === "workspaces" ||
+    page.kind === "explainers" ||
+    page.kind === "explainer"
+  );
+}
 
 export function SharedPage({ page }: { page: SharedPage }) {
   const followUpId = useLocation({
@@ -29,6 +38,15 @@ export function SharedPage({ page }: { page: SharedPage }) {
       </div>
     );
   }
+  return <WorkspacePage page={page} />;
+}
+
+/** A page of the Workspaces, in the browser and in a tab of Desktop. */
+export function WorkspacePage({
+  page,
+}: {
+  page: Exclude<SharedPage, { kind: "explainers" | "explainer" }>;
+}) {
   return (
     <WorkspacesView
       requested={page.kind === "workspaces" ? undefined : page.address}

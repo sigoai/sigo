@@ -29,7 +29,18 @@ export type Page = Common &
     | (Computer & { kind: "computer" })
     | (Computer & { kind: "space"; coreId: string; spaceId: string; tab?: string | undefined })
     | (Computer & { kind: "terminal"; coreId: string; terminalId: string })
-    | (Computer & { kind: "bot"; botId: string })
+    | (Computer & {
+        kind: "bot";
+        botId: string;
+        /** The conversation in place of the Main conversation. */
+        conversation?: string | undefined;
+        /** A conversation outside Sigo that Bot home shows. */
+        outside?: string | undefined;
+        /** The question that waits for the owner. */
+        decision?: string | undefined;
+        /** Opens the Connectors of the Bot. */
+        connectors?: string | undefined;
+      })
     | (Computer & { kind: "newBot" })
     | (Computer & { kind: "localTask"; botId: string; taskId: string })
     | (Computer & { kind: "connector"; connectionId: string })
@@ -84,7 +95,15 @@ export const pageSchema: z.ZodType<Page> = z.discriminatedUnion("kind", [
     tab: text.optional(),
   }),
   z.strictObject({ kind: z.literal("terminal"), ...computer, coreId: id, terminalId: id }),
-  z.strictObject({ kind: z.literal("bot"), ...computer, botId }),
+  z.strictObject({
+    kind: z.literal("bot"),
+    ...computer,
+    botId,
+    conversation: text.optional(),
+    outside: text.optional(),
+    decision: text.optional(),
+    connectors: text.optional(),
+  }),
   z.strictObject({ kind: z.literal("newBot"), ...computer }),
   z.strictObject({ kind: z.literal("localTask"), ...computer, botId, taskId: id }),
   z.strictObject({ kind: z.literal("connector"), ...computer, connectionId: id }),
@@ -143,6 +162,12 @@ export function buildPageAddress(page: Page, defaultService?: string): string {
     if (page.view) query.set("view", page.view);
     if (page.label) query.set("label", page.label);
     if (page.status) query.set("status", page.status);
+  }
+  if (page.kind === "bot") {
+    if (page.conversation) query.set("conversation", page.conversation);
+    if (page.outside) query.set("outside", page.outside);
+    if (page.decision) query.set("decision", page.decision);
+    if (page.connectors) query.set("connectors", page.connectors);
   }
   if ("comment" in page && page.comment) query.set("comment", page.comment);
   if ("workspaceSettings" in page && page.workspaceSettings)
@@ -212,6 +237,10 @@ const queryKeys = new Set([
   "status",
   "comment",
   "tab",
+  "conversation",
+  "outside",
+  "decision",
+  "connectors",
 ]);
 
 /** Parse a site-relative path and query. Split before decoding so an id can contain a slash. */

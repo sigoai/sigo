@@ -40,7 +40,7 @@ test("opens a Document comment link and replies with the native input method @de
     });
     await client.webviewOpenTab({
       tabId: "document",
-      route: `/?workspaces=${workspace.id}&document=checkout-${documentShortIdFromId(id)}&documentComment=first`,
+      route: `/${workspace.address}/documents/checkout-${documentShortIdFromId(id)}?comment=first`,
       title: "Checkout",
     });
     const replies = () =>

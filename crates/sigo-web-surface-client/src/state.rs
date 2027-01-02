@@ -1,8 +1,6 @@
 use crate::{
     PageZoom, PageZoomLevel, Presentation, Snapshot, Tab, WebHost, WebHostEffect, WebHostEvent,
-    routes::{
-        bot_of_route, is_dialog_route, normalize_web_route, settings_section_of, title_for_route,
-    },
+    routes::{bot_of, is_dialog, route_of, settings_section, surface_page, title_for},
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64_STD};
 use sigo_account_client::{
@@ -10,6 +8,7 @@ use sigo_account_client::{
     encode_bridge_outgoing, encode_connector_sign_in_returned,
 };
 use sigo_types::id::{AccountId, BotId, OperationId, TabId};
+use sigo_types::page_address::Page;
 use sigo_types::secret::SecretString;
 use std::collections::{HashMap, VecDeque};
 
@@ -264,8 +263,8 @@ impl State {
     /// Updates whether a dialog is in front and the page behind it.
     fn settle_dialog(&mut self) {
         let snap = &mut self.snapshot;
-        snap.dialog =
-            snap.presentation == Presentation::Page && is_dialog_route(&snap.active_route);
+        snap.dialog = snap.presentation == Presentation::Page
+            && surface_page(&snap.active_route).is_some_and(|address| is_dialog(&address.page));
         // The dialog itself is the last visit.
         snap.behind_route = match self.visits.iter().rev().nth(1) {
             Some(Destination::WebTab(id)) if snap.dialog => snap
@@ -285,7 +284,10 @@ impl State {
         let ready = self.host.is_ready();
         let snap = &mut self.snapshot;
         for tab in &mut snap.open_tabs {
-            if !ready || bot_of_route(&tab.route).is_none() {
+            let is_bot = surface_page(&tab.route).is_some_and(|address| {
+                bot_of(&address.page).is_some() || matches!(address.page, Page::NewBot { .. })
+            });
+            if !ready || !is_bot {
                 tab.right_panel = BridgeRightPanel::None;
             }
         }
@@ -307,27 +309,34 @@ impl State {
         self.dismiss_peek();
         self.snapshot.presentation = Presentation::Workbench;
     }
-    fn open_tab(&mut self, tab_id: Option<TabId>, route: &str, title: Option<String>) {
-        let normalized_route = normalize_web_route(route);
+
+    /// Opens a page. A route that names none changes nothing, so a stored route of an older version
+    /// leaves the person where Sigo started.
+    fn open_tab(&mut self, tab_id: Option<TabId>, route: &str, title: Option<String>) -> bool {
+        let Some(address) = surface_page(route) else {
+            tracing::warn!("The route names no page of the Web surface.");
+            return false;
+        };
+        let route = route_of(&address);
         let tid = if let Some(id) = tab_id {
             id
         } else {
             let seq = self.next_tab_seq;
             self.next_tab_seq = seq.saturating_add(1);
             let Ok(id) = format!("web-tab-{seq}").parse::<TabId>() else {
-                return;
+                return false;
             };
             id
         };
         let title = title
             .filter(|title| !title.trim().is_empty())
-            .unwrap_or_else(|| title_for_route(&normalized_route));
+            .unwrap_or_else(|| title_for(&address.page).to_owned());
 
         for tab in &mut self.snapshot.open_tabs {
             tab.active = tab.tab_id == tid;
         }
         if let Some(tab) = self.snapshot.open_tabs.iter_mut().find(|tab| tab.active) {
-            tab.route.clone_from(&normalized_route);
+            tab.route.clone_from(&route);
             tab.title.clone_from(&title);
         } else {
             if self.snapshot.open_tabs.len() >= MAX_WEB_TABS {
@@ -348,7 +357,7 @@ impl State {
             }
             self.snapshot.open_tabs.push(Tab {
                 tab_id: tid.clone(),
-                route: normalized_route.clone(),
+                route: route.clone(),
                 title: title.clone(),
                 active: true,
                 right_panel: BridgeRightPanel::None,
@@ -356,15 +365,16 @@ impl State {
         }
         if self.snapshot.presentation == Presentation::Page
             && !self.snapshot.dialog
-            && is_dialog_route(&normalized_route)
+            && is_dialog(&address.page)
         {
             self.effects.push(Effect::PicturePage);
         }
         self.dismiss_peek();
-        self.select_page(&tid, &normalized_route, &title);
-        self.navigate(tid, normalized_route, false);
+        self.select_page(&tid, &route, &title);
+        self.navigate(tid, route, false);
         self.snapshot.mounted_tabs =
             u32::try_from(self.snapshot.open_tabs.len()).unwrap_or(u32::MAX);
+        true
     }
 
     fn select_tab(&mut self, tab_id: &TabId) {
@@ -393,7 +403,9 @@ impl State {
     /// Closes the pages of a Bot. New Bot becomes the page of the Bot made in it, so its tab counts.
     fn close_bot_pages(&mut self, bot_id: &BotId) {
         for tab in self.snapshot.open_tabs.clone() {
-            if bot_of_route(&tab.route).as_deref() == Some(bot_id.as_str()) {
+            if let Some(address) = surface_page(&tab.route)
+                && bot_of(&address.page) == Some(bot_id.as_str())
+            {
                 self.close_tab(&tab.tab_id);
             }
         }
@@ -447,8 +459,11 @@ impl State {
 
     /// Opens an Explainer Peek floating over the native pane grid without tearing down or
     /// resizing underlying terminal panes (`DP-132`).
-    fn open_explainer_peek(&mut self, route: &str, title: Option<String>) {
-        let normalized = normalize_web_route(route);
+    fn open_explainer_peek(&mut self, route: &str, title: Option<String>) -> bool {
+        let Some(address) = surface_page(route) else {
+            return false;
+        };
+        let route = route_of(&address);
         let peek_title = title
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| "Explainer".to_owned());
@@ -458,9 +473,10 @@ impl State {
         self.focus_request = Some(WebFocusRequest::AwaitingRoute);
         self.snapshot.presentation = Presentation::Peek;
         self.snapshot.peek_tab_id = Some(peek_tab_id.clone());
-        self.snapshot.peek_route.clone_from(&normalized);
+        self.snapshot.peek_route.clone_from(&route);
         self.snapshot.peek_title = peek_title;
-        self.navigate(peek_tab_id, normalized, true);
+        self.navigate(peek_tab_id, route, true);
+        true
     }
 
     /// Pins the currently open Explainer Peek into a full Web surface tab (`DP-132`).
@@ -485,22 +501,27 @@ impl State {
         &mut self,
         request_id: Option<&OperationId>,
         tab_id: &TabId,
-        route: String,
+        route: &str,
         title: String,
         peek: bool,
     ) -> bool {
         if self.tab_requests.get(tab_id) != request_id {
             return false;
         }
+        let Some(address) = surface_page(route) else {
+            return false;
+        };
         // A page in a tab asks for Settings by its route, and stays where it is.
-        if let Some(section) = settings_section_of(&route) {
-            self.effects.push(Effect::OpenSettings(section));
+        if let Some(section) = settings_section(&address) {
+            self.effects.push(Effect::OpenSettings(section.to_owned()));
             return false;
         }
+        let route = route_of(&address);
         // The bare root is empty in the embedded surface. A page that goes
         // back there is done (New Bot was dismissed), so what was open before it is shown again.
         let was_elsewhere = |tab: &Tab| &tab.tab_id == tab_id && tab.route != "/";
-        if !peek && route == "/" && self.snapshot.open_tabs.iter().any(was_elsewhere) {
+        if !peek && address.page == Page::Home && self.snapshot.open_tabs.iter().any(was_elsewhere)
+        {
             self.close_tab(tab_id);
             return false;
         }
@@ -659,12 +680,12 @@ impl State {
 
     pub(crate) fn apply(&mut self, command: Command) -> bool {
         match command {
-            Command::Open { id, route, title } => self.open_tab(id, &route, title),
+            Command::Open { id, route, title } => return self.open_tab(id, &route, title),
             Command::Select(id) => self.select_tab(&id),
             Command::Close { id, epoch } => self.close_tab_at(&id, epoch),
             Command::CloseBot(id) => self.close_bot_pages(&id),
             Command::Hide => self.hide(),
-            Command::OpenPeek { route, title } => self.open_explainer_peek(&route, title),
+            Command::OpenPeek { route, title } => return self.open_explainer_peek(&route, title),
             Command::PinPeek => self.pin_explainer_peek(),
             Command::ClosePeek => self.close_explainer_peek(),
             Command::BeginNavigation => {
@@ -730,7 +751,7 @@ impl State {
                 title,
                 peek,
             } => {
-                return self.report_web_route(request_id.as_ref(), &tab_id, route, title, peek);
+                return self.report_web_route(request_id.as_ref(), &tab_id, &route, title, peek);
             }
             Command::RightPanel { tab_id, panel } => {
                 return self.report_right_panel(&tab_id, panel);

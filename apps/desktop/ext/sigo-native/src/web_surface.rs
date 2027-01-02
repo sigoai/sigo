@@ -26,7 +26,7 @@ use crate::layout::{LayoutController, LayoutShellIntent};
 use crate::live_preview::controller::{LivePreviewController, PreviewRequest};
 use sigo_web_surface_client::{
     Command, PageZoom, PageZoomLevel, Snapshot, SurfacePort, WebSurface, default_data_dir,
-    normalize_web_route, settings_section_for_route,
+    settings_section_for_route,
 };
 mod appearance;
 mod bridge;
@@ -492,15 +492,14 @@ impl WebSurfaceController {
         route: &str,
         title: Option<String>,
     ) -> WebSurfaceSnapshot {
-        let normalized_route = normalize_web_route(route);
-        if let Some(section) = settings_section_for_route(&normalized_route) {
+        if let Some(section) = settings_section_for_route(route) {
             open_settings(&self.shortcuts, section);
             return self.snapshot();
         }
         self.surface
             .apply(Command::Open {
                 id: tab_id,
-                route: normalized_route,
+                route: route.to_owned(),
                 title,
             })
             .snapshot
@@ -902,7 +901,7 @@ mod tests {
         let runtime = ShellRuntime::new().expect("runtime");
         let web = web_surface(&runtime);
         let id = TabId::from_static("bot:b-1");
-        let snapshot = web.open_tab(Some(id.clone()), "/?bot=b-1", None);
+        let snapshot = web.open_tab(Some(id.clone()), "/computers/e-1/bots/b-1", None);
         assert_eq!(snapshot.active_tab_id.as_ref(), Some(&id));
         assert_eq!(snapshot, web.snapshot());
         assert_eq!(web.hide().presentation, WebSurfacePresentation::Workbench);

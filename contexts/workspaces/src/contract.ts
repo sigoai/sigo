@@ -164,8 +164,6 @@ export {
   type ProjectDecision,
 } from "./project-decision-contract.ts";
 
-export { workspaceBrowserSearch, type WorkspaceBrowserResource } from "./browser-links.ts";
-
 export {
   PROJECTS_RESOLVE_PATH,
   RESOLVE_PROJECT_LINK_QUERY,

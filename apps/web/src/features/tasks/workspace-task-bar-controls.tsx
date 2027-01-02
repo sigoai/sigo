@@ -2,8 +2,9 @@ import { getDeletedTaskInfo } from "@sigo/tasks/client";
 import { parseTaskIdentifier, type DeletedTaskInfo, type TaskRow } from "@sigo/tasks/contract";
 import { useWorkspaceTaskStatuses, useWorkspaceTasks } from "@sigo/tasks/headless";
 import type { WorkspaceProject } from "@sigo/workspaces/contract";
-import { useEffect, useEffectEvent, useState } from "react";
+import { use, useEffect, useEffectEvent, useState } from "react";
 
+import { TabInFrontContext } from "../desktop-host/page-on-screen.ts";
 import {
   isActiveProject,
   useWorkspaceProjects,
@@ -140,10 +141,13 @@ function WorkspaceTasksCardLoaded({
     onCanonicalizeTask?.(workspaceId, taskKey);
   });
 
+  // The address of the window is the one of the tab in front.
+  const inFront = use(TabInFrontContext);
+
   // Canonicalize former Workspace keys (`OLD-41` -> `PAY-41`), lowercase identifiers (`pay-41` -> `PAY-41`),
   // or newly confirmed pending UUID links.
   useEffect(() => {
-    if (!selectedTaskKey || !selectedTask) return;
+    if (!inFront || !selectedTaskKey || !selectedTask) return;
     const canonicalIdentifier =
       workspaceKey && selectedTask.number !== null
         ? `${workspaceKey}-${String(selectedTask.number)}`
@@ -152,11 +156,11 @@ function WorkspaceTasksCardLoaded({
     if (selectedTaskKey !== canonicalIdentifier) {
       canonicalize(workspace.id, canonicalIdentifier);
     }
-  }, [selectedTaskKey, selectedTask, workspace.id, workspaceKey]);
+  }, [inFront, selectedTaskKey, selectedTask, workspace.id, workspaceKey]);
 
   // Resolve missing Tasks (former Workspace keys like `OLD-41`, cross-Workspace keys, or Deleted Tasks).
   useEffect(() => {
-    if (!selectedTaskKey || selectedTask) return;
+    if (!inFront || !selectedTaskKey || selectedTask) return;
     const parsed = parseTaskIdentifier(selectedTaskKey);
     const isForeignKey =
       parsed !== null && workspaceKey.length > 0 && parsed.key !== workspaceKey.toUpperCase();
@@ -231,6 +235,7 @@ function WorkspaceTasksCardLoaded({
       cancelled = true;
     };
   }, [
+    inFront,
     resolveTaskIdentifier,
     selectedTask,
     selectedTaskKey,

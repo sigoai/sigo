@@ -30,6 +30,7 @@ export function DesktopBotSurface({
   environmentId = "",
   panelHost,
   request,
+  decision,
   address,
 }: {
   readonly service: URL;
@@ -38,6 +39,8 @@ export function DesktopBotSurface({
   /** The tab whose View menu shows Bot home; none on the address of a Bot outside the tabs. */
   readonly panelHost?: BotPanelHost | undefined;
   readonly request?: BotHomeRequest | undefined;
+  /** The question that a link asks the person to answer. */
+  readonly decision?: string | undefined;
   /** The route of the tab says which conversation is open; outside the tabs the page keeps it. */
   readonly address?: BotConversationAddress | undefined;
 }) {
@@ -53,6 +56,7 @@ export function DesktopBotSurface({
           botId={botId}
           panelHost={panelHost}
           request={request}
+          decision={decision}
           address={address}
         />
       </div>

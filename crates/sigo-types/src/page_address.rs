@@ -188,6 +188,14 @@ pub enum Page {
     Bot {
         environment_id: PageId,
         bot_id: PageBotId,
+        /// The conversation in place of the Main conversation.
+        conversation: Option<String>,
+        /// A conversation outside Sigo that Bot home shows.
+        outside: Option<String>,
+        /// The question that waits for the owner.
+        decision: Option<String>,
+        /// Opens the Connectors of the Bot.
+        connectors: Option<String>,
     },
     NewBot {
         environment_id: PageId,
@@ -211,6 +219,17 @@ pub struct PageAddress {
     pub service: Option<String>,
     pub settings: Option<String>,
     pub workspace_settings: Option<String>,
+}
+
+impl From<Page> for PageAddress {
+    fn from(page: Page) -> Self {
+        Self {
+            page,
+            service: None,
+            settings: None,
+            workspace_settings: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -321,6 +340,7 @@ fn page_path(page: &Page) -> String {
         Page::Bot {
             environment_id,
             bot_id,
+            ..
         } => vec!["computers", environment_id, "bots", bot_id],
         Page::NewBot { environment_id } => vec!["computers", environment_id, "bots", "new"],
         Page::LocalTask {
@@ -381,6 +401,24 @@ pub fn build_page_address(address: &PageAddress, default_service: Option<&str>) 
                 }
             }
         }
+        Page::Bot {
+            conversation,
+            outside,
+            decision,
+            connectors,
+            ..
+        } => {
+            for (key, value) in [
+                ("conversation", conversation),
+                ("outside", outside),
+                ("decision", decision),
+                ("connectors", connectors),
+            ] {
+                if let Some(value) = value {
+                    query.append_pair(key, value);
+                }
+            }
+        }
         _ => {}
     }
     if let Some(settings) = &address.workspace_settings {
@@ -430,6 +468,10 @@ fn read_computer(
         [environment_id, "bots", bot_id] => Page::Bot {
             environment_id: (*environment_id).try_into()?,
             bot_id: (*bot_id).try_into()?,
+            conversation: query.remove("conversation"),
+            outside: query.remove("outside"),
+            decision: query.remove("decision"),
+            connectors: query.remove("connectors"),
         },
         [environment_id, "bots", bot_id, "tasks", task_id] => Page::LocalTask {
             environment_id: (*environment_id).try_into()?,

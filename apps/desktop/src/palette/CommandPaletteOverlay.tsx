@@ -109,6 +109,7 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
     activeStack().length > 0 ? null : paletteRange(props.sidebarSpaces?.(), everywhere()),
   );
 
+  const workspaces = () => props.paletteIndex?.().workspaces ?? [];
   const currentIds = computed(() => currentRowIds(props, signedIn()));
 
   // Query the Rust `sigo-shell-client` palette index whenever query, scope, or index slice changes.
@@ -174,6 +175,7 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
       actionsForPaletteRow(
         activeRow(),
         favorites(),
+        workspaces(),
         props.sidebarSpaces?.(),
         props.layout?.().coreId,
       );
@@ -241,6 +243,7 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
       row,
       layout: props.layout?.(),
       spaces: props.sidebarSpaces?.(),
+      workspaces: workspaces(),
       favorites: favorites(),
       onReset: resetLocalState,
       onDismiss: closeAndRestoreFocus,

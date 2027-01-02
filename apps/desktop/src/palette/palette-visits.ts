@@ -15,6 +15,7 @@ import {
   itemRefForPaletteRow,
   itemRefForRoute,
   rowIdsForItemKeys,
+  type KnownWorkspaces,
   type PaletteItemTarget,
 } from "./palette-item-ref.ts";
 import { loadPaletteMemory, LOCAL_CORE_ID, recordPaletteVisit } from "./palette-registry.ts";
@@ -24,6 +25,7 @@ export interface PlaceInput {
   readonly spaces: SidebarSpacesSliceVm;
   readonly webSurface: WebSurfaceSnapshot;
   readonly settings: Pick<ShortcutsSnapshot, "dialogs" | "settingsSection">;
+  readonly workspaces: KnownWorkspaces;
   readonly signedIn: boolean;
 }
 
@@ -55,11 +57,11 @@ function refOf(
     targetRoute: "",
     inboxTarget: null,
   };
-  return itemRefForPaletteRow(target);
+  return itemRefForPaletteRow(target, []);
 }
 
 export function itemsInFront(input: PlaceInput): ItemsInFront {
-  const { layout, spaces, webSurface, settings, signedIn } = input;
+  const { layout, spaces, webSurface, settings, workspaces, signedIn } = input;
   const { activeEnvironmentId, activeCoreId, activeSpaceId } = spaces;
   const { kind } = webSurface.presentation;
   const panesShown = kind !== "page";
@@ -71,7 +73,7 @@ export function itemsInFront(input: PlaceInput): ItemsInFront {
     terminal: terminal
       ? refOf("terminal", terminal.terminalId, terminal.environmentId, terminal.coreId)
       : null,
-    place: kind === "page" ? itemRefForRoute(webSurface.activeRoute) : space,
+    place: kind === "page" ? itemRefForRoute(webSurface.activeRoute, workspaces) : space,
     settings: settings.dialogs.settingsOpen
       ? refOf("settings-page", normalizeDesktopSettingsSection(settings.settingsSection, signedIn))
       : null,
@@ -104,6 +106,7 @@ export function currentRowIds(from: PaletteWindow, signedIn: boolean): readonly 
     spaces: sidebarSpaces(),
     webSurface: webSurface(),
     settings: from.shortcuts(),
+    workspaces: from.paletteIndex?.().workspaces ?? [],
     signedIn,
   });
   return rowIdsInFront(inFront, from.paletteIndex?.().webResults ?? []);

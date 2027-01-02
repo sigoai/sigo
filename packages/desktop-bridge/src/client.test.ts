@@ -378,14 +378,14 @@ describe("createDesktopBridgeClient", () => {
       coreId: "c-1",
       peek: true,
     });
-    client.reportWebRoute({ tabId: "tab-1", route: "/?workspaces=ws-1", title: "WS", peek: false });
+    client.reportWebRoute({ tabId: "tab-1", route: "/payments/tasks", title: "WS", peek: false });
     client.reportRightPanel({ tabId: "tab-1", state: "bot-home-closed" });
     expect(sent.at(-1)?.payload).toMatchObject({
       value: { tabId: "tab-1", state: RightPanelState.BOT_HOME_CLOSED },
     });
     client.updatePreferences({ theme: "light", density: "compact", reducedMotion: true });
     client.updateShortcuts('{"version":3}');
-    client.notifyWebSurfaceReady("/?workspaces=ws-1", 1);
+    client.notifyWebSurfaceReady("/payments/tasks", 1);
 
     expect(sent.map((m) => m.payload.case)).toEqual([
       "openLivePreview",
@@ -401,7 +401,7 @@ describe("createDesktopBridgeClient", () => {
       requestId: "",
       payload: {
         case: "navigateWebSurface",
-        value: { tabId: "tab-1", route: "/?workspaces=ws-1", activate: true, peek: false },
+        value: { tabId: "tab-1", route: "/payments/tasks", activate: true, peek: false },
       },
     });
     deliver({ requestId: "", payload: { case: "closeWebTab", value: { tabId: "tab-1" } } });
@@ -427,7 +427,7 @@ describe("createDesktopBridgeClient", () => {
       requestId: "",
       payload: {
         case: "focusWebSurface",
-        value: { tabId: "tab-1", restoreCaret: true, generation: 4n, route: "/?workspaces=ws-1" },
+        value: { tabId: "tab-1", restoreCaret: true, generation: 4n, route: "/payments/tasks" },
       },
     });
     deliver({
@@ -439,7 +439,7 @@ describe("createDesktopBridgeClient", () => {
     });
 
     expect(navigated).toEqual([
-      { tabId: "tab-1", route: "/?workspaces=ws-1", activate: true, peek: false },
+      { tabId: "tab-1", route: "/payments/tasks", activate: true, peek: false },
     ]);
     expect(closed).toEqual(["tab-1"]);
     expect(syncedPrefs).toEqual([{ theme: "light", density: "compact", reducedMotion: true }]);
@@ -451,7 +451,7 @@ describe("createDesktopBridgeClient", () => {
         tabId: "tab-1",
         restoreCaret: true,
         generation: 4,
-        route: "/?workspaces=ws-1",
+        route: "/payments/tasks",
       },
     ]);
     expect(focusStates).toEqual([{ pageFocused: false, generation: 3 }]);
@@ -489,7 +489,7 @@ describe("createDesktopBridgeClient", () => {
             id: "exp-1",
             title: "How auth works",
             subtitle: "Explainer",
-            route: "/?explainers=exp-1",
+            route: "/explainers/exp-1",
             unread: true,
           },
           {
@@ -497,7 +497,7 @@ describe("createDesktopBridgeClient", () => {
             id: "task-9",
             title: "Ship SIGO-1106",
             subtitle: "Payments",
-            route: "/?workspaces=ws-1&task=task-9",
+            route: "/payments/tasks/PAY-9",
             workspaceId: "ws-1",
             workspaceName: "Payments",
           },
@@ -546,7 +546,7 @@ describe("createDesktopBridgeClient", () => {
         value: {
           query: "auth",
           items: [
-            expect.objectContaining({ id: "exp-1", route: "/?explainers=exp-1" }),
+            expect.objectContaining({ id: "exp-1", route: "/explainers/exp-1" }),
             expect.objectContaining({ id: "task-9", workspaceId: "ws-1" }),
           ],
         },

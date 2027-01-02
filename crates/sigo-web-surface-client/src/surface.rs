@@ -290,7 +290,7 @@ mod tests {
         .unwrap();
         running.await.unwrap();
         surface.apply(Command::OpenPeek {
-            route: "/?explainers=exp-1".into(),
+            route: "/explainers/exp-1".into(),
             title: None,
         });
         assert!(surface.post(Command::Zoom(PageZoom::In)));

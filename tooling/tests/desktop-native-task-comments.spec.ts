@@ -39,7 +39,7 @@ async function startDesktopTask(root: string, stops: Stops) {
 
   const page = {
     tabId: "task",
-    route: `/?workspaces=${workspace.id}&task=PAY-1`,
+    route: `/${workspace.address}/tasks/PAY-1`,
     title: "PAY-1",
   };
   return { desktop, launch, page, service, mutate, downloads };
@@ -297,7 +297,7 @@ test("changes a comment, undoes it, and follows a link into a folded thread @des
     // Behind another tab the Task stays unread, although it is there with its full size.
     await client.webviewOpenTab({
       tabId: "explainers",
-      route: "/?explainers=open",
+      route: "/explainers",
       title: "Explainers",
     });
     const behind = `document.querySelector('[data-tab-id="updates"]')`;

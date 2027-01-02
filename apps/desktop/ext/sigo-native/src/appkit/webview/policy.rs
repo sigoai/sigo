@@ -9,6 +9,7 @@ use sha2::{Digest as _, Sha256};
 use url::Url;
 
 use sigo_shell_client::state::validate_link_url;
+use sigo_types::page_address::{Page, parse_page_address};
 
 /// Bundled custom scheme for Sigo's embedded Web surface (`ADR-0087 §5`, `SIGO-1061`).
 pub(crate) const BUNDLED_SCHEME: &str = "sigo-app";
@@ -315,6 +316,10 @@ fn contains_encoded_separator_or_null(raw_path: &str) -> bool {
 pub(crate) fn resolve_asset_path(root: &Path, url: &str) -> Result<ResolvedAsset, AssetError> {
     let rest = strip_bundled_origin_prefix(url).ok_or(AssetError::InvalidOrigin)?;
     let raw_path = rest.split(['?', '#']).next().unwrap_or("");
+    if is_page(raw_path) {
+        let canonical_root = root.canonicalize().map_err(|_| AssetError::NotFound)?;
+        return index_page(&canonical_root);
+    }
     if raw_path.contains('\\')
         || raw_path.contains('\0')
         || contains_encoded_separator_or_null(raw_path)
@@ -389,13 +394,43 @@ pub(crate) fn resolve_asset_path(root: &Path, url: &str) -> Result<ResolvedAsset
         return Err(AssetError::NotFound);
     }
 
-    let fallback = canonical_root.join("index.html");
-    let canonical_fallback = fallback.canonicalize().map_err(|_| AssetError::NotFound)?;
-    if !canonical_fallback.starts_with(&canonical_root) || !canonical_fallback.is_file() {
+    index_page(&canonical_root)
+}
+
+/// Whether the path is the address of a page. The IDs in it are data, so a dot or an encoded slash
+/// there names no file.
+fn is_page(raw_path: &str) -> bool {
+    parse_page_address(&format!(
+        "/{}",
+        raw_path.strip_prefix('/').unwrap_or(raw_path)
+    ))
+    .is_ok_and(|address| {
+        !matches!(
+            address.page,
+            Page::Workspace { address }
+                | Page::Tasks { address, .. }
+                | Page::Task { address, .. }
+                | Page::Projects { address }
+                | Page::Project { address, .. }
+                | Page::Documents { address }
+                | Page::Document { address, .. }
+                | Page::SharedExplainers { address }
+                | Page::SharedExplainer { address, .. }
+                if address.as_str().eq_ignore_ascii_case("api")
+        )
+    })
+}
+
+fn index_page(canonical_root: &Path) -> Result<ResolvedAsset, AssetError> {
+    let path = canonical_root
+        .join("index.html")
+        .canonicalize()
+        .map_err(|_| AssetError::NotFound)?;
+    if !path.starts_with(canonical_root) || !path.is_file() {
         return Err(AssetError::NotFound);
     }
     Ok(ResolvedAsset {
-        path: canonical_fallback,
+        path,
         mime: "text/html; charset=utf-8",
     })
 }
@@ -682,7 +717,10 @@ mod tests {
                 "https://user:pass@example.com:8443/callback?code=secret#state=secret",
                 "https://example.com:8443/callback",
             ),
-            ("sigo-app://web/?workspaces=ws-1", "sigo-app://web/"),
+            (
+                "sigo-app://web/?service=https%3A%2F%2Fapi.example.com",
+                "sigo-app://web/",
+            ),
             ("data:text/html,secret", "data:"),
             ("javascript:alert('secret')", "javascript:"),
             ("not a url secret", "<invalid URL>"),
@@ -710,7 +748,7 @@ mod tests {
         let dev = WebOriginMode::DevOrigin("http://127.0.0.1:5173".into());
         assert_eq!(
             classify_navigation(
-                "http://127.0.0.1:5173/?workspaces=ws-1",
+                "http://127.0.0.1:5173/payments/tasks",
                 true,
                 false,
                 true,
@@ -927,12 +965,23 @@ mod tests {
             ),
             // Extensionless SPA routes fall back to index.html.
             (
-                "sigo-app://web/workspaces/ws-1/tasks/PAY-1",
+                "sigo-app://web/payments/tasks/PAY-1",
                 "index.html",
                 "text/html; charset=utf-8",
             ),
             (
                 "sigo-app://web/settings/appearance?tab=theme",
+                "index.html",
+                "text/html; charset=utf-8",
+            ),
+            // An ID in the address of a page is no file name.
+            (
+                "sigo-app://web/computers/e-1/connectors/github.js",
+                "index.html",
+                "text/html; charset=utf-8",
+            ),
+            (
+                "sigo-app://web/computers/e-1/bots/iris/tasks/a%2Fb",
                 "index.html",
                 "text/html; charset=utf-8",
             ),
@@ -972,6 +1021,8 @@ mod tests {
             "sigo-app://web/api/terminals",
             "sigo-app://web/%61pi/missing",
             "sigo-app://web/API/missing",
+            "sigo-app://web/api/tasks/PAY-1",
+            "sigo-app://web/%61pi/documents",
             "sigo-app://web//api/terminals",
         ] {
             assert_eq!(

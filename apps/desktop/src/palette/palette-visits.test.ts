@@ -49,6 +49,8 @@ const web = (over: Partial<WebSurfaceSnapshot>): WebSurfaceSnapshot => ({
   ...over,
 });
 
+const WORKSPACES = [{ workspaceId: "ws-1", route: "/sigo-team/tasks" }];
+
 function front(options: {
   space?: string;
   terminal?: string;
@@ -84,6 +86,7 @@ function front(options: {
       },
       settingsSection: options.settings ?? "",
     },
+    workspaces: WORKSPACES,
     signedIn: true,
   });
 }
@@ -129,8 +132,8 @@ test("each place someone goes to is in Recent, the last one first", () => {
     { space: "sp-1", terminal: "t1" },
     { space: "sp-2", terminal: "t2" },
     { space: "sp-2", terminal: "t3" },
-    { page: "/?bot=iris&env=env-1" },
-    { page: "/?workspaces=ws-1" },
+    { page: "/computers/env-1/bots/iris" },
+    { page: "/sigo-team/tasks" },
   ]);
   expect(recentIds(memory)).toEqual([
     "workspace:ws-1",
@@ -162,13 +165,15 @@ test("going somewhere again moves its row and never adds a second one", () => {
 test("a palette row and the place it opens have one key", () => {
   const now = front({ space: "sp-2", terminal: "t2" });
   const row = { targetRoute: "", environmentId: "env-1", coreId: "core-1", inboxTarget: null };
-  expect(now.place).toEqual(itemRefForPaletteRow({ ...row, itemKind: "space", targetId: "sp-2" }));
-  expect(now.terminal).toEqual(
-    itemRefForPaletteRow({ ...row, itemKind: "terminal", targetId: "t2" }),
+  expect(now.place).toEqual(
+    itemRefForPaletteRow({ ...row, itemKind: "space", targetId: "sp-2" }, []),
   );
-  const route = "/?bot=iris&env=env-1";
+  expect(now.terminal).toEqual(
+    itemRefForPaletteRow({ ...row, itemKind: "terminal", targetId: "t2" }, []),
+  );
+  const route = "/computers/env-1/bots/iris";
   expect(front({ page: route }).place).toEqual(
-    itemRefForPaletteRow({ ...row, itemKind: "bot", targetId: "iris", targetRoute: route }),
+    itemRefForPaletteRow({ ...row, itemKind: "bot", targetId: "iris", targetRoute: route }, []),
   );
 });
 
@@ -196,7 +201,7 @@ test("the rows in front are the terminal, its Space and an open Settings page", 
     "space:env-1:core-1:sp-1",
     "settings-page:devices",
   ]);
-  expect(rowIdsInFront(front({ page: "/?workspaces=ws-1" }), [])).toEqual(["workspace:ws-1"]);
+  expect(rowIdsInFront(front({ page: "/sigo-team/tasks" }), [])).toEqual(["workspace:ws-1"]);
 });
 
 test("a restart in the same place adds no visit", () => {
@@ -224,13 +229,13 @@ test("the memory of a released app is read as it is and keeps every visit", () =
 });
 
 test("a page is found by its link, also after a rename", () => {
-  const visited = itemRefForRoute("/?workspaces=ws-1&project=old-name-0123456789ab");
+  const visited = itemRefForRoute("/Sigo-Team/projects/old-name-0123456789ab", WORKSPACES);
   const page = {
     kind: "project" as const,
     id: "11111111-2222-4333-8444-555555555555",
     title: "New name",
     subtitle: "",
-    route: "/?workspaces=ws-1&project=new-name-0123456789ab",
+    route: "/renamed-team/projects/new-name-0123456789ab",
     workspaceId: "ws-1",
     workspaceName: "",
     unread: false,
@@ -240,12 +245,12 @@ test("a page is found by its link, also after a rename", () => {
   ]);
   for (const route of [
     "/",
-    "/?bot=new&env=env-1",
-    "/?explainers=list",
-    "/?workspaces=open",
-    "/?workspaces=ws-1&design=d-1",
+    "/computers/env-1/bots/new",
+    "/explainers",
+    "/workspaces",
+    "/other-team/tasks",
   ]) {
-    expect(itemRefForRoute(route)).toBe(null);
+    expect(itemRefForRoute(route, WORKSPACES)).toBe(null);
   }
   expect(rowIdsForItemKeys(["not a key", "[]"], [])).toEqual([]);
 });

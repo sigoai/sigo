@@ -176,7 +176,7 @@ test("choosing a question opens the conversation of its Bot and offers no termin
   await app.waitFor("Guardrail approval");
 
   const row = QUESTION_PROJECTION.groups[0]?.rows[0];
-  const actions = actionsForPaletteRow(row, loadPaletteFavorites(""));
+  const actions = actionsForPaletteRow(row, loadPaletteFavorites(""), []);
   expect(actions.map((action) => action.title)).toEqual(["Open"]);
 
   await app.press("id:palette-row-inbox:bot:iris:task-ask");

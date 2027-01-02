@@ -113,8 +113,8 @@ test.describe("native Desktop page frame @desktop-native", () => {
         });
     };
     const pages = [
-      ["explainers", "/?explainers=list"],
-      ["workspaces", "/?workspaces=list"],
+      ["explainers", "/explainers"],
+      ["workspaces", "/workspaces"],
       ["computers", "/"],
     ] as const;
 

@@ -206,7 +206,7 @@ test.describe("native Desktop ready Explainer @desktop-native", () => {
         .toMatchObject({
           presentation: { kind: "peek" },
           peekTitle: title,
-          peekRoute: expect.stringMatching(/^\/\?explainers=[0-9a-f-]{36}$/),
+          peekRoute: expect.stringMatching(/^\/explainers\/[0-9a-f-]{36}$/),
         });
     const expectWorkbench = () =>
       expect

@@ -1,34 +1,28 @@
 import { isRelayId } from "@sigo/relay/contract";
-import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 
 import { requireAccount } from "../features/account/account-session.ts";
 import { MissingService } from "../features/account/account-states.tsx";
 import { selectedService } from "../features/account/service-choice.ts";
 import { ComputerRouteBody } from "../features/computers/computer-surface.tsx";
 import { BrokenComputerLink } from "../features/computers/place-unavailable.tsx";
-import { useDesktopHost } from "../features/desktop-host/use-desktop-host.ts";
 import { useOptionalEnvironmentContext } from "../features/environment/environment-context.ts";
 
 /**
  * One computer and what is on it (`/computers/$environmentId/*`). The shell above provides its
- * session; in Desktop (`host: "desktop"`) the child page stands alone.
+ * session.
  */
 function ComputerLayoutPage() {
-  const desktopHost = useDesktopHost();
   const session = useOptionalEnvironmentContext();
   const { environmentId } = Route.useParams();
-  if (desktopHost) return <Outlet />;
   if (!isRelayId(environmentId)) return <BrokenComputerLink />;
   return session ? <ComputerRouteBody /> : <MissingService />;
 }
 
 export const Route = createFileRoute("/_shell/computers/$environmentId")({
   beforeLoad: async ({ context, location, params, search }) => {
-    if (!isRelayId(params.environmentId)) {
-      if (context.desktopHost) throw redirect({ to: "/", search: {}, replace: true });
-      // The page says that the link is broken; signing in would not repair it.
-      return;
-    }
+    // The page says that the link is broken; signing in would not repair it.
+    if (!isRelayId(params.environmentId)) return;
     const service = selectedService(search, context.desktopHost);
     await requireAccount({
       queryClient: context.queryClient,

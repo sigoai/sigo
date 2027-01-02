@@ -12,7 +12,7 @@ test("a dialog puts the whole window out of focus and leaves the stage as it was
   expect(app.shows(OUT_OF_FOCUS)).toBe(true);
 
   await app.press("Over a page");
-  expect(app.shows("stage page /?bot=b-1&env=env-local")).toBe(true);
+  expect(app.shows("stage page /computers/env-local/bots/b-1")).toBe(true);
 
   await app.press("Ready");
   expect(app.shows("id:web-dialog-waiting")).toBe(false);
@@ -35,7 +35,7 @@ test("until New Bot has a page, a card stands in for it that can be closed", asy
 
   await app.press("Over a page");
   await app.keyboard.press("escape");
-  await app.waitFor("last close /?bot=b-1&env=env-local");
+  await app.waitFor("last close /computers/env-local/bots/b-1");
   expect(app.shows("id:web-dialog-waiting")).toBe(false);
 });
 

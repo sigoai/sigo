@@ -99,7 +99,7 @@ async function openPool() {
     });
 }
 
-const TASK_ROUTE = "/?workspaces=ws-pay&task=PAY-1";
+const TASK_ROUTE = "/payments/tasks/PAY-1";
 
 async function openTaskTab() {
   const props = { synced: true, height: 500 };
@@ -149,7 +149,7 @@ const line = () => screen.queryByRole("separator", { name: "New since you were h
 
 test("a Task in a tab behind another stays unread until its tab is in front again", async () => {
   const task = await openTaskTab();
-  await task.open("other", "/?bot=bot_123456abcdef&env=env-local");
+  await task.open("other", "/computers/env-local/bots/bot_123456abcdef");
   const tab = document.querySelector<HTMLElement>("[data-tab-id='task']");
   // It has its full size, and the document is on the screen: neither says that nobody sees it.
   expect(tab?.getBoundingClientRect().height).toBeGreaterThan(400);

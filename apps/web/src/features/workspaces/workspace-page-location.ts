@@ -1,8 +1,9 @@
 import type { Page } from "@sigo/commands";
 import type { Workspace } from "@sigo/workspaces/contract";
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { use, useEffect } from "react";
 
+import { TabInFrontContext } from "../desktop-host/page-on-screen.ts";
 import { usePageLocation } from "../shell/use-page-location.ts";
 import { pageLink } from "./workspaces-links.ts";
 
@@ -12,8 +13,11 @@ export function useWorkspaceLocation(
 ) {
   const navigate = useNavigate();
   const address = workspace?.address;
+  // The address of the window is the one of the tab in front.
+  const inFront = use(TabInFrontContext);
   useEffect(() => {
     if (
+      !inFront ||
       !page ||
       !address ||
       ("address" in page && page.kind !== "workspace" && page.address === address)
@@ -24,7 +28,7 @@ export function useWorkspaceLocation(
         ? { ...page, kind: "tasks" as const, address }
         : { ...page, address };
     void navigate({ ...pageLink(destination), state: true, replace: true });
-  }, [address, page, navigate]);
+  }, [address, inFront, page, navigate]);
   const listPage =
     page?.kind === "tasks"
       ? { kind: "tasks" as const, view: page.view, label: page.label, status: page.status }

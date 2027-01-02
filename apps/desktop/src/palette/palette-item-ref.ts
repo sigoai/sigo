@@ -1,5 +1,5 @@
-import { itemRefKey, type ItemRef } from "@sigo/commands";
-import type { PaletteWebResultItemVm } from "sigo-native";
+import { itemRefKey, type ItemRef, parsePageAddress } from "@sigo/commands";
+import type { PaletteWebResultItemVm, PaletteWorkspaceItemVm } from "sigo-native";
 import { z } from "zod";
 
 import { LOCAL_ACCOUNT_ID, LOCAL_CORE_ID, LOCAL_ENVIRONMENT_ID } from "./palette-registry.ts";
@@ -19,32 +19,45 @@ function stableReference(reference: string): string {
   return UUID.test(normalized) ? normalized : (normalized.split("-").at(-1) ?? normalized);
 }
 
-/** The Palette item a Web page shows, or `null` for a page the palette cannot list. */
-export function itemRefForRoute(route: string): ItemRef | null {
-  const query = route.indexOf("?");
-  if (query < 0) return null;
-  const params = new URLSearchParams(route.slice(query + 1));
-  const botId = params.get("bot");
-  if (botId) {
-    if (botId === "new") return null;
-    return { kind: "bot", environmentId: params.get("env") || LOCAL_ENVIRONMENT_ID, botId };
+/** The Workspaces of the account. An address names a Workspace, and a stored item its id. */
+export type KnownWorkspaces = readonly Pick<PaletteWorkspaceItemVm, "workspaceId" | "route">[];
+
+function workspaceIdAt(address: string, workspaces: KnownWorkspaces): string | undefined {
+  return workspaces.find(({ route }) => {
+    const page = parsePageAddress(route);
+    return "address" in page && page.address.toLowerCase() === address.toLowerCase();
+  })?.workspaceId;
+}
+
+/**
+ * The Palette item a Web page shows, or `null` for a page the palette cannot list. A list names the
+ * `workspaceId` of its pages; without it the address says which of `workspaces` it is.
+ */
+export function itemRefForRoute(
+  route: string,
+  workspaces: KnownWorkspaces,
+  listedWorkspaceId = "",
+): ItemRef | null {
+  const page = parsePageAddress(route);
+  if (page.kind === "bot") {
+    return { kind: "bot", environmentId: page.environmentId, botId: page.botId };
   }
-  const explainerId = params.get("explainers");
-  if (explainerId) {
-    // `list` shows them all.
-    if (explainerId === "list") return null;
-    return { kind: "explainer", accountId: LOCAL_ACCOUNT_ID, explainerId };
+  if (page.kind === "explainer") {
+    return { kind: "explainer", accountId: LOCAL_ACCOUNT_ID, explainerId: page.explainerId };
   }
-  const workspaceId = params.get("workspaces");
-  // `open` shows whichever Workspace was last used, and a Design is no Palette item.
-  if (!workspaceId || workspaceId === "open" || params.get("design")) return null;
-  const task = params.get("task");
-  if (task) return { kind: "task", workspaceId, taskId: task };
-  const project = params.get("project");
-  if (project) return { kind: "project", workspaceId, projectId: stableReference(project) };
-  const document = params.get("document");
-  if (document) return { kind: "document", workspaceId, documentId: stableReference(document) };
-  return { kind: "workspace", workspaceId };
+  if (!("address" in page)) return null;
+  const workspaceId = listedWorkspaceId || workspaceIdAt(page.address, workspaces);
+  if (!workspaceId) return null;
+  switch (page.kind) {
+    case "task":
+      return { kind: "task", workspaceId, taskId: page.taskId };
+    case "project":
+      return { kind: "project", workspaceId, projectId: stableReference(page.project) };
+    case "document":
+      return { kind: "document", workspaceId, documentId: stableReference(page.document) };
+    default:
+      return { kind: "workspace", workspaceId };
+  }
 }
 
 /**
@@ -53,6 +66,7 @@ export function itemRefForRoute(route: string): ItemRef | null {
  */
 export function itemRefForPaletteRow(
   item: PaletteItemTarget,
+  workspaces: KnownWorkspaces,
   coreInFront = LOCAL_CORE_ID,
 ): ItemRef | null {
   const environmentId = item.environmentId || LOCAL_ENVIRONMENT_ID;
@@ -71,7 +85,7 @@ export function itemRefForPaletteRow(
     case "bot-conversation":
       return { kind: "bot-conversation", environmentId, botId: item.targetId };
     default:
-      return itemRefForRoute(item.targetRoute);
+      return itemRefForRoute(item.targetRoute, workspaces);
   }
 }
 
@@ -95,8 +109,8 @@ export function rowIdsForItemKeys(
   webResults: readonly PaletteWebResultItemVm[],
 ): readonly string[] {
   const pages = new Map<string, string>();
-  for (const { kind, id, route } of webResults) {
-    const ref = itemRefForRoute(route);
+  for (const { kind, id, route, workspaceId } of webResults) {
+    const ref = itemRefForRoute(route, [], workspaceId);
     if (ref) pages.set(itemRefKey(ref), `${kind}:${id}`);
   }
   const rowIds = new Set<string>();

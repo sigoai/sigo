@@ -1,3 +1,4 @@
+import { buildPageAddress } from "@sigo/commands";
 import type { ComputerGroupSliceVm, SidebarSpaceSliceVm, SidebarSpacesSliceVm } from "sigo-native";
 
 import { toast } from "../ui/index.ts";
@@ -58,7 +59,11 @@ export function createRowOpener(options: RowOpenerOptions) {
         const { bot } = target;
         // Its count says that something waits, so the page opens the conversation in which it does.
         // Matches `WAITING_BOT_CONVERSATION` in `@sigo/bots`.
-        const route = bot.needsYouCount > 0 ? `${bot.route}&conversation=waiting` : bot.route;
+        const { botId, environmentId } = bot;
+        const route =
+          bot.needsYouCount > 0
+            ? buildPageAddress({ kind: "bot", environmentId, botId, conversation: "waiting" })
+            : bot.route;
         actions.openPage(`bot:${bot.botId}`, route, bot.name);
         return;
       }

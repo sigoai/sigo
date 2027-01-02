@@ -1,7 +1,7 @@
 //! Reads the Workspaces of the signed-in account until the Service has answered.
 
 use super::{AccountSession, ProjectionDriver};
-use crate::SidebarWorkspaceItemSlice;
+use crate::{SidebarWorkspaceItemSlice, page_routes::workspace_route};
 use sigo_environment_client::{BackoffConfig, jitter_seed};
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_types::{BoxFuture, secret::SecretString};
@@ -82,7 +82,7 @@ impl ProjectionDriver {
             .await?
             .into_iter()
             .map(|workspace| SidebarWorkspaceItemSlice {
-                route: format!("/?workspaces={}", workspace.id),
+                route: workspace_route(workspace.address.as_deref()),
                 workspace_id: workspace.id,
                 name: workspace.name,
                 shared: workspace.member_count > 1,
@@ -103,7 +103,7 @@ impl ProjectionDriver {
         for item in paused {
             if !entries.iter().any(|entry| entry.workspace_id == item.id) {
                 entries.push(SidebarWorkspaceItemSlice {
-                    route: format!("/?workspaces={}", item.id),
+                    route: workspace_route(item.address.as_deref()),
                     workspace_id: item.id,
                     name: item.name,
                     shared: true,

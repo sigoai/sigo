@@ -19,7 +19,7 @@ test("lists what each computer is signed in to, with the Bots that use it", asyn
   expect(app.shows("No Bot uses it")).toBe(true);
   expect(app.shows("Mac mini")).toBe(true);
   await app.press("label:Sentry on-call, Read only");
-  await app.waitFor("Calls: open:bot:on-call:/?bot=on-call&env=env-mini&connectors=show");
+  await app.waitFor("Calls: open:bot:on-call:/computers/env-mini/bots/on-call?connectors=show");
 });
 
 test("Disconnect names the Bots that lose it, and what is left to do", async () => {
@@ -61,7 +61,7 @@ test("what is broken has its one button, and an offline computer keeps its rows"
   const app = await open(FIXTURE, at({ view: "broken" }));
   await app.waitFor("Mac mini is offline");
   await app.press("label:Reconnect Linear, Payments");
-  await app.waitFor("Calls: open:connector:/?connector=linear&env=env-macbook");
+  await app.waitFor("Calls: open:connector:/computers/env-macbook/connectors/linear");
   expect(app.shows("label:Review Acme wiki, wiki.acme.example")).toBe(true);
 
   const later = await open(FIXTURE, at({ view: "list" }));
@@ -76,7 +76,7 @@ test("says why there is nothing to list", async () => {
   const empty = await open(FIXTURE, at({ view: "empty" }));
   await empty.waitFor("No connectors yet");
   await empty.press("id:desk-settings-connectors-bot-iris");
-  await empty.waitFor("Calls: open:bot:iris:/?bot=iris&env=env-macbook&connectors=add");
+  await empty.waitFor("Calls: open:bot:iris:/computers/env-macbook/bots/iris?connectors=add");
 
   const slow = await open(FIXTURE, at({ view: "slow" }));
   await slow.waitFor("Still waiting for your computers");

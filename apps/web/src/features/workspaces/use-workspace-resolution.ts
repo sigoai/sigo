@@ -43,8 +43,12 @@ export function useWorkspaceResolution(api: WorkspacesApi, requested: string | u
   const current =
     known ?? (lookup.data?.kind === "member" && !offline ? lookup.data.workspace : undefined);
   const verification = useVerificationAccess();
-  const watchedId = current?.id ?? watching?.id;
-  const access = verification.data?.find((item) => item.id === watchedId);
+  const openId = current?.id ?? watching?.id;
+  // The list leaves a paused Workspace out, so its address is known from here only.
+  const access = verification.data?.find((item) =>
+    openId ? item.id === openId : !!address && item.address === address,
+  );
+  const watchedId = openId ?? access?.id;
   const pausedAccess = access?.status === "paused";
   const isForeignLink = !!address && !current && !watching;
   if (

@@ -136,7 +136,7 @@ describe("desktop tab focus controller", () => {
     expect(
       handle.restoreTabFocus({
         tabId: "primary",
-        route: "/?workspaces=ws-1&document=other",
+        route: "/payments/documents/other",
         restoreCaret: true,
         generation: 5,
       }),

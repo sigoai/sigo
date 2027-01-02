@@ -10,20 +10,20 @@ function initialWebSurface(): WebSurfaceSnapshot {
     host: { kind: "loading", slow: false },
     presentation: { kind: "page" },
     activeTabId: "tab-workspaces",
-    activeRoute: "/?workspaces=ws-1",
+    activeRoute: "/sigo-team/tasks",
     activeTitle: "Workspaces",
     mountedTabs: 2,
     openTabs: [
       {
         tabId: "tab-workspaces",
-        route: "/?workspaces=ws-1",
+        route: "/sigo-team/tasks",
         title: "Workspaces",
         active: true,
         rightPanel: { kind: "none" },
       },
       {
         tabId: "tab-docs",
-        route: "/?workspaces=ws-1&tab=documents",
+        route: "/sigo-team/documents",
         title: "Documents",
         active: false,
         rightPanel: { kind: "none" },
@@ -103,7 +103,7 @@ mount(() => (
                 ...cur,
                 presentation: { kind: "peek" },
                 peekTabId: "explainer-peek",
-                peekRoute: "/?explainers=exp-1",
+                peekRoute: "/explainers/exp-1",
                 peekTitle: "Architecture Walkthrough",
               });
             }}

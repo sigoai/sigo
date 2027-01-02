@@ -3,14 +3,14 @@ use super::*;
 fn stale_navigation_and_focus_cannot_reclaim_the_foreground() {
     let mut state = State::new(Snapshot::default());
     let tab = TabId::from_static("bot:b-1");
-    state.open_tab(Some(tab.clone()), "/?bot=b-1", None);
+    state.open_tab(Some(tab.clone()), "/computers/e-1/bots/b-1", None);
     let previous = state.tab_requests.get(&tab).unwrap().clone();
     state.apply(Command::BeginFocus);
     let old = state.settle().0;
     state.close_tab(&tab);
-    state.open_tab(Some(tab.clone()), "/?bot=b-2", None);
+    state.open_tab(Some(tab.clone()), "/computers/e-1/bots/b-2", None);
     state.apply(Command::BeginFocus);
-    assert!(!state.report_web_route(Some(&previous), &tab, "/".into(), String::new(), false));
+    assert!(!state.report_web_route(Some(&previous), &tab, "/", String::new(), false));
     assert!(!state.apply(Command::FocusedWeb {
         generation: old.focus_generation,
         epoch: old.navigation_epoch,
@@ -18,7 +18,7 @@ fn stale_navigation_and_focus_cannot_reclaim_the_foreground() {
         route: old.active_route,
         restore_caret: true,
     }));
-    assert_eq!(state.settle().0.active_route, "/?bot=b-2");
+    assert_eq!(state.settle().0.active_route, "/computers/e-1/bots/b-2");
 }
 
 #[test]
@@ -68,26 +68,20 @@ fn only_a_visible_page_or_peek_zooms() {
     let mut state = State::new(Snapshot::default());
     assert!(!state.apply(Command::Zoom(PageZoom::In)));
     assert_eq!(state.settle().0.page_zoom.percent(), 100);
-    state.open_explainer_peek("/?explainers=exp-1", None);
+    state.open_explainer_peek("/explainers/exp-1", None);
     assert!(state.apply(Command::Zoom(PageZoom::In)));
     assert!(state.apply(Command::Zoom(PageZoom::In)));
     assert_eq!(state.settle().0.page_zoom.percent(), 120);
 }
 #[test]
 fn a_page_that_goes_home_gives_way_to_what_was_open_before() {
-    const BOT: &str = "/?bot=b-1&env=e-1";
-    const NEW_BOT: &str = "/?bot=new&env=e-1";
+    const BOT: &str = "/computers/e-1/bots/b-1";
+    const NEW_BOT: &str = "/computers/e-1/bots/new";
     let mut web = State::new(Snapshot::default());
     let report = |web: &mut State, tab_id: &str, route: &str| {
         let tab_id = tab_id.parse::<TabId>().unwrap();
         let request_id = web.tab_requests.get(&tab_id).unwrap().clone();
-        web.report_web_route(
-            Some(&request_id),
-            &tab_id,
-            route.to_owned(),
-            String::new(),
-            false,
-        );
+        web.report_web_route(Some(&request_id), &tab_id, route, String::new(), false);
         web.settle().0
     };
 
@@ -118,8 +112,8 @@ fn a_page_that_goes_home_gives_way_to_what_was_open_before() {
     // A page that asks for Settings stays in front.
     let bot = TabId::from_static("bot:b-1");
     let request = web.tab_requests.get(&bot).cloned();
-    let asked = "/?bot=b-1&env=e-1&settings=connectors";
-    assert!(!web.report_web_route(request.as_ref(), &bot, asked.into(), String::new(), false));
+    let asked = "/computers/e-1/bots/b-1?settings=connectors";
+    assert!(!web.report_web_route(request.as_ref(), &bot, asked, String::new(), false));
     let (stayed, effects) = web.settle();
     assert_eq!(stayed.active_route, BOT);
     assert!(
@@ -130,7 +124,7 @@ fn a_page_that_goes_home_gives_way_to_what_was_open_before() {
 
     // Signing in to a connector again is a dialog too.
     let connector = TabId::from_static("connector");
-    web.open_tab(Some(connector), "/?connector=conn-1&env=e-1", None);
+    web.open_tab(Some(connector), "/computers/e-1/connectors/conn-1", None);
     assert!(web.settle().0.dialog);
     assert_eq!(report(&mut web, "connector", "/").active_route, BOT);
 
@@ -141,16 +135,16 @@ fn a_page_that_goes_home_gives_way_to_what_was_open_before() {
 
     // The Bot made in New Bot is deleted again.
     web.open_tab(Some(TabId::from_static("bot:new")), NEW_BOT, None);
-    report(&mut web, "bot:new", "/?bot=b-2&env=e-1");
+    report(&mut web, "bot:new", "/computers/e-1/bots/b-2");
     web.close_bot_pages(&BotId::from_static("b-2"));
     assert_eq!(web.settle().0.active_route, BOT);
 }
 
 #[test]
 fn the_right_panel_follows_the_page_in_front() {
-    const BOT: &str = "/?bot=b-1&env=e-1";
-    const NEW_BOT: &str = "/?bot=new&env=e-1";
-    const WORKSPACES: &str = "/?workspaces=ws-1";
+    const BOT: &str = "/computers/e-1/bots/b-1";
+    const NEW_BOT: &str = "/computers/e-1/bots/new";
+    const WORKSPACES: &str = "/payments/tasks";
     let mut web = State::new(Snapshot::default());
     let start_page = |web: &mut State| {
         web.transition(None, WebHostEvent::Demanded);
@@ -161,13 +155,7 @@ fn the_right_panel_follows_the_page_in_front() {
     let report_route = |web: &mut State, tab_id: &str, route: &str| {
         let tab_id = tab_id.parse::<TabId>().unwrap();
         let request_id = web.tab_requests.get(&tab_id).unwrap().clone();
-        web.report_web_route(
-            Some(&request_id),
-            &tab_id,
-            route.to_owned(),
-            String::new(),
-            false,
-        );
+        web.report_web_route(Some(&request_id), &tab_id, route, String::new(), false);
     };
     let open = BridgeRightPanel::BotHomeOpen;
     let closed = BridgeRightPanel::BotHomeClosed;
@@ -209,13 +197,13 @@ fn the_right_panel_follows_the_page_in_front() {
     // New Bot becomes the page of its Bot, whose report can come before the route.
     assert!(web.report_right_panel(&TabId::from_static("bot:new"), closed));
     assert_eq!(front(&mut web), BridgeRightPanel::None);
-    report_route(&mut web, "bot:new", "/?bot=b-2&env=e-1");
+    report_route(&mut web, "bot:new", "/computers/e-1/bots/b-2");
     assert_eq!(front(&mut web), closed);
 
     // The page of the tab turns into one without a panel.
     report_route(&mut web, "bot:new", WORKSPACES);
     assert_eq!(front(&mut web), BridgeRightPanel::None);
-    report_route(&mut web, "bot:new", "/?bot=b-2&env=e-1");
+    report_route(&mut web, "bot:new", "/computers/e-1/bots/b-2");
     assert_eq!(front(&mut web), BridgeRightPanel::None);
 
     // A closed tab and a Web process that ended take their state with them.
@@ -276,4 +264,55 @@ fn a_page_gets_the_latest_step_of_an_update_when_it_loads() {
     assert_eq!(delivered(&mut web), 1);
     web.apply(step(50));
     assert_eq!(delivered(&mut web), 1);
+}
+
+#[test]
+fn a_stored_route_of_an_older_version_leaves_everything_as_it_was() {
+    let mut web = State::new(Snapshot::default());
+    let started = web.settle().0;
+    let open = |route: &str| Command::Open {
+        id: None,
+        route: route.into(),
+        title: None,
+    };
+    for old in [
+        "/?bot=b-1&env=e-1",
+        "/?workspaces=ws-1&task=PAY-1",
+        "/?explainers=list",
+    ] {
+        assert!(!web.apply(open(old)), "{old}");
+        assert_eq!(web.settle().0, started, "{old}");
+    }
+
+    // The same pages by their address come back.
+    for route in [
+        "/computers/e-1/bots/b-1?conversation=side_1",
+        "/payments/tasks/PAY-1",
+        "/explainers",
+    ] {
+        assert!(web.apply(open(route)), "{route}");
+        assert_eq!(web.settle().0.active_route, route);
+    }
+}
+
+#[test]
+fn a_bot_is_closed_with_its_conversations_and_cards_and_no_other() {
+    let mut web = State::new(Snapshot::default());
+    for (tab, route) in [
+        ("side", "/computers/e-1/bots/b-1?conversation=side_1"),
+        ("card", "/computers/e-1/bots/b-1/tasks/t-1"),
+        ("other", "/computers/e-1/bots/b-12"),
+        ("new", "/computers/e-1/bots/new"),
+    ] {
+        web.open_tab(tab.parse().ok(), route, None);
+    }
+    web.close_bot_pages(&BotId::from_static("b-1"));
+    let left: Vec<_> = web
+        .settle()
+        .0
+        .open_tabs
+        .into_iter()
+        .map(|tab| tab.tab_id.to_string())
+        .collect();
+    assert_eq!(left, ["other", "new"]);
 }

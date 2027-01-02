@@ -6,8 +6,9 @@ import {
   type WorkspaceDocumentListItem,
 } from "@sigo/documents/contract";
 import { useWorkspaceDocuments } from "@sigo/documents/headless";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { use, useEffect, useEffectEvent, useRef, useState } from "react";
 
+import { TabInFrontContext } from "../desktop-host/page-on-screen.ts";
 import {
   useWorkspaceSyncProblem,
   WorkspaceSyncProblem,
@@ -201,14 +202,17 @@ function WorkspaceDocumentsLoaded({
     },
   );
 
+  // The address of the window is the one of the tab in front.
+  const inFront = use(TabInFrontContext);
+
   // Replace a stale slug or UUID with the current Document reference.
   useEffect(() => {
-    if (!selectedReference || !linkedDocument) return;
+    if (!inFront || !selectedReference || !linkedDocument) return;
     const canonical = documentLinkReference(linkedDocument);
     if (selectedReference !== canonical) {
       canonicalize(workspace.id, linkedDocument);
     }
-  }, [linkedDocument, selectedReference, workspace.id]);
+  }, [inFront, linkedDocument, selectedReference, workspace.id]);
 
   const memberSelf = members.find((member) => member.you || member.accountId === currentAccountId);
   const currentUser = {

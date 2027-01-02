@@ -60,7 +60,7 @@ pub(super) async fn dispatch(
             let route = params
                 .get("route")
                 .and_then(Value::as_str)
-                .unwrap_or("/?explainers=list")
+                .unwrap_or("/explainers")
                 .to_owned();
             let title = params
                 .get("title")

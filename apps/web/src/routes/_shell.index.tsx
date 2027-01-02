@@ -10,7 +10,7 @@ import { selectedService } from "../features/account/service-choice.ts";
 import { ComputersHome } from "../features/computers/computers-home.tsx";
 import { restoreLastLocation } from "../features/shell/restore-location.ts";
 
-// First use and Desktop Web surfaces (`/`).
+// First use (`/`), and a tab of Desktop without a page.
 // Hosted Web redirects to sign-in when unauthenticated; embedded Desktop Web surfaces request native sign-in via the bridge.
 export const Route = createFileRoute("/_shell/")({
   beforeLoad: async ({ context, location, preload, search }) => {

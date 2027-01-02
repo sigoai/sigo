@@ -4,6 +4,7 @@
 //! has at most one card, for its newest Explainer. The card goes when the person opens it, puts it
 //! off, or types in that terminal.
 
+use crate::page_routes::explainer_route;
 use sigo_environment_client::ReadyExplainer;
 use sigo_terminal_client::TerminalAddress;
 use sigo_types::{
@@ -196,7 +197,7 @@ impl<P: Send + Sync + 'static> Owner<P> {
             Command::Observe(environment_id, ready) => self.observe(environment_id, ready),
             Command::Open(pane, id) => {
                 if let Some(card) = self.take(&pane, id) {
-                    (self.open)(&format!("/?explainers={}", card.explainer), &card.title);
+                    (self.open)(&explainer_route(&card.explainer), &card.title);
                 }
             }
             Command::Dismiss(pane, id) => {
@@ -525,7 +526,7 @@ mod tests {
         assert!(!fixture.controller.open(&PaneId::from_static("pane-1")));
         assert_eq!(
             *fixture.opened.lock().unwrap(),
-            [(format!("/?explainers={ID}"), "How it works".to_owned())]
+            [(format!("/explainers/{ID}"), "How it works".to_owned())]
         );
 
         fixture.publish("term-1", ID, "How it works");

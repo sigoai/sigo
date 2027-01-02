@@ -1,3 +1,4 @@
+import { parsePageAddress } from "@sigo/commands";
 import { expect, test } from "nsh/test";
 import type {
   ComputerGroupSliceVm,
@@ -37,7 +38,12 @@ import {
   withoutState,
 } from "./sidebar-row.ts";
 
-const NOWHERE: SidebarFront = { agent: "", space: "space:local:core-fixture:space-1", route: "" };
+const NO_PAGE = parsePageAddress("");
+const NOWHERE: SidebarFront = {
+  agent: "",
+  space: "space:local:core-fixture:space-1",
+  page: NO_PAGE,
+};
 const NO_FOLDS = { unfolded: new Set<string>(), folded: new Set<string>() };
 const at = (terminalId: string, environmentId = "local"): SidebarFront => ({
   ...NOWHERE,
@@ -211,7 +217,7 @@ test("sidebar places: a Space under its computer, a worktree under its checkout,
   expect(rows.filter((row) => isInFront(row, NOWHERE)).map((row) => row.name)).toEqual(["sigo"]);
 
   // A page over the work area hides the tabs, so the Space says it again.
-  const page = { agent: "", space: "", route: "/?bots=x" };
+  const page = { agent: "", space: "", page: parsePageAddress("/payments/tasks") };
   expect(drawnRows(rows, page).map(says)[1]).toBe("  sigo (needs)");
   expect(rows.some((row) => isInFront(row, page))).toBe(false);
 });
@@ -683,12 +689,15 @@ test("sidebar Bots: a Bot's row is in front for any of its conversations, and fo
     throw new Error("The fixture has two Bots");
   }
   const { route } = row.target.bot;
-  const front = (shown: string): SidebarFront => ({ agent: "", space: "", route: shown });
+  const front = (shown: string): SidebarFront => ({
+    agent: "",
+    space: "",
+    page: parsePageAddress(shown),
+  });
   expect(isInFront(row, front(route))).toBe(true);
-  // The Web surface adds the conversation that is open to the route that Rust built.
-  expect(isInFront(row, front(`${route}&conversation=side_1`))).toBe(true);
-  expect(isInFront(row, front(`${route}&conversation=new`))).toBe(true);
-  expect(isInFront(other, front(`${route}&conversation=side_1`))).toBe(false);
+  expect(isInFront(row, front(`${route}?conversation=side_1`))).toBe(true);
+  expect(isInFront(row, front(`${route}?conversation=new`))).toBe(true);
+  expect(isInFront(other, front(`${route}?conversation=side_1`))).toBe(false);
   // Another Bot whose route only begins the same way.
   expect(isInFront(row, front(`${route}2`))).toBe(false);
   expect(isInFront(row, front(""))).toBe(false);

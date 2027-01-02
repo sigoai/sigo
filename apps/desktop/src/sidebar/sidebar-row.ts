@@ -1,3 +1,4 @@
+import type { parsePageAddress } from "@sigo/commands";
 import type { AgentFolds, AgentState, AgentTail } from "@sigo/commands/agent-groups";
 import type {
   ComputerGroupSliceVm,
@@ -28,6 +29,8 @@ export interface SidebarBotMark {
 /** What a folded level hides (rule M4). */
 export type SidebarTail = AgentTail;
 
+export type PageInFront = ReturnType<typeof parsePageAddress>;
+
 /**
  * What is in front, by row. It is not part of the rows: a click changes it and none of them, so
  * only the row that was in front and the one that is now draw again.
@@ -37,8 +40,8 @@ export interface SidebarFront {
   readonly agent: string;
   /** Row key of the Space whose tabs are in view, or empty while a page is over them. */
   readonly space: string;
-  /** Route of the page over the work area, or empty. */
-  readonly route: string;
+  /** The page over the work area, or `unknown` while there is none. */
+  readonly page: PageInFront;
 }
 
 /** What a person opened and folded. It wins over what is open by itself. */
@@ -149,11 +152,13 @@ export function isInFront({ key, target }: SidebarRow, front: SidebarFront): boo
       return key === front.agent;
     case "space":
       return key === front.space;
-    case "bot": {
-      // The page adds which conversation is open to the route of its Bot.
-      const { route } = target.bot;
-      return route !== "" && (front.route === route || front.route.startsWith(`${route}&`));
-    }
+    case "bot":
+      // Whichever of its conversations is open.
+      return (
+        front.page.kind === "bot" &&
+        front.page.botId === target.bot.botId &&
+        front.page.environmentId === target.bot.environmentId
+      );
     default:
       return false;
   }

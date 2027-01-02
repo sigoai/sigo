@@ -29,7 +29,16 @@ export interface RouterContext {
   queryClient: QueryClient;
 }
 
-const pageTextFields = ["view", "label", "status", "comment", "tab"] as const;
+const pageTextFields = [
+  "view",
+  "label",
+  "status",
+  "comment",
+  "tab",
+  "conversation",
+  "outside",
+  "decision",
+] as const;
 
 /** Router factory shared by app entrypoint and tests; tests inject a mock context and memory history. */
 export function createAppRouter(context: RouterContext, history?: RouterHistory) {

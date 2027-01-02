@@ -1,12 +1,16 @@
+import type { BotSummary } from "@sigo/bots/contract";
+import { buildPageAddress } from "@sigo/commands";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { cn } from "../../ui/index.ts";
 import { BrowserAccountServiceContext } from "../account/account-transport.ts";
+import { botSearchSchema } from "../bots/bot-links.ts";
 import { NewBotContext } from "../bots/new-bot-context.ts";
+import { EXPLAINER_LIST } from "../explainers/explainer-links.ts";
 import { ExplainersView } from "../explainers/explainers-view.tsx";
 import { WaitingReport } from "../workspaces/waiting-report.tsx";
-import { WorkspacesView } from "../workspaces/workspaces-view.tsx";
+import { WorkspacePage } from "../workspaces/workspace-page.tsx";
 import { DesktopAccountPage } from "./desktop-account-page.tsx";
 import { createDesktopBotPanelHost } from "./desktop-bot-panel-host.ts";
 import {
@@ -18,8 +22,8 @@ import {
 import type { DesktopHost } from "./desktop-host.ts";
 import { createDesktopTabFocusHandle, type DesktopTabFocusHandle } from "./desktop-tab-focus.ts";
 import {
-  desktopBotRoute,
-  parseDesktopWebRoute,
+  desktopPageAt,
+  type DesktopPage,
   type MountedWebTab,
 } from "./desktop-web-tab-pool-state.ts";
 import { TabInFrontContext } from "./page-on-screen.ts";
@@ -59,137 +63,127 @@ function DesktopWebTabContent({
   readonly onReplaceRoute: (route: string) => void;
   readonly service: URL;
 }) {
-  const target = parseDesktopWebRoute(tab.route);
+  const page = desktopPageAt(tab.route);
   const [newBot, setNewBot] = useState(false);
   // One for the life of the tab: a Bot page given another one says goodbye to the first.
   const [panelHost] = useState(() => createDesktopBotPanelHost(desktopHost, tab.tabId));
-
-  if (target.kind === "bot") {
-    return (
-      <DesktopBotSurface
-        service={service}
-        botId={target.botId}
-        environmentId={target.environmentId}
-        panelHost={panelHost}
-        request={{
-          connectors: target.connectors,
-          outside: target.outside,
-          onTaken: () =>
-            onReplaceRoute(
-              desktopBotRoute(target.botId, target.environmentId ?? "", {
-                ...(target.conversation && { conversation: target.conversation }),
-              }),
-            ),
-        }}
-        address={{
-          id: target.conversation,
-          // A tab has one route and no way back, so every step replaces it.
-          go: (conversation) =>
-            onReplaceRoute(
-              desktopBotRoute(target.botId, target.environmentId ?? "", {
-                ...(conversation && { conversation }),
-              }),
-            ),
-        }}
-      />
-    );
-  }
-
-  if (target.kind === "new-bot") {
-    return (
-      <DesktopNewBotSurface
-        service={service}
-        environmentId={target.environmentId}
-        active={active}
-        onClose={() => onReplaceRoute("/")}
-        onCreated={(bot) => onReplaceRoute(desktopBotRoute(bot.id, bot.environmentId))}
-      />
-    );
-  }
-
-  if (target.kind === "connector") {
-    return (
-      <DesktopConnectorSurface
-        service={service}
-        connectionId={target.connectionId}
-        environmentId={target.environmentId}
-        active={active}
-        onClose={() => onReplaceRoute("/")}
-      />
-    );
-  }
-
-  if (target.kind === "local-task") {
-    // Its dialog would lie over the tab in front.
-    if (!active) return null;
-    return (
-      <DesktopLocalTaskSurface
-        service={service}
-        environmentId={target.environmentId}
-        botId={target.botId}
-        taskId={target.taskId}
-        onOpenChat={(outside) =>
-          onReplaceRoute(desktopBotRoute(target.botId, target.environmentId ?? "", { outside }))
-        }
-        onClose={() => onReplaceRoute("/")}
-      />
-    );
-  }
-
-  if (target.kind === "explainers") {
-    return (
-      <DesktopPageCard peek={tab.peek}>
-        <DesktopAccountPage desktopHost={desktopHost} service={service}>
-          {() => (
-            <ExplainersView
-              requested={target.requested}
-              followUpId={target.followUpId}
-              standalone
-            />
-          )}
-        </DesktopAccountPage>
-      </DesktopPageCard>
-    );
-  }
-
-  if (target.kind === "workspaces") {
-    return (
-      <DesktopPageCard>
-        <DesktopAccountPage desktopHost={desktopHost} service={service}>
-          {() => (
-            <main className="m-0 flex min-h-0 w-full max-w-none flex-1 flex-col p-0">
-              <NewBotContext value={() => setNewBot(true)}>
-                <WorkspacesView
-                  requested={target.requested}
-                  settings={target.settings}
-                  resource={target.resource}
-                  tab={target.tab}
-                  sharedExplainer={target.sharedExplainer}
-                  taskLabel={target.taskLabel}
-                  taskStatus={target.taskStatus}
-                  taskView={target.taskView}
-                />
-              </NewBotContext>
-              {newBot && (
-                <DesktopNewBotSurface
-                  service={service}
-                  active={active}
-                  onClose={() => setNewBot(false)}
-                  onCreated={(bot) => {
-                    setNewBot(false);
-                    onReplaceRoute(desktopBotRoute(bot.id, bot.environmentId));
-                  }}
-                />
-              )}
-            </main>
-          )}
-        </DesktopAccountPage>
-      </DesktopPageCard>
-    );
-  }
+  // A tab has one route and no way back, so every step replaces it.
+  const goTo = (next: DesktopPage) => onReplaceRoute(buildPageAddress(next));
+  const goToBot = (bot: BotSummary) =>
+    goTo({ kind: "bot", environmentId: bot.environmentId, botId: bot.id });
 
   // The initial tab and a dismissed dialog have no page of their own.
-  return null;
+  if (!page || page.kind === "home") return null;
+  switch (page.kind) {
+    case "bot": {
+      const { kind, environmentId, botId } = page;
+      const { conversation, outside, decision, connectors } = botSearchSchema.parse(page);
+      return (
+        <DesktopBotSurface
+          service={service}
+          botId={botId}
+          environmentId={environmentId}
+          panelHost={panelHost}
+          decision={decision}
+          request={{
+            connectors,
+            outside,
+            onTaken: () => goTo({ kind, environmentId, botId, conversation, decision }),
+          }}
+          address={{
+            id: conversation,
+            go: (id, how) =>
+              goTo({
+                kind,
+                environmentId,
+                botId,
+                conversation: id,
+                ...(how === "card" && { decision }),
+              }),
+          }}
+        />
+      );
+    }
+
+    case "newBot":
+      return (
+        <DesktopNewBotSurface
+          service={service}
+          environmentId={page.environmentId}
+          active={active}
+          onClose={() => goTo({ kind: "home" })}
+          onCreated={goToBot}
+        />
+      );
+
+    case "connector":
+      return (
+        <DesktopConnectorSurface
+          service={service}
+          connectionId={page.connectionId}
+          environmentId={page.environmentId}
+          active={active}
+          onClose={() => goTo({ kind: "home" })}
+        />
+      );
+
+    case "localTask": {
+      const { environmentId, botId, taskId } = page;
+      // Its dialog would lie over the tab in front.
+      if (!active) return null;
+      return (
+        <DesktopLocalTaskSurface
+          service={service}
+          environmentId={environmentId}
+          botId={botId}
+          taskId={taskId}
+          onOpenChat={(outside) => goTo({ kind: "bot", environmentId, botId, outside })}
+          onClose={() => goTo({ kind: "home" })}
+        />
+      );
+    }
+
+    case "explainers":
+    case "explainer":
+      return (
+        <DesktopPageCard peek={tab.peek}>
+          <DesktopAccountPage desktopHost={desktopHost} service={service}>
+            {() => (
+              <ExplainersView
+                requested={page.kind === "explainer" ? page.explainerId : EXPLAINER_LIST}
+                standalone
+              />
+            )}
+          </DesktopAccountPage>
+        </DesktopPageCard>
+      );
+
+    default:
+      return (
+        <DesktopPageCard>
+          <DesktopAccountPage desktopHost={desktopHost} service={service}>
+            {() => (
+              <main className="m-0 flex min-h-0 w-full max-w-none flex-1 flex-col p-0">
+                <NewBotContext value={() => setNewBot(true)}>
+                  <WorkspacePage page={page} />
+                </NewBotContext>
+                {newBot && (
+                  <DesktopNewBotSurface
+                    service={service}
+                    active={active}
+                    onClose={() => setNewBot(false)}
+                    onCreated={(bot) => {
+                      setNewBot(false);
+                      goToBot(bot);
+                    }}
+                  />
+                )}
+              </main>
+            )}
+          </DesktopAccountPage>
+        </DesktopPageCard>
+      );
+  }
 }
 
 /** Where a tab is, as native hears it. */
@@ -215,7 +209,7 @@ export function DesktopHostSurface({
   readonly service: URL;
 }) {
   const pool = useDesktopHostTabPool(desktopHost);
-  const history = useRouter().history;
+  const { history, routesByPath } = useRouter();
   const [focusHandle] = useState<DesktopTabFocusHandle>(() =>
     createDesktopTabFocusHandle(desktopHost),
   );
@@ -226,8 +220,7 @@ export function DesktopHostSurface({
     const restorePageRoute = () => {
       const state = desktopHost.getTabPool();
       const tab = state.tabs.find((item) => item.tabId === state.activeTabId);
-      if (!tab || history.location.href === tab.route || tab.route.split(/[?#]/, 1)[0] !== "/")
-        return;
+      if (!tab || history.location.href === tab.route || !desktopPageAt(tab.route)) return;
       fromNative = true;
       try {
         history.replace(tab.route, undefined, { ignoreBlocker: true });
@@ -238,9 +231,16 @@ export function DesktopHostSurface({
     const offNavigate = desktopHost.onNavigate(restorePageRoute);
     const offClose = desktopHost.onCloseTab(restorePageRoute);
     const offHistory = history.subscribe(({ location }) => {
-      if (fromNative || location.pathname !== "/") return;
+      // A page of the browser only, such as `/login`, sends Desktop back by itself.
+      if (fromNative || (location.pathname !== "/" && location.pathname in routesByPath)) return;
+      const page = desktopPageAt(location.href);
+      if (!page) {
+        // A computer and what is on it are native.
+        restorePageRoute();
+        return;
+      }
       // Settings are a native window: the page asks for them and stays where it is.
-      if (new URLSearchParams(location.search).has("settings")) {
+      if (page.settings) {
         const { tabs, activeTabId } = desktopHost.getTabPool();
         const tab = tabs.find((item) => item.tabId === activeTabId);
         if (!tab) return;
@@ -256,7 +256,7 @@ export function DesktopHostSurface({
       offClose();
       offHistory();
     };
-  }, [desktopHost, history]);
+  }, [desktopHost, history, routesByPath]);
 
   useEffect(() => {
     const offController = desktopHost.registerTabFocusController(focusHandle);

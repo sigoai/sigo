@@ -1,3 +1,4 @@
+import { buildPageAddress } from "@sigo/commands";
 import { lentNotice, takenBackNotice } from "@sigo/commands/lending";
 import { type Accessor, computed, signal } from "nsh";
 import {
@@ -27,13 +28,9 @@ export interface LendActions {
 /** The terminal that the dialog is about. */
 export const lendAsked = signal<LendEntry | null>(null);
 
-/** The pages of Bots live in the Web surface; its routes are the same for each computer. */
-export function botRoute(botId: string, environmentId: string): string {
-  return `/?bot=${encodeURIComponent(botId)}&env=${encodeURIComponent(environmentId)}`;
-}
-
 export function openBotPage(botId: string, environmentId: string, title: string): void {
-  void SigoWebSurface.openTab(`bot:${botId}`, botRoute(botId, environmentId), title).catch(
+  const route = buildPageAddress({ kind: "bot", environmentId, botId });
+  void SigoWebSurface.openTab(`bot:${botId}`, route, title).catch(
     toastFailure(`Could not open ${title}. Try again.`),
   );
 }

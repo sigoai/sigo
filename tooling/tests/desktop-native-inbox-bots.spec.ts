@@ -153,7 +153,7 @@ test.describe("native NSH desktop Local Tasks @desktop-native", () => {
       );
     await tellClients();
     const cardOf = (task: string) => ({
-      page: `/?bot=${bot.id}&env=${bot.environmentId}&task=${task}`,
+      page: `/computers/${bot.environmentId}/bots/${bot.id}/tasks/${task}`,
       peek: null,
     });
     const groups = async () => (await sidebar()).entries.map(({ group }) => group);
@@ -175,7 +175,7 @@ test.describe("native NSH desktop Local Tasks @desktop-native", () => {
     await click(`sidebar-row-bot:${bot.id}`);
     await expect
       .poll(mainArea, { timeout: 25_000 })
-      .toEqual({ page: `/?bot=${bot.id}&env=${bot.environmentId}`, peek: null });
+      .toEqual({ page: `/computers/${bot.environmentId}/bots/${bot.id}`, peek: null });
 
     // Only the Bot waits: Next opens the card.
     await client.webviewHide();

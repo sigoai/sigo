@@ -74,7 +74,7 @@ test.describe("native NSH desktop Bots of other computers @desktop-native", () =
       await clickView(client, row(nova.id));
       await expect
         .poll(async () => (await client.webviewState()).activeRoute, { timeout: 20_000 })
-        .toBe(`/?bot=${nova.id}&env=${remoteEnvId}`);
+        .toBe(`/computers/${remoteEnvId}/bots/${nova.id}`);
       await client.webviewHide();
     });
 
