@@ -22,8 +22,6 @@ use sigo_layout_client::{CloseDisposition, SplitDirection};
 use sigo_terminal_client::KeyMods;
 use sigo_types::id::{PaneId, SpaceId};
 
-#[cfg(any(test, feature = "automation"))]
-use crate::binding_id::OptionalJsId;
 use crate::layout::{LayoutController, LayoutShellIntent};
 use crate::menu_probe::MenuItemId;
 use crate::scratch::ScratchController;
