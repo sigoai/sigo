@@ -14,7 +14,7 @@ export interface Props {
   transport: AccountTransport;
   id: string;
   name: string;
-  settings: z.infer<typeof larkSettingsSchema> & { address?: string | undefined };
+  settings: z.infer<typeof larkSettingsSchema> & { address: string };
   refresh: () => void;
   replacement?: Changes;
 }

@@ -1,10 +1,8 @@
-import { and, eq, exists, isNull, sql } from "drizzle-orm";
+import { and, eq, exists, isNull, ne, sql, type SQL } from "drizzle-orm";
 
-import { workspaceAddressFrom } from "../contract/workspace-address.ts";
 import { larkAvailable } from "./lark-admission.ts";
 import { workspaceAddresses, workspaceLarkApps } from "./lark-schema.ts";
 import { workspaces } from "./schema.ts";
-import { liveOwnedWorkspaceExists } from "./transfer-shared.ts";
 import type { WorkspacesDatabase } from "./workspace-queries.ts";
 
 export async function workspaceAddress(db: WorkspacesDatabase, id: string): Promise<string | null> {
@@ -15,57 +13,51 @@ export async function workspaceAddress(db: WorkspacesDatabase, id: string): Prom
   return row?.address ?? null;
 }
 
-export async function claimWorkspaceAddress(
-  db: WorkspacesDatabase,
-  id: string,
-  owner: string,
-  address: string,
-): Promise<boolean> {
-  const owned = liveOwnedWorkspaceExists(db, id, owner);
-  const claim = db
-    .insert(workspaceAddresses)
-    .select(
-      db
-        .select({
-          address: sql<string>`${address}`.as("address"),
-          workspaceId: workspaces.id,
-        })
-        .from(workspaces)
-        .where(and(eq(workspaces.id, id), owned)),
-    )
-    .onConflictDoNothing();
-  const claimed = db
-    .select({ id: workspaceAddresses.workspaceId })
-    .from(workspaceAddresses)
-    .where(and(eq(workspaceAddresses.address, address), eq(workspaceAddresses.workspaceId, id)));
-  // Both statements share a D1 transaction. Losing a race cannot change the current address.
-  const [, saved] = await db.batch([
-    claim,
+export function addressTaken(db: WorkspacesDatabase, address: string, id?: string): SQL<boolean> {
+  return sql<boolean>`${exists(
     db
-      .update(workspaces)
-      .set({ address })
-      .where(and(eq(workspaces.id, id), owned, exists(claimed)))
-      .returning({ id: workspaces.id }),
-  ]);
-  return saved.length === 1;
+      .select({ id: workspaceAddresses.workspaceId })
+      .from(workspaceAddresses)
+      .where(
+        and(
+          eq(workspaceAddresses.address, address),
+          id ? ne(workspaceAddresses.workspaceId, id) : undefined,
+        ),
+      ),
+  )}`;
 }
 
-/** Gives a Workspace without an address the first free one that its names lead to. */
-export async function nameWorkspaceAddress(
+/** Find the first free suffix, including gaps. A former address is free only for its original Workspace. */
+export async function checkAddress(
   db: WorkspacesDatabase,
-  id: string,
-  owner: string,
-  company: string,
-): Promise<void> {
+  address: string,
+  id?: string,
+): Promise<{ available: boolean; suggestion: string }> {
+  const foreign = id ? sql`and workspace_id <> ${id}` : sql``;
+  const row = await db.get<{ value: string }>(sql`WITH RECURSIVE candidates(n, value) AS (
+    SELECT 1, ${address}
+    UNION ALL
+    SELECT n + 1, rtrim(substr(${address}, 1, 62 - length(n + 1)), '-') || '-' || (n + 1)
+    FROM candidates
+    WHERE EXISTS (SELECT 1 FROM workspace_addresses WHERE address=value ${foreign})
+  )
+  SELECT value FROM candidates
+  WHERE NOT EXISTS (SELECT 1 FROM workspace_addresses WHERE address=value ${foreign})
+  LIMIT 1`);
+  if (!row) throw new Error("Missing Workspace address suggestion");
+  return { available: address === row.value, suggestion: row.value };
+}
+
+export async function liveAddressTarget(
+  db: WorkspacesDatabase,
+  address: string,
+): Promise<string | undefined> {
   const [row] = await db
-    .select({ address: workspaces.address, name: workspaces.name })
-    .from(workspaces)
-    .where(eq(workspaces.id, id));
-  if (!row || row.address) return;
-  for (const name of [row.name, company]) {
-    const address = workspaceAddressFrom(name);
-    if (address && (await claimWorkspaceAddress(db, id, owner, address))) return;
-  }
+    .select({ id: workspaces.id })
+    .from(workspaceAddresses)
+    .innerJoin(workspaces, eq(workspaces.id, workspaceAddresses.workspaceId))
+    .where(and(eq(workspaceAddresses.address, address), isNull(workspaces.deletedAt)));
+  return row?.id;
 }
 
 export async function larkAddressTarget(

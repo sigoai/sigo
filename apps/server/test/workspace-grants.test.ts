@@ -297,7 +297,7 @@ test("a missing baseline never bootstraps from the registry", async () => {
   await d1.batch([
     d1
       .prepare(
-        "INSERT INTO workspaces(id,owner_account_id,name,key,color,version,created_at,updated_at) VALUES(?,?,'Test','TST','tile-1',1,1,1)",
+        "INSERT INTO workspaces(id,owner_account_id,name,key,address,color,version,created_at,updated_at) VALUES(?,?,'Test','TST','test','tile-1',1,1,1)",
       )
       .bind(id, owner.accountId),
     d1

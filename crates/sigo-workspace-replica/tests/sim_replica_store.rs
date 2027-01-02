@@ -855,6 +855,7 @@ async fn setup() -> (WorkspaceReplicaStore, Model, Arc<FakeClock>) {
     let revoked = revoked_scope();
     let workspace = |id: &str, key: &str, name: &str, role: WorkspaceRole| Workspace {
         id: id.parse().unwrap(),
+        address: None,
         name: name.to_owned(),
         key: key.to_owned(),
         color: "tile-1".to_owned(),

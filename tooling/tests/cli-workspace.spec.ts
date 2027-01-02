@@ -62,7 +62,7 @@ test("compiled CLI reads and writes Workspace Tasks without a daemon", async () 
     const created = await service.fetch("/v1/workspaces", {
       method: "POST",
       headers,
-      body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
+      body: JSON.stringify({ name: "Payments", key: "PAY", address: "payments", color: "tile-1" }),
     });
     expect(created.status).toBe(201);
     const { id } = workspaceSchema.parse(await created.json());
@@ -186,7 +186,7 @@ test("compiled completion uses cached Computer names and Task identifiers offlin
     const created = await service.fetch("/v1/workspaces", {
       method: "POST",
       headers,
-      body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
+      body: JSON.stringify({ name: "Payments", key: "PAY", address: "payments", color: "tile-1" }),
     });
     const { id } = workspaceSchema.parse(await created.json());
     const title = "支付审阅";
@@ -286,7 +286,7 @@ test("compiled Workspace outbox preserves offline effects and reuses mutation ID
     const created = await service.fetch("/v1/workspaces", {
       method: "POST",
       headers,
-      body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
+      body: JSON.stringify({ name: "Payments", key: "PAY", address: "payments", color: "tile-1" }),
     });
     expect(created.status).toBe(201);
     const { id } = workspaceSchema.parse(await created.json());
@@ -486,7 +486,7 @@ test("compiled CLI keeps Task reads offline, applies Service changes, and isolat
     const created = await service.fetch("/v1/workspaces", {
       method: "POST",
       headers,
-      body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
+      body: JSON.stringify({ name: "Payments", key: "PAY", address: "payments", color: "tile-1" }),
     });
     expect(created.status).toBe(201);
     const payments = workspaceSchema.parse(await created.json());
@@ -500,7 +500,12 @@ test("compiled CLI keeps Task reads offline, applies Service changes, and isolat
     const createdOther = await service.fetch("/v1/workspaces", {
       method: "POST",
       headers: otherHeaders,
-      body: JSON.stringify({ name: "Operations", key: "OPS", color: "tile-2" }),
+      body: JSON.stringify({
+        name: "Operations",
+        key: "OPS",
+        address: "operations",
+        color: "tile-2",
+      }),
     });
     expect(createdOther.status).toBe(201);
     const { id } = workspaceSchema.parse(await createdOther.json());
@@ -753,7 +758,7 @@ test("compiled CLI runs the Workspace replica in the single resident Host daemon
     const created = await service.fetch("/v1/workspaces", {
       method: "POST",
       headers,
-      body: JSON.stringify({ name: "Release", key: "REL", color: "tile-1" }),
+      body: JSON.stringify({ name: "Release", key: "REL", address: "release", color: "tile-1" }),
     });
     expect(created.status).toBe(201);
     const { id } = workspaceSchema.parse(await created.json());

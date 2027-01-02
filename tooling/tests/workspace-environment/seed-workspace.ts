@@ -53,6 +53,9 @@ export async function createSeedWorkspace(
   owner: TestAccount,
   workspace: { name: string; key: string; color: "tile-1" | "tile-2" },
 ): Promise<string> {
-  const created = await seedRequest(service, owner.sessionToken, "/v1/workspaces", workspace);
+  const created = await seedRequest(service, owner.sessionToken, "/v1/workspaces", {
+    ...workspace,
+    address: workspace.key.toLowerCase(),
+  });
   return workspaceSchema.parse(await created.json()).id;
 }

@@ -54,7 +54,12 @@ async function seedWorkspaceWithTask(
   const createdWsRes = await site.service.fetch("/v1/workspaces", {
     method: "POST",
     headers,
-    body: JSON.stringify({ name: workspaceName, key: "WEB", color: "tile-1" }),
+    body: JSON.stringify({
+      name: workspaceName,
+      key: "WEB",
+      address: "web-workspace",
+      color: "tile-1",
+    }),
   });
   expect(createdWsRes.status).toBe(201);
   const workspace = workspaceSchema.parse(await createdWsRes.json());

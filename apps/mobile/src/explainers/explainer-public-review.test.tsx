@@ -247,6 +247,8 @@ it("lists eligible Account Workspaces before any share and sends the selected Wo
     id: target,
     name: "Payments",
     key: "PAY",
+    address: "payments",
+    formerAddresses: [],
     color: "tile-1",
     version: 1,
     role: "member",
@@ -267,7 +269,13 @@ it("lists eligible Account Workspaces before any share and sends the selected Wo
         await listed;
         return Response.json([
           member,
-          { ...member, id: "workspace-guest", name: "Guest Workspace", role: "guest" },
+          {
+            ...member,
+            id: "workspace-guest",
+            address: "guest-workspace",
+            name: "Guest Workspace",
+            role: "guest",
+          },
         ]);
       case explainerSharePath(id):
         if (init.method === "POST") {

@@ -87,6 +87,7 @@ test("a missing registry row is reconstructed with the current authority and ori
     .object({
       registry: z.object({
         name: z.string(),
+        address: z.string(),
         color: z.string(),
         createdAt: z.number(),
         updatedAt: z.number(),
@@ -103,6 +104,9 @@ test("a missing registry row is reconstructed with the current authority and ori
     pointGrants: point.grants,
   });
   expect(await rpc("current")).toBe(true);
+  expect(
+    await db.prepare("SELECT address FROM workspaces WHERE id=?").bind(id).first("address"),
+  ).toBe(point.registry.address);
   expect(await rpc("recovery", { ...op, type: "freeze" })).toMatchObject({
     phase: "frozen",
     bindingId: id,

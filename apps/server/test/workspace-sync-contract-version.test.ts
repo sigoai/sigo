@@ -50,7 +50,7 @@ async function setup() {
       Authorization: `Bearer ${owner.sessionToken}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
+    body: JSON.stringify({ name: "Payments", key: "PAY", address: "payments", color: "tile-1" }),
   });
   const workspace = z.object({ id: z.string() }).parse(await created.json());
   return { service: started, owner, outsider, workspaceId: workspace.id };
@@ -300,7 +300,7 @@ describe("Workspace sync contract version", () => {
     const foreign = await target.fetch("/v1/workspaces", {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ name: "Reports", key: "REP", color: "tile-1" }),
+      body: JSON.stringify({ name: "Reports", key: "REP", address: "reports", color: "tile-1" }),
     });
     expect(foreign.status).toBe(201);
     const foreignId = z.object({ id: z.string() }).parse(await foreign.json()).id;

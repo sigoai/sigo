@@ -70,7 +70,7 @@ export async function startProjectAcceptance(
     const created = await server.fetch("/v1/workspaces", {
       method: "POST",
       headers,
-      body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
+      body: JSON.stringify({ name: "Payments", key: "PAY", address: "payments", color: "tile-1" }),
     });
     expect(created.status).toBe(201);
     const workspace = workspaceSchema.parse(await created.json());

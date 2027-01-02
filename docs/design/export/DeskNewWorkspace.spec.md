@@ -3,7 +3,7 @@
 # Desktop · New Workspace (DeskNewWorkspace)
 
 - Source: [DeskNewWorkspace.dc.html](../DeskNewWorkspace.dc.html)
-- Source hash: `sha256:b9332e174578fec1`
+- Source hash: `sha256:fcec8c3ba89a743f`
 - Page title: Desktop · New Workspace
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,14 +17,14 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | blank / named / creating / failed / limit | "blank" |
+| `state` | enum | blank / named / checking / suggested / taken / creating / failed / limit | "blank" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=blank / named / creating, platform=desktop | desktop | implemented | 0 |
-| state=blank / named / creating, platform=web | web | implemented | 0 |
+| state=blank / named / checking / suggested / taken / creating, platform=desktop | desktop | implemented | 0 |
+| state=blank / named / checking / suggested / taken / creating, platform=web | web | implemented | 0 |
 | platform=desktop, state=failed / limit | desktop | not-started | 0 |
 | platform=web, state=failed / limit | web | not-started | 0 |
 
@@ -36,12 +36,24 @@ State screenshots (run `pnpm design:render DeskNewWorkspace` into `docs/design/e
 | platform=desktop, state=blank | light | `DeskNewWorkspace/platform-desktop__state-blank.light.png` |
 | platform=desktop, state=named | dark | `DeskNewWorkspace/platform-desktop__state-named.dark.png` |
 | platform=desktop, state=named | light | `DeskNewWorkspace/platform-desktop__state-named.light.png` |
+| platform=desktop, state=checking | dark | `DeskNewWorkspace/platform-desktop__state-checking.dark.png` |
+| platform=desktop, state=checking | light | `DeskNewWorkspace/platform-desktop__state-checking.light.png` |
+| platform=desktop, state=suggested | dark | `DeskNewWorkspace/platform-desktop__state-suggested.dark.png` |
+| platform=desktop, state=suggested | light | `DeskNewWorkspace/platform-desktop__state-suggested.light.png` |
+| platform=desktop, state=taken | dark | `DeskNewWorkspace/platform-desktop__state-taken.dark.png` |
+| platform=desktop, state=taken | light | `DeskNewWorkspace/platform-desktop__state-taken.light.png` |
 | platform=desktop, state=creating | dark | `DeskNewWorkspace/platform-desktop__state-creating.dark.png` |
 | platform=desktop, state=creating | light | `DeskNewWorkspace/platform-desktop__state-creating.light.png` |
 | platform=web, state=blank | dark | `DeskNewWorkspace/platform-web__state-blank.dark.png` |
 | platform=web, state=blank | light | `DeskNewWorkspace/platform-web__state-blank.light.png` |
 | platform=web, state=named | dark | `DeskNewWorkspace/platform-web__state-named.dark.png` |
 | platform=web, state=named | light | `DeskNewWorkspace/platform-web__state-named.light.png` |
+| platform=web, state=checking | dark | `DeskNewWorkspace/platform-web__state-checking.dark.png` |
+| platform=web, state=checking | light | `DeskNewWorkspace/platform-web__state-checking.light.png` |
+| platform=web, state=suggested | dark | `DeskNewWorkspace/platform-web__state-suggested.dark.png` |
+| platform=web, state=suggested | light | `DeskNewWorkspace/platform-web__state-suggested.light.png` |
+| platform=web, state=taken | dark | `DeskNewWorkspace/platform-web__state-taken.dark.png` |
+| platform=web, state=taken | light | `DeskNewWorkspace/platform-web__state-taken.light.png` |
 | platform=web, state=creating | dark | `DeskNewWorkspace/platform-web__state-creating.dark.png` |
 | platform=web, state=creating | light | `DeskNewWorkspace/platform-web__state-creating.light.png` |
 | platform=desktop, state=failed | dark | `DeskNewWorkspace/platform-desktop__state-failed.dark.png` |
@@ -59,7 +71,7 @@ State screenshots (run `pnpm design:render DeskNewWorkspace` into `docs/design/e
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-composer-focus`, `--elevation-modal`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--font-sans`, `--line`, `--line-focus`, `--line-well`, `--radius-capsule`, `--radius-panel`, `--radius-row`, `--surface-float`, `--surface-ground`, `--surface-popover`
+`--accent`, `--danger`, `--elevation-composer-focus`, `--elevation-modal`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--font-sans`, `--line`, `--line-focus`, `--line-well`, `--radius-capsule`, `--radius-panel`, `--radius-row`, `--radius-tile`, `--surface-float`, `--surface-ground`, `--surface-popover`, `--tile-`
 
 ## Structure
 
@@ -69,15 +81,26 @@ Only semantic elements, control flow (if / each) and component references are ke
 - if `{{form}}`
   - form role=“dialog” aria-modal=“true”
     - h2 “New Workspace”
-    - p “Only you see it until you invite people.”
     - label “Name”
     - if `{{name}}`
       - span role=“textbox” “{{name}}”
     - if `{{typing}}`
     - if `{{blank}}` “Mobile app”
-    - “{{hint}}”
+    - label “Workspace key”
+    - span role=“textbox” “{{key}}”
+    - if `{{named}}` “Tasks: MA-1, MA-2”
+    - “2-5 letters, A-Z. Unique among your Workspaces. You can change it later.”
+    - label “Workspace URL”
+    - “https://sigo.sh/”
+    - span role=“textbox” “{{address}}”
+    - span role=“status” “{{urlHint}}”
+    - “Color”
+    - div role=“radiogroup” aria-label=“Color”
+      - each `{{colors}}` as `c`
+        - button role=“radio” aria-label=“{{c.name}}” aria-checked=“{{c.on}}” type=“button”
     - if `{{problem}}`
       - p role=“alert” “{{problem}}”
+    - “Only you until you invite people”
     - button type=“button” “Cancel”
     - button type=“submit”
       - if `{{busy}}`
@@ -100,9 +123,15 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Template
 
 - “New Workspace”
-- “Only you see it until you invite people.”
 - “Name”
 - “Mobile app”
+- “Workspace key”
+- “Tasks: MA-1, MA-2”
+- “2-5 letters, A-Z. Unique among your Workspaces. You can change it later.”
+- “Workspace URL”
+- “https://sigo.sh/”
+- “Color”
+- “Only you until you invite people”
 - “Cancel”
 - “Creating…”
 - “Create Workspace”
@@ -113,7 +142,12 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Script (default data and state-switched copy)
 
-- “You can change it later”
-- “Its Tasks are numbered MA-1, MA-2 and so on”
+- “Color”
+- “KEY”
+- “MA”
+- “Use 2 to 63 letters, digits or hyphens.”
+- “Checking availability...”
+- “Already taken. Use mobile-app-2”
+- “Available”
 - “Mobile app”
 - “Not created. Sigo could not be reached. Try again in a moment.”

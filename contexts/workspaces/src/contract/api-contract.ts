@@ -74,6 +74,10 @@ import {
   workspaceOwnershipTransferSchema,
 } from "./transfer.ts";
 import {
+  addressAvailabilitySchema,
+  addressInputSchema,
+  resolvedAddressSchema,
+  resolveAddressInputSchema,
   createWorkspaceInputSchema,
   deleteWorkspaceInputSchema,
   deletedWorkspaceListSchema,
@@ -90,6 +94,18 @@ import {
 
 export type WorkspacesContract = {
   lark: LarkContract;
+  address: ContractProcedure<
+    typeof addressInputSchema,
+    typeof addressAvailabilitySchema,
+    WorkspaceErrorMap,
+    Meta
+  >;
+  resolveAddress: ContractProcedure<
+    typeof resolveAddressInputSchema,
+    typeof resolvedAddressSchema,
+    WorkspaceErrorMap,
+    Meta
+  >;
   create: ContractProcedure<
     typeof createWorkspaceInputSchema,
     typeof workspaceSchema,

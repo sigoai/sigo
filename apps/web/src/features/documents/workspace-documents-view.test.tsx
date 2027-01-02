@@ -38,6 +38,8 @@ const WORKSPACE: Workspace = {
   id: "ws-docs-view",
   name: "Payments",
   key: "PAY",
+  address: "pay",
+  formerAddresses: [],
   color: "tile-1",
   role: "owner",
   memberCount: 1,

@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { workspaceIdSchema } from "./foundation.ts";
 import { invitationTokenSchema } from "./invitations.ts";
-import { workspaceAddressSchema } from "./workspace-address.ts";
+import { workspaceAddressValueSchema } from "./workspace-address.ts";
 
 export const larkAccessSchema: z.ZodObject<{
   id: z.ZodString;
@@ -35,7 +35,7 @@ export const larkTargetSchema: z.ZodUnion<
   ]
 > = z.union([
   z.strictObject({ workspaceId: workspaceIdSchema, link: z.literal(true).optional() }),
-  z.strictObject({ address: workspaceAddressSchema, link: z.literal(true).optional() }),
+  z.strictObject({ address: workspaceAddressValueSchema, link: z.literal(true).optional() }),
   z.strictObject({ token: invitationTokenSchema, verify: z.literal(true).optional() }),
 ]);
 /** What a sign-in link leads to. Only someone signed in learns which Workspace it is. */

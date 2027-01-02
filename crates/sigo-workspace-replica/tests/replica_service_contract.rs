@@ -172,6 +172,7 @@ async fn seed_replica(dir: &Path, clock: Arc<FakeClock>) {
     let scope = scope();
     let workspace = Workspace {
         id: "ws-sim".parse().unwrap(),
+        address: None,
         name: "Sim".to_owned(),
         key: "SIM".to_owned(),
         color: "tile-1".to_owned(),
@@ -392,6 +393,7 @@ async fn resume_pending_outbox_runs_in_owned_tracker_and_shutdown_waits() {
         let scope = scope();
         let workspace = Workspace {
             id: "ws-sim".parse().unwrap(),
+            address: None,
             name: "Sim".to_owned(),
             key: "SIM".to_owned(),
             color: "tile-1".to_owned(),

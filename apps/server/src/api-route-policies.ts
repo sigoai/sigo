@@ -78,14 +78,13 @@ export const API_ROUTE_POLICIES = {
   },
   lark: {
     pattern:
-      "/v1/workspaces/:id/lark, /v1/workspaces/:id/lark/verification, /v1/workspaces/:id/lark/address, /v1/workspaces/:id/lark/changes, /v1/lark/access, /v1/lark/verify, /v1/lark/authorize, /v1/lark/login, /v1/lark/decision, /api/auth/callback/lark",
+      "/v1/workspaces/:id/lark, /v1/workspaces/:id/lark/verification, /v1/workspaces/:id/lark/changes, /v1/lark/access, /v1/lark/verify, /v1/lark/authorize, /v1/lark/login, /v1/lark/decision, /api/auth/callback/lark",
     policy: {
       kind: "sub_router",
       routes: {
         "GET /v1/lark/authorize": PUBLIC,
         "GET /v1/lark/access": ANY_ACCOUNT,
         "GET /v1/lark/verify": PUBLIC,
-        "PUT /v1/workspaces/:id/lark/address": LARK_SETTINGS_POLICIES.write,
         "GET /v1/workspaces/:id/lark/verification": LARK_SETTINGS_POLICIES.read,
         "PUT|PATCH /v1/workspaces/:id/lark/verification": LARK_SETTINGS_POLICIES.write,
         "GET /v1/workspaces/:id/lark/changes": LARK_SETTINGS_POLICIES.read,

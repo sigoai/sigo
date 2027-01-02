@@ -166,7 +166,12 @@ export async function createWorkspaceViaApi(
       Authorization: `Bearer ${token}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ name: input.name, key: input.key, color: "tile-1" }),
+    body: JSON.stringify({
+      name: input.name,
+      key: input.key,
+      address: input.key.toLowerCase(),
+      color: "tile-1",
+    }),
   });
   expect(response.status).toBe(201);
   return z.object({ id: z.string(), key: z.string() }).parse(await response.json());

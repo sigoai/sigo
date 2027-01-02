@@ -67,12 +67,84 @@ describe("Workspace API: create, list, get", () => {
     return service;
   }
 
+  test("Two Owners racing for an address get one Workspace and one usable suggestion", async () => {
+    const svc = await start();
+    const first = await createTestAccount(await svc.d1());
+    const second = await createTestAccount(await svc.d1());
+    const input = { name: "Payments Team", key: "PAY", color: "tile-1", address: "payments-team" };
+    const results = await Promise.all([
+      createWorkspace(svc, first, input),
+      createWorkspace(svc, second, { ...input, address: "PAYMENTS-TEAM" }),
+    ]);
+    assert.deepEqual(
+      results.map((r) => r.status).sort((a, b) => a - b),
+      [201, 409],
+    );
+    const losing = results[0]?.status === 409 ? first : second;
+    const conflict = results.find((r) => r.status === 409);
+    assert.ok(conflict);
+    const { code, data } = await json(conflict);
+    assert.equal(code, "WORKSPACE_ADDRESS_TAKEN");
+    assert.deepEqual(data, { suggestion: "payments-team-2" });
+    assert.deepEqual(await list(svc, losing), []);
+    assert.equal(
+      (await createWorkspace(svc, losing, { ...input, address: "payments-team-2" })).status,
+      201,
+    );
+  });
+
+  test("Only a member can resolve a Workspace address to its details", async () => {
+    const svc = await start();
+    const db = await svc.d1();
+    const owner = await createTestAccount(db);
+    const member = await createTestAccount(db);
+    const other = await createTestAccount(db);
+    const input = { name: "Private", key: "PAY", color: "tile-1", address: "payments" };
+    const created = await json(await createWorkspace(svc, owner, input));
+    await addWorkspaceMember(db, created.id, member);
+    const get = (account: TestAccount | undefined, route: string) =>
+      svc.fetch("/v1/workspaces/" + route, { headers: headers(account?.sessionToken) });
+    const rename = (account: TestAccount, version: number, address: string) =>
+      svc.fetch("/v1/workspaces/" + String(created.id), {
+        method: "PUT",
+        headers: headers(account.sessionToken),
+        body: JSON.stringify({ version, address }),
+      });
+    const resolve = "resolve-address?address=PAYMENTS";
+    assert.equal((await get(undefined, resolve)).status, 401);
+    assert.equal((await rename(member, 1, "new-name")).status, 403);
+    assert.equal((await rename(owner, 1, "new-name")).status, 200);
+    assert.equal((await rename(owner, 1, "old-name")).status, 409);
+    const result = await json(await get(member, resolve));
+    assert.deepEqual(result, { kind: "member", workspace: (await list(svc, member))[0] });
+    const renamed = await json(await get(member, String(created.id)));
+    assert.equal(renamed.address, "new-name");
+    assert.deepEqual(renamed.formerAddresses, ["payments"]);
+    assert.deepEqual(await json(await get(other, resolve)), {
+      kind: "request",
+      workspaceId: created.id,
+    });
+    assert.deepEqual(await json(await get(other, "resolve-address?address=absent")), {
+      kind: "missing",
+    });
+    assert.deepEqual(await json(await get(other, "address?address=payments")), {
+      available: false,
+      suggestion: "payments-2",
+    });
+    assert.equal((await createWorkspace(svc, other, input)).status, 409);
+    assert.equal((await rename(owner, 2, "payments")).status, 200);
+    await db.prepare("DELETE FROM workspaces WHERE id=?").bind(created.id).run();
+    assert.deepEqual(await json(await get(other, resolve)), { kind: "missing" });
+    assert.equal((await createWorkspace(svc, other, input)).status, 409);
+  });
+
   test("create makes the creator the only Owner and returns the Workspace view", async () => {
     const svc = await start();
     const owner = await createTestAccount(await svc.d1(), { name: "Owner" });
     const before = Date.now();
     const response = await createWorkspace(svc, owner, {
       name: "  Payments  ",
+      address: "payments",
       key: "PAY",
       color: "tile-2",
     });
@@ -88,6 +160,8 @@ describe("Workspace API: create, list, get", () => {
       {
         id: undefined,
         name: "Payments",
+        address: "payments",
+        formerAddresses: [],
         key: "PAY",
         color: "tile-2",
         version: 1,
@@ -114,13 +188,16 @@ describe("Workspace API: create, list, get", () => {
     const d1 = await svc.d1();
     const first = await createTestAccount(d1, { email: "first@example.com" });
     const second = await createTestAccount(d1, { email: "second@example.com" });
-    const input = { name: "Payments", key: "PAY", color: "tile-1" };
+    const input = { name: "Payments", key: "PAY", address: "payments", color: "tile-1" };
     assert.equal((await createWorkspace(svc, first, input)).status, 201);
 
     const taken = await createWorkspace(svc, first, { ...input, name: "Other" });
     assert.equal(taken.status, 409);
     assert.equal(await errorCode(taken), "WORKSPACE_KEY_TAKEN");
-    assert.equal((await createWorkspace(svc, second, input)).status, 201);
+    assert.equal(
+      (await createWorkspace(svc, second, { ...input, address: "payments-2" })).status,
+      201,
+    );
     assert.equal((await list(svc, first)).length, 1);
   });
 
@@ -129,7 +206,12 @@ describe("Workspace API: create, list, get", () => {
     const d1 = await svc.d1();
     const owner = await createTestAccount(d1);
     const created = await json(
-      await createWorkspace(svc, owner, { name: "Old", key: "OLD", color: "tile-1" }),
+      await createWorkspace(svc, owner, {
+        name: "Old",
+        key: "OLD",
+        address: "old",
+        color: "tile-1",
+      }),
     );
     await certifyGrantChange(d1, created.id, () =>
       d1
@@ -145,7 +227,12 @@ describe("Workspace API: create, list, get", () => {
       .run();
 
     for (const key of ["OLD", "FMR"]) {
-      const response = await createWorkspace(svc, owner, { name: "New", key, color: "tile-1" });
+      const response = await createWorkspace(svc, owner, {
+        name: "New",
+        key,
+        address: key.toLowerCase(),
+        color: "tile-1",
+      });
       assert.equal(await errorCode(response), "WORKSPACE_KEY_TAKEN", key);
     }
   });
@@ -153,9 +240,12 @@ describe("Workspace API: create, list, get", () => {
   test("invalid names, keys, and colors are rejected", async () => {
     const svc = await start();
     const owner = await createTestAccount(await svc.d1());
-    const valid = { name: "Payments", key: "PAY", color: "tile-1" };
+    const valid = { name: "Payments", key: "PAY", address: "payments", color: "tile-1" };
     const invalid = [
       { ...valid, name: "   " },
+      { ...valid, address: undefined },
+      { ...valid, address: "pricing" },
+      { ...valid, address: "COMPUTERS" },
       { ...valid, name: "x".repeat(65) },
       { ...valid, key: "P" },
       { ...valid, key: "PAYMEN" },
@@ -180,10 +270,20 @@ describe("Workspace API: create, list, get", () => {
     const member = await createTestAccount(d1, { email: "member@example.com" });
     const stranger = await createTestAccount(d1, { email: "stranger@example.com" });
     const shared = await json(
-      await createWorkspace(svc, owner, { name: "Shared", key: "SHR", color: "tile-1" }),
+      await createWorkspace(svc, owner, {
+        name: "Shared",
+        key: "SHR",
+        address: "shared",
+        color: "tile-1",
+      }),
     );
     const gone = await json(
-      await createWorkspace(svc, owner, { name: "Gone", key: "GON", color: "tile-2" }),
+      await createWorkspace(svc, owner, {
+        name: "Gone",
+        key: "GON",
+        address: "gone",
+        color: "tile-2",
+      }),
     );
     await addWorkspaceMember(d1, shared.id, member);
     await certifyGrantChange(d1, gone.id, () =>
@@ -223,12 +323,13 @@ describe("Workspace API: create, list, get", () => {
     const statements = Array.from({ length: 100 }, (_, index) =>
       d1
         .prepare(
-          "INSERT INTO workspaces (id, owner_account_id, name, key, color, version, created_at, updated_at, deleted_at) VALUES (?, ?, ?, ?, 'tile-1', 1, ?, ?, ?)",
+          "INSERT INTO workspaces (id, owner_account_id, name, key, address, color, version, created_at, updated_at, deleted_at) VALUES (?, ?, ?, ?, ?, 'tile-1', 1, ?, ?, ?)",
         )
         .bind(
           `seed-${index}`,
           owner.accountId,
           `Seed ${index}`,
+          `seed-${index}`,
           `S${String.fromCodePoint(65 + Math.floor(index / 26))}${String.fromCodePoint(65 + (index % 26))}`,
           now,
           now,
@@ -239,11 +340,22 @@ describe("Workspace API: create, list, get", () => {
     await d1.batch(statements);
 
     assert.equal(
-      (await createWorkspace(svc, owner, { name: "Ninety-nine", key: "LAST", color: "tile-1" }))
-        .status,
+      (
+        await createWorkspace(svc, owner, {
+          name: "Ninety-nine",
+          key: "LAST",
+          address: "ninety-nine",
+          color: "tile-1",
+        })
+      ).status,
       201,
     );
-    const over = await createWorkspace(svc, owner, { name: "Over", key: "OVER", color: "tile-1" });
+    const over = await createWorkspace(svc, owner, {
+      name: "Over",
+      key: "OVER",
+      address: "over",
+      color: "tile-1",
+    });
     assert.equal(over.status, 409);
     assert.equal(await errorCode(over), "WORKSPACE_LIMIT_REACHED");
   });
@@ -253,6 +365,7 @@ describe("Workspace API: create, list, get", () => {
     const owner = await createTestAccount(await svc.d1());
     const response = await createWorkspace(svc, owner, {
       name: "Pay",
+      address: "pay",
       key: "PAY",
       color: "tile-1",
     });
@@ -266,6 +379,7 @@ describe("Workspace API: create, list, get", () => {
     const owner = await createTestAccount(await svc.d1());
     const response = await createWorkspace(svc, owner, {
       name: "Pay",
+      address: "pay",
       key: "PAY",
       color: "tile-1",
     });
@@ -279,6 +393,7 @@ describe("Workspace API: create, list, get", () => {
     assert.equal(await errorCode(anonymous), "UNAUTHORIZED");
     const created = await createWorkspace(svc, undefined, {
       name: "P",
+      address: "pa",
       key: "PA",
       color: "tile-1",
     });
@@ -304,7 +419,7 @@ describe("Workspace API: create, list, get", () => {
     const created = await svc.fetch("/v1/spaces", {
       method: "POST",
       headers: headers(owner.sessionToken),
-      body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
+      body: JSON.stringify({ name: "Payments", key: "PAY", address: "payments", color: "tile-1" }),
     });
     assert.equal(created.status, 404);
   });
@@ -345,9 +460,11 @@ describe("Workspace API: OpenAPI document", () => {
       "DELETE /workspaces/{id}/lark",
       "DELETE /workspaces/{id}/members/{accountId}",
       "GET /workspaces",
+      "GET /workspaces/address",
       "GET /workspaces/collaborators",
       "GET /workspaces/deleted",
       "GET /workspaces/inbox",
+      "GET /workspaces/resolve-address",
       "GET /workspaces/{id}",
       "GET /workspaces/{id}/access-requests",
       "GET /workspaces/{id}/invitations",
@@ -389,7 +506,6 @@ describe("Workspace API: OpenAPI document", () => {
       "PUT /workspaces/{id}",
       "PUT /workspaces/{id}/invite-link",
       "PUT /workspaces/{id}/lark",
-      "PUT /workspaces/{id}/lark/address",
       "PUT /workspaces/{id}/lark/verification",
       "PUT /workspaces/{id}/members/{accountId}/role",
     ]);
@@ -426,7 +542,12 @@ describe("Workspace API: update", () => {
     const svc = await start();
     const owner = await createTestAccount(await svc.d1());
     const created = await json(
-      await createWorkspace(svc, owner, { name: "Payments", key: "PAY", color: "tile-1" }),
+      await createWorkspace(svc, owner, {
+        name: "Payments",
+        key: "PAY",
+        address: "payments",
+        color: "tile-1",
+      }),
     );
 
     const response = await update(svc, owner, created.id, {
@@ -458,7 +579,12 @@ describe("Workspace API: update", () => {
     const d1 = await svc.d1();
     const owner = await createTestAccount(d1);
     const created = await json(
-      await createWorkspace(svc, owner, { name: "Payments", key: "PAY", color: "tile-1" }),
+      await createWorkspace(svc, owner, {
+        name: "Payments",
+        key: "PAY",
+        address: "payments",
+        color: "tile-1",
+      }),
     );
 
     const recolored = await update(svc, owner, created.id, { color: "tile-4", version: 1 });
@@ -489,10 +615,20 @@ describe("Workspace API: update", () => {
     const member = await createTestAccount(d1, { email: "member@example.com" });
     const stranger = await createTestAccount(d1, { email: "stranger@example.com" });
     const workspace = await json(
-      await createWorkspace(svc, owner, { name: "Payments", key: "PAY", color: "tile-1" }),
+      await createWorkspace(svc, owner, {
+        name: "Payments",
+        key: "PAY",
+        address: "payments",
+        color: "tile-1",
+      }),
     );
     const gone = await json(
-      await createWorkspace(svc, owner, { name: "Gone", key: "GON", color: "tile-1" }),
+      await createWorkspace(svc, owner, {
+        name: "Gone",
+        key: "GON",
+        address: "gone",
+        color: "tile-1",
+      }),
     );
     await addWorkspaceMember(d1, workspace.id, member);
     await certifyGrantChange(d1, gone.id, () =>
@@ -501,7 +637,7 @@ describe("Workspace API: update", () => {
         .bind(Date.now(), gone.id)
         .run(),
     );
-    const body = { name: "Hijacked", key: "PAY", color: "tile-2", version: 1 };
+    const body = { name: "Hijacked", key: "PAY", address: "hijacked", color: "tile-2", version: 1 };
 
     const asMember = await update(svc, member, workspace.id, body);
     assert.equal(asMember.status, 403);
@@ -521,7 +657,12 @@ describe("Workspace API: update", () => {
     const svc = await start();
     const owner = await createTestAccount(await svc.d1());
     const created = await json(
-      await createWorkspace(svc, owner, { name: "Payments", key: "PAY", color: "tile-1" }),
+      await createWorkspace(svc, owner, {
+        name: "Payments",
+        key: "PAY",
+        address: "payments",
+        color: "tile-1",
+      }),
     );
     const first = await json(
       await update(svc, owner, created.id, {
@@ -545,7 +686,12 @@ describe("Workspace API: update", () => {
     assert.deepEqual(body.data, first);
     assert.deepEqual(await get(svc, owner, created.id), first);
     // The stale write retired no key: OVR is still free and PAY is still current.
-    const fresh = await createWorkspace(svc, owner, { name: "Other", key: "OVR", color: "tile-1" });
+    const fresh = await createWorkspace(svc, owner, {
+      name: "Other",
+      key: "OVR",
+      address: "other",
+      color: "tile-1",
+    });
     assert.equal(fresh.status, 201);
   });
 
@@ -555,7 +701,12 @@ describe("Workspace API: update", () => {
     const owner = await createTestAccount(d1, { email: "owner@example.com" });
     const other = await createTestAccount(d1, { email: "other@example.com" });
     const workspace = await json(
-      await createWorkspace(svc, owner, { name: "Payments", key: "PAY", color: "tile-1" }),
+      await createWorkspace(svc, owner, {
+        name: "Payments",
+        key: "PAY",
+        address: "payments",
+        color: "tile-1",
+      }),
     );
     const renamed = await json(
       await update(svc, owner, workspace.id, {
@@ -567,12 +718,24 @@ describe("Workspace API: update", () => {
     );
     assert.equal(renamed.key, "PMT");
 
-    const reuse = await createWorkspace(svc, owner, { name: "New", key: "PAY", color: "tile-1" });
+    const reuse = await createWorkspace(svc, owner, {
+      name: "New",
+      key: "PAY",
+      address: "new-team",
+      color: "tile-1",
+    });
     assert.equal(reuse.status, 409);
     assert.equal(await errorCode(reuse), "WORKSPACE_KEY_TAKEN");
     // Another Owner's key workspace is separate.
     assert.equal(
-      (await createWorkspace(svc, other, { name: "Theirs", key: "PAY", color: "tile-1" })).status,
+      (
+        await createWorkspace(svc, other, {
+          name: "Theirs",
+          key: "PAY",
+          address: "theirs",
+          color: "tile-1",
+        })
+      ).status,
       201,
     );
 
@@ -599,13 +762,28 @@ describe("Workspace API: update", () => {
     const d1 = await svc.d1();
     const owner = await createTestAccount(d1);
     const workspace = await json(
-      await createWorkspace(svc, owner, { name: "Payments", key: "PAY", color: "tile-1" }),
+      await createWorkspace(svc, owner, {
+        name: "Payments",
+        key: "PAY",
+        address: "payments",
+        color: "tile-1",
+      }),
     );
     const live = await json(
-      await createWorkspace(svc, owner, { name: "Platform", key: "PLT", color: "tile-2" }),
+      await createWorkspace(svc, owner, {
+        name: "Platform",
+        key: "PLT",
+        address: "platform",
+        color: "tile-2",
+      }),
     );
     const gone = await json(
-      await createWorkspace(svc, owner, { name: "Gone", key: "GON", color: "tile-3" }),
+      await createWorkspace(svc, owner, {
+        name: "Gone",
+        key: "GON",
+        address: "gone",
+        color: "tile-3",
+      }),
     );
     await certifyGrantChange(d1, gone.id, () =>
       d1
@@ -639,15 +817,26 @@ describe("Workspace API: update", () => {
     const svc = await start();
     const owner = await createTestAccount(await svc.d1());
     const workspace = await json(
-      await createWorkspace(svc, owner, { name: "Payments", key: "PAY", color: "tile-1" }),
+      await createWorkspace(svc, owner, {
+        name: "Payments",
+        key: "PAY",
+        address: "payments",
+        color: "tile-1",
+      }),
     );
-    const valid = { name: "Payments", key: "PAY", color: "tile-1", version: 1 };
+    const valid = {
+      name: "Payments",
+      key: "PAY",
+      address: "payments",
+      color: "tile-1",
+      version: 1,
+    };
     for (const body of [
       { ...valid, name: " " },
       { ...valid, key: "pay" },
       { ...valid, color: "tile-9" },
       { ...valid, version: 0 },
-      { name: "Payments", key: "PAY", color: "tile-1" },
+      { name: "Payments", key: "PAY", address: "payments", color: "tile-1" },
     ]) {
       const response = await update(svc, owner, workspace.id, body);
       assert.equal(response.status, 400, JSON.stringify(body));

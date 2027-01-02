@@ -26,7 +26,7 @@ export const workspaces: Table<
   {
     id: IsPrimaryKey<NotNull<Text<"id">>>;
     ownerAccountId: NotNull<Text<"owner_account_id">>;
-    address: Text<"address">;
+    address: NotNull<Text<"address">>;
     name: NotNull<Text<"name">>;
     key: NotNull<Text<"key">>;
     color: NotNull<Text<"color">>;
@@ -42,7 +42,7 @@ export const workspaces: Table<
   {
     id: text("id").primaryKey(),
     ownerAccountId: text("owner_account_id").notNull(),
-    address: text("address"),
+    address: text("address").notNull(),
     name: text("name").notNull(),
     key: text("key").notNull(),
     color: text("color").notNull(),

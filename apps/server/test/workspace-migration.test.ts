@@ -211,3 +211,66 @@ test("keeps keyed phones and removes keyless registrations on upgrade", async ()
     await mf.dispose();
   }
 });
+
+test("Addresses survive the migration, including aliases and duplicate keys across Owners", async () => {
+  const mf = new Miniflare({
+    modules: true,
+    script: "export default { fetch() { return new Response(null); } };",
+    d1Databases: { DB: randomUUID() },
+  });
+  try {
+    const d1 = await mf.getD1Database("DB");
+    const files = migrationFiles();
+    const at = files.findIndex((file) => file.startsWith("0052_"));
+    assert.ok(at > 0);
+    const before = at;
+    await applyMigrations(d1, files.slice(0, before));
+    await d1.batch([
+      d1.prepare(`INSERT INTO workspaces (id, owner_account_id, name, key, color, version, created_at, updated_at, address)
+        VALUES ('a','one','Payments','PAY','tile-1',1,1,1,'payments'),
+        ('b','two','Another','PAY','tile-1',1,2,2,NULL),
+        ('c','three','Third','PAY','tile-1',1,3,3,NULL),
+        ('d','four','Docs','DOCS','tile-1',1,4,4,NULL),
+        ('e','five','Short','ZF','tile-1',1,5,5,NULL)`),
+      d1.prepare("INSERT INTO workspace_recovery_notices VALUES ('a', 'op', 1, 1, 2, 3)"),
+      d1.prepare(
+        "INSERT INTO workspace_explainer_departures (workspace_id, account_id, author_name, due_at) VALUES ('a', 'alice', 'Alice', 1)",
+      ),
+      d1.prepare(
+        "INSERT INTO workspace_lark_apps (workspace_id, connection_id, auto_join) VALUES ('a','lark-app',1)",
+      ),
+      d1.prepare("INSERT INTO workspace_addresses VALUES ('pay', 'a'), ('pay-3', 'a')"),
+    ]);
+    await applyMigrations(d1, files.slice(before));
+    const rows = await d1.prepare("SELECT id, address FROM workspaces ORDER BY id").all();
+    assert.deepEqual(rows.results, [
+      { id: "a", address: "payments" },
+      { id: "b", address: "pay-2" },
+      { id: "c", address: "pay-4" },
+      { id: "d", address: "docs-2" },
+      { id: "e", address: "zf" },
+    ]);
+    assert.equal(await d1.prepare("SELECT count(*) FROM workspace_addresses").first("count(*)"), 7);
+    await assert.rejects(
+      d1.prepare("UPDATE workspaces SET address=NULL WHERE id='a'").run(),
+      /NOT NULL/,
+    );
+    assert.equal(
+      await d1.prepare("SELECT count(*) FROM workspace_recovery_notices").first("count(*)"),
+      1,
+    );
+    assert.equal(
+      await d1.prepare("SELECT count(*) FROM workspace_explainer_departures").first("count(*)"),
+      1,
+    );
+    assert.equal(
+      await d1
+        .prepare("SELECT auto_join FROM workspace_lark_apps WHERE workspace_id='a'")
+        .first("auto_join"),
+      1,
+    );
+    assert.equal(await d1.prepare("SELECT count(*) FROM workspace_routes").first("count(*)"), 5);
+  } finally {
+    await mf.dispose();
+  }
+});

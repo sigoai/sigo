@@ -1,3 +1,4 @@
+import { workspaceAddressValueSchema } from "@sigo/workspaces/contract";
 import { z } from "zod";
 
 import { mapConcurrent } from "./concurrent.ts";
@@ -51,6 +52,7 @@ const captureSchema = z.strictObject({
   capturedAt: count,
   registry: z.strictObject({
     name: z.string(),
+    address: workspaceAddressValueSchema.optional(),
     color: z.string(),
     createdAt: count,
     updatedAt: count,

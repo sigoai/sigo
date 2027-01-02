@@ -84,6 +84,7 @@ message WorkspaceEntry {
   bool can_invite = 9;
   int64 created_at = 10 [jstype = JS_NUMBER];
   int64 updated_at = 11 [jstype = JS_NUMBER];
+  optional string address = 12;
 }
 
 message TaskStatusEntry {

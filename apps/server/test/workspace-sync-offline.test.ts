@@ -49,6 +49,7 @@ async function createWorkspaceViaApi(
     body: JSON.stringify({
       name: input.name,
       key: input.key,
+      address: input.key.toLowerCase(),
       color: "tile-1",
     }),
   });

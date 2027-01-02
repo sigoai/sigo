@@ -81,7 +81,7 @@ test("Documents mention picker, live mention chips, deleted states, Backlinks, a
         Authorization: `Bearer ${owner.sessionToken}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
+      body: JSON.stringify({ name: "Payments", key: "PAY", address: "payments", color: "tile-1" }),
     });
     expect(createdWs.status).toBe(201);
     const workspace = workspaceSchema.parse(await createdWs.json());
