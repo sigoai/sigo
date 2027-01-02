@@ -3,7 +3,7 @@
 # Desktop · Task detail (DeskTaskDetail)
 
 - Source: [DeskTaskDetail.dc.html](../DeskTaskDetail.dc.html)
-- Source hash: `sha256:d267670caaf8b26f`
+- Source hash: `sha256:9178acaf304951f2`
 - Page title: Desktop · Task detail
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | reviewer / review / review-writing / review-changes / review-working / review-superseded / review-newer / review-offline / review-teammate / review-unassigned / review-accepted / planned / assign-bot / blocked / running / question / answered / not-sent / failed / offline / request-changes / changes / accepted / closed / teammate / guest / loading / long / offline-changes / menu / status-menu / label-picker / parent-picker / mark-as / relation-picker / relation-remove / duplicate / history / history-open / history-name / history-name-now / history-restored / slash / convert / co-editing / uploading / deleted / deleted-no-restore / sub-tasks / composer / paste-preview / paste-created / drag-nest / all-done / sub-task-deleted / undo-conflict / comments / comment-writing / comments-unread / comment-arrived / deleted-comment / unassigned / former-member / working / assignee-picker / confirm-unassign / confirm-assign / agent-menu / confirm-end | "reviewer" |
+| `state` | enum | reviewer / review / review-writing / review-changes / review-working / review-superseded / review-newer / review-offline / review-teammate / review-unassigned / review-accepted / review-above / review-above-ready / review-includes / planned / assign-bot / blocked / running / question / answered / not-sent / failed / offline / request-changes / changes / accepted / closed / teammate / guest / loading / long / offline-changes / menu / status-menu / label-picker / parent-picker / mark-as / relation-picker / relation-remove / duplicate / history / history-open / history-name / history-name-now / history-restored / slash / convert / co-editing / uploading / deleted / deleted-no-restore / sub-tasks / composer / paste-preview / paste-created / drag-nest / all-done / sub-task-deleted / undo-conflict / comments / comment-writing / comments-unread / comment-arrived / deleted-comment / unassigned / former-member / working / assignee-picker / confirm-unassign / confirm-assign / agent-menu / confirm-end | "reviewer" |
 | `width` | enum | wide / narrow / small | "wide" |
 
 Manifest records (`docs/design/manifest.json`):
@@ -81,9 +81,9 @@ Manifest records (`docs/design/manifest.json`):
 | state=history-open / history-name / history-name-now / history-restored, platform=web, width=wide | web | implemented | 0 |
 | state=history, platform=web, width=narrow | web | implemented | 0 |
 | state=history / history-open, platform=web, width=small | web | implemented | 0 |
-| state=review / review-writing / review-changes / review-working / review-superseded / review-newer / review-offline / review-teammate / review-unassigned / review-accepted, platform=desktop, width=wide | desktop | partial | 0 |
+| state=review / review-writing / review-changes / review-working / review-superseded / review-newer / review-offline / review-teammate / review-unassigned / review-accepted / review-above / review-above-ready / review-includes, platform=desktop, width=wide | desktop | partial | 0 |
 | state=review, platform=desktop, width=narrow | desktop | partial | 0 |
-| state=review / review-writing / review-changes / review-working / review-superseded / review-newer / review-offline / review-teammate / review-unassigned / review-accepted, platform=web, width=wide | web | partial | 0 |
+| state=review / review-writing / review-changes / review-working / review-superseded / review-newer / review-offline / review-teammate / review-unassigned / review-accepted / review-above / review-above-ready / review-includes, platform=web, width=wide | web | partial | 0 |
 | state=review, platform=web, width=narrow | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/export/DeskTaskDetail/`, 2×, not committed):
@@ -472,6 +472,12 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=desktop, state=review-unassigned, width=wide | light | `DeskTaskDetail/platform-desktop__state-review-unassigned__width-wide.light.png` |
 | platform=desktop, state=review-accepted, width=wide | dark | `DeskTaskDetail/platform-desktop__state-review-accepted__width-wide.dark.png` |
 | platform=desktop, state=review-accepted, width=wide | light | `DeskTaskDetail/platform-desktop__state-review-accepted__width-wide.light.png` |
+| platform=desktop, state=review-above, width=wide | dark | `DeskTaskDetail/platform-desktop__state-review-above__width-wide.dark.png` |
+| platform=desktop, state=review-above, width=wide | light | `DeskTaskDetail/platform-desktop__state-review-above__width-wide.light.png` |
+| platform=desktop, state=review-above-ready, width=wide | dark | `DeskTaskDetail/platform-desktop__state-review-above-ready__width-wide.dark.png` |
+| platform=desktop, state=review-above-ready, width=wide | light | `DeskTaskDetail/platform-desktop__state-review-above-ready__width-wide.light.png` |
+| platform=desktop, state=review-includes, width=wide | dark | `DeskTaskDetail/platform-desktop__state-review-includes__width-wide.dark.png` |
+| platform=desktop, state=review-includes, width=wide | light | `DeskTaskDetail/platform-desktop__state-review-includes__width-wide.light.png` |
 | platform=desktop, state=review, width=narrow | dark | `DeskTaskDetail/platform-desktop__state-review__width-narrow.dark.png` |
 | platform=desktop, state=review, width=narrow | light | `DeskTaskDetail/platform-desktop__state-review__width-narrow.light.png` |
 | platform=web, state=review, width=wide | dark | `DeskTaskDetail/platform-web__state-review__width-wide.dark.png` |
@@ -494,6 +500,12 @@ State screenshots (run `pnpm design:render DeskTaskDetail` into `docs/design/exp
 | platform=web, state=review-unassigned, width=wide | light | `DeskTaskDetail/platform-web__state-review-unassigned__width-wide.light.png` |
 | platform=web, state=review-accepted, width=wide | dark | `DeskTaskDetail/platform-web__state-review-accepted__width-wide.dark.png` |
 | platform=web, state=review-accepted, width=wide | light | `DeskTaskDetail/platform-web__state-review-accepted__width-wide.light.png` |
+| platform=web, state=review-above, width=wide | dark | `DeskTaskDetail/platform-web__state-review-above__width-wide.dark.png` |
+| platform=web, state=review-above, width=wide | light | `DeskTaskDetail/platform-web__state-review-above__width-wide.light.png` |
+| platform=web, state=review-above-ready, width=wide | dark | `DeskTaskDetail/platform-web__state-review-above-ready__width-wide.dark.png` |
+| platform=web, state=review-above-ready, width=wide | light | `DeskTaskDetail/platform-web__state-review-above-ready__width-wide.light.png` |
+| platform=web, state=review-includes, width=wide | dark | `DeskTaskDetail/platform-web__state-review-includes__width-wide.dark.png` |
+| platform=web, state=review-includes, width=wide | light | `DeskTaskDetail/platform-web__state-review-includes__width-wide.light.png` |
 | platform=web, state=review, width=narrow | dark | `DeskTaskDetail/platform-web__state-review__width-narrow.dark.png` |
 | platform=web, state=review, width=narrow | light | `DeskTaskDetail/platform-web__state-review__width-narrow.light.png` |
 
@@ -997,6 +1009,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Whoever has the Task decides. You can look and comment, or take it.”
 - “Nobody is asked to review r2”
 - “Whoever has the Task decides about it.”
+- “r2 is reviewed with PAY-40”
+- “PAY-40 is still being worked on. Its review includes this result.”
+- “Open PAY-40”
+- “PAY-40 has its result now. Accepting it accepts this one too.”
 - “Answered on iPhone: Only Safari”
 - “Not sent. The cloud computer did not reply. Choose again to send it.”
 - “gets this and goes on”

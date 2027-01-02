@@ -1,11 +1,10 @@
 import { officialApiOrigin, tokenKey } from "../src/features/account/official-site.ts";
+import { playSky } from "./sky-player.ts";
 
 function showHome() {
   const api = officialApiOrigin(location.origin);
-  if (!api || location.pathname !== "/" || location.search || "sigoDesktopBridge" in window)
-    return false;
-  if (location.hash && !["#top", "#how", "#get", "#computers"].includes(location.hash))
-    return false;
+  if (!api || location.pathname !== "/" || location.search || location.hash) return false;
+  if ("sigoDesktopBridge" in window) return false;
   try {
     return !localStorage.getItem(tokenKey(new URL(api)));
   } catch {
@@ -58,6 +57,9 @@ async function openWorkbench() {
 
 if (showHome()) {
   document.documentElement.dataset.visitor = visitor();
+  const canvas = document.querySelector<HTMLCanvasElement>(".wh-sky canvas");
+  const button = document.querySelector<HTMLButtonElement>(".wh-pause");
+  if (canvas && button) playSky(canvas, button);
 } else {
   void openWorkbench().catch(() => {
     document.body.textContent = "Sigo could not load. Check your connection and reload the page.";

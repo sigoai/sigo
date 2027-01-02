@@ -2633,6 +2633,11 @@
                 "changes_requested"
               ],
               "type": "string"
+            },
+            "unmet": {
+              "maximum": 9007199254740991,
+              "minimum": 0,
+              "type": "integer"
             }
           },
           "required": [
@@ -12735,6 +12740,11 @@
                         "changes_requested"
                       ],
                       "type": "string"
+                    },
+                    "unmet": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
                     }
                   },
                   "required": [
@@ -13238,6 +13248,11 @@
                         "changes_requested"
                       ],
                       "type": "string"
+                    },
+                    "unmet": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
                     }
                   },
                   "required": [
@@ -13871,6 +13886,11 @@
                       "changes_requested"
                     ],
                     "type": "string"
+                  },
+                  "unmet": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
                   }
                 },
                 "required": [
@@ -14725,6 +14745,11 @@
                                 "changes_requested"
                               ],
                               "type": "string"
+                            },
+                            "unmet": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
                             }
                           },
                           "required": [
@@ -14980,6 +15005,30 @@
               "decision": {
                 "const": "accepted",
                 "type": "string"
+              },
+              "includes": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "revision": {
+                      "exclusiveMinimum": 0,
+                      "maximum": 9007199254740991,
+                      "type": "integer"
+                    },
+                    "taskId": {
+                      "maxLength": 64,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "taskId",
+                    "revision"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 500,
+                "type": "array"
               },
               "revision": {
                 "exclusiveMinimum": 0,
@@ -15513,6 +15562,11 @@
                       "changes_requested"
                     ],
                     "type": "string"
+                  },
+                  "unmet": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
                   }
                 },
                 "required": [
@@ -16587,6 +16641,11 @@
                       "changes_requested"
                     ],
                     "type": "string"
+                  },
+                  "unmet": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
                   }
                 },
                 "required": [
@@ -16926,6 +16985,11 @@
                       "changes_requested"
                     ],
                     "type": "string"
+                  },
+                  "unmet": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
                   }
                 },
                 "required": [
@@ -17562,6 +17626,11 @@
                         "changes_requested"
                       ],
                       "type": "string"
+                    },
+                    "unmet": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
                     }
                   },
                   "required": [
@@ -17940,6 +18009,11 @@
                         "changes_requested"
                       ],
                       "type": "string"
+                    },
+                    "unmet": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
                     }
                   },
                   "required": [
@@ -18313,6 +18387,11 @@
                       "changes_requested"
                     ],
                     "type": "string"
+                  },
+                  "unmet": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
                   }
                 },
                 "required": [
@@ -18647,6 +18726,11 @@
                       "changes_requested"
                     ],
                     "type": "string"
+                  },
+                  "unmet": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
                   }
                 },
                 "required": [
@@ -19098,6 +19182,11 @@
                         "changes_requested"
                       ],
                       "type": "string"
+                    },
+                    "unmet": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
                     }
                   },
                   "required": [
@@ -19591,6 +19680,11 @@
                         "changes_requested"
                       ],
                       "type": "string"
+                    },
+                    "unmet": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
                     }
                   },
                   "required": [
@@ -19922,6 +20016,11 @@
                         "changes_requested"
                       ],
                       "type": "string"
+                    },
+                    "unmet": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
                     }
                   },
                   "required": [
@@ -20510,6 +20609,11 @@
                       "changes_requested"
                     ],
                     "type": "string"
+                  },
+                  "unmet": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
                   }
                 },
                 "required": [
@@ -21207,6 +21311,11 @@
                             "changes_requested"
                           ],
                           "type": "string"
+                        },
+                        "unmet": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
                         }
                       },
                       "required": [
@@ -21633,6 +21742,11 @@
                             "changes_requested"
                           ],
                           "type": "string"
+                        },
+                        "unmet": {
+                          "maximum": 9007199254740991,
+                          "minimum": 0,
+                          "type": "integer"
                         }
                       },
                       "required": [
@@ -22724,6 +22838,11 @@
                         "changes_requested"
                       ],
                       "type": "string"
+                    },
+                    "unmet": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
                     }
                   },
                   "required": [
