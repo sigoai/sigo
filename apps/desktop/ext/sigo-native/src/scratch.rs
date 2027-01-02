@@ -455,10 +455,10 @@ impl Port for NativePort {
             let snap = layout.snapshot();
             if snap.active_space_id.as_ref() != Some(space_id) && is_current() {
                 let _ = layout
-                    .dispatch_intent_async(LayoutShellIntent::SelectSpace {
-                        target: None,
-                        space_id: space_id.to_owned(),
-                    })
+                    .dispatch_intent_async(LayoutShellIntent::select_space(
+                        None,
+                        space_id.to_owned(),
+                    ))
                     .await;
             }
             let snap = layout.snapshot();

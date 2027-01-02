@@ -295,6 +295,14 @@ describe("browser workbench routes and unknown paths", () => {
     expect(await screen.findByRole("complementary", { name: "Sidebar" })).toBeVisible();
   });
 
+  test("a Space link survives sign-in with its encoded ids and opaque tab", async () => {
+    const path = `/computers/${OTHER}/spaces/core%2F1/a%20%252F`;
+    const link = `${path}?tab=1e5&service=${encodeURIComponent(SERVICE)}`;
+    const location = await loadAt(link, { queryClient: seededClient(null) });
+    expect(location.pathname).toBe("/login");
+    expect(location.search.redirect).toBe(link);
+  });
+
   test("unauthenticated terminal address redirects to sign-in with return URL", async () => {
     const path = `/computers/${OTHER}/terminals/c1/t7`;
     const location = await loadAt(`${path}?${new URLSearchParams({ service: SERVICE })}`, {

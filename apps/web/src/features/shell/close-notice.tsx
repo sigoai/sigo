@@ -4,7 +4,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { NoticeButton, NoticeCard } from "../../ui/index.ts";
-import { computerLink } from "../environment/computer-links.ts";
+import { spaceLink } from "../environment/computer-links.ts";
 import { useShortcut, useShortcutHint } from "../keyboard/shortcuts.ts";
 
 /** What was just closed or opened again (MainUndoClose board, decision 0184). */
@@ -43,7 +43,7 @@ export function CloseNotice() {
     });
     if (!place) return;
     const { spaceId, tabId } = place;
-    await navigate(computerLink(environmentId, { core: coreId, space: spaceId, layoutTab: tabId }));
+    await navigate(spaceLink(environmentId, coreId, spaceId, tabId));
   }
   useShortcut("reopen-closed", () => notice && void undo(notice), {
     available: notice?.undo !== undefined,

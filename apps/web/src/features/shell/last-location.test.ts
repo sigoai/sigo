@@ -86,12 +86,12 @@ describe("the location of an address", () => {
       environmentId: COMPUTER,
       botId: "bot_1",
     });
-    const space = { core: "c1", space: "s1" };
+    const space = { ...params, coreId: "c1", spaceId: "s1" };
     const computer = { kind: "computer", environmentId: COMPUTER } as const;
-    expect(lastLocationOf(params, space)).toEqual({ ...computer, ...space });
-    const tab = { ...space, layoutTab: "t1" };
-    expect(lastLocationOf(params, tab)).toEqual({ ...computer, ...tab });
-    expect(lastLocationOf(params, { layoutTab: "t1" })).toEqual(computer);
+    const saved = { ...computer, core: "c1", space: "s1" };
+    expect(lastLocationOf(space, {})).toEqual(saved);
+    expect(lastLocationOf(space, { tab: "t1" })).toEqual({ ...saved, layoutTab: "t1" });
+    expect(lastLocationOf(params, { tab: "t1" })).toEqual(computer);
   });
 
   test("the first-use page has none", () => {

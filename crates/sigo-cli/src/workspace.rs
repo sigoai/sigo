@@ -54,7 +54,7 @@ pub(crate) use selection::paused_access;
 pub use selection::{preferred_workspace_selector, select_workspace};
 pub(crate) use unsent::{announce_unsent, run_unsent};
 pub use web::open_workspace_web;
-pub(crate) use web::resolve_service_web_origin;
+pub(crate) use web::{official_web_origin_for_service, resolve_service_web_origin};
 mod identity;
 mod replica;
 use crate::account::{ResolvedAccount, read_service_origin, resolve_account};

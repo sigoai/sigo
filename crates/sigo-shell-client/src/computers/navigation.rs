@@ -183,13 +183,12 @@ impl ComputersManager {
             ))
         })?;
         let (space_id, terminal_id) =
-            resolve_space_and_terminal(target, req.space_id.as_ref(), req.terminal_id.as_ref())
-                .ok_or_else(|| {
-                    ComputerError::Workbench(format!(
-                        "no terminal available on computer {}",
-                        req.environment_id
-                    ))
-                })?;
+            resolve_space_and_terminal(target, &req).ok_or_else(|| {
+                ComputerError::Workbench(format!(
+                    "no terminal available on computer {}",
+                    req.environment_id
+                ))
+            })?;
         let pane_id = if let Some(pane) = req.pane_id {
             pane
         } else {
@@ -329,10 +328,10 @@ async fn wait_for_control_state(
 
 fn resolve_space_and_terminal(
     target: &sigo_environment_client::CatalogTargetInfo,
-    requested_space: Option<&SpaceId>,
-    requested_terminal: Option<&TerminalId>,
+    request: &OpenComputerTerminalRequest,
 ) -> Option<(Option<SpaceId>, TerminalId)> {
-    if let Some(tid) = requested_terminal {
+    let requested_space = request.space_id.as_ref();
+    if let Some(tid) = request.terminal_id.as_ref() {
         let space_id = target
             .spaces
             .iter()
@@ -345,18 +344,16 @@ fn resolve_space_and_terminal(
             .or_else(|| requested_space.cloned());
         return Some((space_id, tid.to_owned()));
     }
-    if let Some(sid) = requested_space
-        && let Some(space) = target
-            .spaces
-            .iter()
-            .find(|s| &s.id == sid || s.name == sid.as_str())
-        && let Some(tid) = space
-            .tabs
-            .first()
-            .and_then(|tab| tab.panes.first())
-            .map(|p| p.terminal_id.clone())
-    {
-        return Some((Some(space.id.clone()), tid));
+    if let Some(sid) = requested_space {
+        let space = target.spaces.iter().find(|s| &s.id == sid)?;
+        let tab = match &request.tab_id {
+            Some(id) => space.tabs.iter().find(|t| &t.id == id),
+            None => space.tabs.first(),
+        }?;
+        return Some((
+            Some(space.id.clone()),
+            tab.panes.first()?.terminal_id.clone(),
+        ));
     }
     if let Some(space) = target.spaces.first()
         && let Some(tid) = space

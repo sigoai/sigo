@@ -5,8 +5,12 @@ import { initialMobileNavigation } from "./mobile-navigation.ts";
 import { terminalLink } from "./terminal-link.ts";
 
 const service = new URL("https://sigo.example");
-const reference = { environmentId: "computer", coreId: "core", terminalId: "incoming" };
-const incoming = terminalLink(service, "computer", reference);
+const reference = {
+  environmentId: "3f1c9a2e-6b7d-4e5f-8a9b-0c1d2e3f4a5b",
+  coreId: "core",
+  terminalId: "incoming",
+};
+const incoming = terminalLink(service, reference);
 const PAIR_TOKEN = "A".repeat(43);
 const PAIR_ENVIRONMENT = "3f1c9a2e-6b7d-4e5f-8a9b-0c1d2e3f4a5b";
 const pairLink = `sigo://add?${new URLSearchParams({
@@ -66,6 +70,18 @@ it("leaves destination empty on ordinary cold start and push notification launch
     destination: undefined,
     fromLink: false,
   });
+});
+
+it("opens a Computer on the current Service from a workbench link", () => {
+  const url = `sigo://workbench/computers/${reference.environmentId}`;
+  expect(resolveMobileLaunch(url, false, service).destination).toEqual({
+    kind: "computer",
+    environmentId: reference.environmentId,
+  });
+  expect(resolveMobileLaunch(url, false, undefined).destination).toBeUndefined();
+  expect(
+    resolveMobileLaunch(url + "?service=https://other.example", false, service).destination,
+  ).toBeUndefined();
 });
 
 it("resolves incoming terminal, Inbox, and pairing deep links", () => {

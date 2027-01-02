@@ -1,41 +1,34 @@
-import { COMPUTER_BROWSER_ROUTE, TERMINAL_BROWSER_ROUTE } from "@sigo/environment/contract";
+import {
+  COMPUTER_BROWSER_ROUTE,
+  SPACE_BROWSER_ROUTE,
+  TERMINAL_BROWSER_ROUTE,
+} from "@sigo/environment/contract";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { z } from "zod";
 
-// The router reads `?space=42` as a number and `?space=true` as a boolean; both are ids here.
-// A number too large to be exact has lost digits, so it is no id.
-const placeId = z
-  .preprocess(
-    (value) => (Number.isSafeInteger(value) || typeof value === "boolean" ? String(value) : value),
-    z.string().min(1).max(256),
-  )
-  .optional()
-  .catch(undefined);
+const id = z
+  .string()
+  .min(1)
+  .max(256)
+  .refine((value) => !/[\p{Cc}\p{Cs}]/u.test(value));
+const segment = id.refine((value) => value !== "." && value !== "..");
 
-/**
- * What a computer page shows: a Space (`?core=&space=`), and which of its tabs (`&layoutTab=`).
- * Without a Space it shows the whole computer. `tab` belongs to the Workspaces view.
- */
-export const spaceSearchSchema = z.object({ core: placeId, space: placeId, layoutTab: placeId });
+export const spaceParamsSchema = z.object({
+  environmentId: segment,
+  coreId: segment,
+  spaceId: segment,
+});
+export const spaceSearchSchema = z.object({ tab: id.optional().catch(undefined) });
 
-/** Route link for a computer (`/computers/$environmentId`); a tab counts only with its core and Space. */
-export function computerLink(
-  environmentId: string,
-  place: {
-    core?: string | undefined;
-    space?: string | undefined;
-    layoutTab?: string | undefined;
-  } = {},
-) {
-  const { core, space, layoutTab } = place;
+export function computerLink(environmentId: string) {
+  return { to: COMPUTER_BROWSER_ROUTE, params: { environmentId }, search: {} };
+}
+
+export function spaceLink(environmentId: string, coreId: string, spaceId: string, tab?: string) {
   return {
-    to: COMPUTER_BROWSER_ROUTE,
-    params: { environmentId },
-    search: {
-      ...(core && { core }),
-      ...(space && { space }),
-      ...(core && space && layoutTab && { layoutTab }),
-    },
+    to: SPACE_BROWSER_ROUTE,
+    params: { environmentId, coreId, spaceId },
+    search: { ...(tab && { tab }) },
   };
 }
 

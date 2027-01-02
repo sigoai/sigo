@@ -713,10 +713,9 @@ impl TryFrom<LayoutCommand> for LayoutShellIntent {
             },
             LayoutCommand::FinishPaneResize => Self::FinishPaneResize,
             LayoutCommand::CancelPaneResize => Self::CancelPaneResize,
-            LayoutCommand::SelectSpace { target, space_id } => Self::SelectSpace {
-                target: target.map(Into::into),
-                space_id: space_id.into_inner(),
-            },
+            LayoutCommand::SelectSpace { target, space_id } => {
+                Self::select_space(target.map(Into::into), space_id.into_inner())
+            }
             LayoutCommand::SelectTab {
                 space_id,
                 tab_id,

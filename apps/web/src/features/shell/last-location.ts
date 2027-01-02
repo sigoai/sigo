@@ -35,14 +35,12 @@ export function lastLocationOf(
   search: {
     readonly workspaces?: string | undefined;
     readonly explainers?: string | undefined;
-    readonly core?: string | undefined;
-    readonly space?: string | undefined;
-    readonly layoutTab?: string | undefined;
+    readonly tab?: string | undefined;
   },
 ): LastLocation | undefined {
   if (search.workspaces) return { kind: "workspace", workspaceId: search.workspaces };
   if (search.explainers) return { kind: "explainer", explainerId: search.explainers };
-  const { environmentId: computer, coreId, terminalId, botId } = params;
+  const { environmentId: computer, coreId, spaceId, terminalId, botId } = params;
   if (!computer) return undefined;
   if (coreId && terminalId)
     return { kind: "terminal", environmentId: computer, coreId, terminalId };
@@ -50,11 +48,11 @@ export function lastLocationOf(
   return {
     kind: "computer",
     environmentId: computer,
-    ...(search.core &&
-      search.space && {
-        core: search.core,
-        space: search.space,
-        ...(search.layoutTab && { layoutTab: search.layoutTab }),
+    ...(coreId &&
+      spaceId && {
+        core: coreId,
+        space: spaceId,
+        ...(search.tab && { layoutTab: search.tab }),
       }),
   };
 }

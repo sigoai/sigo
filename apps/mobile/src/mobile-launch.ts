@@ -4,7 +4,7 @@ import { readDecisionLink } from "@sigo/bots/contract";
 import { z } from "zod";
 
 import { parseInboxLink } from "./inbox/inbox-link.ts";
-import { openTerminalLink, type TerminalLink } from "./terminal-link.ts";
+import { readWorkbenchLink, type TerminalLink } from "./terminal-link.ts";
 import { parseWorkspaceJoinLink } from "./workspaces/workspace-join-link.ts";
 
 export interface MobileExplainerTarget {
@@ -48,6 +48,7 @@ export type MobileDestination =
   | { kind: "explainer"; target: MobileExplainerTarget }
   | { kind: "pair"; code: AddDeviceCode }
   | { kind: "terminal"; link: TerminalLink }
+  | { kind: "computer"; environmentId: string }
   /** Sigo was closed while the page of a service was open, so nobody waits for its answer. */
   | { kind: "lost_connector_sign_in" }
   | { kind: "workspace_join"; token: string; source: "invitation" | "link"; service?: URL };
@@ -72,8 +73,7 @@ export function readMobileLink(
   if (explainer) return { kind: "explainer", target: explainer };
   const code = readAddDeviceLink(input);
   if (code) return { kind: "pair", code };
-  const link = openTerminalLink(input, service);
-  if (link) return { kind: "terminal", link };
+  return readWorkbenchLink(input, service);
 }
 
 export function resolveMobileLaunch(

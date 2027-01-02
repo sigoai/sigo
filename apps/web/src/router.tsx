@@ -1,7 +1,12 @@
 import { accountQueryKeys, clearServiceAccountQueries } from "@sigo/accounts/headless";
 import { createSigoQueryClient } from "@sigo/state/react";
 import type { QueryClient } from "@tanstack/react-query";
-import { createRouter, type RouterHistory } from "@tanstack/react-router";
+import {
+  createRouter,
+  defaultParseSearch,
+  defaultStringifySearch,
+  type RouterHistory,
+} from "@tanstack/react-router";
 
 import type { AccountNotice } from "./features/account/account-session.ts";
 import { clearRetiredDesktopHandoff } from "./features/account/page-location.ts";
@@ -28,6 +33,20 @@ export interface RouterContext {
 export function createAppRouter(context: RouterContext, history?: RouterHistory) {
   return createRouter({
     routeTree,
+    // A tab ID is text even when it looks like JSON. TanStack otherwise reads "1e5" as
+    // a number and quotes strings such as "true" when writing them back.
+    parseSearch: (search) => {
+      const parsed = defaultParseSearch(search);
+      const tabs = new URLSearchParams(search).getAll("tab");
+      return tabs.length === 1 ? { ...parsed, tab: tabs[0] } : parsed;
+    },
+    stringifySearch: (search) => {
+      const encoded = defaultStringifySearch(search);
+      if (typeof search.tab !== "string") return encoded;
+      const query = new URLSearchParams(encoded);
+      query.set("tab", search.tab);
+      return "?" + query.toString();
+    },
     context,
     defaultPendingComponent: RoutePending,
     // Replace loading state as soon as data arrives instead of holding the page for the default 500ms minimum.

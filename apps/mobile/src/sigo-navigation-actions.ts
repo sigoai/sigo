@@ -101,7 +101,7 @@ export function useMobileNavigationActions({
         setNav((current) => {
           const terminal = topMobileDetail(current);
           if (terminal?.kind !== "terminal") return current;
-          const link = terminalLink(terminal.link.service, reference.environmentId, reference);
+          const link = terminalLink(terminal.link.service, reference);
           return switchTerminalPane(current, { link, title, place });
         });
       },

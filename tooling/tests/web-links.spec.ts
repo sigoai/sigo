@@ -45,7 +45,12 @@ test.beforeAll(async ({ browser }) => {
     runChild(null, name, ["sh", "-c", `echo THIS-IS-${name}; exec sleep 3600`]);
   [left, right, loose] = [start("left"), start("right"), start("loose")];
   const { version } = (await layoutRpc(core.socketPath, "doc.get")).result as { version: number };
-  const pane = (id: string, terminal: string) => ({ id, type: "block", content: { terminal } });
+  const pane = (id: string, terminal: string) => ({
+    id,
+    type: "block",
+    title: id === "p-right" ? "Right terminal" : undefined,
+    content: { terminal },
+  });
   const split = {
     id: "row",
     type: "row",
@@ -152,16 +157,23 @@ test("a terminal link from the CLI survives signing in, approval and a refresh",
   await page.getByRole("button", { name: "Continue with GitHub" }).click();
   await approve(page);
   await observing(page);
-  await expect(page).toHaveURL(/space=alpha.*layoutTab=alpha-tab/);
+  await expect(page).toHaveURL(/\/spaces\/[^/]+\/alpha\?.*tab=alpha-tab/);
 
   await page.reload();
   await observing(page);
-  await expect(page).toHaveURL(/space=alpha.*layoutTab=alpha-tab/);
+  await expect(page).toHaveURL(/\/spaces\/[^/]+\/alpha\?.*tab=alpha-tab/);
 
   // The same browser follows the other links without another request.
-  await page.goto(openedLink("space", "open", "alpha", "--web"));
+  const alpha = new URL(openedLink("space", "open", "alpha", "--web"));
+  expect(alpha.pathname).toMatch(/^\/computers\/[^/]+\/spaces\/[^/]+\/alpha$/);
+  const service = alpha.searchParams.get("service")!;
+  alpha.search = new URLSearchParams({ tab: "alpha-tab", service }).toString();
+  await page.goto(alpha.href);
   await expect(page.getByRole("heading", { name: "alpha" })).toBeVisible({ timeout: 20_000 });
+  await expect(page).toHaveTitle(/alpha/);
+  await expect(page).toHaveURL(alpha.href);
   await page.reload();
+  await expect(page).toHaveURL(alpha.href);
   await expect(page.getByRole("heading", { name: "alpha" })).toBeVisible({ timeout: 20_000 });
   for (const args of [["open"], ["computer", "view", "--web"]]) {
     const whole = openedLink(...args);
@@ -203,20 +215,23 @@ test("a link to a terminal of a split opens its tab on that terminal, and a refr
   await approve(page);
   const tab = page.getByRole("tab", { selected: true });
   await expect(tab).toHaveAttribute("id", "layout-tab-beta-tab", { timeout: 20_000 });
-  await expect(page).toHaveURL(/space=beta.*layoutTab=beta-tab/);
+  await expect(page).toHaveURL(/\/spaces\/[^/]+\/beta\?.*tab=beta-tab/);
   await expect
     .poll(() => screen(focusedPane(page)), { timeout: 20_000 })
     .toContain("THIS-IS-right");
+  await expect(page).toHaveTitle(/Right terminal.*beta/);
   await page.reload();
   await expect
     .poll(() => screen(focusedPane(page)), { timeout: 20_000 })
     .toContain("THIS-IS-right");
+  await expect(page).toHaveTitle(/Right terminal.*beta/);
 
   // The terminal that the person chooses here is the one that a refresh and the back button show.
   const title = page.locator('[data-pane-id="p-left"] h1');
   await title.click();
   await expect(page.getByRole("menu")).toHaveCount(0);
   await expect(focusedPane(page)).toHaveAttribute("data-pane-id", "p-left");
+  await expect(page).not.toHaveTitle(/Right terminal/);
   await title.click();
   await expect(page.getByRole("menuitem", { name: "Rename" })).toBeVisible();
   await page.keyboard.press("Escape");
@@ -231,7 +246,7 @@ test("a link to a terminal of a split opens its tab on that terminal, and a refr
   // The address of the terminal is not left behind as a step of its own: back leads to the list.
   await page.goto(place());
   await openTerminal(page, right);
-  await expect(page).toHaveURL(/space=beta.*layoutTab=beta-tab/);
+  await expect(page).toHaveURL(/\/spaces\/[^/]+\/beta\?.*tab=beta-tab/);
   await expect
     .poll(() => screen(focusedPane(page)), { timeout: 20_000 })
     .toContain("THIS-IS-right");
@@ -242,7 +257,7 @@ test("a link to a terminal of a split opens its tab on that terminal, and a refr
   await page.goto(openedLink("terminal", "view", loose, "--web"));
   const peek = page.locator('[data-slot="terminal-peek"]');
   await expect.poll(() => screen(peek), { timeout: 20_000 }).toContain("THIS-IS-loose");
-  await expect(page).toHaveURL(/[?&]space=/);
+  await expect(page).toHaveURL(/\/spaces\/[^/]+\/[^/]+\?/);
   await page.reload();
   await expect.poll(() => screen(peek), { timeout: 20_000 }).toContain("THIS-IS-loose");
 });
@@ -261,7 +276,7 @@ test("a computer of another account names the account, and switching it keeps th
     `sigo-account:${site.service.origin.origin}`,
     other.sessionToken,
   ] as const);
-  const link = place("", "core=main&space=alpha&");
+  const link = place("/spaces/main/alpha");
   await page.goto(link);
   await expect(
     page.getByRole("heading", { name: "This computer is not in your account" }),
@@ -274,7 +289,7 @@ test("a computer of another account names the account, and switching it keeps th
   await expect(page.getByLabel("Verification code")).toBeVisible({ timeout: 20_000 });
   const back = new URL(page.url());
   expect(back.pathname).toBe(new URL(link).pathname);
-  expect(back.searchParams.get("space")).toBe("alpha");
+  expect(back.pathname).toContain("/spaces/main/alpha");
 });
 
 test("a computer that is linked again opens without a reload", async ({ page }) => {

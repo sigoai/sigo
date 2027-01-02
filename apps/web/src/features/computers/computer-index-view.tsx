@@ -1,5 +1,5 @@
 import type { TerminalDirectory } from "@sigo/terminals/contract";
-import { Link, useSearch } from "@tanstack/react-router";
+import { Link, useParams } from "@tanstack/react-router";
 import { lazy, Suspense } from "react";
 
 import { AgentMark } from "../../ui/index.ts";
@@ -94,7 +94,7 @@ function listed(
  */
 export function ComputerIndexView() {
   const { client, environmentId, service } = useEnvironmentContext();
-  const { core: coreId, space: spaceId } = useSearch({ strict: false });
+  const { coreId, spaceId } = useParams({ strict: false });
   const { environment } = useEnvironment("terminals");
   const directory = environment.data?.kind === "directory" ? environment.data.directory : undefined;
   const offline = environment.isError || environment.offlineSnapshotAt !== undefined;

@@ -1,7 +1,7 @@
 //! Apply intents that only need the active layout. The Desktop adapter publishes the
 //! result or executes the remaining platform operation.
 
-use super::{LayoutShellIntent, pane_to_close};
+use super::{LayoutShellIntent, LayoutTarget, pane_to_close};
 use crate::inbox_actions::PEEK_PANE_ID;
 use crate::workbench::Workbench;
 use sigo_layout_client::{
@@ -53,6 +53,14 @@ pub enum LayoutEffect {
 }
 
 impl LayoutShellIntent {
+    pub fn select_space(target: Option<LayoutTarget>, space_id: SpaceId) -> Self {
+        Self::SelectSpace {
+            target,
+            space_id,
+            tab_id: None,
+        }
+    }
+
     pub async fn apply_connected(
         self,
         client: &LayoutClient,
@@ -304,8 +312,14 @@ impl LayoutShellIntent {
 
     fn navigate(self, client: &LayoutClient) -> Result<LayoutEffect, LayoutActionError> {
         match self {
-            Self::SelectSpace { space_id, .. } => {
-                client.select_space(&space_id);
+            Self::SelectSpace {
+                space_id, tab_id, ..
+            } => {
+                if let Some(tab_id) = tab_id {
+                    client.select_tab(&space_id, &tab_id);
+                } else {
+                    client.select_space(&space_id);
+                }
                 Ok(LayoutEffect::Reconcile)
             }
             Self::SelectTab {

@@ -152,7 +152,8 @@ function takeReturnPath(service: URL, handoffKey: string): string | undefined {
 
 /** Original path: a home URL with only `service` does not need to be carried back (sign-in lands there by default). */
 function returnPathOf(location: ParsedLocation): string | undefined {
-  const path = location.pathname + location.searchStr;
+  // Keep encoded separators, spaces and literal percent signs through the sign-in handoff.
+  const path = location.href.split("#", 1)[0];
   if (location.pathname === "/" && Object.keys(location.search).every((key) => key === "service"))
     return undefined;
   const parsed = returnPathSchema.safeParse(path);

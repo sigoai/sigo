@@ -61,12 +61,9 @@ function pageInFront(
   if (search.workspaces) return { kind: "workspaces" };
   if (search.explainers) return { kind: "explainers" };
   if (!environmentId) return { kind: "home" };
-  const { coreId, terminalId, botId } = params;
+  const { coreId, spaceId, terminalId, botId } = params;
   const terminal = coreId && terminalId ? { coreId, terminalId } : undefined;
-  const space =
-    !terminal && !botId && search.core && search.space
-      ? { coreId: search.core, spaceId: search.space }
-      : undefined;
+  const space = coreId && spaceId ? { coreId, spaceId } : undefined;
   return {
     kind: "computer",
     environmentId,

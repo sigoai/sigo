@@ -65,7 +65,7 @@ describe("createTerminalDraftStore", () => {
 
   it("normalizes service origins and supports terminalDraftTargetFromLink", () => {
     const store = createTerminalDraftStore();
-    const link = terminalLink(new URL("https://a.test/"), "env-1", {
+    const link = terminalLink(new URL("https://a.test/"), {
       environmentId: "env-1",
       coreId: "core-1",
       terminalId: "t1",

@@ -11,7 +11,10 @@ import { useEnvironment } from "../environment/use-environment.ts";
 import { ExplainersView } from "../explainers/explainers-view.tsx";
 import { useAccountInbox } from "../inbox/account-inbox.ts";
 import { useRestoredFallback } from "../shell/restore-location.ts";
-import { linkedWorkspaceResource } from "../workspaces/workspaces-links.ts";
+import {
+  linkedWorkspaceResource,
+  workspaceBrowserSearchSchema,
+} from "../workspaces/workspaces-links.ts";
 import { WorkspacesView } from "../workspaces/workspaces-view.tsx";
 import { ComputerNotInAccount } from "./computer-not-in-account.tsx";
 import { DevicesLink, PlaceUnavailable } from "./place-unavailable.tsx";
@@ -86,12 +89,13 @@ export function ComputerRouteBody() {
   }
 
   if (search.workspaces) {
+    const workspace = workspaceBrowserSearchSchema.parse(search);
     return (
       <WorkspacesView
         requested={search.workspaces}
         settings={search.workspaceSettings}
-        resource={linkedWorkspaceResource(search)}
-        tab={search.tab}
+        resource={linkedWorkspaceResource(workspace)}
+        tab={workspace.tab}
         sharedExplainer={search.sharedExplainer}
         taskLabel={search.taskLabel}
         taskStatus={search.taskStatus}

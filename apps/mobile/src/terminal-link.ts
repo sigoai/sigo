@@ -1,8 +1,8 @@
-import { readTerminalLink, terminalHref, type TerminalReference } from "@sigo/terminals/contract";
+import { buildPageAddress, parsePageAddress } from "@sigo/commands";
+import { isRelayId } from "@sigo/relay/contract";
+import { terminalReferenceSchema, type TerminalReference } from "@sigo/terminals/contract";
 
-// Terminal link: computer under the account opened via Relay
-// `sigo://remote?service=<service>&remote=<environmentId>&environment=...&core=...&terminal=...`.
-// Used by terminal deep links and in-session terminal navigation; direct environment addresses are no longer supported.
+import { officialService } from "./account/service-choice.ts";
 
 export interface TerminalLink {
   service: URL;
@@ -32,52 +32,44 @@ export function terminalPlaceSubtitle(
   return place?.computer ? `${folder} · ${place.computer}` : folder;
 }
 
-const RELAY_LINK = "sigo://remote";
+const WORKBENCH = "sigo://workbench";
 
-export function relayTerminalHref(
-  service: URL,
-  environmentId: string,
-  reference: TerminalReference,
-): string {
-  const query = new URLSearchParams(terminalHref(reference).slice(2));
-  query.set("service", service.origin);
-  query.set("remote", environmentId);
-  return `${RELAY_LINK}?${query.toString()}`;
-}
-
-/** Link to a terminal on a computer. */
-export function terminalLink(
-  service: URL,
-  environmentId: string,
-  reference: TerminalReference,
-): TerminalLink {
+/** Link to a terminal on a computer. The same href identifies the active observation stream. */
+export function terminalLink(service: URL, reference: TerminalReference): TerminalLink {
+  const path = buildPageAddress(
+    { kind: "terminal", ...reference, service: service.origin },
+    officialService?.origin,
+  );
   return {
     service,
-    environmentId,
+    environmentId: reference.environmentId,
     reference,
-    href: relayTerminalHref(service, environmentId, reference),
+    href: WORKBENCH + path,
   };
 }
 
-/** Parse an incoming terminal deep link; returns undefined if invalid or not belonging to the current service. */
+/** A workbench link can only name a Computer on the active Service. */
+export function readWorkbenchLink(input: string, service: URL | undefined) {
+  if (!service) return;
+  const raw = input.trim();
+  if (!raw.startsWith(WORKBENCH)) return;
+  const page = parsePageAddress(raw.slice(WORKBENCH.length));
+  if (page.kind !== "computer" && page.kind !== "terminal") return;
+  if (page.service !== undefined && page.service !== service.origin) return;
+  if (!isRelayId(page.environmentId)) return;
+  if (page.kind === "computer")
+    return { kind: "computer", environmentId: page.environmentId } as const;
+  const reference = terminalReferenceSchema.safeParse(page);
+  if (reference.success)
+    return { kind: "terminal", link: terminalLink(service, reference.data) } as const;
+}
+
 export function openTerminalLink(
   input: string,
   service: URL | undefined,
 ): TerminalLink | undefined {
-  let url: URL;
-  try {
-    url = new URL(input.trim());
-  } catch {
-    return;
-  }
-  if (url.protocol !== "sigo:" || url.hostname !== "remote") return;
-  // Open only computers under the service currently signed in to in this app; do not switch services from here.
-  if (!service || url.searchParams.getAll("service").join() !== service.origin) return;
-  const remote = url.searchParams.getAll("remote");
-  if (remote.length !== 1 || !remote[0]) return;
-  const target = readTerminalLink(url.search);
-  if (target.kind !== "terminal") return;
-  return terminalLink(service, remote[0], target.reference);
+  const target = readWorkbenchLink(input, service);
+  return target?.kind === "terminal" ? target.link : undefined;
 }
 
 /**

@@ -5,7 +5,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 
 import { Button, toast } from "../../ui/index.ts";
 import { EmptyPage } from "../../ui/patterns/empty-page.tsx";
-import { computerLink } from "../environment/computer-links.ts";
+import { spaceLink } from "../environment/computer-links.ts";
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
 import type { CreatedTab } from "./core-layout.ts";
@@ -37,9 +37,9 @@ export function usePublishedSpace(
       return;
     }
     finish();
-    void navigate(
-      computerLink(environmentId, { core: coreId, space: spaceId, layoutTab: tabId }),
-    ).catch(() => toast.error("Could not open the new Space. Choose it in the sidebar."));
+    void navigate(spaceLink(environmentId, coreId, spaceId, tabId)).catch(() =>
+      toast.error("Could not open the new Space. Choose it in the sidebar."),
+    );
   }, [created, published, version, environmentId, coreId, navigate]);
 }
 

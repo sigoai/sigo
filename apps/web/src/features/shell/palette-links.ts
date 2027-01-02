@@ -1,7 +1,7 @@
 import type { ItemRef } from "@sigo/commands";
 
 import { botLink } from "../bots/bot-links.ts";
-import { computerLink, terminalRouteLink } from "../environment/computer-links.ts";
+import { computerLink, spaceLink, terminalRouteLink } from "../environment/computer-links.ts";
 import { settingsLink, settingsSectionSchema } from "../settings/settings-links.ts";
 import {
   documentLink,
@@ -18,7 +18,7 @@ export function paletteLink(ref: ItemRef, taskKey: (taskId: string) => string | 
     case "computer":
       return computerLink(ref.environmentId);
     case "space":
-      return computerLink(ref.environmentId, { core: ref.coreId, space: ref.spaceId });
+      return spaceLink(ref.environmentId, ref.coreId, ref.spaceId);
     case "terminal":
       // Its address leads to the tab that shows it.
       return terminalRouteLink({

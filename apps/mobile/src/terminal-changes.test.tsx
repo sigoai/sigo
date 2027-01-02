@@ -189,7 +189,7 @@ const entry = (path?: string): MobileChangesDetail => ({
   kind: "changes",
   key: "changes",
   title: "Changes",
-  link: terminalLink(new URL("https://sigo.test"), "env", {
+  link: terminalLink(new URL("https://sigo.test"), {
     environmentId: "env",
     coreId: "core",
     terminalId: "t1",

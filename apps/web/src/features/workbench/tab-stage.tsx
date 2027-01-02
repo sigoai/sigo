@@ -40,7 +40,7 @@ export function paneNodes(node: LayoutNode): LayoutNode[] {
     : [node];
 }
 
-function paneTitle(pane: LayoutNode, core: Core): string {
+export function paneTitle(pane: LayoutNode, core: Core): string {
   const { terminal, file } = pane.content ?? {};
   const named = paneName(pane);
   if (named) return named;

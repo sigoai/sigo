@@ -13,7 +13,7 @@ struct WebOpenRecord<'a> {
 
 // ---- `--web` URL resolution & browser launching ----
 
-fn official_web_origin_for_service(service_origin: &str) -> Option<&'static str> {
+pub(crate) fn official_web_origin_for_service(service_origin: &str) -> Option<&'static str> {
     match service_origin {
         "https://api.sigo.sh" => Some("https://sigo.sh"),
         "https://api.staging.sigo.sh" => Some("https://staging.sigo.sh"),

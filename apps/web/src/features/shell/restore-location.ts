@@ -6,7 +6,7 @@ import { useEffect } from "react";
 import { accountEnvironmentsQuery, accountSessionQuery } from "../account/account-session.ts";
 import { botLink } from "../bots/bot-links.ts";
 import { shownComputers } from "../computers/workbench-computers.ts";
-import { computerLink, terminalRouteLink } from "../environment/computer-links.ts";
+import { computerLink, spaceLink, terminalRouteLink } from "../environment/computer-links.ts";
 import { deviceKeyEnvironments } from "../environment/device-key.ts";
 import { readLastLocation, type LastLocation } from "./last-location.ts";
 
@@ -32,7 +32,9 @@ export function markWorkbenchShown(queryClient: QueryClient): void {
 function linkOf(location: LastLocation) {
   switch (location.kind) {
     case "computer":
-      return computerLink(location.environmentId, location);
+      return location.core && location.space
+        ? spaceLink(location.environmentId, location.core, location.space, location.layoutTab)
+        : computerLink(location.environmentId);
     case "terminal":
       return terminalRouteLink(location);
     case "bot":
