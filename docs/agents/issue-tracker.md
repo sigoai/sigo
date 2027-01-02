@@ -39,7 +39,7 @@ A Task has a status and, from the Matt Pocock skills, one label for its triage r
 - **`Todo` says that an agent can do it alone, not that it can start now.** `sigo task list --ready` and `sigo task next` also leave out what waits on a blocker or has somebody at work.
 - **"Unlabeled, never triaged"** is a Task without a role label. A `Backlog` parent whose Sub-tasks are not written is not in that queue.
 - **Issues and pull requests of external contributors are on GitHub** and are no Tasks. `/triage` of Tasks leaves them alone.
-- **"Resolve the ticket"** is the report that `sigo task start` prints. It moves the Task to `In review`, and only a person accepts it. On a parent with Sub-tasks, `/implement-spec` and `/ticket-pipeline` take the parent with `sigo task start` before the first Sub-task and report it last. Meanwhile nobody is asked about a Sub-task, and accepting the parent accepts them too.
+- **"Resolve the ticket"** is the report that `sigo task start` prints. It moves the Task to `In review`, and only a person accepts it. On a parent with Sub-tasks, `/implement-spec` takes the parent with `sigo task start` before the first Sub-task and reports it last, with one pull request for the whole ([implement-spec.md](./implement-spec.md)). Meanwhile nobody is asked about a Sub-task, and accepting the parent accepts them too.
 
 ### Wayfinder
 
@@ -75,7 +75,7 @@ A map and its tickets are questions and no work for `/ship-ticket`, so they stay
   sigo task edit SIGO-<p> --status Todo --add-label ready-for-agent --remove-label needs-triage
   ```
 
-  Give each Sub-task `"assignee": "me"` and `"labels": ["ready-for-agent", "feat"]`, or `bug` in place of `feat`. New Sub-tasks are in `Todo`, so an agent can take them at once. The second command shows the order as agents will see it. `/ticket-pipeline` takes the parent from `Todo`.
+  Give each Sub-task `"assignee": "me"` and `"labels": ["ready-for-agent", "feat"]`, or `bug` in place of `feat`. New Sub-tasks are in `Todo`, so an agent can take them at once. The second command shows the order as agents will see it. `/implement-spec` takes the parent from `Todo`.
 
 - **`/triage`** of one Task, and `triage-batch` for many: the table above.
 

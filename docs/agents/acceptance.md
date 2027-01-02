@@ -85,7 +85,7 @@ The verification server, build artifacts, and Metro bundler must come from the e
 
 All local flows touching a shared simulator, emulator, or physical device use per-device directory locks under `<git common dir>/device-locks/` through [tooling/accept/device-lock.sh](../../tooling/accept/device-lock.sh): one lock per target UDID/serial (`device-<UDID-or-serial>.lock`), plus a separate `display.lock` for shared Electron display use. Never create a global device lock or ad hoc `mkdir`/`rmdir` lock commands; every worktree resolves the same lock paths.
 
-This contract covers `verify-mobile`, `run-mobile` / `pnpm dev:mobile` manual flows, `design:conformance` mobile-gallery simulator capture (automatic), `ticket-pipeline` / `ship-ticket` device and display use, and raw `xcrun simctl` / `adb` / `devicectl` commands. All worktrees on the host must use this helper contract; do not run worktrees that still hold the retired global lock concurrently with it.
+This contract covers `verify-mobile`, `run-mobile` / `pnpm dev:mobile` manual flows, `design:conformance` mobile-gallery simulator capture (automatic), `ship-ticket` device and display use, and raw `xcrun simctl` / `adb` / `devicectl` commands. All worktrees on the host must use this helper contract; do not run worktrees that still hold the retired global lock concurrently with it.
 
 ### Acquire and release
 

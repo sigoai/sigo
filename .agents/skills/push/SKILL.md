@@ -1,6 +1,6 @@
 ---
 name: push
-description: Use when the user explicitly asks to push the current Sigo branch to a remote. Re-checks actual remote and branch state, verifies only authorized commits are included with a clean working tree, and stops for explicit confirmation before irreversible pushes (first publish, pushing `main`, or force pushes).
+description: Use when the user explicitly asks to push the current Sigo branch to a remote, or when `/implement-spec` publishes its integration branch. Re-checks actual remote and branch state, verifies only authorized commits are included with a clean working tree, and stops for explicit confirmation before pushes that nobody authorized yet (first publish, pushing `main`, or force pushes).
 ---
 
 # Push Current Branch
@@ -24,7 +24,7 @@ Commands below assume `origin`; if `git remote -v` shows a different target remo
 
 ## Guardrails
 
-- Execute only when the user explicitly asks to push; committing never triggers a push automatically.
+- Execute only when the user explicitly asks to push, or has invoked `/implement-spec`, which authorizes the pushes of its integration branch ([Authorization](../../../docs/agents/implement-spec.md#authorization)); committing never triggers a push automatically.
 - Never run `git push --force`, `--force-with-lease`, `--mirror`, `--delete`, `+refspec`, or `--no-verify`. If requested to rewrite or delete remote history, stop, explain the impact, and ask for explicit confirmation.
 - Working tree must be clean (`git status --porcelain` empty; gitignored files do not count). Commit task changes via the `commit` skill first; stop and ask if unrelated WIP exists.
 - Do not run `pnpm check`, `pnpm check:affected`, or `pnpm check:full` as part of a push; CI is the gate, and `ci-ok` blocks a release.
@@ -53,11 +53,11 @@ git push --dry-run origin "$BRANCH"
 **Stop and obtain explicit confirmation** before executing the real push if any of the following applies:
 
 - Target branch is `main`
-- `git ls-remote --heads origin "refs/heads/$BRANCH"` is empty (first publish of this branch)
+- `git ls-remote --heads origin "refs/heads/$BRANCH"` is empty (first publish of this branch), unless the user asked to publish it or `/implement-spec` authorizes it
 - Remote SHA differs from local and is not a direct fast-forward ancestor
 - Any force, deletion, or history rewrite was requested
 
-Once confirmed:
+Once confirmed or already authorized:
 
 ```sh
 # First push of this branch (sets upstream)

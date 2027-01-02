@@ -97,7 +97,7 @@ Decided while it was built:
 
 - `tooling/ticket` with its tests, the pipeline state in the Git directory, and the `commit-msg` hook.
 - `docs/agents/multica.md` and `docs/agents/triage-labels.md`, and the labels `ready-for-agent`, `needs-triage`, `needs-info` and `wontfix`. A status says each of them.
-- `ship-ticket` and `ticket-pipeline` are rewritten for Tasks. They keep what needs judgement: checks, reviews, dispatch and handing over.
+- `ship-ticket` is rewritten for Tasks. It keeps what needs judgement: checks, reviews and handing over.
 - `pnpm harness status` checks `sigo` in place of `multica`: signed in, the Workspace reachable, its data current.
 - The check of a board before UI work is `pnpm design:check <Board>` in `tooling/design`, and the check for processes that were left behind is `worktree-manager.sh processes`.
 - Work lands through pull requests. `ticket land` has no successor.

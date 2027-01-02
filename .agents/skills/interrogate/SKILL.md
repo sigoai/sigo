@@ -1,6 +1,6 @@
 ---
 name: interrogate
-description: Adversarial correctness review where fresh-context adversaries try to break a change or design and only findings reproduced by a run survive. Use when asked to interrogate, stress test, or tear apart a change, or when `ship-ticket` or `ticket-pipeline` reaches its correctness review.
+description: Adversarial correctness review where fresh-context adversaries try to break a change or design and only findings reproduced by a run survive. Use when asked to interrogate, stress test, or tear apart a change, or when `ship-ticket` or `/implement-spec` reaches its correctness review.
 ---
 
 # Interrogate
