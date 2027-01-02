@@ -37,6 +37,12 @@ enum EvidenceCommand {
     },
 }
 
+// Match String.prototype.trim at the Workspace input boundary. JavaScript trims the
+// byte order mark and preserves NEXT LINE, which the Service rejects as a control.
+fn trim_evidence(value: &str) -> &str {
+    value.trim_matches(|ch: char| ch == '\u{feff}' || (ch.is_whitespace() && ch != '\u{85}'))
+}
+
 pub(super) fn evidence_line(row: &Value) -> String {
     let field = |name: &str| sanitize_display(row[name].as_str().unwrap_or_default());
     match row["kind"].as_str() {
@@ -74,9 +80,13 @@ pub async fn run_evidence(
             let payload = if let Some(document_id) = document {
                 serde_json::json!({"kind": "document", "documentId": document_id})
             } else if let Some(url) = url {
-                serde_json::json!({"kind": "link", "url": url})
+                serde_json::json!({"kind": "link", "url": trim_evidence(&url)})
             } else {
-                serde_json::json!({"kind": "check", "command": command, "summary": summary})
+                serde_json::json!({
+                    "kind": "check",
+                    "command": command.as_deref().map(trim_evidence),
+                    "summary": summary.as_deref().map(trim_evidence),
+                })
             };
             (
                 project,
