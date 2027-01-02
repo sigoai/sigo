@@ -1,4 +1,12 @@
-import { createContext, use, useRef, useState, type ReactNode } from "react";
+import {
+  createContext,
+  use,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 
 import { cn } from "../../ui/index.ts";
@@ -26,41 +34,51 @@ export function TaskPageScroll({
   readonly opensAt?: "comment" | "where it was left";
   /** A notice of the page stands at its end. What floats keeps clear of it. */
   readonly notice: ReactNode;
-  /** The next step. It keeps its room, so it covers nothing that is read. */
+  /** The next step. It lies over the page, which ends above it. */
   readonly footer?: ReactNode;
   /** The facts or the earlier versions. They stay while the page scrolls. */
   readonly beside?: ReactNode;
   readonly children: ReactNode;
 }) {
   const [place, setPlace] = useState<HTMLElement | null>(null);
+  const [step, stepHeight] = useHeight();
   const scroller = useRef<HTMLElement>(null);
   useKeptScroll(scroller, () => {
     const entry = pageEntryKey();
     return opensAt === "comment" || entry === undefined ? undefined : `task:${entry}`;
   });
-  const spacer = beside && <span aria-hidden="true" className="w-64 flex-none" />;
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className="relative flex min-h-0 flex-1 flex-col">
-        <section
-          ref={scroller}
-          aria-label="Task"
-          data-slot="task-detail-scroll"
-          className="@container-size min-h-0 flex-1 overflow-y-auto"
+    <div
+      // What is read ends above the next step, and what is scrolled to stops there.
+      style={{ "--task-step": stepHeight } as CSSProperties}
+      className="relative flex min-h-0 min-w-0 flex-1 flex-col"
+    >
+      <section
+        ref={scroller}
+        aria-label="Task"
+        data-slot="task-detail-scroll"
+        className="@container-size min-h-0 flex-1 scroll-pb-(--task-step) overflow-y-auto"
+      >
+        <div
+          className={cn(
+            GRID_CLASS,
+            "pt-6",
+            footer ? "pb-[calc(var(--task-step)+--spacing(6))]" : "pb-16",
+          )}
         >
-          <div className={cn(GRID_CLASS, "pt-6 pb-16")}>
-            <div className={cn(COLUMN_CLASS, "flex flex-col gap-5")}>
-              <OverPage value={place}>{children}</OverPage>
-            </div>
-            {beside && (
-              <div className="sticky top-6 -mx-2 flex max-h-[calc(100cqh-1.5rem)] w-68 flex-none self-start overflow-y-auto px-2 pb-6">
-                {beside}
-              </div>
-            )}
+          <div className={cn(COLUMN_CLASS, "flex flex-col gap-5")}>
+            <OverPage value={place}>{children}</OverPage>
           </div>
-        </section>
-        <div className={cn(GRID_CLASS, "pointer-events-none absolute inset-x-0 bottom-0")}>
-          <div className={cn(COLUMN_CLASS, "relative")}>
+          {beside && (
+            <div className="sticky top-6 -mx-2 flex max-h-[calc(100cqh-1.5rem)] w-68 flex-none self-start overflow-y-auto px-2 pb-6">
+              {beside}
+            </div>
+          )}
+        </div>
+      </section>
+      <div className={cn(GRID_CLASS, "pointer-events-none absolute inset-x-0 bottom-0")}>
+        <div className={COLUMN_CLASS}>
+          <div className="relative">
             <div
               ref={setPlace}
               className={cn(
@@ -70,20 +88,30 @@ export function TaskPageScroll({
             />
             {notice}
           </div>
-          {spacer}
-        </div>
-      </div>
-      {footer && (
-        <div className={cn(GRID_CLASS, "flex-none")}>
-          {/* Its words stand under the text, so the card is wider by its padding. */}
-          <div className={COLUMN_CLASS}>
-            <div className="-mx-4 flex flex-col">{footer}</div>
+          {/* Its words stand under the text, so the card is wider by its padding. It lies over the page. */}
+          <div ref={step} className={cn("-mx-4 flex flex-col gap-2", footer && "pb-4")}>
+            {footer}
           </div>
-          {spacer}
         </div>
-      )}
+        {beside && <span aria-hidden="true" className="w-64 flex-none" />}
+      </div>
     </div>
   );
+}
+
+/** How high an element is, as a length for the stylesheet. */
+function useHeight(): readonly [(element: HTMLElement | null) => void, string] {
+  const [element, setElement] = useState<HTMLElement | null>(null);
+  const [height, setHeight] = useState(0);
+  useLayoutEffect(() => {
+    if (!element) return;
+    const measure = () => setHeight(element.offsetHeight);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [element]);
+  return [setElement, `${String(height / 16)}rem`];
 }
 
 /** Draws its children over the Task page, where they stay while it scrolls. */

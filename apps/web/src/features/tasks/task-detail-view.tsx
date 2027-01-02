@@ -4,12 +4,7 @@ import {
   selectSubTaskProgress,
   type TaskRow,
 } from "@sigo/tasks/contract";
-import {
-  useTaskDeliveries,
-  useTaskUpdates,
-  useWorkspaceTaskStatuses,
-  useWorkspaceTasks,
-} from "@sigo/tasks/headless";
+import { useTaskUpdates, useWorkspaceTaskStatuses, useWorkspaceTasks } from "@sigo/tasks/headless";
 import { useRef, useState } from "react";
 
 import {
@@ -18,6 +13,7 @@ import {
 } from "../workspaces/projects/workspace-projects.ts";
 import { useVersionsEscape } from "../workspaces/versions/use-versions-escape.ts";
 import { SubTasksSection } from "./sub-tasks-section.tsx";
+import { taskActivityRoster } from "./task-activity-people.tsx";
 import { TaskActivityTimeline } from "./task-activity-timeline.tsx";
 import { TaskParentLine } from "./task-ancestor-navigation.tsx";
 import { TaskDescriptionSection } from "./task-description-section.tsx";
@@ -39,7 +35,6 @@ import { TaskResult } from "./task-result.tsx";
 import { TaskReviewCard } from "./task-review-card.tsx";
 import { TaskUndoToast } from "./task-undo-toast.tsx";
 import { useTaskWorkConfirmation } from "./task-work-confirmation.tsx";
-import { useTaskAnswer } from "./use-task-answer.ts";
 import { useTaskDetailActions } from "./use-task-detail-actions.ts";
 import { useTaskDetailChanges } from "./use-task-detail-changes.ts";
 import {
@@ -48,6 +43,7 @@ import {
   useIsNarrowDetail,
   useScrolledAway,
 } from "./use-task-detail-layout.ts";
+import { useTaskOutcome } from "./use-task-outcome.ts";
 import { useTaskParentPicker } from "./use-task-parent-picker.ts";
 import { useTaskRelations } from "./use-task-relations.tsx";
 import { useTaskSteps } from "./use-task-steps.ts";
@@ -58,7 +54,6 @@ import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 export function TaskDetailView({
   task,
-  embedded,
   linkedCommentId,
   onCloseTask,
   onOpenTask,
@@ -97,12 +92,11 @@ export function TaskDetailView({
 
   const labels = useWorkspaceTaskLabels();
   const { items: statuses } = useWorkspaceTaskStatuses(session);
-  const projects = useWorkspaceProjects(session).items.filter(isActiveProject);
+  const { items: projectRows } = useWorkspaceProjects(session);
   const { items: taskRows } = useWorkspaceTasks(session);
   const updates = useTaskUpdates(session);
-  const delivered = useTaskDeliveries(session, task.id);
-  const newest = delivered.deliveries[0];
-  const { answer, stand, onChecklistStand } = useTaskAnswer(task, newest);
+  const { newest, answer, onChecklistStand, ...outcome } = useTaskOutcome(session, task);
+  const projects = projectRows.filter(isActiveProject);
   const project = projects.find(({ id }) => id === task.projectId);
   const ancestors = taskAncestors(task, taskRows);
   const parent = ancestors.at(-1);
@@ -131,13 +125,16 @@ export function TaskDetailView({
     workspaceId: workspace.id,
     taskId: task.id,
     rows: taskRows,
+    statuses,
+    accountId: currentAccountId,
+    waitingSince: (id) => updates.get(id)?.waiting?.since,
     onStepToTask: onStepToTask ?? onOpenTask,
   });
 
   const isNarrow = useIsNarrowDetail(containerRef, forceNarrow);
   const [activePicker, setActivePicker] = useState<DetailPickerKind | null>(null);
   const confirmation = useTaskWorkConfirmation(members, (id) =>
-    task.id === id ? task : undefined,
+    id === task.id ? task : undefined,
   );
   const [menuOpen, setMenuOpen] = useState(initialMenuOpen);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -163,14 +160,12 @@ export function TaskDetailView({
   }
   const now = useTaskListClock(fixedNow);
   const statusById = new Map(statuses.map((status) => [status.id, status]));
-  const memberNameById = new Map(members.map(({ accountId, name }) => [accountId, name]));
+  const memberNameById = taskActivityRoster(members);
 
   const refLabel = formatTaskRef(task, workspaceKey);
   const displayIdentifier = formatTaskNumber(task, workspaceKey);
 
   const currentStatus = resolveTaskStatus(task.statusId, statusById);
-  const canceledStatus = findTaskStatusByRole(statuses, "canceled");
-  const canCancelTask = canMutate && !!canceledStatus && currentStatus?.category !== "canceled";
 
   const changes = useTaskDetailChanges({
     task,
@@ -207,7 +202,7 @@ export function TaskDetailView({
     onDeleteTask: handleDeleteTask,
     onSetParent: () => parentPicker.run("set-task-parent"),
     onTaskCommand: parentPicker.run,
-    onStep: (step) => steps.onStep(step, false),
+    onStep: (step) => steps.header.onStep(step, false),
   });
 
   function openRelatedTask(related: TaskRow) {
@@ -277,7 +272,7 @@ export function TaskDetailView({
         isNarrow={isNarrow}
         onOpenTask={openRelatedTask}
         scrolledTitle={isTitleAway ? task.title : undefined}
-        {...steps}
+        {...steps.header}
         menuOpen={menuOpen}
         onMenuOpenChange={setMenuOpen}
         onTaskParentCommand={parentPicker.run}
@@ -307,7 +302,6 @@ export function TaskDetailView({
           {...(linkedCommentId !== undefined && { opensAt: "comment" })}
           beside={!isNarrow && (history ?? <TaskDetailPropertiesSidebar {...propertiesProps} />)}
           notice={
-            !embedded &&
             toastNotice &&
             toastNotice.aboutTaskId !== task.id && (
               <TaskUndoToast notice={toastNotice} onUndo={undoLast} onDismiss={dismissToast} />
@@ -319,11 +313,13 @@ export function TaskDetailView({
                 key={task.id}
                 task={task}
                 delivery={newest}
-                isUnsent={delivered.unsentId === newest.id}
+                isUnsent={outcome.isUnsent}
                 reference={refLabel}
-                now={now}
+                statuses={statuses}
+                next={steps.next}
+                onReviewNext={steps.onReviewNext}
+                onAllTasks={onCloseTask}
                 onAssign={changes.changeAssignee}
-                onOpenTask={openRelatedTask}
               />
             )
           }
@@ -397,8 +393,8 @@ export function TaskDetailView({
           {newest && (
             <TaskResult
               key={`result:${task.id}`}
-              deliveries={delivered.deliveries}
-              stand={stand}
+              deliveries={outcome.deliveries}
+              stand={outcome.stand}
               workspaceId={workspace.id}
               roster={memberNameById}
               currentAccountId={currentAccountId}

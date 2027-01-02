@@ -57,13 +57,11 @@ export function taskPlaceIn(
   };
 }
 
-export function useTaskPlace(
-  workspaceId: string,
-  taskId: string,
-  rows: readonly TaskRow[],
-): TaskPlace | undefined {
-  const list = useStore(opened, (state) => state);
-  return list?.workspaceId === workspaceId ? taskPlaceIn(list.taskIds, taskId, rows) : undefined;
+/** The Tasks of the list that was opened last, in their order. */
+export function useTaskSourceIds(workspaceId: string): readonly string[] | undefined {
+  return useStore(opened, (state) =>
+    state?.workspaceId === workspaceId ? state.taskIds : undefined,
+  );
 }
 
 const stepped = createStore<{ readonly taskId: string; readonly step: TaskStep } | null>(
