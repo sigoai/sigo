@@ -1,7 +1,9 @@
 import "fake-indexeddb/auto";
+import { createTestQueryClient } from "@sigo/state/testing";
 import { SyncMutationNotQueuedError } from "@sigo/sync-client";
 import { DEFAULT_TASK_STATUSES, TASK_STATUSES_COLLECTION } from "@sigo/tasks/contract";
 import { openWorkspaceSyncSession, projectsCollectionDescriptor } from "@sigo/workspaces/headless";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, act } from "@testing-library/react";
 import { IDBFactory } from "fake-indexeddb";
 import { useEffect, useState } from "react";
@@ -76,14 +78,16 @@ async function setup(indexedDB?: IDBFactory) {
   });
   await session.localReady;
   const view = render(
-    <WorkspaceTasksSyncProvider
-      workspace={WORKSPACE}
-      members={MEMBERS}
-      sessionOverride={session}
-      initialFirstLoad={false}
-    >
-      <View />
-    </WorkspaceTasksSyncProvider>,
+    <QueryClientProvider client={createTestQueryClient()}>
+      <WorkspaceTasksSyncProvider
+        workspace={WORKSPACE}
+        members={MEMBERS}
+        sessionOverride={session}
+        initialFirstLoad={false}
+      >
+        <View />
+      </WorkspaceTasksSyncProvider>
+    </QueryClientProvider>,
   );
   const open = () => {
     fireEvent.click(screen.getByRole("button", { name: "New Project" }));

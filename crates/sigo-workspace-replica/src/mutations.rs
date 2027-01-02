@@ -11,6 +11,7 @@ use crate::projects::{
     ProjectOutcome, REOPEN_OUTCOME_MUTATION, RESTORE_DECISION_MUTATION, RESTORE_PROJECT_MUTATION,
     TAKE_BACK_DECISION_MUTATION, UPDATE_DECISION_MUTATION, UPDATE_OUTCOME_MUTATION,
     UPDATE_PROJECT_MUTATION, WorkspaceProject, validate_decision_mutation,
+    validate_outcome_mutation,
 };
 use crate::relations::{ChangeTaskRelations, TaskRelation, TaskRelationRow, validate_relations};
 use crate::types::{
@@ -699,50 +700,6 @@ fn validate_create_many(
             source,
         })?;
     validate_relations(&relations.unwrap_or_default())
-}
-
-fn validate_outcome_mutation(
-    mutation_type: &str,
-    obj: &serde_json::Map<String, Value>,
-) -> Result<(), ReplicaValidationError> {
-    validate_uuid_field(obj, "projectId", true)?;
-    validate_uuid_field(obj, "id", true)?;
-    let sentence = matches!(
-        mutation_type,
-        ADD_OUTCOME_MUTATION | UPDATE_OUTCOME_MUTATION
-    );
-    let position = matches!(mutation_type, ADD_OUTCOME_MUTATION | MOVE_OUTCOME_MUTATION);
-    if sentence
-        && !obj
-            .get("sentence")
-            .and_then(Value::as_str)
-            .is_some_and(|s| {
-                !s.trim().is_empty() && crate::project_validation::is_valid_project_summary(s)
-            })
-    {
-        return Err(ReplicaValidationError::Invalid("sentence"));
-    }
-    if position {
-        validate_uuid_field(obj, "beforeId", false)?;
-        validate_uuid_field(obj, "afterId", false)?;
-        if mutation_type == MOVE_OUTCOME_MUTATION
-            && !obj.contains_key("beforeId")
-            && !obj.contains_key("afterId")
-        {
-            return Err(ReplicaValidationError::Rule(
-                "choose an outcome to move before or after",
-            ));
-        }
-    }
-    for key in obj.keys() {
-        match key.as_str() {
-            "id" | "projectId" => (),
-            "sentence" if sentence => (),
-            "beforeId" | "afterId" if position => (),
-            _ => return Err(ReplicaValidationError::UnexpectedField(key.clone())),
-        }
-    }
-    Ok(())
 }
 
 pub(crate) fn validate_uuid_field(
