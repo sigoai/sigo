@@ -2,6 +2,7 @@
 
 #![cfg(unix)]
 
+mod claude_chat;
 mod common;
 mod test_bench;
 
@@ -9,6 +10,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use claude_chat::{Agent, on_both};
 use common::{FakeActivity, open_state_keeping};
 use serde_json::{Value, json};
 use sigo_bots::{BotsServiceState, FinishedTurn, KeepCliProcesses};
@@ -26,21 +28,15 @@ struct Chat {
     bot: String,
 }
 
-#[derive(Clone, Copy)]
-enum Cli {
-    Claude,
-    Codex,
-}
-
 impl Chat {
-    async fn open(bench: TestBench, cli: Cli) -> Self {
+    async fn open(bench: TestBench, agent: Agent) -> Self {
         let keep = KeepCliProcesses {
             memory: Arc::new(|| MemoryPressure::Normal),
             ..KeepCliProcesses::default()
         };
-        let (program, driver) = match cli {
-            Cli::Claude => (bench.claude_brain_program(), "claude-code"),
-            Cli::Codex => (bench.brain_program(), "codex"),
+        let (program, driver) = match agent {
+            Agent::Claude => (bench.claude_brain_program(), "claude-code"),
+            Agent::Codex => (bench.brain_program(), "codex"),
         };
         let activity = FakeActivity::new();
         let state = open_state_keeping(&bench.state_dir(), &activity, program, keep).await;
@@ -141,8 +137,8 @@ async fn answer(finished: &mut Receiver<FinishedTurn>) -> String {
 }
 
 /// Three Side conversations work, Main answers, and a fourth Side conversation waits for a slot.
-async fn main_answers_while_three_others_work(bench: TestBench, cli: Cli) {
-    let chat = Chat::open(bench, cli).await;
+async fn main_answers_while_three_others_work(agent: Agent, bench: TestBench) {
+    let chat = Chat::open(bench, agent).await;
     let mut finished = chat.state.turns.owner_messages().subscribe();
     let topics = ["Like tea", "Like milk", "Like rain"];
     let mut working = Vec::new();
@@ -194,22 +190,7 @@ async fn main_answers_while_three_others_work(bench: TestBench, cli: Cli) {
     assert_eq!(chat.waits().await, []);
     chat.close().await;
 }
-
-#[test]
-fn main_answers_while_three_others_work_with_claude_code() {
-    isolated(
-        main_answers_while_three_others_work_with_claude_code,
-        async |bench| main_answers_while_three_others_work(bench, Cli::Claude).await,
-    );
-}
-
-#[test]
-fn main_answers_while_three_others_work_with_codex() {
-    isolated(
-        main_answers_while_three_others_work_with_codex,
-        async |bench| main_answers_while_three_others_work(bench, Cli::Codex).await,
-    );
-}
+on_both!(main_answers_while_three_others_work);
 
 /// What the streams say of each conversation while both are answered: the text as it is written, and every
 /// other step of its turn.
@@ -238,76 +219,71 @@ impl Told {
     }
 }
 
-#[test]
-fn what_is_written_and_done_is_told_in_its_own_conversation() {
-    isolated(
-        what_is_written_and_done_is_told_in_its_own_conversation,
-        async |bench| {
-            let chat = Chat::open(bench, Cli::Claude).await;
-            let mut events = chat.state.subscribe_events();
-            let mut finished = chat.state.turns.owner_messages().subscribe();
-            let rivers = chat.script("About rivers", |reply| {
-                reply.write("Rivers run").hang().say("They end in the sea.")
-            });
-            let tea = chat.script("About tea", |reply| {
-                let note = json!({ "entry": "Likes tea" });
-                let reply = reply.hang().call("bot_update_memory", note).write("Tea is");
-                reply.hang().say("It is hot.")
-            });
-            chat.send(None, "About rivers").await;
-            chat.send(Some("side_1"), "About tea").await;
-            prompted(&rivers).await;
-            prompted(&tea).await;
-            tea.wake();
+async fn what_is_written_and_done_is_told_in_its_own_conversation(agent: Agent, bench: TestBench) {
+    let chat = Chat::open(bench, agent).await;
+    let mut events = chat.state.subscribe_events();
+    let mut finished = chat.state.turns.owner_messages().subscribe();
+    let rivers = chat.script("About rivers", |reply| {
+        reply.write("Rivers run").hang().say("They end in the sea.")
+    });
+    let tea = chat.script("About tea", |reply| {
+        let note = json!({ "entry": "Likes tea" });
+        let reply = reply.hang().call("bot_update_memory", note).write("Tea is");
+        reply.hang().say("It is hot.")
+    });
+    chat.send(None, "About rivers").await;
+    chat.send(Some("side_1"), "About tea").await;
+    prompted(&rivers).await;
+    prompted(&tea).await;
+    tea.wake();
 
-            // Both stand half written.
-            let mut told = Told::default();
-            let half = [
-                (chat.bot.clone(), "Rivers run".to_owned()),
-                ("side_1".to_owned(), "Tea is".to_owned()),
-            ];
-            while told.text != HashMap::from(half.clone()) {
-                let event = tokio::time::timeout(Duration::from_secs(30), events.recv()).await;
-                let event = event.unwrap_or_else(|_| panic!("{:?}", told.text)).unwrap();
-                told.take(&serde_json::from_str(&event.event_json).unwrap());
-            }
-            let (main, side) = (&told.steps[&chat.bot], &told.steps["side_1"]);
-            assert!(side.contains("Updating its memory"), "{side}");
-            assert!(!main.contains("its memory"), "{main}");
+    // Both stand half written.
+    let mut told = Told::default();
+    let half = [
+        (chat.bot.clone(), "Rivers run".to_owned()),
+        ("side_1".to_owned(), "Tea is".to_owned()),
+    ];
+    while told.text != HashMap::from(half.clone()) {
+        let event = tokio::time::timeout(Duration::from_secs(30), events.recv()).await;
+        let event = event.unwrap_or_else(|_| panic!("{:?}", told.text)).unwrap();
+        told.take(&serde_json::from_str(&event.event_json).unwrap());
+    }
+    let (main, side) = (&told.steps[&chat.bot], &told.steps["side_1"]);
+    assert!(side.contains("Updating its memory"), "{side}");
+    assert!(!main.contains("its memory"), "{main}");
 
-            // So does a device that opens one of them now.
-            for (conversation, text) in &half {
-                let request = GetBotConversationRequest {
-                    bot_id: chat.bot.clone(),
-                    conversation_id: conversation.clone(),
-                };
-                let read = chat.state.get_bot_conversation(&request).await.unwrap();
-                let turn: Value = serde_json::from_str(&read.active_turn_json).unwrap();
-                assert_eq!(turn["conversationId"], conversation.as_str());
-                let parts = turn["parts"].as_array().unwrap();
-                let written = parts.iter().find(|part| part["kind"] == "text").unwrap();
-                assert_eq!(written["text"], text.as_str());
-            }
+    // So does a device that opens one of them now.
+    for (conversation, text) in &half {
+        let request = GetBotConversationRequest {
+            bot_id: chat.bot.clone(),
+            conversation_id: conversation.clone(),
+        };
+        let read = chat.state.get_bot_conversation(&request).await.unwrap();
+        let turn: Value = serde_json::from_str(&read.active_turn_json).unwrap();
+        assert_eq!(turn["conversationId"], conversation.as_str());
+        let parts = turn["parts"].as_array().unwrap();
+        let written = parts.iter().find(|part| part["kind"] == "text").unwrap();
+        assert_eq!(written["text"], text.as_str());
+    }
 
-            // The one that ends first takes nothing of the other with it.
-            tea.wake();
-            assert_eq!(answer(&mut finished).await, "Tea is\n\nIt is hot.");
-            rivers.wake();
-            assert_eq!(
-                answer(&mut finished).await,
-                "Rivers run\n\nThey end in the sea."
-            );
-            assert!(!chat.reads(None).await.contains("Tea"));
-            assert!(!chat.reads(Some("side_1")).await.contains("Rivers"));
-            chat.close().await;
-        },
+    // The one that ends first takes nothing of the other with it.
+    tea.wake();
+    assert_eq!(answer(&mut finished).await, "Tea is\n\nIt is hot.");
+    rivers.wake();
+    assert_eq!(
+        answer(&mut finished).await,
+        "Rivers run\n\nThey end in the sea."
     );
+    assert!(!chat.reads(None).await.contains("Tea"));
+    assert!(!chat.reads(Some("side_1")).await.contains("Rivers"));
+    chat.close().await;
 }
+on_both!(what_is_written_and_done_is_told_in_its_own_conversation);
 
 /// A Side conversation remembers something while Main works. Main learns it with its next message, once, and
 /// its session goes on (SIGO-1587).
-async fn main_learns_once_what_another_remembered_meanwhile(bench: TestBench, cli: Cli) {
-    let chat = Chat::open(bench, cli).await;
+async fn main_learns_once_what_another_remembered_meanwhile(agent: Agent, bench: TestBench) {
+    let chat = Chat::open(bench, agent).await;
     let mut finished = chat.state.turns.owner_messages().subscribe();
     let says =
         async |heard: &mut Receiver<FinishedTurn>, conversation: Option<&str>, text: &str| {
@@ -349,33 +325,14 @@ async fn main_learns_once_what_another_remembered_meanwhile(bench: TestBench, cl
     assert_eq!(side["turn"], 2);
     chat.close().await;
 }
-
-#[test]
-fn main_learns_once_what_another_remembered_meanwhile_with_claude_code() {
-    isolated(
-        main_learns_once_what_another_remembered_meanwhile_with_claude_code,
-        async |bench| {
-            main_learns_once_what_another_remembered_meanwhile(bench, Cli::Claude).await;
-        },
-    );
-}
-
-#[test]
-fn main_learns_once_what_another_remembered_meanwhile_with_codex() {
-    isolated(
-        main_learns_once_what_another_remembered_meanwhile_with_codex,
-        async |bench| {
-            main_learns_once_what_another_remembered_meanwhile(bench, Cli::Codex).await;
-        },
-    );
-}
+on_both!(main_learns_once_what_another_remembered_meanwhile);
 
 #[test]
 fn another_model_is_for_the_next_turn_and_leaves_the_one_that_runs() {
     isolated(
         another_model_is_for_the_next_turn_and_leaves_the_one_that_runs,
         async |bench| {
-            let chat = Chat::open(bench, Cli::Claude).await;
+            let chat = Chat::open(bench, Agent::Claude).await;
             let mut finished = chat.state.turns.owner_messages().subscribe();
             let first = chat.script("First", |reply| reply.hang().say("Re: First"));
             chat.send(None, "First").await;
@@ -408,7 +365,7 @@ fn a_turn_whose_server_ended_because_of_another_starts_again_or_says_why_it_cann
     isolated(
         a_turn_whose_server_ended_because_of_another_starts_again_or_says_why_it_cannot,
         async |bench| {
-            let chat = Chat::open(bench, Cli::Codex).await;
+            let chat = Chat::open(bench, Agent::Codex).await;
             let mut finished = chat.state.turns.owner_messages().subscribe();
             // One that did nothing yet, in a thread that is new.
             let waits = chat.script("Main question", |reply| reply.hang().say("Never said"));

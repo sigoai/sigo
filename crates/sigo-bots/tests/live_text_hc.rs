@@ -9,7 +9,7 @@ mod test_bench;
 
 use std::time::Duration;
 
-use claude_chat::{Agent, Chat, Turn, message, prompted};
+use claude_chat::{Agent, Chat, Turn, message, on_both, prompted};
 use serde_json::{Value, json};
 use sigo_bots::KeepCliProcesses;
 use sigo_protocol::bots::v1::{
@@ -18,29 +18,6 @@ use sigo_protocol::bots::v1::{
 use sigo_rpc::RpcCallOptions;
 use test_bench::{Reply, Script, Takes, TestBench, eventually, isolated};
 use tokio::sync::broadcast::Receiver;
-
-/// The owner sees the same with both programs.
-macro_rules! on_both {
-    ($body:ident) => {
-        mod $body {
-            use super::*;
-
-            #[test]
-            fn claude() {
-                isolated(claude, async |bench| {
-                    super::$body(Agent::Claude, bench).await;
-                });
-            }
-
-            #[test]
-            fn codex() {
-                isolated(codex, async |bench| {
-                    super::$body(Agent::Codex, bench).await;
-                });
-            }
-        }
-    };
-}
 
 async fn open(agent: Agent, bench: TestBench) -> Chat {
     Chat::open_on(agent, bench, KeepCliProcesses::default()).await
