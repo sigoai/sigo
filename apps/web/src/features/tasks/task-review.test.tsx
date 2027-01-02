@@ -333,3 +333,87 @@ it("does not let a newer result take the place of the one that is looked at", as
   await userEvent.click(within(review).getByRole("button", { name: /^Accept/ }));
   expect(sent(mutate)).toMatchObject([{ payload: { revision: 2, decision: "accepted" } }]);
 });
+
+const mine = { assignee: { kind: "member", accountId: "acc-zio" } } as const;
+const openResult = (unmet: number) => ({
+  ...mine,
+  parentTaskId: "t-1",
+  statusId: "status_in_review",
+  delivery: { revision: 1, state: "open" as const, unmet },
+});
+
+it("accepts the results below with the Task, and names those that are not all met", async () => {
+  const { mutate } = await openTask([makeDelivery()], {
+    others: [
+      makeTask({
+        id: "a",
+        title: "Payment window",
+        number: 42,
+        identifier: "PAY-42",
+        ...openResult(0),
+      }),
+      makeTask({ id: "b", title: "Refunds", number: 43, identifier: "PAY-43", ...openResult(2) }),
+      // Nothing was delivered here, so Accept leaves it as it is.
+      makeTask({
+        id: "c",
+        title: "Receipts",
+        number: 44,
+        identifier: "PAY-44",
+        ...mine,
+        parentTaskId: "t-1",
+      }),
+    ],
+  });
+  const review = await card("r1 waits for your review");
+  expect(review).toHaveTextContent(
+    "Accept also settles 2 sub-tasks. Not everything is met and verified in PAY-43.",
+  );
+  await userEvent.click(within(review).getByRole("button", { name: /^Accept/ }));
+  expect(sent(mutate)).toMatchObject([
+    {
+      payload: {
+        taskId: "t-1",
+        decision: "accepted",
+        includes: [
+          { taskId: "a", revision: 1 },
+          { taskId: "b", revision: 1 },
+        ],
+      },
+    },
+  ]);
+});
+
+it("does not ask about a result that is reviewed with the Task above, and can send it back", async () => {
+  const parent = makeTask({
+    id: "up",
+    title: "Safari checkout fixes",
+    number: 40,
+    identifier: "PAY-40",
+    ...mine,
+    work: {
+      id: "round",
+      environmentId: "mac",
+      environmentName: "MacBook Pro",
+      agentName: "Codex",
+      startedAt: NOW,
+    },
+  });
+  const { mutate, onOpenTask } = await openTask([makeDelivery()], {
+    parentTaskId: "up",
+    others: [parent],
+  });
+  const review = await card("r1 is reviewed with PAY-40");
+  expect(within(review).queryByRole("button", { name: /^Accept/ })).toBeNull();
+  await userEvent.click(within(review).getByRole("button", { name: "Open PAY-40" }));
+  expect(onOpenTask).toHaveBeenCalledWith("PAY-40");
+  await userEvent.click(within(review).getByRole("button", { name: /^Request changes/ }));
+  await userEvent.type(
+    screen.getByRole("textbox", { name: "What should change in r1?" }),
+    "Keep the word Pay",
+  );
+  await card("What should change in r1?");
+  await userEvent.keyboard("{Meta>}{Enter}{/Meta}");
+  expect(sent(mutate)).toMatchObject([
+    { payload: { taskId: "t-1", decision: "changes_requested" } },
+  ]);
+});

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { expect, type Page } from "@playwright/test";
+import { z } from "zod";
 
 import { createEnvironment, link } from "../../apps/server/test/environments.ts";
 import {
@@ -12,6 +13,7 @@ import {
   taskContextSchema,
   UPDATE_TASK_MUTATION,
 } from "../../contexts/tasks/src/contract.ts";
+import { solidPng } from "./clipboard-image-fixture.ts";
 import type { ProjectAcceptance } from "./project-acceptance-fixture.ts";
 
 // Results of agents for the specs of a review, and the parts of the page that show them.
@@ -70,6 +72,40 @@ export const field = (page: Page, revision: number) =>
 export const settled = (page: Page) =>
   expect(card(page).locator("button[aria-disabled]")).toHaveCount(0);
 
+/** Pictures that are larger than any window of the specs, in one direction or the other. */
+export const WIDE = { width: 3200, height: 800 } as const;
+export const TALL = { width: 800, height: 3200 } as const;
+export const largePicture = (width: number, height: number) => solidPng(width, height);
+
+/** What the page tells about the picture in the viewer. An expression, because the Desktop app takes only text. */
+export const PICTURE_IN_VIEWER = `(() => {
+  const picture = document.querySelector('[role="dialog"] img');
+  if (!picture || !picture.complete) return null;
+  const { width, height } = picture.getBoundingClientRect();
+  const room = picture.parentElement.getBoundingClientRect();
+  return {
+    natural: { width: picture.naturalWidth, height: picture.naturalHeight },
+    shown: { width, height },
+    room: { width: room.width, height: room.height },
+  };
+})()`;
+const sizeSchema = z.object({ width: z.number(), height: z.number() });
+const pictureSchema = z.object({ natural: sizeSchema, shown: sizeSchema, room: sizeSchema });
+
+/** The whole picture is in sight, in its own proportions, and as large as the room lets it be. */
+export async function expectPictureFits(
+  read: () => Promise<unknown>,
+  size: { readonly width: number; readonly height: number },
+) {
+  await expect(async () => {
+    const { natural, shown, room } = pictureSchema.parse(await read());
+    expect(natural).toEqual(size);
+    const scale = Math.min(1, room.width / size.width, room.height / size.height);
+    expect(Math.abs(shown.width - size.width * scale)).toBeLessThan(1);
+    expect(Math.abs(shown.height - size.height * scale)).toBeLessThan(1);
+  }).toPass({ timeout: 10_000 });
+}
+
 /** The Service as the agents of the owner use it. */
 export async function deliveries(
   fixture: Pick<ProjectAcceptance, "service" | "owner"> & {
@@ -86,6 +122,7 @@ export async function deliveries(
     id: string,
     title: string,
     items: readonly string[] = ITEMS,
+    parentTaskId: string | null = null,
     about: string = ABOUT,
   ) =>
     send(CREATE_TASK_MUTATION, {
@@ -95,6 +132,7 @@ export async function deliveries(
       descriptionSource: "markdown",
       descriptionMarkdown: items.length > 0 ? `${about}\n\n${checklist(items)}` : about,
       priority: "high",
+      parentTaskId,
       assignee: { kind: "member", accountId: owner.accountId },
     });
   const start = async (taskId: string) => {

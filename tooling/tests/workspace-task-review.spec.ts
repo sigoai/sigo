@@ -302,15 +302,17 @@ test("one round of work is reviewed once, with the Task above", async ({ browser
     await agent.deliver("checkout", { findings: [REPORT.findings[0]] }, round);
     await expect(above).toContainText("PAY-1 has its result now.");
     await captureProjectDesign(page, "web", "DeskTaskDetail", { state: "review-above-ready" });
-    await expect(waiting).toContainText("Claude Code delivered PAY-1");
+    // The page leads there itself, so no second card asks (Design Decision 0273).
+    await expect(waiting).toHaveCount(0);
     await above.getByRole("button", { name: "Open PAY-1" }).click();
     const review = step(page, "r1 waits for your review");
     await expect(review).toContainText(
       "Accept also settles 2 sub-tasks. Not everything is met and verified in PAY-2.",
     );
     await captureProjectDesign(page, "web", "DeskTaskDetail", { state: "review-includes" });
+    await settled(page);
     await review.getByRole("button", { name: /^Accept/ }).click();
-    await expect(card(page)).toHaveCount(0);
+    await expect(card(page)).toContainText("Nothing else waits for your review");
     for (const id of ["checkout", "click", "errors"])
       await expect
         .poll(() => agent.task(id))

@@ -22875,7 +22875,10 @@
         "state": "writing|stopped|withdrawn",
         "width": "wide",
         "fresh": "none"
-      }
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskTaskDetail",
@@ -23031,7 +23034,10 @@
         "state": "withdrawn",
         "width": "narrow",
         "fresh": "none"
-      }
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "TaskResult",
@@ -23300,7 +23306,10 @@
         "state": "withdrawn",
         "width": "narrow",
         "fresh": "none"
-      }
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskTaskDetail",

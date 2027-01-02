@@ -3,7 +3,7 @@
 # Desktop · Task detail (DeskTaskDetail)
 
 - Source: [DeskTaskDetail.dc.html](../DeskTaskDetail.dc.html)
-- Source hash: `sha256:f25c072e4f6f5906`
+- Source hash: `sha256:4ebcc307871278bc`
 - Page title: Desktop · Task detail
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | reviewer / review / review-writing / review-changes / review-working / review-superseded / review-newer / review-offline / review-teammate / review-unassigned / review-accepted / review-above / review-above-ready / review-includes / review-accepted-last / review-risks / review-scrolled / review-list-changed / review-picture / title-edit / planned / assign-bot / blocked / running / question / answered / not-sent / failed / offline / request-changes / changes / accepted / closed / teammate / guest / loading / long / offline-changes / menu / status-menu / label-picker / parent-picker / mark-as / relation-picker / relation-remove / duplicate / history / history-open / history-name / history-name-now / history-restored / slash / convert / co-editing / uploading / deleted / deleted-no-restore / sub-tasks / composer / paste-preview / paste-created / drag-nest / all-done / sub-task-deleted / undo-conflict / comments / comment-writing / comments-unread / comment-arrived / unassigned / former-member / working / assignee-picker / confirm-unassign / confirm-assign / agent-menu / confirm-end | "reviewer" |
+| `state` | enum | reviewer / review / review-writing / review-changes / review-working / review-superseded / review-newer / review-offline / review-teammate / review-unassigned / review-accepted / review-above / review-above-ready / review-includes / review-accepted-last / review-risks / review-scrolled / review-list-changed / review-picture / title-edit / planned / assign-bot / blocked / running / question / answered / not-sent / failed / offline / request-changes / changes / accepted / closed / teammate / guest / loading / long / offline-changes / menu / status-menu / label-picker / parent-picker / mark-as / relation-picker / relation-remove / duplicate / history / history-open / history-name / history-name-now / history-restored / slash / convert / co-editing / uploading / deleted / deleted-no-restore / sub-tasks / composer / paste-preview / paste-created / drag-nest / all-done / sub-task-deleted / undo-conflict / comments / comment-writing / comments-unread / comment-arrived / deleted-comment / unassigned / former-member / working / assignee-picker / confirm-unassign / confirm-assign / agent-menu / confirm-end | "reviewer" |
 | `width` | enum | wide / narrow / small | "wide" |
 
 Manifest records (`docs/design/manifest.json`):
@@ -81,12 +81,12 @@ Manifest records (`docs/design/manifest.json`):
 | state=history-open / history-name / history-name-now / history-restored, platform=web, width=wide | web | implemented | 0 |
 | state=history, platform=web, width=narrow | web | implemented | 0 |
 | state=history / history-open, platform=web, width=small | web | implemented | 0 |
-| state=review / review-writing / review-changes / review-working / review-superseded / review-newer / review-offline / review-teammate / review-unassigned / review-accepted / review-above / review-above-ready / review-includes, platform=desktop, width=wide | desktop | partial | 0 |
-| state=review, platform=desktop, width=narrow | desktop | partial | 0 |
-| state=review / review-writing / review-changes / review-working / review-superseded / review-newer / review-offline / review-teammate / review-unassigned / review-accepted / review-above / review-above-ready / review-includes, platform=web, width=wide | web | partial | 0 |
-| state=review, platform=web, width=narrow | web | partial | 0 |
-| state=review-accepted-last / review-risks / review-scrolled / review-list-changed / review-picture / title-edit, platform=desktop, width=wide | desktop | not-started | 0 |
-| state=review-accepted-last / review-risks / review-scrolled / review-list-changed / review-picture / title-edit, platform=web, width=wide | web | not-started | 0 |
+| state=review / review-writing / review-changes / review-working / review-superseded / review-newer / review-offline / review-teammate / review-unassigned / review-accepted / review-above / review-above-ready / review-includes, platform=desktop, width=wide | desktop | partial | 1 |
+| state=review, platform=desktop, width=narrow | desktop | implemented | 0 |
+| state=review / review-writing / review-changes / review-working / review-superseded / review-newer / review-offline / review-teammate / review-unassigned / review-accepted / review-above / review-above-ready / review-includes, platform=web, width=wide | web | partial | 1 |
+| state=review, platform=web, width=narrow | web | implemented | 0 |
+| state=review-accepted-last / review-risks / review-scrolled / review-list-changed / review-picture, platform=desktop, width=wide | desktop | partial | 2 |
+| state=review-accepted-last / review-risks / review-scrolled / review-list-changed / review-picture, platform=web, width=wide | web | partial | 1 |
 | state=title-edit, platform=desktop, width=wide | desktop | partial | 0 |
 | state=title-edit, platform=web, width=wide | web | partial | 0 |
 
@@ -1086,13 +1086,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Whoever has the Task decides. You can look and comment, or take it.”
 - “Nobody is asked to review r2”
 - “Whoever has the Task decides about it.”
+- “Next in review: PAY-36 Retry webhook deliveries with backoff”
+- “Undo”
+- “Nothing else waits for your review”
 - “r2 is reviewed with PAY-40”
 - “PAY-40 is still being worked on. Its review includes this result.”
 - “Open PAY-40”
 - “PAY-40 has its result now. Accepting it accepts this one too.”
-- “Next in review: PAY-36 Retry webhook deliveries with backoff”
-- “Undo”
-- “Nothing else waits for your review”
 - “Answered on iPhone: Only Safari”
 - “Not sent. The cloud computer did not reply. Choose again to send it.”
 - “What should change in r1?”

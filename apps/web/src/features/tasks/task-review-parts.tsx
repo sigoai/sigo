@@ -91,6 +91,7 @@ const SURFACE_CLASS =
 export function StepSurface({
   title,
   text,
+  also,
   isGuarded,
   onShortcut,
   children,
@@ -98,6 +99,8 @@ export function StepSurface({
 }: {
   readonly title: string;
   readonly text?: string | undefined;
+  /** What the filled button does besides. It has a line of its own, so that nobody takes it for a part of `text`. */
+  readonly also?: string | undefined;
   /** It came a moment ago, so it takes no key and no press yet. */
   readonly isGuarded: boolean;
   /** What the filled button does. */
@@ -150,6 +153,9 @@ export function StepSurface({
               </h2>
               {text && (
                 <p className="m-0 text-label leading-4 wrap-anywhere text-fg-muted">{text}</p>
+              )}
+              {also && (
+                <p className="m-0 text-label leading-4 wrap-anywhere text-fg-muted">{also}</p>
               )}
             </div>
             {children}

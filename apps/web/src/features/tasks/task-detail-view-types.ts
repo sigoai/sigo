@@ -17,6 +17,7 @@ export interface TaskDetailDescriptionSlotProps {
 
 export interface TaskDetailViewProps {
   readonly task: TaskRow;
+  /** In the panel beside its Project, which has the notices and the list. */
   readonly embedded?: boolean;
   /** The comment that a link leads to. */
   readonly linkedCommentId?: string | undefined;

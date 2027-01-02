@@ -225,13 +225,15 @@ test("a round that is reviewed with its parent is one step of the walk", async (
         await page.setViewportSize({ width, height: 900 });
         const line = card(page).getByText(says);
         // Every word is on the screen: the line wraps, and nothing of it is cut.
-        expect(
-          await line.evaluate(
-            (element) =>
-              element.scrollWidth <= element.clientWidth &&
-              element.scrollHeight <= element.clientHeight,
-          ),
-        ).toBe(true);
+        await expect
+          .poll(() =>
+            line.evaluate(
+              (element) =>
+                element.scrollWidth <= element.clientWidth &&
+                element.scrollHeight <= element.clientHeight,
+            ),
+          )
+          .toBe(true);
       }
       await page.setViewportSize({ width: 1440, height: 900 });
       await settled(page);
@@ -294,6 +296,15 @@ test("a Task beside its Project asks for the review alone", async ({ browser }) 
     // Once the panel is closed, nobody asks any more but the card.
     await page.getByRole("button", { name: "Close Task" }).click();
     await expect(waiting).toContainText("Retry webhook deliveries");
+
+    // The panel has no list to go back to.
+    await page.getByText("Retry webhook deliveries with backoff").first().click();
+    await settled(page);
+    await card(page).getByRole("button", { name: "Accept" }).click();
+    await expect(card(page)).toContainText("Nothing else waits for your review");
+    await settled(page);
+    await card(page).getByRole("button", { name: "Back to Project" }).click();
+    await expect(panel).toHaveCount(0);
   } finally {
     await fixture.dispose();
   }

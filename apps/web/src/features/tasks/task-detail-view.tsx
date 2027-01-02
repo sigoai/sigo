@@ -54,6 +54,7 @@ import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 export function TaskDetailView({
   task,
+  embedded = false,
   linkedCommentId,
   onCloseTask,
   onOpenTask,
@@ -92,15 +93,10 @@ export function TaskDetailView({
 
   const labels = useWorkspaceTaskLabels();
   const { items: statuses } = useWorkspaceTaskStatuses(session);
-  const { items: projectRows } = useWorkspaceProjects(session);
+  const projects = useWorkspaceProjects(session).items.filter(isActiveProject);
   const { items: taskRows } = useWorkspaceTasks(session);
   const updates = useTaskUpdates(session);
-  const { newest, answer, onChecklistStand, ...outcome } = useTaskOutcome(
-    session,
-    workspace.id,
-    task,
-  );
-  const projects = projectRows.filter(isActiveProject);
+  const { newest, answer, ...outcome } = useTaskOutcome(session, workspace.id, task);
   const project = projects.find(({ id }) => id === task.projectId);
   const ancestors = taskAncestors(task, taskRows);
   const parent = ancestors.at(-1);
@@ -168,7 +164,6 @@ export function TaskDetailView({
 
   const refLabel = formatTaskRef(task, workspaceKey);
   const displayIdentifier = formatTaskNumber(task, workspaceKey);
-
   const currentStatus = resolveTaskStatus(task.statusId, statusById);
 
   const changes = useTaskDetailChanges({
@@ -306,6 +301,7 @@ export function TaskDetailView({
           {...(linkedCommentId !== undefined && { opensAt: "comment" })}
           beside={!isNarrow && (history ?? <TaskDetailPropertiesSidebar {...propertiesProps} />)}
           notice={
+            !embedded &&
             toastNotice &&
             toastNotice.aboutTaskId !== task.id && (
               <TaskUndoToast notice={toastNotice} onUndo={undoLast} onDismiss={dismissToast} />
@@ -322,8 +318,10 @@ export function TaskDetailView({
                 statuses={statuses}
                 next={steps.next}
                 onReviewNext={steps.onReviewNext}
-                onAllTasks={onCloseTask}
+                isBesideProject={embedded}
+                onClose={onCloseTask}
                 onAssign={changes.changeAssignee}
+                onOpenTask={openRelatedTask}
               />
             )
           }
@@ -361,7 +359,7 @@ export function TaskDetailView({
                 historyOpen,
                 onShowSubTasks: (ids) => setRevealedSubTasks([...ids]),
                 answer,
-                onChecklistStand,
+                onChecklistStand: outcome.onChecklistStand,
               })
             ) : (
               <TaskDescriptionSection task={task} readOnly={!canMutate} answer={answer} />
@@ -407,6 +405,7 @@ export function TaskDetailView({
           )}
 
           <TaskActivityTimeline
+            readOnly={embedded && !canMutate}
             key={`activity:${task.id}`}
             task={task}
             // Without the ones that have no number yet: the Service does not know them, nor their event.

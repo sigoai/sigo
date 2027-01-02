@@ -335,7 +335,7 @@ class Component extends DCLogic {
       'review-accepted-last': { title: 'You accepted r2', text: 'Nothing else waits for your review', buttons: [btn('Undo', 'plain'), btn('All Tasks')] },
       'review-above': { title: 'r2 is reviewed with PAY-40', text: 'PAY-40 is still being worked on. Its review includes this result.', buttons: [btn('Open PAY-40'), btn('Request changes…')] },
       'review-above-ready': { title: 'r2 is reviewed with PAY-40', text: 'PAY-40 has its result now. Accepting it accepts this one too.', buttons: [btn('Open PAY-40'), btn('Request changes…')] },
-      'review-includes': { ...agentIs('delivered r2', '18m'), title: 'r2 waits for your review', text: '1 of 3 items is not verified. Accept includes it. Accept also settles 4 sub-tasks. Not everything is met and verified in PAY-45.', buttons: decide }
+      'review-includes': { title: 'r2 waits for your review', text: '1 not verified. Accept also settles 4 sub-tasks. Not everything is met and verified in PAY-45.', buttons: decide }
     });
     let step = NEXT[phase];
     if (state === 'answered') step = { ...step, buttons: [], quiet: '', text: 'Answered on iPhone: Only Safari' };

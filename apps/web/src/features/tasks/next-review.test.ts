@@ -48,3 +48,17 @@ it("names only what this person is asked about", () => {
     ]),
   ).toBeUndefined();
 });
+
+it("leaves out what is reviewed with a Task above, and names that Task once it has its result", () => {
+  const below = waits("below", { parentTaskId: "round" });
+  const work = {
+    id: "work",
+    environmentId: "mac",
+    environmentName: "MacBook Pro",
+    agentName: "Codex",
+    startedAt: 1,
+  };
+  const round = { ...waits("round"), work };
+  expect(from([waits("here"), below, { ...round, delivery: undefined }])).toBeUndefined();
+  expect(from([waits("here"), below, waits("round")])).toBe("round");
+});
