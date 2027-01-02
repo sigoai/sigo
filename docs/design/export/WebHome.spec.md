@@ -3,10 +3,10 @@
 # Web · Home page (WebHome)
 
 - Source: [WebHome.dc.html](../WebHome.dc.html)
-- Source hash: `sha256:628e5bef3cfbb05c`
+- Source hash: `sha256:bd24b186b6ae17c0`
 - Page title: Sigo: AI workbench for coding agents
 - Group: Desktop / Web
-- Preview size: 1440 × 2061
+- Preview size: 1440 × 1900
 - Theme: dark / light
 
 ## State table
@@ -44,11 +44,12 @@ State screenshots (run `pnpm design:render WebHome` into `docs/design/export/Web
 - **BrandMark** (paint=mono, size=26, frame=none)
 - **BrandField** (moment=needsYou, w={{skyW}}, h={{skyH}}, live={{ true }}, paused={{paused}}, frame=none)
 - **MainCards** (theme=dark)
+- **IOSChat** (theme=dark, state=question)
 - **BrandMark** (paint=mono, size=26, frame=none)
 
 ## Token
 
-`--fg`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--font-mono`, `--font-sans`, `--line`, `--radius-capsule`, `--radius-card`, `--surface-canvas`
+`--fg`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--font-mono`, `--font-sans`, `--line`, `--radius-bubble`, `--radius-capsule`, `--radius-card`, `--surface-canvas`
 
 ## Structure
 
@@ -68,11 +69,10 @@ Only semantic elements, control flow (if / each) and component references are ke
   - component **BrandField**
   - main
     - h1
-      - “Run agents on your computers.”
-      - “Answer them from anywhere.”
-    - p “Real terminals, on computers you own.”
-    - p “When an agent needs you, answer from your phone.”
-    - p “Encrypted between your devices. The relay cannot read it.”
+      - “Agents work.”
+      - “You answer.”
+    - p “Real terminals on your own computers. Answer from your phone.”
+    - p “Encrypted between your devices.”
     - if `{{isMac}}`
       - a “Download for Mac”
       - p
@@ -98,9 +98,12 @@ Only semantic elements, control flow (if / each) and component references are ke
       - p “For the Mac app, open sigo.sh on your Mac.”
     - button aria-label=“{{pauseLabel}}” type=“button”
       - svg
-- section aria-label=“The Sigo workbench”
+- section aria-label=“Sigo on a computer and on a phone”
   - div role=“img” aria-label=“The Sigo workbench: agents grouped by state on the left, and one agent asking a question in its terminal”
     - component **MainCards**
+  - div role=“img” aria-label=“The same question in Sigo on a phone, with its answers as buttons”
+    - component **IOSChat**
+    - svg
 - footer
   - component **BrandMark**
   - nav aria-label=“Footer”
@@ -121,11 +124,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Site”
 - “GitHub”
 - “Sign in”
-- “Run agents on your computers.”
-- “Answer them from anywhere.”
-- “Real terminals, on computers you own.”
-- “When an agent needs you, answer from your phone.”
-- “Encrypted between your devices. The relay cannot read it.”
+- “Agents work.”
+- “You answer.”
+- “Real terminals on your own computers. Answer from your phone.”
+- “Encrypted between your devices.”
 - “Download for Mac”
 - “For Mac with Apple Silicon. Also on”
 - “iPhone”
@@ -138,8 +140,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Get Sigo for iPhone”
 - “Get Sigo for Android”
 - “For the Mac app, open sigo.sh on your Mac.”
-- “The Sigo workbench”
+- “Sigo on a computer and on a phone”
 - “The Sigo workbench: agents grouped by state on the left, and one agent asking a question in its terminal”
+- “The same question in Sigo on a phone, with its answers as buttons”
+- “9:41”
 - “Footer”
 - “Self-host”
 - “Apache-2.0”

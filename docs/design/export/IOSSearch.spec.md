@@ -3,7 +3,7 @@
 # iOS · Search (IOSSearch)
 
 - Source: [IOSSearch.dc.html](../IOSSearch.dc.html)
-- Source hash: `sha256:eb63269e7e64979a`
+- Source hash: `sha256:0fc3984de4bd37af`
 - Page title: Phone · Search
 - Group: iOS
 - Preview size: 390 × 844

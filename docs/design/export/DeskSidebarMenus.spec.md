@@ -3,7 +3,7 @@
 # Component · Sidebar and title menus (DeskSidebarMenus)
 
 - Source: [DeskSidebarMenus.dc.html](../DeskSidebarMenus.dc.html)
-- Source hash: `sha256:357556068f09c313`
+- Source hash: `sha256:33f523a2b5ed5f3a`
 - Page title: Component · Sidebar context menus
 - Group: Shared components
 - Preview size: 1904 × 2560
@@ -230,7 +230,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Worktree”
 - “Indented under its Space”
 - “Remove worktree…”
-- “Worktree of edgex-web”
+- “Worktree of shop-web”
 - “Space on another computer”
 - “Offline, or on a Remote machine: what is off says why”
 - “+ of a Space”

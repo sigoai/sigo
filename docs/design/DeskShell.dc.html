@@ -527,7 +527,7 @@ class Component extends DCLogic {
     const reach = onWeb ? this.props.reach ?? 'online' : 'online';
     const offlineMachine = this.props.offlineMachine ?? (botsMode === 'localOffline' ? 'MacBook Pro' : '');
     const offlineFor = this.props.offlineFor ?? (botsMode === 'localOffline' ? 'Offline for 12 minutes' : '');
-    const computers = [['MacBook Pro', 'laptop', blank ? workEmpty.spaces ?? [] : ['sigo', 'edgex-web', 'acme-app']],
+    const computers = [['MacBook Pro', 'laptop', blank ? workEmpty.spaces ?? [] : ['sigo', 'shop-web', 'acme-app']],
       ...(hasAccount ? [['Mac mini', 'mini', ['explainers', 'media']], ['vps-tokyo', 'server', ['service-api', 'relay']]] : [])].filter(([name]) => !(inbox.without ?? []).includes(name));
     const away = (name) => !!name && (name === offlineMachine || reach === 'allOffline' || (reach === 'offline' && name === 'vps-tokyo'));
     const unapproved = (name) => !!name && (reach === 'noneApproved' || (reach === 'notApproved' && name === 'vps-tokyo'));
@@ -544,7 +544,7 @@ class Component extends DCLogic {
       ['Audit terminal shortcuts', { at: 'sigo', kind: 'done', agent: 'claude', time: '1h', branch: 'main', unread: true }],
       ['pnpm dev:web', { at: 'sigo', kind: 'idle', agent: 'shell', time: '1h', branch: 'feat/sigo-13' }],
       ...(tabsMode === 'many' || tabsMode === 'list' ? manyMore.map(([name, agent, kind]) => [name, { at: 'sigo', kind, agent, time: '2h', branch: 'main' }]) : []),
-      ['Review MR 769', { at: 'edgex-web', kind: 'work', agent: 'codex', time: '6m', branch: 'main' }],
+      ['Review MR 769', { at: 'shop-web', kind: 'work', agent: 'codex', time: '6m', branch: 'main' }],
       ['Check GitHub Runner', { at: 'acme-app', kind: 'idle', agent: 'claude', time: '1h', branch: 'develop' }],
       ['Metrics API', { at: 'service-api', kind: 'work', agent: 'agy', time: '23m', branch: 'main' }],
       ...(hasAccount && botsMode !== 'empty' && !botsProblem ? [
@@ -609,9 +609,9 @@ class Component extends DCLogic {
 
     // Places (herdr-app logic): every Space under its computer, a worktree under its checkout. A Space says its branch when that is not main, and never what its agents do: that is the list below.
     // The Space in front is selected together with its agent (decision 0010)
-    const git = { sigo: ['feat/sigo-13', '↑2'], 'edgex-web': ['', '↓4'], 'acme-app': ['develop', ''] };
+    const git = { sigo: ['feat/sigo-13', '↑2'], 'shop-web': ['', '↓4'], 'acme-app': ['develop', ''] };
     // worktree: a board that needs another branch here, such as one with a Chinese name
-    const worktrees = { 'edgex-web': [this.props.worktree || 'fix/safari-pay'] };
+    const worktrees = { 'shop-web': [this.props.worktree || 'fix/safari-pay'] };
     const folded = new Set(inbox.folded ?? []), unfolded = new Set(inbox.unfolded ?? []);
     // The computer in use is open, the others wait folded; what a person folds or opens stays so
     const here = computerOf(tabSpace) ?? 'MacBook Pro';

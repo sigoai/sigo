@@ -57,7 +57,7 @@ const sidebarSpaces = signal<SidebarSpacesSliceVm>({
   activeEnvironmentId: onMini ? "mini" : "local",
   activeSpaceId: onMini ? "space-media" : "space-sigo",
   computers: [
-    computer("local", "MacBook Pro", true, ["sigo", "edgex-web", "acme-app"]),
+    computer("local", "MacBook Pro", true, ["sigo", "shop-web", "acme-app"]),
     computer("mini", "Mac mini", true, ["explainers", "media"]),
     computer("vps", "vps-tokyo", false, ["service-api", "relay"]),
   ],

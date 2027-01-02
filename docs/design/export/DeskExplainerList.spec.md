@@ -3,7 +3,7 @@
 # Desktop · Explainer list (DeskExplainerList)
 
 - Source: [DeskExplainerList.dc.html](../DeskExplainerList.dc.html)
-- Source hash: `sha256:d03099739986f5af`
+- Source hash: `sha256:c8fb5cb80e241eb5`
 - Page title: Desktop · Explainers
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -221,7 +221,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “How a terminal reaches your phone”
 - “sigo, 29m”
 - “Why the build takes 9 minutes”
-- “edgex-web, 1h”
+- “shop-web, 1h”
 - “Moving the Host daemon to Rust”
 - “sigo, 1d”
 - “Payments”
@@ -248,7 +248,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “How retries are counted”
 - “service-api, Oct 28”
 - “Where people leave the checkout”
-- “edgex-web, Oct 21”
+- “shop-web, Oct 21”
 - “What a partial refund does”
 - “service-api, Oct 3”
 - “How Tasks are given to Bots”

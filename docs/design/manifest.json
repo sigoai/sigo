@@ -19924,7 +19924,7 @@
       "board": "SpaceMark",
       "state": {
         "platform": "ios|desk",
-        "space": "sigo|edgex-web|acme-app|explainers|media|service-api|relay",
+        "space": "sigo|shop-web|acme-app|explainers|media|service-api|relay",
         "quiet": "true|false"
       },
       "platform": "ios",
@@ -19938,7 +19938,7 @@
       "board": "SpaceMark",
       "state": {
         "platform": "android",
-        "space": "sigo|edgex-web|acme-app|explainers|media|service-api|relay",
+        "space": "sigo|shop-web|acme-app|explainers|media|service-api|relay",
         "quiet": "true|false"
       },
       "platform": "android",

@@ -3,7 +3,7 @@
 # Component · Lent terminal card (BotLendCard)
 
 - Source: [BotLendCard.dc.html](../BotLendCard.dc.html)
-- Source hash: `sha256:7c5bc803d34b1e0d`
+- Source hash: `sha256:3f2ffb8ec35a9f6d`
 - Page title: Component · Lent terminal card
 - Group: Shared components
 - Preview size: 680 × 740
@@ -279,7 +279,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “SIGO-13 wrap-up”
 - “sigo · Needs you”
 - “Review MR 769”
-- “edgex-web · Working”
+- “shop-web · Working”
 - “Audit terminal shortcuts”
 - “sigo · Done”
 - “Not lent. This terminal has ended.”

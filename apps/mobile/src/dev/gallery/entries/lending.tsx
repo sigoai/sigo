@@ -58,7 +58,7 @@ const pick: OpenProposalView = {
       terminal: terminal("2"),
       title: "Review MR 769",
       agent: "codex",
-      place: "edgex-web \u00b7 Working",
+      place: "shop-web \u00b7 Working",
       note: "Does not ask before it acts, so guardrails will not see what it does.",
       off: false,
     },

@@ -7,7 +7,7 @@ const INTERNAL = /\b(?:herdr-core|core|sockets?|daemon|PTY|Relay|HEAD|hc)\b/;
 
 /** Names from boards that were drawn before there was one sample world; docs/design/rules/sample-data.md has the ones to use. */
 const RETIRED =
-  /\b(?:herdbeat|leendeMacBook[\w-]*|ziyideMacBook[\w-]*|home-mini|Studio Mac|studio-linux|alex-chen|ABCD-EFGH|(?:advance|move) to done|slowdown triage|lag investigation)\b/;
+  /\b(?:herdbeat|edgex[\w-]*|leendeMacBook[\w-]*|ziyideMacBook[\w-]*|home-mini|Studio Mac|studio-linux|alex-chen|ABCD-EFGH|(?:advance|move) to done|slowdown triage|lag investigation)\b/;
 
 const MONO = /font-family\s*:[^;]*mono|font\s*:[^;]*mono/i;
 const CODE_TAGS = new Set(["pre", "code", "kbd", "samp", "style", "script"]);

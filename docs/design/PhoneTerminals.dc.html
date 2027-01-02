@@ -116,12 +116,12 @@ class Component extends DCLogic {
     // h, top: the size on a wide screen and the space for the system above it. open: the row whose page is beside the list. tabs, plus = false: iPhone Duo has them in its own column (DuoColumn)
     const h = Number(this.props.h ?? (ios ? 844 : 915)), at = this.props.open ?? '';
     const one = 'min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;';
-    const chosen = { space: 'edgex-web', spaceMenu: 'sigo', spaceEmpty: 'media', outside: 'Not in a Space', spaceOffline: 'service-api' }[state] ?? '';
+    const chosen = { space: 'shop-web', spaceMenu: 'sigo', spaceEmpty: 'media', outside: 'Not in a Space', spaceOffline: 'service-api' }[state] ?? '';
 
     const sigo = { who: 'claude', name: 'SIGO-13 wrap-up', space: 'sigo', needs: true, right: '12m' };
     const slow = { who: 'agy', name: 'Computer slowdown check', space: 'sigo', needs: true, right: '4m' };
     const audit = { who: 'claude', name: 'Audit terminal shortcuts', space: 'sigo', right: '1h', fresh: true, swiped: is('swiped') };
-    const review = { who: 'codex', name: 'Review MR 769', space: 'edgex-web', runs: true };
+    const review = { who: 'codex', name: 'Review MR 769', space: 'shop-web', runs: true };
     const api = is('offline', 'spaceOffline') ? { who: 'agy', name: 'Metrics API', space: 'service-api', right: is('offline') ? 'Offline' : '12m', off: true } : { who: 'agy', name: 'Metrics API', space: 'service-api', runs: true };
     const fresh = { who: 'claude', name: 'Claude Code', space: 'sigo', right: '1m', rest: true };
     const runner = { who: 'claude', name: 'Check GitHub Runner', space: 'acme-app', right: '1h', rest: true };
@@ -140,7 +140,7 @@ class Component extends DCLogic {
       explainerRequest: { letter: 'L', from: 'Leen · 6m', title: 'Let Leen read “How a terminal reaches your phone”?', text: 'It is private. Leen would be able to read it and add comments.', yes: 'Allow' }
     };
     const more = {
-      needs: [{ who: 'codex', name: 'Translate every checkout error and check that no language wraps badly', space: 'edgex-web', needs: true, right: '31m' }, { who: 'claude', name: 'Rewrite how a phone is added without changing what people see', space: 'acme-app', needs: true, right: '2m' }],
+      needs: [{ who: 'codex', name: 'Translate every checkout error and check that no language wraps badly', space: 'shop-web', needs: true, right: '31m' }, { who: 'claude', name: 'Rewrite how a phone is added without changing what people see', space: 'acme-app', needs: true, right: '2m' }],
       done: [{ who: 'codex', name: 'Remove unused icons', space: 'acme-app', right: '3h' }],
       runs: [{ who: 'claude', name: 'Move the pairing page to the new design system without changing the protocol', space: 'sigo', runs: true }]
     };
@@ -151,7 +151,7 @@ class Component extends DCLogic {
     const all = [
       ['Needs you', waits], ['Done', [audit, ...(long ? more.done : [])]], ['Working', [...(lent ? [lent] : []), review, api, ...(long ? more.runs : [])]], ['Idle', [fresh, runner]]];
     const shell = (name, line) => ({ who: 'shell', name, line, right: '', rest: true });
-    const inside = { space: [['Working', [review]], ['Other terminals', [shell('pnpm dev', 'Local: http://localhost:5173'), shell('zsh', '~/repos/edgex-web')]]], spaceMenu: [['Needs you', [sigo, slow]], ['Done', [audit]], ['Other terminals', [shell('pnpm dev:web', 'Local: http://localhost:5173')]]], spaceEmpty: [], outside: [['Other terminals', [shell('pnpm test --watch', '~/repos/acme-app'), shell('zsh', '~')]]], spaceOffline: [['Working', [api]]] };
+    const inside = { space: [['Working', [review]], ['Other terminals', [shell('pnpm dev', 'Local: http://localhost:5173'), shell('zsh', '~/repos/shop-web')]]], spaceMenu: [['Needs you', [sigo, slow]], ['Done', [audit]], ['Other terminals', [shell('pnpm dev:web', 'Local: http://localhost:5173')]]], spaceEmpty: [], outside: [['Other terminals', [shell('pnpm test --watch', '~/repos/acme-app'), shell('zsh', '~')]]], spaceOffline: [['Working', [api]]] };
     const none = is('loading', 'waitingLong', 'empty');
     const row = (r) => ({ line: '', letter: '', needs: false, off: false, swiped: false, right: '', ...r, runs: !!r.runs && !still, space: chosen ? '' : r.space,
       current: r.name === at ? 'page' : 'false', label: [r.name, r.needs ? 'needs you' : r.off ? 'offline' : r.runs ? 'working' : '', r.space, r.line, r.right && r.right !== 'Offline' ? r.right + ' ago' : ''].filter(Boolean).join(', '),

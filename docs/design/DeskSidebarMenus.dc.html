@@ -153,7 +153,7 @@ class Component extends DCLogic {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', picker,
       cells: [
         cell('Computer', 'This one is This computer; the others have their own names', [
-          row('This computer', { icon: I.laptop, computer: true, add: true, on: true }), row('sigo', { space: 0 }), row('edgex-web', { space: 1 })
+          row('This computer', { icon: I.laptop, computer: true, add: true, on: true }), row('sigo', { space: 0 }), row('shop-web', { space: 1 })
         ], [92, 72], [
           item('plus', 'New Space', { note: '\u2318N', on: true }), sep, item('filter', 'Show all computers'), item('gear', 'Computer settings\u2026')
         ]),
@@ -168,7 +168,7 @@ class Component extends DCLogic {
           item('again', 'Reconnect', { on: true }), item('plus', 'New Space', offline), sep, item('trash', 'Remove\u2026')
         ], 'ssh could not reach it. Offline 2 min'),
         cell('Space', 'Its agents end 5 seconds later, unless Undo. It asks first when one works', [
-          row('sigo', { space: 0, add: true, on: true }), row('edgex-web', { space: 1 })
+          row('sigo', { space: 0, add: true, on: true }), row('shop-web', { space: 1 })
         ], [92, 72], [
           item('open', 'Reveal in Finder', { on: true }), item('pencil', 'Rename'), item('dots', 'Icon\u2026'), item('copy', 'Copy path'), sep, item('plus', 'New worktree\u2026'), item('branch', 'Open worktree\u2026'), sep, item('close', 'Close Space')
         ], 'main \u00b7 3 commits behind remote', '', { notice: 'Closed sigo and its 3 agents' }),
@@ -176,17 +176,17 @@ class Component extends DCLogic {
           row('sigo', { space: 'ring', color: 'var(--label-teal)', add: true, on: true })
         ], [0, 0], [], '', '', { picker: true }),
         cell('Worktree', 'Indented under its Space', [
-          row('edgex-web', { space: 1 }), row('fix/safari-pay', { icon: I.branch, nested: true, on: true })
+          row('shop-web', { space: 1 }), row('fix/safari-pay', { icon: I.branch, nested: true, on: true })
         ], [92, 102], [
           item('open', 'Reveal in Finder', { on: true }), item('pencil', 'Rename'), item('copy', 'Copy path'), sep, item('close', 'Close Space'), sep, item('trash', 'Remove worktree\u2026')
-        ], 'Worktree of edgex-web'),
+        ], 'Worktree of shop-web'),
         cell('Space on another computer', 'Offline, or on a Remote machine: what is off says why', [
           row('vps-tokyo', { icon: I.server, computer: true, off: true, extra: 'Offline' }), row('service-api', { space: 0, off: true, on: true })
         ], [92, 102], [
           item('pencil', 'Rename', offline), item('dots', 'Icon\u2026', { on: true }), item('copy', 'Copy path'), sep, item('plus', 'New worktree\u2026', offline), item('branch', 'Open worktree\u2026', offline), sep, item('close', 'Close Space', offline)
         ]),
         cell('+ of a Space', 'Click. The same as the + after the tabs', [
-          row('sigo', { space: 0, add: true, on: true }), row('edgex-web', { space: 1 })
+          row('sigo', { space: 0, add: true, on: true }), row('shop-web', { space: 1 })
         ], [140, 88], [
           item('shell', 'Terminal', { note: '\u2318T' }), head('Start an agent'), item('claude', 'Claude Code', { note: '1', on: true }), item('codex', 'Codex', { note: '2' }), item('opencode', 'OpenCode', { note: '3' }), item('agy', 'Antigravity', { note: '4' }), item('pi', 'Pi', { note: '5' }), sep, item('window', 'New terminal\u2026'), item('shell', 'New scratch terminal', { note: '\u2318J' }), sep, item('plus', 'New worktree\u2026'), item('branch', 'Open worktree\u2026')
         ], '', 'New in sigo'),

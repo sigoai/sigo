@@ -159,7 +159,7 @@ const layout = {
   value: {
     spaces: ["asks", "works"].map((id) => ({
       id,
-      name: id === "asks" ? "sigo" : "edgex-web",
+      name: id === "asks" ? "sigo" : "shop-web",
       tabs: [
         { id: `tab-${id}`, root: { id: `pane-${id}`, type: "block", content: { terminal: id } } },
       ],
@@ -258,7 +258,7 @@ describe("TerminalsScreen", () => {
   it("says for each agent where it is and for how long, in one line", async () => {
     await open([computer([asks, entry("works"), rests])], {}, layout);
     expect(row("asks").props.accessibilityLabel).toBe("asks, needs you, sigo, 12m ago");
-    expect(row("works").props.accessibilityLabel).toBe("works, working, edgex-web");
+    expect(row("works").props.accessibilityLabel).toBe("works, working, shop-web");
     expect(drawn("StateMark")).toHaveLength(1);
     // What an agent says or asks is read inside it, so the list follows no chat. Idle is folded.
     expect(textOf(row("asks"))).not.toContain("Move on");
@@ -367,7 +367,7 @@ describe("TerminalsScreen", () => {
     // The rows leave out the name that the bar says.
     expect(drawn("SpaceMark")).toEqual([]);
     expect(byTestID(renderer, "terminals-switcher").props.accessibilityLabel).toBe(
-      "edgex-web, something needs you in another Space, choose a Space",
+      "shop-web, something needs you in another Space, choose a Space",
     );
     expect(shows(renderer, "terminals-switcher-waits")).toBe(true);
   });

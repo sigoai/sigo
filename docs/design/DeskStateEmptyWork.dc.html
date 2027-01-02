@@ -37,9 +37,9 @@ class Component extends DCLogic {
     const bar = (w, first) => 'display: block; width: ' + w + '%; height: 10px; margin-bottom: ' + (first ? 28 : 9) + 'px; border-radius: var(--radius-capsule); background: var(' + (first ? '--fill-strong' : '--fill-regular') + ');';
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', panes: [], loading, bots: kind === 'noSpace' ? 'signedOut' : 'populated', inbox: kind === 'noSpace' ? { without: ['Mac mini', 'vps-tokyo'] } : {},
-      workEmpty: loading ? { title: '', spaces: ['sigo', 'edgex-web', 'acme-app'] }
+      workEmpty: loading ? { title: '', spaces: ['sigo', 'shop-web', 'acme-app'] }
         : kind === 'noSpace' ? { shape: 'mark', title: 'Put your agents to work', detail: 'A Space is a folder where they keep working after you close Sigo.', primary: 'New Space', spaces: [] }
-        : kind === 'emptySpace' ? { shape: 'terminal', title: 'What’s next in sigo?', detail: 'Start an agent, or open a terminal.', space: 'sigo', spaces: ['sigo', 'edgex-web', 'acme-app'] }
+        : kind === 'emptySpace' ? { shape: 'terminal', title: 'What’s next in sigo?', detail: 'Start an agent, or open a terminal.', space: 'sigo', spaces: ['sigo', 'shop-web', 'acme-app'] }
         : { shape: 'computer', title: 'Get this computer ready for agents', detail: 'Your terminals will keep running when you close the window.', primary: 'Set up' },
       notice: kind === 'loadingLong' ? { title: 'Your terminals take longer than usual', detail: 'What is running is not affected.', primary: 'Try again' } : null,
       bones: [[24, 62, 48, 55, 36, 58, 41], [30, 70, 52, 64]].map(([title, ...lines], i) => ({

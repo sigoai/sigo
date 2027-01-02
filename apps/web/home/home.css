@@ -87,9 +87,9 @@ body {
 }
 .wh-h1 {
   margin: 0;
-  font-size: clamp(34px, min(4.7cqw, 7.6svh), 104px);
+  font-size: clamp(44px, min(5.6cqw, 9svh), 112px);
   line-height: 1.05;
-  font-weight: 500;
+  font-weight: 700;
   letter-spacing: -0.045em;
 }
 .wh-h1 span,
@@ -172,22 +172,71 @@ body {
   cursor: pointer;
 }
 .wh-look {
-  padding-block: clamp(72px, 11cqw, 176px) clamp(72px, 9cqw, 144px);
+  padding-block: clamp(40px, 5cqw, 80px);
+}
+/* Both pictures fit in one screen: the height of the window limits their width. */
+.wh-stage {
+  position: relative;
+  margin-inline: auto;
+  width: min(100%, 300px, max(220px, calc((100svh - 120px)*428/876)));
 }
 .wh-window {
-  container-type: inline-size;
-  position: relative;
-  height: 290px;
+  display: none;
   overflow: hidden;
   border-radius: var(--radius-card);
   box-shadow: 0 0 0 1px var(--line);
 }
-.wh-window img {
-  position: absolute;
-  left: -127px;
-  top: 0;
-  width: 704px;
+.wh-stage img {
+  display: block;
+  width: 100%;
   height: auto;
+}
+.wh-phone {
+  position: relative;
+  aspect-ratio: 428/876;
+  filter: drop-shadow(0 24px 28px color-mix(in srgb, var(--surface-canvas) 45%, transparent));
+}
+.wh-screen {
+  position: absolute;
+  left: 4.44%;
+  top: 1.83%;
+  width: 91.12%;
+  aspect-ratio: 390/844;
+  overflow: hidden;
+  border-radius: var(--radius-bubble);
+}
+/* The bezel has no fill of its own, so it is black. It overlaps the edge of the screen: no ground shows between them. */
+.wh-shell {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.wh-metal-dim {
+  stop-color: color-mix(in oklch, var(--fg) 38%, var(--surface-canvas));
+}
+.wh-metal-mid {
+  stop-color: color-mix(in oklch, var(--fg) 58%, var(--surface-canvas));
+}
+.wh-metal-lit {
+  stop-color: var(--fg);
+}
+.wh-metal-key {
+  fill: color-mix(in oklch, var(--fg) 50%, var(--surface-canvas));
+}
+.wh-island {
+  fill: var(--surface-canvas);
+}
+.wh-status {
+  fill: var(--fg);
+  font:
+    600 17px Inter,
+    var(--font-sans);
+}
+.wh-status .wh-cell {
+  fill: none;
+  stroke: var(--fg-subtle);
 }
 .wh-foot {
   padding-bottom: 28px;
@@ -221,15 +270,18 @@ body {
     right: calc(max(clamp(24px, 5.6cqw, 80px), (100cqw - 1760px)/2) - 14px);
     bottom: clamp(24px, 3.4cqw, 52px);
   }
-  .wh-window {
-    height: auto;
-    aspect-ratio: 1440/900;
+  .wh-stage {
+    width: min(100%, 1200px, max(560px, calc((100svh - 160px)*1.5)));
+    padding-bottom: 3%;
   }
-}
-@container (min-width:600px) {
-  .wh-window img {
-    left: 0;
-    width: 100%;
+  .wh-window {
+    display: block;
+  }
+  .wh-phone {
+    position: absolute;
+    right: 3%;
+    bottom: 0;
+    width: 24%;
   }
 }
 .wh-pause[hidden] {

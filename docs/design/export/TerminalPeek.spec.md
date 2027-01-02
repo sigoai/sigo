@@ -3,7 +3,7 @@
 # Desktop · Workbench · Terminal peek (TerminalPeek)
 
 - Source: [TerminalPeek.dc.html](../TerminalPeek.dc.html)
-- Source hash: `sha256:3623565bf8fd5f04`
+- Source hash: `sha256:7700986a39066998`
 - Page title: Desktop · Terminal preview
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -107,7 +107,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Compare API docs”
 - “Run e2e regression”
 - “OpenAI Codex”
-- “~/Code/edgex-web”
+- “~/Code/shop-web”
 - “Run the e2e regression for MR 769 and tell me what fails.”
 - “Ran pnpm exec playwright test --shard 1/2”
 - “└ 142 passed, 0 failed (3m 12s)”
