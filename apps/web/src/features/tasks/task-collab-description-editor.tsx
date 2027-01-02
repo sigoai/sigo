@@ -14,7 +14,7 @@ import { pickCollabPresenceColor } from "./task-attachments.ts";
 import { sizeLimitWarningFor } from "./task-collab-description-helpers.ts";
 import type { PendingAttachmentUpload } from "./task-collab-image.tsx";
 import { CollabTiptapSurface } from "./task-collab-tiptap-surface.tsx";
-import { TaskDescriptionSection } from "./task-description-section.tsx";
+import { BriefText, TaskDescriptionSection } from "./task-description-section.tsx";
 import { useCollabScope } from "./use-collab-scope.ts";
 
 // Live Yjs + Tiptap 3 collaborative description editor matching DeskTaskDetail
@@ -231,15 +231,18 @@ export function TaskCollabDescriptionEditor({
   }, [activeSession, onSessionChange]);
   if (versionPreview) return versionPreview;
 
-  const preview = (
-    <TaskDescriptionSection
-      task={task}
-      readOnly
-      serviceOrigin={serviceOrigin}
-      getToken={getToken}
-      embedded={gate.kind === "offline-unavailable"}
-    />
-  );
+  const preview =
+    body.kind === "description" ? (
+      <TaskDescriptionSection
+        task={body.task}
+        readOnly
+        serviceOrigin={serviceOrigin}
+        getToken={getToken}
+        embedded={gate.kind === "offline-unavailable"}
+      />
+    ) : (
+      <BriefText markdown={body.markdown} serviceOrigin={serviceOrigin} getToken={getToken} />
+    );
 
   if (gate.kind === "offline-unavailable") {
     return (

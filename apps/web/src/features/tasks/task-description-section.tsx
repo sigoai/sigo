@@ -184,7 +184,7 @@ function renderBlock(
   }
 }
 
-export function MarkdownPreview({
+function MarkdownPreview({
   markdown,
   serviceOrigin = "",
   getToken,
@@ -199,6 +199,17 @@ export function MarkdownPreview({
   return blocks.length > 0
     ? blocks.map((block, index) => renderBlock(block, index, { serviceOrigin, getToken }))
     : empty;
+}
+
+/** The brief of a Project where it is read. */
+export function BriefText(props: Parameters<typeof MarkdownPreview>[0]) {
+  return (
+    <div className="sigo-collab-editor sigo-brief-text">
+      <div className="sigo-rich-text">
+        <MarkdownPreview {...props} />
+      </div>
+    </div>
+  );
 }
 
 export function TaskDescriptionSection({

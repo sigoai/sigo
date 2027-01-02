@@ -6,6 +6,7 @@ import { EditorContent, useEditor } from "@tiptap/react";
 import { AlertTriangle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { cn } from "../../ui/index.ts";
 import { useTiptapEditorFocusRestore } from "../desktop-host/use-tiptap-editor-focus-restore.ts";
 import { TableControlsToolbar, withCollabBlockViews } from "../documents/collab-block-views.tsx";
 import {
@@ -297,7 +298,7 @@ export function CollabTiptapSurface({
       {inTable && <TableControlsToolbar editor={editor} readOnly={readOnly} />}
 
       <div
-        className="sigo-collab-editor"
+        className={cn("sigo-collab-editor", isBrief && "sigo-brief-text")}
         data-readonly={readOnly ? "true" : undefined}
         data-testid="task-collab-editor-surface"
       >
