@@ -13,6 +13,8 @@ date: 2026-12-06
 
 > Updated 2026-12-24 by [0186](./0186-an-empty-sidebar-has-one-way-on.md): signed out, the `+` of `Bots` leads to signing in, in place of the row.
 
+> Updated 2027-01-02 by [ADR-0137](../../adr/0137-sigo-sets-up-the-default-core.md): Sigo installs and starts a missing core by itself. The work area shows `Setting up terminals…`, and asks for something only when that fails. Not built yet.
+
 > 2026-12-06, decided by the owner: the first launch opens the terminal workbench like herdr-app, and the account is entered from Settings like a launcher's settings window.
 
 ## Background
