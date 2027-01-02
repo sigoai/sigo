@@ -5,6 +5,7 @@ export {
   type ActiveWorkspaceTasksBridgeState,
 } from "./active-workspace-tasks-bridge.ts";
 export { useTaskListClock } from "./use-task-list-clock.ts";
+export { useDoesTaskPageAsk } from "./task-page-asks.ts";
 export { useOpenWorkspaceWaiting } from "./use-open-workspace-waiting.ts";
 export { useWorkspaceSyncProblem, WorkspaceSyncProblem } from "./workspace-sync-problem.tsx";
 export { TaskLabelDot } from "./task-label-chip.tsx";

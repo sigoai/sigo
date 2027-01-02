@@ -1,5 +1,9 @@
+import { randomUUID } from "node:crypto";
+
 import { expect, test, type Page } from "@playwright/test";
 
+import { UPDATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
+import { CREATE_PROJECT_MUTATION } from "../../contexts/workspaces/src/project-contract.ts";
 import { startProjectAcceptance } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
 import {
@@ -250,6 +254,46 @@ test("a round that is reviewed with its parent is one step of the walk", async (
       await card(page).getByRole("button", { name: "Accept" }).click();
       await expect(card(page)).toContainText("Nothing else waits for your review");
     });
+  } finally {
+    await fixture.dispose();
+  }
+});
+
+test("a Task beside its Project asks for the review alone", async ({ browser }) => {
+  const fixture = await startProjectAcceptance(browser);
+  try {
+    const agent = await deliveries(fixture);
+    const project = randomUUID();
+    const send = (type: string, payload: object) =>
+      fixture.client.mutate({ type, payload, mutationId: randomUUID() });
+    await send(CREATE_PROJECT_MUTATION, { id: project, name: "Payments v2" });
+    for (const [id, title] of [
+      ["pay", "Fix Safari pay click"],
+      ["retry", "Retry webhook deliveries with backoff"],
+    ] as const) {
+      await agent.create(id, title);
+      await send(UPDATE_TASK_MUTATION, { id, projectId: project });
+      await agent.deliver(id);
+    }
+    const page = await fixture.openOwner();
+    const waiting = page.locator('[data-slot="waiting-mention"]');
+    await page
+      .getByRole("link", { name: /Payments v2/ })
+      .first()
+      .click();
+    await expect(waiting).toContainText("The result waits for your review.");
+
+    const panel = page.getByRole("complementary", { name: "Task", exact: true });
+    await page.getByText("Fix Safari pay click").first().click();
+    await expect(panel.getByRole("region", { name: "r1 waits for your review" })).toBeVisible();
+    await expect(waiting).toHaveCount(0);
+    await card(page).getByRole("button", { name: "Accept" }).click();
+    await expect(card(page)).toContainText("Next in review: PAY-2 Retry webhook");
+    await expect(waiting).toHaveCount(0);
+
+    // Once the panel is closed, nobody asks any more but the card.
+    await page.getByRole("button", { name: "Close Task" }).click();
+    await expect(waiting).toContainText("Retry webhook deliveries");
   } finally {
     await fixture.dispose();
   }

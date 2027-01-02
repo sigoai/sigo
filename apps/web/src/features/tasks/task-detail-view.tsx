@@ -95,7 +95,7 @@ export function TaskDetailView({
   const { items: projectRows } = useWorkspaceProjects(session);
   const { items: taskRows } = useWorkspaceTasks(session);
   const updates = useTaskUpdates(session);
-  const { newest, answer, onChecklistStand, ...outcome } = useTaskOutcome(session, task);
+  const { newest, answer, onChecklistStand, ...outcome } = useTaskOutcome(session, workspace.id, task);
   const projects = projectRows.filter(isActiveProject);
   const project = projects.find(({ id }) => id === task.projectId);
   const ancestors = taskAncestors(task, taskRows);
@@ -357,7 +357,7 @@ export function TaskDetailView({
                 historyOpen,
                 onShowSubTasks: (ids) => setRevealedSubTasks([...ids]),
                 answer,
-                onChecklistStand,
+                onChecklistStand: outcome.onChecklistStand,
               })
             ) : (
               <TaskDescriptionSection task={task} readOnly={!canMutate} answer={answer} />

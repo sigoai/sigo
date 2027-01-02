@@ -1,6 +1,5 @@
 import { createStore } from "@sigo/state";
 import { useStore } from "@sigo/state/react";
-import { tasksCollectionDescriptor } from "@sigo/tasks/client";
 import {
   readWorkspaceInboxWaiting,
   workspaceInboxWaitingFields,
@@ -16,6 +15,7 @@ import { Button, cn } from "../../ui/index.ts";
 import { usePageOnScreen } from "../desktop-host/page-on-screen.ts";
 import {
   isEditableShortcutTarget,
+  useDoesTaskPageAsk,
   useOpenWorkspaceWaiting,
   useOptionalWorkspaceTasksSession,
   useTaskListClock,
@@ -44,23 +44,14 @@ const keyOf = ({ workspace, subject, commentId, since }: WorkspaceInboxWaitingIt
  */
 export function WorkspaceWaiting({
   floats,
-  openTaskKey,
 }: {
-  /** The Task whose page is open. A page with a result leads to the next one itself. */
-  readonly openTaskKey?: string | undefined;
   /** Over a list, as the board draws it. Beside anything that is read or written it takes its own room. */
   readonly floats: boolean;
 }) {
   const open = useOptionalWorkspaceTasksSession();
   const { waiting } = useAccountWorkspaceInbox();
   return open ? (
-    <OfOpenWorkspace
-      key={open.workspace.id}
-      open={open}
-      inbox={waiting ?? []}
-      floats={floats}
-      openTaskKey={openTaskKey}
-    />
+    <OfOpenWorkspace key={open.workspace.id} open={open} inbox={waiting ?? []} floats={floats} />
   ) : (
     <OneCard waiting={waiting ?? []} openId={undefined} floats={floats} />
   );
@@ -70,12 +61,10 @@ function OfOpenWorkspace({
   open,
   inbox,
   floats,
-  openTaskKey,
 }: {
   readonly open: WorkspaceTasksContextValue;
   readonly inbox: readonly WorkspaceInboxWaitingItem[];
   readonly floats: boolean;
-  readonly openTaskKey: string | undefined;
 }) {
   const { waiting: here, isCurrent } = useOpenWorkspaceWaiting(open);
   const { id } = open.workspace;
@@ -85,22 +74,11 @@ function OfOpenWorkspace({
   const others = inbox.filter((item) =>
     item.workspace.id === id ? !isCurrent && !known.has(keyOf(item)) : true,
   );
-  const tasks = open.session.getCollection(tasksCollectionDescriptor);
-  // Its page asks for the review and then names the next one, so a card beside it would ask twice (decision 0273).
-  const pageHasResult = useStore(
-    tasks,
-    () =>
-      openTaskKey !== undefined &&
-      tasks
-        .list()
-        .some(
-          (task) =>
-            task.delivery !== undefined &&
-            (task.identifier === openTaskKey || task.id === openTaskKey),
-        ),
-  );
+  // An open Task with a result asks for its review and then names the next one, so a card beside it would ask twice
+  // (decision 0273).
+  const pageAsks = useDoesTaskPageAsk(id);
   const isAskedByPage = ({ workspace, reason }: WorkspaceInboxWaitingItem) =>
-    pageHasResult && workspace.id === id && reason === "review";
+    pageAsks && workspace.id === id && reason === "review";
   const waiting = [...here, ...others]
     .filter((item) => !isAskedByPage(item))
     .sort((a, b) => a.since - b.since);

@@ -9,11 +9,13 @@ import {
   type ChecklistAnswer,
   type ChecklistStand,
 } from "./task-checklist-answer.ts";
+import { useTaskPageAsks } from "./task-page-asks.ts";
 
 /** What came of a Task, what the newest result says about its checklist, and where the page shows that. */
 export function useTaskOutcome(
   session: WorkspaceSyncSession,
-  { id, descriptionMarkdown }: Pick<TaskRow, "id" | "descriptionMarkdown">,
+  workspaceId: string,
+  task: Pick<TaskRow, "id" | "descriptionMarkdown" | "delivery">,
 ): {
   /** The newest first. */
   readonly deliveries: readonly TaskDeliveryRow[];
@@ -24,7 +26,8 @@ export function useTaskOutcome(
   readonly stand: ChecklistStand;
   readonly onChecklistStand: (stand: ChecklistStand | undefined) => void;
 } {
-  const { deliveries, unsentId } = useTaskDeliveries(session, id);
+  const { deliveries, unsentId } = useTaskDeliveries(session, task.id);
+  useTaskPageAsks(workspaceId, task);
   const [told, onChecklistStand] = useState<ChecklistStand>();
   const [newest] = deliveries;
   return {
@@ -32,7 +35,7 @@ export function useTaskOutcome(
     newest,
     isUnsent: newest !== undefined && unsentId === newest.id,
     answer: checklistAnswerOf(newest),
-    stand: told ?? checklistStandOf(descriptionMarkdown, newest?.findings ?? []),
+    stand: told ?? checklistStandOf(task.descriptionMarkdown, newest?.findings ?? []),
     onChecklistStand,
   };
 }

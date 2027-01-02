@@ -354,10 +354,7 @@ function SignedInWorkspacesView({
         )}
       </section>
       {/* Keep the entire content panel, including its controls, below the floating card. */}
-      <WorkspaceWaiting
-        floats={activeTab === "Tasks" && !resource}
-        openTaskKey={resource?.kind === "task" ? resource.id : undefined}
-      />
+      <WorkspaceWaiting floats={activeTab === "Tasks" && !resource} />
       {activeWorkspace && settings && (
         <WorkspaceSettingsDialog
           api={api}
