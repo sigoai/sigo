@@ -158,8 +158,9 @@ export function TaskLabelControls({
   const displayLabels = excludedLabelId
     ? assigned.filter(({ id }) => id !== excludedLabelId)
     : assigned;
-  const limit = isRow ? 2 : isCard ? 3 : displayLabels.length;
   const matched = new Map(matches?.map(({ labelId, ranges }) => [labelId, ranges]));
+  const room = isRow ? 2 : isCard ? 3 : displayLabels.length;
+  const limit = Math.max(room, matched.size);
   const firstShown = [
     ...displayLabels.filter(({ id }) => matched.has(id)),
     ...displayLabels.filter(({ id }) => !matched.has(id)),

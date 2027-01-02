@@ -150,7 +150,7 @@ export function matchWebWorkbenchAction(
     if (surface === "modal") return isPaletteEntry(id) && Boolean(element?.closest(PALETTE));
     if (editor) {
       if (surface !== "workbench") return false;
-      // In its own field the key of Find in view selects the text.
+      // As the find of a browser, it is reached from every text field. In its own field it selects the text.
       if (id === "find-in-view") return true;
       return isPaletteEntry(id) || (Boolean(composer) && isTabOrPaneCommand(id));
     }

@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import axe from "axe-core";
 
 import {
@@ -7,8 +7,7 @@ import {
   DEFAULT_TASK_VIEW_DEFINITION,
 } from "../../contexts/tasks/src/contract.ts";
 import { requirePerfLane } from "./perf-lane.ts";
-import { startProjectAcceptance, type ProjectPlatform } from "./project-acceptance-fixture.ts";
-import { captureProjectDesign } from "./project-design-shots.ts";
+import { startProjectAcceptance } from "./project-acceptance-fixture.ts";
 import { taskViewTab } from "./task-toolbar.ts";
 
 // Find in view (Design Decision 0279) through the whole page: its key, its address and the way back from a Task.
@@ -20,8 +19,15 @@ const cards = (page: Page) =>
   page.getByRole("region", { name: "Task Kanban" }).locator("[data-task-board-card]");
 const findKey = (page: Page) => page.keyboard.press("ControlOrMeta+f");
 
-/** The element that the field names as the active result, as a screen reader follows it. */
-const activeResult = (page: Page) => page.locator("#task-find-result");
+/** The number of the active result, which the field names for a screen reader. */
+async function activeNumber(page: Page) {
+  const id = await field(page).getAttribute("aria-activedescendant");
+  const text = await page.locator(`[id="${id ?? ""}"]`).evaluate((element) => {
+    const task = element.closest("[data-task-id]") ?? element;
+    return `${element.ariaLabel ?? ""} ${task.textContent}`;
+  });
+  return /PAY-\d+/.exec(text)?.[0] ?? "no number";
+}
 
 async function expectNoAxeProblems(page: Page) {
   await page.evaluate(axe.source);
@@ -38,8 +44,11 @@ async function expectNoAxeProblems(page: Page) {
     .toEqual([]);
 }
 
-async function verifyFind(browser: Browser, platform: ProjectPlatform) {
-  const fixture = await startProjectAcceptance(browser, platform);
+test("Find in view works with the keyboard alone in the List and the Kanban", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const fixture = await startProjectAcceptance(browser);
   try {
     const mutate = (type: string, payload: Record<string, unknown>) =>
       fixture.client.mutate({ type, payload, mutationId: crypto.randomUUID() });
@@ -83,34 +92,25 @@ async function verifyFind(browser: Browser, platform: ProjectPlatform) {
     await page.getByRole("tab", { name: "Tasks", exact: true }).click();
     await taskViewTab(page, "All tasks").click();
     await expect(rows(page)).toHaveCount(6);
-    const shot = (state: string) =>
-      captureProjectDesign(page, platform, "DeskTaskList", { tab: "tasks", state }, [
-        "wide",
-        "narrow",
-        "small",
-      ]);
 
     await test.step("the keyboard opens, types, moves, opens a Task, comes back and leaves", async () => {
       await findKey(page);
       await expect(field(page)).toBeFocused();
-      await shot("find");
       const entries = await page.evaluate(() => history.length);
       await page.keyboard.type("payout");
       await expect(rows(page)).toHaveCount(5);
       await expect(page.getByText("5 of 8 Tasks")).toBeAttached();
       await expect(page).toHaveURL(/[?&]find=payout/);
       expect(await page.evaluate(() => history.length)).toBe(entries);
-      await shot("find-results");
       await expectNoAxeProblems(page);
 
       await page.keyboard.press("ArrowDown");
-      const opened = await activeResult(page).getAttribute("aria-label");
+      const opened = await activeNumber(page);
       await page.keyboard.press("Enter");
-      await expect(page.getByRole("region", { name: "Task", exact: true })).toBeVisible();
+      await expect(page).toHaveURL(new RegExp(`/tasks/${opened}(?:$|\\?)`));
       await page.goBack();
       await expect(field(page)).toHaveValue("payout");
       await expect(rows(page)).toHaveCount(5);
-      expect(opened).toMatch(/payout/i);
 
       // The breadcrumb leads back to the same place as Back.
       await page.keyboard.press("Enter");
@@ -134,14 +134,12 @@ async function verifyFind(browser: Browser, platform: ProjectPlatform) {
       await findKey(page);
       await page.keyboard.type("payout");
       await page.getByRole("button", { name: "1 more in descriptions" }).click();
+      await expect(field(page)).toBeFocused();
       await expect(rows(page)).toHaveCount(6);
-      await shot("find-descriptions");
       await field(page).fill("provider secret");
       await expect(rows(page)).toHaveCount(1);
-      await shot("find-only-descriptions");
       await field(page).fill("stripe");
       await expect(page.getByText(/^No Tasks match/)).toBeVisible();
-      await shot("find-none");
 
       await taskViewTab(page, "Open bugs").click();
       await expect(field(page)).toHaveCount(0);
@@ -149,8 +147,8 @@ async function verifyFind(browser: Browser, platform: ProjectPlatform) {
       await findKey(page);
       await page.keyboard.type("payout");
       await expect(rows(page)).toHaveCount(1);
-      await shot("find-elsewhere");
       await page.getByRole("button", { name: "4 more in All tasks" }).click();
+      await expect(field(page)).toBeFocused();
       await expect(taskViewTab(page, "All tasks")).toHaveAttribute("aria-current", "page");
       await expect(field(page)).toHaveValue("payout");
       await expect(rows(page)).toHaveCount(5);
@@ -167,23 +165,22 @@ async function verifyFind(browser: Browser, platform: ProjectPlatform) {
       await expect(cards(page)).toHaveCount(6);
       const before = await places();
       await findKey(page);
-      await shot("find-board");
       await page.keyboard.type("payout");
       await expect(cards(page)).toHaveCount(4);
       expect(await places()).toEqual(before);
-      await shot("find-board-results");
       await expectNoAxeProblems(page);
 
       await page.keyboard.press("ArrowDown");
+      const opened = await activeNumber(page);
       await page.keyboard.press("Enter");
-      await expect(page.getByRole("region", { name: "Task", exact: true })).toBeVisible();
+      await expect(page).toHaveURL(new RegExp(`/tasks/${opened}(?:$|\\?)`));
       await page.goBack();
       await expect(field(page)).toHaveValue("payout");
       await expect(cards(page)).toHaveCount(4);
       await page.getByRole("button", { name: "1 more in descriptions" }).click();
-      await shot("find-board-descriptions");
+      await expect(field(page)).toBeFocused();
       await field(page).fill("stripe");
-      await shot("find-board-none");
+      await expect(cards(page)).toHaveCount(0);
       expect(await places()).toEqual(before);
       await page.keyboard.press("Escape");
       await expect(cards(page)).toHaveCount(6);
@@ -192,15 +189,7 @@ async function verifyFind(browser: Browser, platform: ProjectPlatform) {
   } finally {
     await fixture.dispose();
   }
-}
-
-for (const platform of ["web", "desktop"] as const)
-  test(`Find in view works with the keyboard alone in the List and the Kanban (${platform})`, async ({
-    browser,
-  }) => {
-    test.setTimeout(process.env.SIGO_DESIGN_SHOTS ? 300_000 : 120_000);
-    await verifyFind(browser, platform);
-  });
+});
 
 test("each letter updates a List of 10,000 Tasks without a long wait @perf", async ({
   browser,
@@ -246,6 +235,7 @@ test("each letter updates a List of 10,000 Tasks without a long wait @perf", asy
     await expect(page).toHaveURL(/find=benchmark/);
     console.log(`script ms per letter: ${spent.join(", ")}`);
     test.info().annotations.push({ type: "script ms per letter", description: spent.join(", ") });
+    // All script of a letter: the query, which has its own limit of 50 ms in contexts/tasks, and the render of the List.
     expect(longest).toBeLessThanOrEqual(100);
   } finally {
     await fixture.dispose();

@@ -320,6 +320,19 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
     });
   };
 
+  /** Where nothing matches at all, `All tasks` shows the descriptions at once, so those are counted. */
+  function outsideViewCount(): number {
+    if (!query) return 0;
+    if (foundAnywhere > 0) return foundAnywhere - foundInView;
+    let inDescriptions = 0;
+    for (const task of tasks) {
+      if (task.deletedAt !== null) continue;
+      if (taskDescriptionHasWords(task, wordsMissingFromTask(query, task, foldedNamesOf(task))))
+        inDescriptions += 1;
+    }
+    return inDescriptions - descriptionCount;
+  }
+
   for (const status of orderedStatuses) pushGroup(status);
   for (const status of unknownStatuses.values()) pushGroup(status);
 
@@ -331,7 +344,7 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
     statusCounts,
     viewCount,
     descriptionCount,
-    outsideViewCount: query ? foundAnywhere - foundInView : 0,
+    outsideViewCount: outsideViewCount(),
     matchOf: (task) =>
       query && search
         ? matchTask(query, task, resolveTaskLabels(task.labelIds ?? [], search.labels))

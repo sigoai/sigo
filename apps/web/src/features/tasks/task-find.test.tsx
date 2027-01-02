@@ -1,15 +1,19 @@
 import {
+  ALL_TASKS_VIEW,
   DEFAULT_TASK_VIEW_DEFINITION,
+  TASKS_COLLECTION,
+  UPDATE_TASK_MUTATION,
   type TaskRow,
   type TaskViewDefinition,
   type TaskViewRow,
 } from "@sigo/tasks/contract";
 import type { WorkspaceSyncSession } from "@sigo/workspaces/headless";
-import { cleanup, createEvent, fireEvent, screen, within } from "@testing-library/react";
+import { act, cleanup, createEvent, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { startShortcuts } from "../keyboard/shortcuts.ts";
+import { keepUnsavedTaskView } from "./task-display-preferences.ts";
 import {
   createSeededSession,
   makeLabel,
@@ -195,7 +199,7 @@ it("counts what descriptions hold and adds exactly those", async () => {
   expect(screen.queryByRole("button", { name: /more in descriptions/u })).toBeNull();
 });
 
-function link(viewId: string | undefined, findText: string) {
+function link(viewId: string | undefined, findText: string, findScope?: TaskViewLink["findScope"]) {
   return {
     viewId,
     position: undefined,
@@ -203,7 +207,8 @@ function link(viewId: string | undefined, findText: string) {
     labelId: undefined,
     statusId: undefined,
     findText,
-    keepFindText: vi.fn<(text: string) => void>(),
+    findScope,
+    keepFindText: vi.fn<TaskViewLink["keepFindText"]>(),
     open: vi.fn<TaskViewLink["open"]>(async () => undefined),
   } satisfies TaskViewLink;
 }
@@ -229,7 +234,7 @@ it("writes each text to the address, and takes one that comes from there", async
   const { user } = await open(undefined, all);
   await user.click(screen.getByRole("button", { name: "Find in view" }));
   await user.keyboard("pay");
-  expect(all.keepFindText.mock.calls).toEqual([["p"], ["pa"], ["pay"]]);
+  expect(all.keepFindText.mock.calls.map(([text]) => text)).toEqual(["p", "pa", "pay"]);
   // The address has not followed yet: that is no reason to go back to what it says.
   expect(field()).toHaveValue("pay");
 });
@@ -274,4 +279,94 @@ it("keeps every column of a Kanban where it is, and goes through its cards", asy
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("searchbox")).toBeNull();
   expect(columns()).toEqual(before);
+});
+
+it("sets the filters of All tasks aside while every Task is searched, and brings them back", async () => {
+  const { id, definition } = ALL_TASKS_VIEW;
+  const place = { accountId: "acc-zio", workspaceId: "ws-pay", projectId: undefined };
+  keepUnsavedTaskView(place, id, { ...definition, filters: { priorities: ["high"] } }, definition);
+  await open(undefined, link("all", "payout"));
+  expect(rows()).toEqual(["t-45"]);
+  cleanup();
+
+  await open(undefined, link("all", "payout", { everyTask: true }));
+  expect(rows()).toHaveLength(1 + 3);
+  expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+  cleanup();
+
+  await open(undefined, link("all", ""));
+  expect(rows()).toEqual(["t-45"]);
+});
+
+it("no longer selects a finished Task when its group folds again", async () => {
+  const { user } = await open();
+  await user.click(screen.getByRole("button", { name: "Find in view" }));
+  await user.keyboard("export");
+  expect(rows()).toEqual(["t-49"]);
+  await user.click(screen.getByRole("checkbox", { name: /PAY-49/u }));
+  expect(screen.getByText(/1 selected/u)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Close Find in view" }));
+  expect(screen.queryByText(/1 selected/u)).toBeNull();
+});
+
+it("says that All tasks has more, when only a description there has the text", async () => {
+  await open(undefined, link("bugs", "provider secret"));
+  expect(screen.getByRole("button", { name: "1 more in All tasks" })).toBeVisible();
+  expect(screen.queryByText(/No Tasks match/u)).toBeNull();
+});
+
+it("opens the Task with the number also where a folded Kanban column hides it", async () => {
+  const { user, onOpenTask } = await open("Board");
+  await user.click(screen.getByRole("button", { name: "Find in view" }));
+  await user.keyboard("49{Enter}");
+  expect(onOpenTask.mock.lastCall?.[0].id).toBe("t-49");
+  expect(field()).not.toHaveAttribute("aria-activedescendant");
+});
+
+it("turns a pasted tab into a space, which an address can hold", async () => {
+  const all = link("all", "");
+  const { user } = await open(undefined, all);
+  await user.click(screen.getByRole("button", { name: "Find in view" }));
+  await user.paste("45\tpayout");
+  expect(field()).toHaveValue("45 payout");
+  expect(all.keepFindText.mock.lastCall?.[0]).toBe("45 payout");
+});
+
+it("keeps the focus in the field after a click on the line, and remembers the descriptions", async () => {
+  const all = link("all", "payout");
+  const { user } = await open(undefined, all);
+  await user.click(screen.getByRole("button", { name: /more in descriptions/u }));
+  expect(field()).toHaveFocus();
+  expect(all.keepFindText).toHaveBeenLastCalledWith("payout", { descriptions: true });
+  const withDescriptions = rows();
+
+  cleanup();
+  await open(undefined, link("all", "payout", { descriptions: true }));
+  expect(rows()).toEqual(withDescriptions);
+});
+
+it("reveals a Kanban result once, so a change elsewhere does not pull the board back", async () => {
+  const { user } = await open("Board");
+  await user.click(screen.getByRole("button", { name: "Find in view" }));
+  await user.keyboard("payout");
+  const reveal = vi.mocked(Element.prototype.scrollIntoView);
+  expect(reveal).toHaveBeenCalled();
+  reveal.mockClear();
+  act(() => {
+    void sessions.at(-1)?.mutate({
+      mutationId: crypto.randomUUID(),
+      type: UPDATE_TASK_MUTATION,
+      payload: { id: "t-46" },
+      optimistic: [
+        {
+          collection: TASKS_COLLECTION,
+          op: "upsert",
+          item: task(46, "Retry each failed payout", { priority: "low" }),
+        },
+      ],
+    });
+  });
+  // The mark splits the title, so the page is searched and not one element.
+  await vi.waitFor(() => expect(document.body).toHaveTextContent(/Retry each failed/u));
+  expect(reveal).not.toHaveBeenCalled();
 });

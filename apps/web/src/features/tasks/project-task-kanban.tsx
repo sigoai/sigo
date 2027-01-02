@@ -109,11 +109,10 @@ export function ProjectTaskKanban({
       !isClosed(column) ||
       (isExpanded(column.baseColumnId ?? column.id) && (!hasFilters || column.tasks.length > 0)),
   );
-  const activeResult = useTaskBoardFind(find, visible, board, onOpenTask);
+  const result = useTaskBoardFind(find, visible, board, onOpenTask);
   const [focusTarget, setFocusTarget] = useState<{ columnId: string; taskId: string }>();
-  const reveal = activeResult
-    ? { columnId: activeResult.columnId, taskId: activeResult.task.id }
-    : focusTarget;
+  // A card that was just moved goes before the active result.
+  const reveal = focusTarget ?? (result && { columnId: result.columnId, taskId: result.task.id });
   const restoreFocus = useTaskMoveFocus(board);
   const keyboard = useTaskBoardKeyboard({
     cells: logicalTaskCells(displayColumns, lanes),
@@ -191,7 +190,7 @@ export function ProjectTaskKanban({
       update: updates?.get(task.id),
       labels,
       match: find?.matchOf?.(task),
-      active: activeResult?.id === taskBoardOccurrenceId(task.id, column),
+      active: result?.id === taskBoardOccurrenceId(task.id, column),
       occurrenceId: taskBoardOccurrenceId(task.id, column),
       hideAssignee: column.group.dimension === "assignee" || column.lane?.dimension === "assignee",
       excludedLabelId: columnLabelId(column),
@@ -257,6 +256,7 @@ export function ProjectTaskKanban({
           renderGap={showGap ? renderLanding : undefined}
           gapHeight={dragged?.height}
           pinnedTaskIds={pinnedTaskIds}
+          revealOnceFor={focusTarget ? undefined : find?.text || undefined}
           revealTaskId={
             keyboard.lifted && active
               ? (placement.beforeTaskId ?? tasks.at(-1)?.id)

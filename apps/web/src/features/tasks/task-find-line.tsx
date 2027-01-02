@@ -1,27 +1,26 @@
 import type { FoundTasks } from "./use-task-find-query.ts";
 
+export interface TaskFindLineProps {
+  /** Absent while there is nothing to look for. */
+  readonly found: FoundTasks | undefined;
+  readonly onShowDescriptions: () => void;
+  readonly onShowAllTasks: () => void;
+  readonly onSearchAll?: (() => void) | undefined;
+}
+
 /** Says what else there is, and is there only when it has something to say (Design Decision 0279). */
 export function TaskFindLine({
   found,
   onShowDescriptions,
   onShowAllTasks,
   onSearchAll,
-}: {
-  /** Absent while there is nothing to look for. */
-  readonly found: FoundTasks | undefined;
-  readonly onShowDescriptions: () => void;
-  readonly onShowAllTasks: () => void;
-  readonly onSearchAll?: (() => void) | undefined;
-}) {
+}: TaskFindLineProps) {
   if (!found) return null;
   const { ids, moreInDescriptions, moreInAllTasks, text } = found;
   const nothing = ids.size === 0 && moreInAllTasks === 0;
   if (!nothing && moreInDescriptions === 0 && moreInAllTasks === 0) return null;
   return (
-    <div
-      role="status"
-      className="flex min-h-9 flex-none flex-wrap items-center gap-1 pr-3 pb-2 pl-4.5 text-label text-fg-muted"
-    >
+    <div className="flex min-h-9 flex-none flex-wrap items-center gap-1 pr-3 pb-2 pl-4.5 text-label text-fg-muted">
       {nothing && (
         <span className="mr-2 min-w-0 pl-2 wrap-anywhere">
           No Tasks match &ldquo;{text.trim()}&rdquo;

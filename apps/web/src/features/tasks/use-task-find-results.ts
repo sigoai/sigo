@@ -1,14 +1,16 @@
 import type { TaskRow } from "@sigo/tasks/contract";
-import { useEffectEvent, useLayoutEffect, useRef, type RefObject } from "react";
+import { useEffectEvent, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 import type { TaskFindFieldProps, TaskFindResults } from "./task-find-field.tsx";
+import type { TaskFindLineProps } from "./task-find-line.tsx";
 import type { TaskListCanvasHandle } from "./task-list-canvas.tsx";
 import { taskOccurrence } from "./task-list-items.ts";
 import type { TaskListRowState } from "./task-list-row-state.ts";
 import type { TaskBoardFind } from "./use-task-board-find.ts";
-import type { FoundTasks } from "./use-task-find-query.ts";
+import { isTaskNumber, type FoundTasks } from "./use-task-find-query.ts";
 import type { TaskFind } from "./use-task-find.ts";
 import type { useTaskListRows } from "./use-task-list-rows.ts";
+import type { OpenTaskView } from "./use-task-view.ts";
 
 /** Connects the field of `Find in view` to the active result of the List or the Kanban below it. */
 export function useTaskFindResults({
@@ -18,6 +20,7 @@ export function useTaskFindResults({
   rowState,
   canvas,
   isBoard,
+  view,
   onOpenTask,
 }: {
   readonly find: TaskFind;
@@ -26,8 +29,15 @@ export function useTaskFindResults({
   readonly rowState: TaskListRowState;
   readonly canvas: RefObject<TaskListCanvasHandle | null>;
   readonly isBoard: boolean;
+  readonly view: OpenTaskView;
   readonly onOpenTask: (task: TaskRow) => void;
-}): { readonly field: TaskFindFieldProps; readonly board: TaskBoardFind } {
+}): {
+  readonly field: TaskFindFieldProps;
+  readonly board: TaskBoardFind;
+  readonly line: Omit<TaskFindLineProps, "found">;
+} {
+  const input = useRef<HTMLInputElement>(null);
+  const [boardHasActive, setBoardHasActive] = useState(false);
   const board = useRef<TaskFindResults>(null);
   const active = () => resolveActive(rowState.selected())?.occurrence;
   const list: TaskFindResults = {
@@ -61,17 +71,19 @@ export function useTaskFindResults({
       }
     : list;
 
-  const shownText = useRef(find.text);
+  // The way back from a Task has its own place in the list. A reload and a link begin at the active result.
+  const showing = `${view.open.id}:${find.text}`;
+  const shown = useRef(view.link?.position ? showing : "");
   const revealActive = useEffectEvent(() => {
     const occurrence = active();
     if (occurrence !== undefined) canvas.current?.scrollToTask(occurrence);
   });
   // The rows for the new text are in the list only now.
   useLayoutEffect(() => {
-    if (shownText.current === find.text) return;
-    shownText.current = find.text;
-    revealActive();
-  }, [find.text]);
+    if (shown.current === showing) return;
+    shown.current = showing;
+    if (find.active) revealActive();
+  }, [showing, find.active]);
 
   return {
     field: {
@@ -86,9 +98,34 @@ export function useTaskFindResults({
         results.focus();
         find.close();
       },
+      input,
       results,
+      hasActive: isBoard ? boardHasActive : Boolean(found?.ids.size),
       count: found && { found: found.ids.size, viewCount: found.viewCount },
     },
-    board: { text: found?.text ?? "", rowState, results: board, matchOf: found?.matchOf },
+    // The buttons go away when they are pressed, and the keyboard goes on in the field.
+    line: {
+      onShowDescriptions() {
+        find.showDescriptions();
+        input.current?.focus();
+      },
+      onShowAllTasks() {
+        void view.findInAllTasks(find.text);
+        input.current?.focus();
+      },
+    },
+    board: {
+      text: found?.text ?? "",
+      exact:
+        isBoard && found
+          ? found.groups
+              .flatMap(({ tasks }) => tasks)
+              .find((task) => isTaskNumber(found.text, task))
+          : undefined,
+      rowState,
+      results: board,
+      onActive: setBoardHasActive,
+      matchOf: found?.matchOf,
+    },
   };
 }

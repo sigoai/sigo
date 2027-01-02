@@ -173,7 +173,14 @@ export function GroupCount({
 }) {
   return (
     <span className="flex-none font-normal text-fg-subtle tabular-nums">
-      {viewCount === undefined ? String(count) : `${String(count)} / ${String(viewCount)}`}
+      {viewCount === undefined ? (
+        String(count)
+      ) : (
+        <>
+          <span aria-hidden="true">{`${String(count)} / ${String(viewCount)}`}</span>
+          <span className="sr-only">{`${String(count)} of ${String(viewCount)}`}</span>
+        </>
+      )}
     </span>
   );
 }

@@ -25,7 +25,7 @@ export function useTaskFind(view: OpenTaskView) {
     viewId,
     text: address ?? "",
     opened: false,
-    descriptions: false,
+    descriptions: link?.findScope?.descriptions ?? false,
     written: null,
   });
   const [state, setState] = useState(initial);
@@ -35,15 +35,20 @@ export function useTaskFind(view: OpenTaskView) {
   else if (address !== undefined && state.written === null && state.text !== address)
     setState(initial());
 
-  function change(text: string, opened: boolean) {
+  const scope = (descriptions: boolean) => ({ ...link?.findScope, descriptions });
+
+  function change(typed: string, opened: boolean) {
+    // An address holds neither a pasted tab nor half of an emoji that the length limit cut.
+    const text = typed.replaceAll(/[\p{Cc}\p{Cs}]/gu, " ");
+    const descriptions = text.trim() !== "" && state.descriptions;
     setState((current) => ({
       ...current,
       text,
       opened,
-      descriptions: text.trim() !== "" && current.descriptions,
+      descriptions,
       written: link && text !== address ? text : null,
     }));
-    link?.keepFindText(text);
+    link?.keepFindText(text, scope(descriptions));
   }
 
   return {
@@ -55,6 +60,9 @@ export function useTaskFind(view: OpenTaskView) {
     show: () => setState((current) => ({ ...current, opened: true })),
     setText: (text: string) => change(text, true),
     close: () => change("", false),
-    showDescriptions: () => setState((current) => ({ ...current, descriptions: true })),
+    showDescriptions() {
+      setState((current) => ({ ...current, descriptions: true }));
+      link?.keepFindText(state.text, scope(true));
+    },
   };
 }

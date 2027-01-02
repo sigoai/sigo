@@ -1,17 +1,20 @@
 import { useStore } from "@sigo/state/react";
 import type { TaskMatch, TaskRow } from "@sigo/tasks/contract";
-import { useImperativeHandle, type Ref, type RefObject } from "react";
+import { useEffect, useImperativeHandle, type Ref, type RefObject } from "react";
 
 import type { BoardTaskOccurrence } from "./task-board-selection.ts";
 import type { TaskFindResults } from "./task-find-field.tsx";
 import { useTaskListRowState, type TaskListRowState } from "./task-list-row-state.ts";
-import { isTaskNumber } from "./use-task-find-query.ts";
 
 export interface TaskBoardFind {
   /** Empty while there is nothing to look for. */
   readonly text: string;
+  /** The Task whose number is the text. Return opens it also where a folded column hides its card. */
+  readonly exact: TaskRow | undefined;
   readonly rowState: TaskListRowState;
   readonly results: Ref<TaskFindResults>;
+  /** Hears whether a card is the active result. */
+  readonly onActive: (hasActive: boolean) => void;
   readonly matchOf: ((task: TaskRow) => TaskMatch | null) | undefined;
 }
 
@@ -31,17 +34,20 @@ export function useTaskBoardFind(
   const selected = useStore(rowState.store, (state) => state.selected);
   const active = text
     ? (cards.find(({ id }) => id === selected) ??
-      cards.find(({ task }) => isTaskNumber(text, task)) ??
-      cards[0])
+      (find?.exact ? cards.find(({ task }) => task.id === find.exact?.id) : cards[0]))
     : undefined;
+  const onActive = find?.onActive;
+  const hasActive = active !== undefined;
+  useEffect(() => onActive?.(hasActive), [onActive, hasActive]);
   useImperativeHandle(find?.results, () => ({
     step(delta) {
       const index = cards.findIndex(({ id }) => id === active?.id);
-      const next = index < 0 ? undefined : cards[index + delta];
+      const next = index < 0 ? cards[0] : cards[index + delta];
       if (next) rowState.selectFromKeyboard(next.id);
     },
     open() {
-      if (active) onOpenTask(active.task);
+      const task = active?.task ?? find?.exact;
+      if (task) onOpenTask(task);
     },
     focus() {
       const links = board.current?.querySelectorAll<HTMLElement>("[data-task-move-focus]") ?? [];

@@ -1,5 +1,5 @@
 import { Search, X } from "lucide-react";
-import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { useEffect, useState, type KeyboardEvent, type RefObject } from "react";
 
 import { useShortcut, useShortcutHint } from "../keyboard/shortcuts.ts";
 import { isTaskComposingKey } from "./task-undo-stack.ts";
@@ -7,6 +7,8 @@ import type { TaskFind } from "./use-task-find.ts";
 
 /** The element id of the active result, which the field points to while it keeps the focus. */
 export const FIND_RESULT_ID = "task-find-result";
+/** The element id of the List or the Kanban that holds the results. */
+export const FIND_RESULTS_ID = "task-find-results";
 
 /** Moves through the results and opens the active one. The List and the Kanban each have their own. */
 export interface TaskFindResults {
@@ -20,14 +22,17 @@ export interface TaskFindFieldProps extends Pick<
   TaskFind,
   "text" | "open" | "show" | "setText" | "close"
 > {
+  readonly input: RefObject<HTMLInputElement | null>;
   readonly results: TaskFindResults;
+  /** A folded Kanban column can hold the only results, and then none is active. */
+  readonly hasActive: boolean;
   /** Set while there is a text: how many Tasks of the View have it. */
   readonly count: { readonly found: number; readonly viewCount: number } | undefined;
 }
 
 /** A magnifier, and in its place the field of `Find in view` once it is open (DeskTaskList, `find-*`). */
 export function TaskFindField(props: TaskFindFieldProps) {
-  const input = useRef<HTMLInputElement>(null);
+  const { input } = props;
   const hint = useShortcutHint("find-in-view");
   useShortcut("find-in-view", () => {
     // Opening it gives it the focus.
@@ -35,7 +40,7 @@ export function TaskFindField(props: TaskFindFieldProps) {
     props.show();
     input.current?.focus();
   });
-  if (props.open) return <OpenField input={input} {...props} />;
+  if (props.open) return <OpenField {...props} />;
   return (
     <button
       type="button"
@@ -49,14 +54,7 @@ export function TaskFindField(props: TaskFindFieldProps) {
   );
 }
 
-function OpenField({
-  input,
-  text,
-  setText,
-  close,
-  results,
-  count,
-}: TaskFindFieldProps & { readonly input: RefObject<HTMLInputElement | null> }) {
+function OpenField({ input, text, setText, close, results, hasActive }: TaskFindFieldProps) {
   // What an input method is composing. The list waits for the word.
   const [composing, setComposing] = useState<string | null>(null);
   // On the way back from a Task too, so the keyboard goes on where it was.
@@ -84,7 +82,8 @@ function OpenField({
         ref={input}
         type="search"
         aria-label="Find in view"
-        aria-activedescendant={count?.found ? FIND_RESULT_ID : undefined}
+        aria-controls={FIND_RESULTS_ID}
+        aria-activedescendant={hasActive ? FIND_RESULT_ID : undefined}
         placeholder="Find in view"
         autoComplete="off"
         autoCorrect="off"

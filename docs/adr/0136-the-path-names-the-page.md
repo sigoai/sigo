@@ -14,23 +14,23 @@ A Task opens at `/?workspaces=01a2ccc6-5d76-7af1-99ca-d48214f7d7a4&task=EDG-1`. 
 
 **The path says which page it is. The query says how the page is shown, or what lies over it.** The pages that Desktop embeds use the same paths as the browser.
 
-| Page                                    | Path                                                            |
-| --------------------------------------- | --------------------------------------------------------------- |
-| Last place, or first use                | `/`                                                             |
-| Workspace used last, or how to make one | `/workspaces`                                                   |
-| Workspace                               | `/<address>`, which leads to `/<address>/tasks`                 |
-| Tasks                                   | `/<address>/tasks`, with `?view=`, `?label=` and `?status=`     |
-| Task                                    | `/<address>/tasks/EDG-1`                                        |
-| Projects, Project                       | `/<address>/projects`, `/<address>/projects/<slug>-<shortId>`   |
-| Documents, Document                     | `/<address>/documents`, `/<address>/documents/<slug>-<shortId>` |
-| Shared Explainers, one of them          | `/<address>/explainers`, `/<address>/explainers/<id>`           |
-| A person's own Explainers, one of them  | `/explainers`, `/explainers/<id>`                               |
-| Computer                                | `/computers/<id>`                                               |
-| Space                                   | `/computers/<id>/spaces/<coreId>/<spaceId>`, with `?tab=`       |
-| Terminal                                | `/computers/<id>/terminals/<coreId>/<terminalId>`               |
-| Bot, New Bot                            | `/computers/<id>/bots/<botId>`, `/computers/<id>/bots/new`      |
-| Local Task of a Bot                     | `/computers/<id>/bots/<botId>/tasks/<taskId>`                   |
-| Connector to sign in to again or review | `/computers/<id>/connectors/<connectionId>`                     |
+| Page                                    | Path                                                                  |
+| --------------------------------------- | --------------------------------------------------------------------- |
+| Last place, or first use                | `/`                                                                   |
+| Workspace used last, or how to make one | `/workspaces`                                                         |
+| Workspace                               | `/<address>`, which leads to `/<address>/tasks`                       |
+| Tasks                                   | `/<address>/tasks`, with `?view=`, `?label=`, `?status=` and `?find=` |
+| Task                                    | `/<address>/tasks/EDG-1`                                              |
+| Projects, Project                       | `/<address>/projects`, `/<address>/projects/<slug>-<shortId>`         |
+| Documents, Document                     | `/<address>/documents`, `/<address>/documents/<slug>-<shortId>`       |
+| Shared Explainers, one of them          | `/<address>/explainers`, `/<address>/explainers/<id>`                 |
+| A person's own Explainers, one of them  | `/explainers`, `/explainers/<id>`                                     |
+| Computer                                | `/computers/<id>`                                                     |
+| Space                                   | `/computers/<id>/spaces/<coreId>/<spaceId>`, with `?tab=`             |
+| Terminal                                | `/computers/<id>/terminals/<coreId>/<terminalId>`                     |
+| Bot, New Bot                            | `/computers/<id>/bots/<botId>`, `/computers/<id>/bots/new`            |
+| Local Task of a Bot                     | `/computers/<id>/bots/<botId>/tasks/<taskId>`                         |
+| Connector to sign in to again or review | `/computers/<id>/connectors/<connectionId>`                           |
 
 - **A comment is a place on a page**: `?comment=<id>` on a Task or a Document.
 - **The page of a Bot says what it opens**: `?conversation=<id>` a conversation other than the Main one, `?outside=<id>` one outside Sigo, `?decision=<id>` the question to answer, `?task=<id>` a Task in Bot home, `?message=<seq>` a message in the conversation and `?connectors=show|add` its Connectors.

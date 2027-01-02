@@ -1,5 +1,5 @@
 import type { TaskCategoryGroup, TaskRow } from "@sigo/tasks/contract";
-import { useState, type MouseEvent } from "react";
+import { useEffect, useEffectEvent, useState, type MouseEvent } from "react";
 
 import type { TaskListRowOrder } from "./use-task-list-rows.ts";
 
@@ -108,8 +108,32 @@ export function useTaskListSelection(
     selected,
     toggleRow,
     groupToggle,
+    /** Drops what is not in `visible`. */
+    keep(visible: ReadonlySet<string>) {
+      if ([...ids].some((id) => !visible.has(id)))
+        setSelection({
+          ids: new Set([...ids].filter((id) => visible.has(id))),
+          occurrences: new Map([...selection.occurrences].filter(([id]) => visible.has(id))),
+          anchor: null,
+        });
+    },
     clear: () => setSelection(emptySelection),
   };
+}
+
+/** The groups that `Find in view` opened fold again after it, and nobody may change Tasks that are out of sight. */
+export function useVisibleSelectionAfterFind(
+  selection: ReturnType<typeof useTaskListSelection>,
+  isFinding: boolean,
+  layout: "list" | "kanban",
+  getRowOrder: () => TaskListRowOrder,
+): void {
+  const keepVisible = useEffectEvent(() => {
+    if (layout === "list") selection.keep(new Set(getRowOrder().visibleTaskIds));
+  });
+  useEffect(() => {
+    if (!isFinding) keepVisible();
+  }, [isFinding]);
 }
 
 /** Takes a click with Shift on a row for the selection, unless it is on one of its buttons. */

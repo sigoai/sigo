@@ -43,7 +43,7 @@ import { handleTaskSelectionShortcut, useTaskListKeyboard } from "./use-task-lis
 import { closedTaskFilterMessage, useTaskListLabelFilter } from "./use-task-list-label-filter.ts";
 import { useTaskListProjection } from "./use-task-list-projection.ts";
 import { useTaskListProjects, useTaskListQuery } from "./use-task-list-query.ts";
-import { useTaskListSelection } from "./use-task-list-selection.ts";
+import { useTaskListSelection, useVisibleSelectionAfterFind } from "./use-task-list-selection.ts";
 import { useLeaveMissingTaskView, type OpenTaskView } from "./use-task-view.ts";
 import { useWorkspaceSyncProblem, WorkspaceSyncProblem } from "./workspace-sync-problem.tsx";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
@@ -172,6 +172,7 @@ export function TaskListLoaded({
       ? new Set(columns.flatMap(({ tasks }) => tasks.map(({ id }) => id)))
       : undefined,
   );
+  useVisibleSelectionAfterFind(selection, found !== undefined, layout, rows.getRowOrder);
   const manualOrder = taskManualOrderActions({
     session,
     enabled: canMutate && ordering === "manual",
@@ -206,6 +207,7 @@ export function TaskListLoaded({
     rowState,
     canvas: canvasHandle,
     isBoard: layout === "kanban",
+    view,
     onOpenTask: openTask,
   });
   useTaskListKeyboard({
@@ -281,11 +283,7 @@ export function TaskListLoaded({
         }}
       />
 
-      <TaskFindLine
-        found={found}
-        onShowDescriptions={find.showDescriptions}
-        onShowAllTasks={() => void view.findInAllTasks(find.text)}
-      />
+      <TaskFindLine found={found} {...findResults.line} />
       {onlyClosed && !found && !groupByLabel && (
         <p className="m-0 px-6 py-1.5 text-body text-fg-muted">
           {closedTaskFilterMessage(labelState.filter, labels.byId, labels.groups)}
