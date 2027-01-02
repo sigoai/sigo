@@ -49,6 +49,11 @@ export async function startDesktopWorkspace(root: string, stops: Stops) {
   const desktop = await launch();
   stops.unshift(() => desktop.close());
   await signInNativeDesktop(desktop, site.service, github);
+  // Keys go to the window through its pane, which is there once the app reached the core. On a busy Mac that took more
+  // than 15 seconds.
+  await expect
+    .poll(async () => (await desktop.client.layoutSnapshot()).focusedPaneId, { timeout: 60_000 })
+    .toBeTruthy();
 
   const { token } = await desktop.client.accountMintJwt(false);
   const created = await site.service.fetch("/v1/workspaces", {
@@ -65,5 +70,5 @@ export async function startDesktopWorkspace(root: string, stops: Stops) {
   });
   const mutate = (type: string, payload: Record<string, unknown>) =>
     service.mutate({ mutationId: crypto.randomUUID(), type, payload });
-  return { desktop, launch, site, workspace, service, mutate, downloads };
+  return { desktop, launch, site, github, workspace, service, mutate, downloads };
 }

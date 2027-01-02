@@ -85,7 +85,7 @@ async function verifyTaskProjects(browser: Browser, platform: ProjectPlatform) {
     await page.goto(tasksUrl);
     await taskLink("Check fees").click();
     const properties = page.getByRole("complementary", { name: "Properties" });
-    await expect(properties).toContainText("Follows PAY-1");
+    await expect(properties).toContainText("as PAY-1");
     await expect(properties).toContainText("Payments v2");
     await expect(properties.getByRole("button", { name: /^Project/ })).toHaveCount(0);
     await captureProjectDesign(page, platform, "DeskTaskDetail", { state: "sub-task" }, [

@@ -1,5 +1,5 @@
 import { markUpdatesReadOptimistically } from "@sigo/comments/client";
-import { ALL_TASKS_VIEW, type SubTaskProgress } from "@sigo/tasks/contract";
+import { ALL_TASKS_VIEW, type SubTaskProgress, type TaskRow } from "@sigo/tasks/contract";
 import { useTaskUpdates, useWorkspaceTaskStatuses } from "@sigo/tasks/headless";
 import { useRef, useState } from "react";
 
@@ -11,6 +11,7 @@ import { useTaskListRowState } from "./task-list-row-state.ts";
 import type { TaskListViewProps } from "./task-list-view.tsx";
 import { TaskListVirtualRows } from "./task-list-virtual-rows.tsx";
 import { widestTaskNumber } from "./task-row-number.tsx";
+import { keepTaskSourceList } from "./task-source-list.ts";
 import { TaskUndoToast } from "./task-undo-toast.tsx";
 import { taskViewActions } from "./task-view-actions.ts";
 import type { TaskViewFormTarget } from "./task-view-form.tsx";
@@ -70,6 +71,11 @@ export function TaskUpdatesView({
   const selection = useTaskListSelection(false, [], getRowOrder);
   const canvasHandle = useRef<TaskListCanvasHandle>(null);
 
+  function openTask(task: TaskRow) {
+    keepTaskSourceList(workspace.id, getRowOrder());
+    onOpenTask(task);
+  }
+
   useTaskListKeyboard({
     canMutate,
     newTaskOpen: ctx.newTaskOpen,
@@ -79,7 +85,7 @@ export function TaskUpdatesView({
     getRowOrder,
     rowState,
     resolveActive,
-    onOpenTask,
+    onOpenTask: openTask,
     openNewTask: ctx.openNewTask,
     deleteTask: ctx.deleteTask,
     scrollToTask: (occurrence) => canvasHandle.current?.scrollToTask(occurrence),
@@ -138,7 +144,13 @@ export function TaskUpdatesView({
         </EmptyPage>
       ) : (
         <TaskListVirtualRows
-          canvas={{ handle: canvasHandle, layout: items, items, spareRows: 3 }}
+          canvas={{
+            handle: canvasHandle,
+            layout: items,
+            items,
+            name: [workspace.id, view.open.id].join(),
+            spareRows: 3,
+          }}
           rowState={rowState}
           selection={selection}
           display={{
@@ -155,7 +167,7 @@ export function TaskUpdatesView({
           actions={{
             toggleClosedGroup: () => undefined,
             toggleTask: () => undefined,
-            onOpenTask,
+            onOpenTask: openTask,
             deleteTask: ctx.deleteTask,
             ...taskListRowActions({
               updateTask: ctx.updateTask,

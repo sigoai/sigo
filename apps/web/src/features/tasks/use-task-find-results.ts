@@ -87,7 +87,7 @@ export function useTaskFindResults({
         find.close();
       },
       results,
-      hasResult: found !== undefined && found.ids.size > 0,
+      count: found && { found: found.ids.size, viewCount: found.viewCount },
     },
     board: { text: found?.text ?? "", rowState, results: board, matchOf: found?.matchOf },
   };

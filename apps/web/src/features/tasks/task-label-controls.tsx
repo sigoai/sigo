@@ -16,7 +16,7 @@ import {
   type TaskRow,
 } from "@sigo/tasks/contract";
 import { useWorkspaceSyncCollection } from "@sigo/workspaces/headless";
-import { Plus, Tag } from "lucide-react";
+import { Tag } from "lucide-react";
 import { useEffect, useMemo, useRef } from "react";
 
 import {
@@ -28,6 +28,11 @@ import {
   PopoverContent,
 } from "../../ui/index.ts";
 import { PopoverAnchor } from "../../ui/popover.tsx";
+import {
+  DetailPropertyRow,
+  FACT_BUTTON_CLASS,
+  FACT_VALUE_CLASS,
+} from "./task-detail-properties-parts.tsx";
 import { taskLabelRecentStore } from "./task-draft-storage.ts";
 import {
   TASK_LABEL_CHIP_CLASS,
@@ -39,6 +44,10 @@ import { startTaskLabelEdit, type TaskLabelEdit } from "./task-label-edit.ts";
 import { TaskLabelPicker } from "./task-label-picker.tsx";
 import { LIST_ROW_ROOM } from "./task-list-items.ts";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
+
+/** One label to a line, at the size of the other facts. */
+const LABEL_FACT_CLASS =
+  "flex-col items-start justify-center gap-2 py-1.5 *:mx-0 *:max-w-full *:px-0 *:text-body *:leading-4.5 *:h-auto";
 
 export interface WorkspaceTaskLabels {
   readonly isReady?: boolean;
@@ -123,7 +132,8 @@ export function TaskLabelControls({
   readonly task: TaskRow;
   readonly labels: WorkspaceTaskLabels;
   readonly canMutate: boolean;
-  readonly mode: "row" | "card" | "wide" | "narrow";
+  /** `fact` is the row of the Task page, with all labels one below the other. */
+  readonly mode: "row" | "card" | "fact";
   readonly excludedLabelId?: string | undefined;
   /** The labels that `Find in view` matched. These are always shown. */
   readonly matches?: TaskMatch["labels"] | undefined;
@@ -143,7 +153,7 @@ export function TaskLabelControls({
   }, [open, canMutate]);
   const assigned = resolveTaskLabels(task.labelIds, labels.byId, labels.groups);
   const isRow = mode === "row";
-  const isWide = mode === "wide";
+  const isFact = mode === "fact";
   const isCard = mode === "card";
   const displayLabels = excludedLabelId
     ? assigned.filter(({ id }) => id !== excludedLabelId)
@@ -185,14 +195,13 @@ export function TaskLabelControls({
       key={label.id}
       label={label}
       ranges={matched.get(label.id)}
-      narrow={!isRow && !isCard}
-      plain={isRow}
+      plain={isRow || isFact}
       showTooltip={canMutate}
       className={isRow ? roomClass(label.id) : undefined}
-      {...(canMutate && { open, onClick: openFrom })}
+      {...(canMutate && !isFact && { open, onClick: openFrom })}
     />
   ));
-  const changeButton = canMutate && !isCard && (
+  const changeButton = isRow && canMutate && (
     <button
       type="button"
       aria-label="Change labels"
@@ -202,41 +211,46 @@ export function TaskLabelControls({
       title="Change labels (L)"
       onClick={(event) => openFrom(event.currentTarget)}
       className={cn(
-        "inline-flex h-6.5 cursor-pointer items-center justify-center gap-1.5 rounded-inner border-0 bg-transparent px-2 text-label text-fg-muted outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus",
-        isWide && "size-7",
-        mode === "narrow" && TASK_LABEL_CHIP_CLASS,
+        "inline-flex size-5 flex-none cursor-pointer items-center justify-center rounded-inner border-0 bg-transparent p-0 text-label text-fg-muted outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus",
         // Its place is kept, so nothing moves when it comes.
-        isRow &&
-          "size-5 flex-none px-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100",
+        "opacity-0 group-hover:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100",
       )}
     >
-      {isWide ? (
-        <Plus aria-hidden="true" className="size-3" />
-      ) : (
-        <Tag aria-hidden="true" className="size-3" />
-      )}
-      {mode === "narrow" && shown.length === 0 && "Labels"}
+      <Tag aria-hidden="true" className="size-3" />
     </button>
   );
 
-  const body = (
+  const body = isFact ? (
+    <div data-slot="task-labels">
+      <DetailPropertyRow label="Labels">
+        {canMutate ? (
+          <button
+            type="button"
+            aria-label={`Labels: ${assigned.map(({ name }) => name).join(", ") || "Add label"}`}
+            aria-haspopup="dialog"
+            aria-expanded={open}
+            aria-keyshortcuts="L"
+            onClick={(event) => openFrom(event.currentTarget)}
+            className={cn(FACT_BUTTON_CLASS, LABEL_FACT_CLASS, open && "bg-fill-selected")}
+          >
+            {shown.length > 0 ? chips : <span className="text-fg-subtle">Add label</span>}
+          </button>
+        ) : (
+          <span className={cn(FACT_VALUE_CLASS, LABEL_FACT_CLASS)}>{chips}</span>
+        )}
+      </DetailPropertyRow>
+    </div>
+  ) : (
     <span
       data-slot="task-labels"
       className={cn(
         "flex min-w-0 items-center gap-1.5",
         isRow && "shrink-2 gap-3.5",
         !isRow && "flex-wrap",
-        isWide && "w-full flex-col items-stretch gap-1",
         isCard && "pointer-events-none relative z-10 gap-1 [&_button]:pointer-events-auto",
       )}
     >
-      {isWide && (
-        <span className="flex h-7 items-center justify-between text-label text-fg-subtle">
-          Labels
-          {changeButton}
-        </span>
-      )}
-      {isWide ? <span className="flex min-w-0 flex-wrap gap-1.5">{chips}</span> : chips}
+      {chips}
       {extra.length > 0 && (
         <MoreTaskLabels
           labels={extra}
@@ -253,7 +267,7 @@ export function TaskLabelControls({
           className={LIST_ROW_ROOM.oneLabelOnly}
         />
       )}
-      {!isWide && changeButton}
+      {changeButton}
     </span>
   );
   if (!canMutate) return body;
@@ -263,7 +277,7 @@ export function TaskLabelControls({
       <PopoverContent
         variant="bare"
         aria-label="Labels"
-        side={isWide ? "left" : "bottom"}
+        side={isFact ? "left" : "bottom"}
         align={isRow ? "end" : "start"}
         sideOffset={8}
         className="task-label-picker-panel max-w-[calc(100dvw-2rem)]"

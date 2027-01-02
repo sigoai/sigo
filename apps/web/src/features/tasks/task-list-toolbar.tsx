@@ -42,8 +42,6 @@ export interface TaskListToolbarProps {
   readonly isProjectList: boolean;
   readonly labelFilter: TaskLabelFilterOptions;
   readonly find: TaskFindFieldProps;
-  /** Set while `Find in view` has a text. */
-  readonly found: { readonly count: number; readonly viewCount: number } | undefined;
 }
 
 export function TaskListToolbar({
@@ -62,7 +60,6 @@ export function TaskListToolbar({
   isProjectList,
   labelFilter,
   find,
-  found,
 }: TaskListToolbarProps) {
   const { filters, layout, ordering, subTasks } = view.definition;
   const {
@@ -164,8 +161,8 @@ export function TaskListToolbar({
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
-        {found ? (
-          <TaskFindCount found={found.count} viewCount={found.viewCount} />
+        {find.count ? (
+          <TaskFindCount {...find.count} />
         ) : (
           <span className="hidden flex-none px-1.5 text-label text-fg-subtle tabular-nums @min-[38rem]:inline">
             {String(openCount)} open

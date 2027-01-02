@@ -1212,6 +1212,13 @@
       "title": "Desktop · Connectors settings",
       "expand": "fill"
     },
+    "TaskChecklist.dc.html": {
+      "x": 20160,
+      "y": -5000,
+      "w": 760,
+      "h": 300,
+      "title": "Component · TaskChecklist what a result says about each item"
+    },
     "TaskResult.dc.html": {
       "x": 20160,
       "y": -4600,
@@ -1692,6 +1699,7 @@
     "DeskConnectors.dc.html",
     "TaskActivity.dc.html",
     "TaskResult.dc.html",
+    "TaskChecklist.dc.html",
     "OutsideConversation.dc.html",
     "IOSOutsideConversation.dc.html",
     "DeskBotChatApps.dc.html",

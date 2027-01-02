@@ -21,7 +21,8 @@ export interface TaskFindFieldProps extends Pick<
   "text" | "open" | "show" | "setText" | "close"
 > {
   readonly results: TaskFindResults;
-  readonly hasResult: boolean;
+  /** Set while there is a text: how many Tasks of the View have it. */
+  readonly count: { readonly found: number; readonly viewCount: number } | undefined;
 }
 
 /** A magnifier, and in its place the field of `Find in view` once it is open (DeskTaskList, `find-*`). */
@@ -54,7 +55,7 @@ function OpenField({
   setText,
   close,
   results,
-  hasResult,
+  count,
 }: TaskFindFieldProps & { readonly input: RefObject<HTMLInputElement | null> }) {
   // What an input method is composing. The list waits for the word.
   const [composing, setComposing] = useState<string | null>(null);
@@ -83,7 +84,7 @@ function OpenField({
         ref={input}
         type="search"
         aria-label="Find in view"
-        aria-activedescendant={hasResult ? FIND_RESULT_ID : undefined}
+        aria-activedescendant={count?.found ? FIND_RESULT_ID : undefined}
         placeholder="Find in view"
         autoComplete="off"
         autoCorrect="off"

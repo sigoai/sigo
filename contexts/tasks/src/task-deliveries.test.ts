@@ -7,11 +7,10 @@ import { expect, it, onTestFinished } from "vitest";
 import { z } from "zod";
 
 import {
-  describeUnmetFindings,
+  countMetFindings,
+  describeDeliveryRisk,
   formatTaskEventSummary,
-  hasTaskChecklistChanged,
   listTaskEventsResultSchema,
-  orderTaskFindings,
   readTaskChecklist,
   taskDeliveryResultSchema,
   taskDeliveryRowSchema,
@@ -294,15 +293,18 @@ it.each(checklists)("reads a checklist: $name", ({ description, items }) => {
   expect(readTaskChecklist(description)).toEqual(items);
 });
 
-it("counts and orders what is not shown to be done", () => {
+it("counts what is not shown to be done by kind", () => {
   const findings = [
-    { item: "a", finding: "met" },
-    { item: "b", finding: "not_verified" },
-    { item: "c", finding: "not_met" },
+    { finding: "met" },
+    { finding: "not_verified" },
+    { finding: "not_met" },
   ] as const;
-  expect(orderTaskFindings(findings).map(({ item }) => item)).toEqual(["c", "b", "a"]);
-  expect(describeUnmetFindings(findings)).toBe("1 of 3 items is not met, and 1 not verified");
-  expect(describeUnmetFindings(findings.slice(0, 1))).toBe("");
-  expect(hasTaskChecklistChanged("- [x] a\n- [ ] b\n- [ ]  c", findings)).toBe(false);
-  expect(hasTaskChecklistChanged("- [ ] a\n- [ ] b", findings)).toBe(true);
+  const checks = [{ result: "failed" }, { result: "failed" }, { result: "skipped" }] as const;
+  expect(countMetFindings(findings)).toBe("1 of 3 met");
+  expect(describeDeliveryRisk({ findings, checks })).toBe(
+    "1 not met, 1 not verified, 2 checks failed, 1 check skipped",
+  );
+  const met = [{ finding: "met" }, { finding: "met" }] as const;
+  expect(describeDeliveryRisk({ findings: met, checks: [{ result: "passed" }] })).toBe("All 2 met");
+  expect(describeDeliveryRisk({ findings: [], checks: [] })).toBe("");
 });

@@ -341,6 +341,9 @@ function SignedInWorkspacesView({
             selectedTaskKey={resource?.kind === "task" ? resource.id : undefined}
             linkedCommentId={resource?.commentId}
             onOpenTask={(taskKey) => void navigate(taskLink(activeWorkspace.id, taskKey))}
+            onStepToTask={(taskKey) =>
+              void navigate({ ...taskLink(activeWorkspace.id, taskKey), replace: true })
+            }
             onOpenProject={(project) => void navigate(projectLink(activeWorkspace.id, project))}
             onCloseTask={() => void navigate(closeTaskLink())}
             onCanonicalizeTask={(workspaceId, taskKey) =>
@@ -353,10 +356,7 @@ function SignedInWorkspacesView({
         )}
       </section>
       {/* Keep the entire content panel, including its controls, below the floating card. */}
-      <WorkspaceWaiting
-        floats={activeTab === "Tasks" && !resource}
-        openTaskKey={resource?.kind === "task" ? resource.id : undefined}
-      />
+      <WorkspaceWaiting floats={activeTab === "Tasks" && !resource} />
       {activeWorkspace && settings && (
         <WorkspaceSettingsDialog
           api={api}

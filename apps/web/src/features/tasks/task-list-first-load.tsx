@@ -76,6 +76,19 @@ const EMPTY_LIST = {
   view: { title: "No Tasks here right now", action: "all" },
 } as const;
 
+/** Says why a list that has Tasks somewhere shows none. */
+export function emptyTaskListReason(list: {
+  readonly labelMissing: boolean;
+  readonly hasFilters: boolean;
+  readonly isProjectList: boolean;
+  readonly viewId: string;
+}): keyof typeof EMPTY_LIST {
+  if (list.labelMissing) return "deleted-label";
+  if (list.hasFilters) return "filters";
+  if (list.isProjectList) return "project";
+  return list.viewId === "mine" ? "mine" : "view";
+}
+
 export function TaskListEmptyState({
   reason,
   onClearFilters,

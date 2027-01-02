@@ -7,6 +7,8 @@ date: 2026-12-06
 
 # 0066 Task detail: one timeline on the left, properties on the right
 
+> **Amended 2027-01-01 by [0273](./0273-the-task-page-answers-each-item-once.md).** The whole page scrolls and the facts stay; the title row has the number of the parent, the place in the list and the title once it scrolled away; a narrow window has the facts in one line.
+
 > **Amended 2026-12-06 by [ADR-0033](../../adr/0033-personal-accounts-and-boards.md).** The Project property is removed, and GitHub references are links plus evidence captured in delivery revisions, not a live Workspace integration.
 
 > **Revised 2026-12-28 by [0065](./0065-task-first-class.md#one-assignee-and-who-works-on-it)**: Owner and Bot are one property, `Assignee`, with `Agent` under it while someone works on the Task, and `Assign` starts the work of a Bot.

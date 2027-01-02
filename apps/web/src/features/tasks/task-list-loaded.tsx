@@ -1,6 +1,11 @@
-import { ALL_TASKS_VIEW, hasActiveTaskFilters, type TaskListFilters } from "@sigo/tasks/contract";
+import {
+  ALL_TASKS_VIEW,
+  hasActiveTaskFilters,
+  type TaskListFilters,
+  type TaskRow,
+} from "@sigo/tasks/contract";
 import { useTaskUpdates } from "@sigo/tasks/headless";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef } from "react";
 
 import { projectBulkTaskLabels, TaskBulkBar } from "./task-bulk-bar.tsx";
 import {
@@ -11,7 +16,11 @@ import {
 import { TaskFindLine } from "./task-find-line.tsx";
 import { useWorkspaceTaskLabels } from "./task-label-controls.tsx";
 import type { TaskListCanvasHandle } from "./task-list-canvas.tsx";
-import { TaskListEmptyState, WorkspaceTaskListEmptyView } from "./task-list-first-load.tsx";
+import {
+  emptyTaskListReason,
+  TaskListEmptyState,
+  WorkspaceTaskListEmptyView,
+} from "./task-list-first-load.tsx";
 import { TaskListKanban } from "./task-list-kanban.tsx";
 import { taskListRowActions } from "./task-list-row-actions.ts";
 import { useTaskListRowState } from "./task-list-row-state.ts";
@@ -20,6 +29,7 @@ import type { TaskListViewProps } from "./task-list-view.tsx";
 import { TaskListVirtualRows } from "./task-list-virtual-rows.tsx";
 import { taskManualOrderActions } from "./task-manual-order.ts";
 import { widestTaskNumber } from "./task-row-number.tsx";
+import { keepTaskSourceList } from "./task-source-list.ts";
 import { TaskUndoToast } from "./task-undo-toast.tsx";
 import { taskViewActions } from "./task-view-actions.ts";
 import { useTaskBoardMove } from "./use-task-board-move.ts";
@@ -28,6 +38,7 @@ import { useTaskFindQuery } from "./use-task-find-query.ts";
 import { useTaskFindResults } from "./use-task-find-results.ts";
 import { useTaskFind } from "./use-task-find.ts";
 import { useTaskListClock } from "./use-task-list-clock.ts";
+import { useTaskListFolds } from "./use-task-list-folds.ts";
 import { handleTaskSelectionShortcut, useTaskListKeyboard } from "./use-task-list-keyboard.ts";
 import { closedTaskFilterMessage, useTaskListLabelFilter } from "./use-task-list-label-filter.ts";
 import { useTaskListProjection } from "./use-task-list-projection.ts";
@@ -66,9 +77,7 @@ export function TaskListLoaded({
   const labels = useWorkspaceTaskLabels();
   const { definition } = view;
   const { layout, ordering, subTasks } = definition;
-  const [closedOverrides, setClosedOverrides] = useState<ReadonlyMap<string, boolean>>(
-    () => new Map(),
-  );
+  const folds = useTaskListFolds(view.open.id);
   const labelState = useTaskListLabelFilter(definition.filters.labels, labels);
   const groupingPreferences = taskGroupingPreferences(definition, labels.groups);
   const { grouping, swimlanes, groupByLabel, showCompleted } = groupingPreferences;
@@ -88,14 +97,8 @@ export function TaskListLoaded({
   const projectId =
     projectFilterId && projectsById.has(projectFilterId) ? projectFilterId : undefined;
 
-  // A View brings its own folds: what was opened by hand in another one does not carry over.
-  const [foldsOf, setFoldsOf] = useState(view.open.id);
-  if (foldsOf !== view.open.id) {
-    setFoldsOf(view.open.id);
-    setClosedOverrides(new Map());
-  }
   function changeFilters(next: TaskListFilters) {
-    setClosedOverrides(new Map());
+    folds.reset();
     view.change({ filters: next });
   }
   useLeaveMissingTaskView(view, ctx.showInfoToast);
@@ -145,7 +148,7 @@ export function TaskListLoaded({
     members,
     currentAccountId,
     projectsById,
-    closedOverrides,
+    closedOverrides: folds.closedOverrides,
     onlyClosed,
     isProjectList,
     hasFilters,
@@ -187,6 +190,12 @@ export function TaskListLoaded({
   );
   const preview = projectBulkTaskLabels(flatItems, selection.selected, labels, bulk.labelDraft);
 
+  /** The Task keeps the order that is on the screen, for `J`, `K` and its place in the list. */
+  function openTask(task: TaskRow) {
+    keepTaskSourceList(workspace.id, layout === "kanban" ? columns : rows.getRowOrder());
+    onOpenTask(task);
+  }
+
   // The canvas owns the virtualizer, so scrolling renders the canvas and nothing above it.
   const canvasHandle = useRef<TaskListCanvasHandle>(null);
   const scrollToTask = (occurrence: string) => canvasHandle.current?.scrollToTask(occurrence);
@@ -197,7 +206,7 @@ export function TaskListLoaded({
     rowState,
     canvas: canvasHandle,
     isBoard: layout === "kanban",
-    onOpenTask,
+    onOpenTask: openTask,
   });
   useTaskListKeyboard({
     canMutate,
@@ -208,7 +217,7 @@ export function TaskListLoaded({
     getRowOrder: rows.getRowOrder,
     rowState,
     resolveActive: rows.resolveActive,
-    onOpenTask,
+    onOpenTask: openTask,
     openNewTask,
     deleteTask,
     scrollToTask,
@@ -259,7 +268,6 @@ export function TaskListLoaded({
         members={members}
         openCount={filtered.openCount}
         find={findResults.field}
-        found={found && { count: found.ids.size, viewCount: found.viewCount }}
         labelFilter={{
           value: labelState.filter,
           open: labelState.open,
@@ -306,7 +314,7 @@ export function TaskListLoaded({
           canMutate={canMutate}
           selection={selection}
           labels={labels}
-          onOpenTask={onOpenTask}
+          onOpenTask={openTask}
           onChangeStatus={rowActions.handleChangeStatus}
           onMoveToEdge={manualOrder.moveToEdge}
           ordering={ordering}
@@ -316,17 +324,12 @@ export function TaskListLoaded({
         />
       ) : !found && flatItems.length === 0 && !(groupByLabel && closedCount > 0) ? (
         <TaskListEmptyState
-          reason={
-            labelState.missing
-              ? "deleted-label"
-              : hasFilters
-                ? "filters"
-                : isProjectList
-                  ? "project"
-                  : view.open.id === "mine"
-                    ? "mine"
-                    : "view"
-          }
+          reason={emptyTaskListReason({
+            labelMissing: labelState.missing,
+            hasFilters,
+            isProjectList,
+            viewId: view.open.id,
+          })}
           onClearFilters={() => changeFilters({})}
           onShowAll={() => void view.select(ALL_TASKS_VIEW.id)}
         />
@@ -336,6 +339,7 @@ export function TaskListLoaded({
             handle: canvasHandle,
             layout: flatItems,
             items: preview.items,
+            name: [workspace.id, fixedProjectId, view.open.id].join(),
             spareRows: groupByLabel ? 3 : 12,
           }}
           rowState={rowState}
@@ -344,7 +348,7 @@ export function TaskListLoaded({
             ordering,
             scrollToTask,
             onBoardMove,
-            expandClosed: (id) => setClosedOverrides((current) => new Map(current).set(id, true)),
+            expandClosed: (id) => folds.set(id, true),
             onSwitchToManual: () => view.change({ ordering: "manual" }),
           }}
           selection={selection}
@@ -381,11 +385,8 @@ export function TaskListLoaded({
             now,
           }}
           actions={{
-            toggleClosedGroup: (statusId) =>
-              setClosedOverrides((current) =>
-                new Map(current).set(statusId, !(current.get(statusId) ?? onlyClosed)),
-              ),
-            onOpenTask,
+            toggleClosedGroup: (id) => folds.toggle(id, onlyClosed),
+            onOpenTask: openTask,
             deleteTask,
             moveToEdge: manualOrder.moveListSelection,
             toggleTask,

@@ -1,8 +1,10 @@
+import type { TaskRow } from "@sigo/tasks/contract";
 import type { WorkspaceProject } from "@sigo/workspaces/contract";
-import { MoreHorizontal } from "lucide-react";
+import { ChevronLeft, Link2, MoreHorizontal } from "lucide-react";
 import type { ReactNode } from "react";
 
 import {
+  cn,
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -13,12 +15,15 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "../../ui/index.ts";
+import { TaskAncestorBreadcrumbs } from "./task-ancestor-navigation.tsx";
 import {
   TASK_RELATION_COMMANDS,
   taskParentCommandTitle,
   type TaskParentCommandId,
 } from "./task-move-commands.ts";
+import { TASK_HEADER_ICON_BUTTON_CLASS, TaskPlaceControls } from "./task-place-controls.tsx";
 import { TaskProjectOptions } from "./task-project-picker.tsx";
+import type { TaskPlace, TaskStep } from "./task-source-list.ts";
 
 export function TaskDetailHeader({
   workspaceName,
@@ -26,6 +31,12 @@ export function TaskDetailHeader({
   displayIdentifier,
   pendingNumber,
   ancestors,
+  isNarrow,
+  onOpenTask,
+  scrolledTitle,
+  place,
+  steppedBy,
+  onStep,
   menuOpen,
   onMenuOpenChange,
   copyLinkHint,
@@ -51,10 +62,19 @@ export function TaskDetailHeader({
   readonly project: WorkspaceProject | undefined;
   readonly displayIdentifier: string;
   readonly pendingNumber: boolean;
-  readonly ancestors: ReactNode;
+  /** The top one first. */
+  readonly ancestors: readonly TaskRow[];
+  readonly isNarrow: boolean;
+  readonly onOpenTask: (task: TaskRow) => void;
+  /** The title, once it has scrolled away from the page. */
+  readonly scrolledTitle: string | undefined;
+  /** Where the Task is in the list it was opened from. */
+  readonly place: TaskPlace | undefined;
+  readonly steppedBy: TaskStep | undefined;
+  readonly onStep: (step: TaskStep, fromButton: boolean) => void;
   readonly menuOpen: boolean;
   readonly onMenuOpenChange: (open: boolean) => void;
-  readonly copyLinkHint: ReactNode;
+  readonly copyLinkHint: string;
   readonly copyIdHint: ReactNode;
   readonly deleteHint: ReactNode;
   readonly onCopyLink: () => void;
@@ -74,34 +94,55 @@ export function TaskDetailHeader({
   readonly onChangeProject: (projectId: string | null) => void;
 }) {
   return (
-    <header data-slot="task-header" className="flex h-11 flex-none items-center gap-2 pr-3 pl-4">
+    <header
+      data-slot="task-header"
+      className={cn(
+        "flex h-11 flex-none items-center gap-1 border-0 border-b border-solid pr-2.5 pl-2.5",
+        scrolledTitle === undefined ? "border-transparent" : "border-line-hair",
+      )}
+    >
       <nav
         aria-label="Breadcrumb"
-        className="flex min-w-0 items-center gap-1.5 text-body text-fg-subtle"
+        className="flex min-w-0 items-center gap-1 text-body text-fg-subtle"
       >
         <button
           type="button"
           onClick={project && onOpenProject ? () => onOpenProject(project) : onCloseTask}
-          className="cursor-pointer truncate rounded-inner border-0 bg-transparent px-1 py-0.5 text-body text-fg-muted outline-none hover:bg-fill-regular hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
+          className="flex h-7 min-w-0 cursor-pointer items-center gap-1.75 rounded-capsule border-0 bg-transparent pr-2.25 pl-1.5 text-body text-fg-muted outline-none hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
         >
-          {project?.name ?? workspaceName}
+          <ChevronLeft aria-hidden="true" className="size-3 flex-none" />
+          <span className="truncate">{project?.name ?? workspaceName}</span>
         </button>
-        {ancestors}
+        <TaskAncestorBreadcrumbs
+          ancestors={ancestors}
+          foldMiddle={isNarrow || ancestors.length > 4}
+          onOpenTask={onOpenTask}
+        />
         <span aria-hidden="true">/</span>
         <span
           aria-current="page"
           {...(pendingNumber && { "aria-label": "Number pending" })}
           className={
             pendingNumber
-              ? "flex-none text-fg-subtle tabular-nums"
-              : "flex-none text-fg-muted tabular-nums"
+              ? "flex-none px-1.75 text-fg-subtle tabular-nums"
+              : "flex-none px-1.75 font-medium text-fg tabular-nums"
           }
         >
           {displayIdentifier}
         </span>
       </nav>
+      {scrolledTitle !== undefined && (
+        // The heading of the page has the same words.
+        <span
+          aria-hidden="true"
+          data-slot="task-header-title"
+          className="min-w-0 flex-[1_1_0] truncate font-medium text-fg"
+        >
+          {scrolledTitle}
+        </span>
+      )}
 
-      <span className="flex-1" />
+      {scrolledTitle === undefined && <span className="flex-1" />}
 
       {showHistory && (
         <button
@@ -112,12 +153,22 @@ export function TaskDetailHeader({
           Earlier versions
         </button>
       )}
+      {place && <TaskPlaceControls place={place} focused={steppedBy} onStep={onStep} />}
+      <button
+        type="button"
+        aria-label="Copy link"
+        title={`Copy link (${copyLinkHint})`}
+        onClick={onCopyLink}
+        className={TASK_HEADER_ICON_BUTTON_CLASS}
+      >
+        <Link2 aria-hidden="true" className="size-3.5" />
+      </button>
       <DropdownMenu open={menuOpen} onOpenChange={onMenuOpenChange}>
         <DropdownMenuTrigger asChild>
           <button
             type="button"
             aria-label="More actions"
-            className="grid size-7.5 flex-none cursor-pointer place-items-center rounded-capsule border-0 bg-transparent text-fg-muted outline-none hover:bg-fill-regular hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus data-[state=open]:bg-fill-selected"
+            className={cn(TASK_HEADER_ICON_BUTTON_CLASS, "data-[state=open]:bg-fill-selected")}
           >
             <MoreHorizontal aria-hidden="true" className="size-4" />
           </button>
