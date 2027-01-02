@@ -17,8 +17,9 @@ function keep(key: string, top: number): void {
 }
 
 /**
- * Opens a page where it was left. Its content can still be on its way, so the place is taken again while the page
- * grows, until it is reached or the person does anything.
+ * Opens a page where it was left. Its content can still be on its way, so the place is taken again when the page changes
+ * its height, until the person does anything. Reaching it is not the end: a text that becomes an editor is gone for a
+ * moment, and the browser scrolls a page that is too short back to its top.
  */
 export function useKeptScroll(
   ref: RefObject<HTMLElement | null>,
@@ -42,9 +43,7 @@ export function useKeptScroll(
       for (const type of TAKES_OVER) window.removeEventListener(type, settle, true);
     }
     function place() {
-      if (!isSettling || !scroller) return;
-      scroller.scrollTop = target;
-      if (Math.abs(scroller.scrollTop - target) < 1) settle();
+      if (isSettling && scroller) scroller.scrollTop = target;
     }
     const onScroll = () => {
       if (isSettling) return;
