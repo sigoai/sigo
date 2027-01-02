@@ -329,7 +329,7 @@ class Component extends DCLogic {
     const files = this.props.files ?? '';
     const lead = this.props.lead ?? 0, tail = this.props.tail ?? 0;
 
-    // Focus is background alone (decision 0138): no outline, no dimming. The workbench gives the pane its card: corner, line and the 8px around it (decision 0168)
+    // Focus is background alone (decision 0138): no outline, no dimming. The workbench gives the pane its card: corner, line and the 4px around it (decision 0276)
     const surface = focused || solo ? 'var(--surface-pane)' : 'var(--surface-pane-dim)';
     const cardStyle = 'height: 100%; box-sizing: border-box; position: relative; display: flex; flex-direction: column; min-height: 0; ' + (menu ? 'border-radius: var(--radius-card);' : 'overflow: hidden;') + ' background: ' + surface + '; color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased;';
     // Agent mark (decision 0062, aligned with herdr-app): bare 16px brand SVG matching DeskShell sidebar rows; plain terminals show the shell stroke icon.
@@ -371,7 +371,7 @@ class Component extends DCLogic {
       + surface + ';' + dim;
     const termInnerStyle = (fitCols
       ? 'flex: none; width: calc(' + fitCols + 'ch + 16px); margin: 0 auto; box-shadow: inset 1px 0 0 var(--line-hair), inset -1px 0 0 var(--line-hair);'
-      : 'flex: 1; min-width: 0;') + ' box-sizing: border-box; overflow: hidden; padding: ' + '4px 8px 20px' + '; ' + termFont;
+      : 'flex: 1; min-width: 0;') + ' box-sizing: border-box; overflow: hidden; padding: ' + '4px 8px 8px' + '; ' + termFont;
 
     // Every message of the pane in one shape. exit and offline were a line of text before and may still be one
     const mBtn = (label, first) => ({ label, style: 'height: 28px; flex: none; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; ' + (first ? 'font-weight: 600; background: var(--fill-primary); color: var(--fg-on-primary);' : 'font-weight: 500; background: var(--fill-regular); color: var(--fg);') });
@@ -496,7 +496,7 @@ class Component extends DCLogic {
             focused, pressed: focused ? 'true' : 'false',
       focus: this.props.onFocus ?? (() => {}),
       cardStyle,
-      headStyle: 'position: relative; height: 44px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 ' + (8 + tail) + 'px 0 ' + (lead || 6) + 'px;',
+      headStyle: 'position: relative; height: 36px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 ' + (8 + tail) + 'px 0 ' + (lead || 6) + 'px;',
       isChat, isSummary, isChanges, isTerminalView: !isChat && !isSummary && !isChanges,
       isChangesList: isChanges && (changesState === 'ready' || unpreviewable),
       isChangesMessage: isChanges && !!changesMsgs[changesState], changesMsg,

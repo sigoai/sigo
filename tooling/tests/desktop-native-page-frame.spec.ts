@@ -107,9 +107,9 @@ test.describe("native Desktop page frame @desktop-native", () => {
         )
         .toEqual({
           window: { width: stageWidth, height: 860 },
-          cards: [{ left: 8, top: 8, right: stageWidth - 8, bottom: 852 }],
+          cards: [{ left: 4, top: 4, right: stageWidth - 4, bottom: 856 }],
           nested: 0,
-          titleRow: name === "explainers" ? { top: 8, height: 44 } : null,
+          titleRow: name === "explainers" ? { top: 4, height: 44 } : null,
         });
     };
     const pages = [
@@ -118,13 +118,13 @@ test.describe("native Desktop page frame @desktop-native", () => {
       ["computers", "/"],
     ] as const;
 
-    // Beside the open sidebar the page reaches 8px over its padding, so the card starts at 264px.
+    // Beside the open sidebar the page reaches 4px over its padding, so the card starts at 264px.
     for (const [name, route] of pages) {
       await client.webviewOpenTab({ tabId: name, route, title: name });
       await expect
         .poll(async () => (await client.webviewState()).host.kind, { timeout: 25_000 })
         .toBe("ready");
-      await oneCard(1280 - SIDEBAR_WIDTH + 8, name);
+      await oneCard(1280 - SIDEBAR_WIDTH + 4, name);
       await client.windowScreenshot({ path: test.info().outputPath(`${name}.png`) });
       expect((await client.webviewState()).rightPanel.kind).toBe("none");
     }

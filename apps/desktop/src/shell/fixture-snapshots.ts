@@ -168,7 +168,7 @@ export function makeFixtureLayoutSnapshot(
       : [],
     keptPanes: [],
     stageDividers: [],
-    stageGap: 6,
+    stageGap: 4,
     panes: hasSpace
       ? [
           {

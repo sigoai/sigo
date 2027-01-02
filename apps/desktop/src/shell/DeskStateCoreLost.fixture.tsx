@@ -280,7 +280,7 @@ const layoutSnap = signal<LayoutShellSnapshot>({
   ],
   keptPanes: [],
   stageDividers: [],
-  stageGap: 6,
+  stageGap: 4,
   panes: [
     {
       paneId: "p1",

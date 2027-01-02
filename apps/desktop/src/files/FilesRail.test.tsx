@@ -20,7 +20,7 @@ test("DeskFiles right rail shows Files or Changes, filter, and keyboard selectio
   await app.waitFor("id:files-changes-view");
   expect(app.shows("id:files-changes-list")).toBe(true);
   expect(app.shows("id:files-changes-lines")).toBe(true);
-  expect(app.layout("id:files-rail-header")?.height).toBe(44);
+  expect(app.layout("id:files-rail-header")?.height).toBe(36);
 
   // Back to Files, and open the filter
   await app.press("id:tab-files");

@@ -654,9 +654,9 @@
 .workspaces-view:has(> [data-slot="waiting-mentions"][data-floats]) {
   --waiting-card: 11rem;
 }
-/* The Desktop window draws no frame around a page (decision 0203): the page is one card on the ground, 8px from the edges (rules M1 and M2), and nothing inside is a card again. */
+/* The Desktop window draws no frame around a page (decision 0203): the page is one card on the ground, 4px from the edges (rules M1 and M2), and nothing inside is a card again. */
 [data-slot="desktop-page-card"] {
-  inset: 8px;
+  inset: var(--card-gap);
   overflow: hidden;
   border-radius: var(--radius-card);
   background: var(--surface-pane);
@@ -685,7 +685,7 @@
     [data-slot="explainer-reader-bar"]
   ) {
   height: 44px;
-  padding-inline: max(12px, calc(var(--sigo-native-header-inset, 0px) - 8px)) 8px;
+  padding-inline: max(12px, calc(var(--sigo-native-header-inset, 0px) - var(--card-gap))) 8px;
 }
 /* When a required update banner is active, keep full-canvas Workspaces views strictly below the banner row. */
 .workbench-shell[data-update-banner="true"] :is(.workspaces-view, .workbench-cover) {
@@ -956,6 +956,8 @@ body:has(> [data-slot="desktop-update-restarting"])
   display: none;
 }
 :root {
+  /* Between the cards of a page and around them (rule M1). Desktop draws its own cards with the same gap (`CARD_GAP`). */
+  --card-gap: 4px;
   --window-controls-width: 0px;
   --sidebar-toggle-size: 32px;
 }
@@ -1115,10 +1117,10 @@ html:has(.workbench-shell[data-right-rail="open"]:not([data-right-rail-overlay])
 }
 html:has([data-slot="bot-page"][data-panel="open"][data-placement="beside"]:not([inert] *))
   [data-sonner-toaster][data-x-position="right"] {
-  right: calc(var(--offset-right) + var(--bot-home-width, 0px) + 8px);
+  right: calc(var(--offset-right) + var(--bot-home-width, 0px) + var(--card-gap));
 }
 
-/* The Bot page (DeskBotChat and DeskBotMaterials boards, decision 0203): two cards on the ground, 8px from each other and
+/* The Bot page (DeskBotChat and DeskBotMaterials boards, decision 0203): two cards on the ground, 4px from each other and
    from the edges. `useBotPanelMotion` writes what moves: the right edge of the conversation, and the place of Bot home. */
 .bot-page {
   /* The boards set 13px text on 20px lines. */
@@ -1162,7 +1164,7 @@ html:has([data-slot="bot-page"][data-panel="open"][data-placement="beside"]:not(
   pointer-events: none;
 }
 .bot-page-conversation {
-  inset: 8px;
+  inset: var(--card-gap);
   /* What floats inside the conversation stays below the veil and Bot home. */
   isolation: isolate;
 }
@@ -1186,7 +1188,7 @@ html:has([data-slot="bot-page"][data-panel="open"][data-placement="beside"]:not(
   pointer-events: auto;
 }
 [data-host="desktop"] .bot-page-title {
-  --bot-page-start: max(14px, calc(var(--sigo-native-header-inset, 0px) - 8px));
+  --bot-page-start: max(14px, calc(var(--sigo-native-header-inset, 0px) - var(--card-gap)));
 }
 .bot-page-title:has(+ [data-slot="bot-page-body"] > [data-slot="bot-timeline"]:first-child),
 .bot-page-title:has(
@@ -1262,16 +1264,16 @@ html:has([data-slot="bot-page"][data-panel="open"][data-placement="beside"]:not(
     0 0 0 2px var(--line-focus);
 }
 .bot-page-home {
-  top: 8px;
-  right: 8px;
-  bottom: 8px;
+  top: var(--card-gap);
+  right: var(--card-gap);
+  bottom: var(--card-gap);
   z-index: 2;
   will-change: transform;
 }
 .bot-page[data-placement="over"] .bot-page-home {
-  top: 52px;
-  right: 16px;
-  bottom: 16px;
+  top: calc(var(--card-gap) + 44px);
+  right: calc(2 * var(--card-gap));
+  bottom: calc(2 * var(--card-gap));
   box-shadow: var(--shadow-overlay);
 }
 .bot-page[data-placement="over"] .bot-page-home::after {
@@ -1280,7 +1282,7 @@ html:has([data-slot="bot-page"][data-panel="open"][data-placement="beside"]:not(
 /* From the title row down: the button that closes Bot home stays in reach. */
 .bot-page-veil {
   position: absolute;
-  inset: 52px 8px 8px;
+  inset: calc(var(--card-gap) + 44px) var(--card-gap) var(--card-gap);
   z-index: 1;
   border-radius: 0 0 var(--radius-card) var(--radius-card);
   background: color-mix(in oklab, transparent, var(--surface-pane) 62%);
@@ -1291,7 +1293,7 @@ html:has([data-slot="bot-page"][data-panel="open"][data-placement="beside"]:not(
 /* One card over both, for a peek of the page (TaskWorkPeek board). */
 .bot-page-over {
   position: absolute;
-  inset: 8px;
+  inset: var(--card-gap);
   z-index: 3;
 }
 .bot-page-over > [role="dialog"] {
@@ -1300,7 +1302,7 @@ html:has([data-slot="bot-page"][data-panel="open"][data-placement="beside"]:not(
 }
 /* As the title of the page, its header leaves room for the window controls while the Desktop sidebar is folded. */
 [data-host="desktop"] .bot-page-over > [role="dialog"] > [data-slot="peek-header"] {
-  padding-left: max(14px, calc(var(--sigo-native-header-inset, 0px) - 8px));
+  padding-left: max(14px, calc(var(--sigo-native-header-inset, 0px) - var(--card-gap)));
 }
 .bot-page-resize {
   position: absolute;

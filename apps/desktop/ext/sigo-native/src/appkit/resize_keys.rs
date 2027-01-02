@@ -15,13 +15,14 @@ use nsh_platform_macos::objc2_app_kit::{
     NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSView,
 };
 use sigo_layout_client::{
-    SolvedLayoutGeometry, SplitDirection, StageSize, hit_test_divider, hit_test_pane,
+    DIVIDER_HIT_SLOP, SolvedLayoutGeometry, SplitDirection, StageSize, hit_test_divider,
+    hit_test_pane,
 };
 use sigo_types::id::PaneId;
 
 // `PaneResizeActions.test.tsx` holds the views to these numbers.
-/// Height of a pane's title row (`PaneTitleRow`, `h-11`), where Cancel and Save are.
-const TITLE_ROW_HEIGHT: f64 = 44.0;
+/// Height of a pane's title row (`PaneTitleRow`, `h-9`), where Cancel and Save are.
+const TITLE_ROW_HEIGHT: f64 = 36.0;
 
 /// Lets every key press outside the mode through without looking at the layout.
 static ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -173,7 +174,7 @@ fn click_target(event: &NSEvent, layout: &dyn LayoutPort) -> ClickTarget {
 }
 
 fn target_at(geometry: &SolvedLayoutGeometry, pane_id: &PaneId, x: f64, y: f64) -> ClickTarget {
-    if hit_test_divider(geometry, x, y, 0.0).is_some() {
+    if hit_test_divider(geometry, x, y, DIVIDER_HIT_SLOP).is_some() {
         return ClickTarget::Divider;
     }
     match hit_test_pane(geometry, x, y) {
@@ -224,12 +225,13 @@ mod tests {
             None,
         );
         let at = |x, y| target_at(&geometry, &PaneId::from_static("left"), x, y);
-        // Cancel and Save are centered 22pt down in the 44pt row, and reach 35pt.
-        assert_eq!(at(380.0, 22.0), ClickTarget::TitleRow);
-        assert_eq!(at(380.0, 35.0), ClickTarget::TitleRow);
-        assert_eq!(at(380.0, 60.0), ClickTarget::Elsewhere);
-        assert_eq!(at(404.0, 22.0), ClickTarget::Divider);
-        assert_eq!(at(500.0, 22.0), ClickTarget::Elsewhere);
+        // Cancel and Save are centered 18pt down in the 36pt row, and reach 31pt.
+        assert_eq!(at(380.0, 18.0), ClickTarget::TitleRow);
+        assert_eq!(at(380.0, 31.0), ClickTarget::TitleRow);
+        assert_eq!(at(380.0, 40.0), ClickTarget::Elsewhere);
+        assert_eq!(at(404.0, 18.0), ClickTarget::Divider);
+        assert_eq!(at(407.0, 18.0), ClickTarget::Divider);
+        assert_eq!(at(500.0, 18.0), ClickTarget::Elsewhere);
     }
 
     #[test]

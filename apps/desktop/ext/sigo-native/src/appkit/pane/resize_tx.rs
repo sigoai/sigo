@@ -20,7 +20,7 @@ use nsh_platform_macos::objc2::rc::Retained;
 use nsh_platform_macos::objc2_app_kit::NSView;
 use nsh_platform_macos::objc2_foundation::{NSPoint, NSRect, NSSize};
 use objc2_quartz_core::{CAMetalLayer, CATransaction};
-use sigo_layout_client::SolvedLayoutGeometry;
+use sigo_layout_client::{DIVIDER_HIT_SLOP, SolvedLayoutGeometry, SplitAxis};
 
 use crate::appkit::pane::layer::SigoPaneSurfaceView;
 use crate::appkit::pane::render_thread::PaneRenderShared;
@@ -171,9 +171,17 @@ pub(crate) fn apply_solved_stage_geometry(
             && (unsafe { slot.superview() })
                 .is_some_and(|parent| Retained::as_ptr(&parent) as usize == stage_ptr)
         {
+            // `DividerStageSlot` gives the slot the same frame (Decision 0276).
+            let (slop_x, slop_y) = match div_rect.axis {
+                SplitAxis::Row => (DIVIDER_HIT_SLOP, 0.0),
+                SplitAxis::Column => (0.0, DIVIDER_HIT_SLOP),
+            };
             let frame = NSRect::new(
-                NSPoint::new(div_rect.rect.x, div_rect.rect.y),
-                NSSize::new(div_rect.rect.width, div_rect.rect.height),
+                NSPoint::new(div_rect.rect.x - slop_x, div_rect.rect.y - slop_y),
+                NSSize::new(
+                    div_rect.rect.width + 2.0 * slop_x,
+                    div_rect.rect.height + 2.0 * slop_y,
+                ),
             );
             if slot.frame() != frame {
                 slot.setFrame(frame);

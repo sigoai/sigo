@@ -3,7 +3,7 @@
 # Desktop · Lark and Workspace access (DeskLarkAccess)
 
 - Source: [DeskLarkAccess.dc.html](../DeskLarkAccess.dc.html)
-- Source hash: `sha256:07cb8090aa67b8ed`
+- Source hash: `sha256:f7c77466041ac290`
 - Page title: Desktop · Lark and Workspace access
 - Group: Desktop / Web
 - Preview size: 1440 × 900

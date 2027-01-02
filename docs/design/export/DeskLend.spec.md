@@ -3,7 +3,7 @@
 # Desktop · Lend a terminal (DeskLend)
 
 - Source: [DeskLend.dc.html](../DeskLend.dc.html)
-- Source hash: `sha256:376591cec3453fa1`
+- Source hash: `sha256:7e40ad3ecb18d936`
 - Page title: Desktop · Lend a terminal
 - Group: Desktop / Web
 - Preview size: 1440 × 900

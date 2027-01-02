@@ -1,7 +1,7 @@
 import { type LayoutShellSnapshot, SigoLayout, type StagePaneRectVm } from "sigo-native";
 
 /** Mirrors `sigo_layout_machine::PANE_GAP`. */
-const PANE_GAP = 8;
+const PANE_GAP = 4;
 export const PANE_DRAG_START_THRESHOLD = 4;
 export const OUTER_DROP_EDGE_BAND = 24;
 export const PANE_EDGE_DROP_FRACTION = 0.25;
