@@ -1,0 +1,1 @@
+ALTER TABLE `account_sessions` ADD `app_session` integer DEFAULT false NOT NULL;
