@@ -12789,7 +12789,25 @@
         "component": "apps/web/src/features/workspaces/projects/project-list.tsx#ProjectList"
       },
       "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "list|closed|empty|guest"
+          },
+          "what": "The browser uses the Workspace bar with Explainers, the current sidebar and the shared Project icons. Members have a pin button on each row.",
+          "reason": "The hand-written Projects share the browser shell. The row reserves room for the pin so the date and lead stay in place on hover.",
+          "ticket": "SIGO-1623"
+        },
+        {
+          "state": {
+            "state": "list|closed|guest"
+          },
+          "what": "The Show finished control follows the groups, with distinct Completed and Canceled headings when expanded.",
+          "reason": "The two kinds of finished Projects keep their own status and both stay out of the open list.",
+          "ticket": "SIGO-1623"
+        }
+      ]
     },
     {
       "board": "DeskProjectList",
@@ -12810,8 +12828,21 @@
         "width": "small"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-list.tsx#ProjectList"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states",
+      "exceptions": [
+        {
+          "state": {
+            "state": "list"
+          },
+          "what": "The narrow Web list keeps the Workspace shell and wraps long names. The first sentence is hidden when the row is too narrow.",
+          "reason": "The name, progress, target and lead remain readable with the row pin.",
+          "ticket": "SIGO-1623"
+        }
+      ]
     },
     {
       "board": "DeskProjectList",
@@ -12830,8 +12861,8 @@
           "state": {
             "state": "rowMenu"
           },
-          "what": "The Web sidebar shows the pinned Project with its colored icon. The menu opens at the pointer and the list still shows the current columns.",
-          "reason": "The browser uses the shared Project icon and context menu. SIGO-1623 covers the final list columns. Bot work indicators come with the Project Bot flow.",
+          "what": "The Web sidebar shows the pinned Project with its colored icon. The row menu opens at the pointer. The list shows the first sentence and the count of met outcomes.",
+          "reason": "The browser uses the shared Project icon and context menu. Bot work indicators come with the Project Bot flow.",
           "ticket": "SIGO-1622"
         }
       ],
@@ -12878,11 +12909,8 @@
         "platform": "desktop"
       },
       "platform": "desktop",
-      "target": {
-        "component": "apps/web/src/features/workspaces/projects/project-deleted-slot.tsx#ProjectDeletedSlot"
-      },
-      "fixture": "manual:verify-desktop",
-      "status": "partial"
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskProjectDetail",
@@ -12925,11 +12953,8 @@
         "platform": "web"
       },
       "platform": "web",
-      "target": {
-        "component": "apps/web/src/features/workspaces/projects/project-deleted-slot.tsx#ProjectDeletedSlot"
-      },
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions",
-      "status": "partial"
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskProjectDetail",
@@ -19447,7 +19472,7 @@
     {
       "board": "DeskProjectHome",
       "state": {
-        "state": "newRepository|readingLong|readingFailed|limits|reviewOffline|answeredElsewhere|netOffline|doneMember|deleted|loading|loadingLong|many|longName|focus",
+        "state": "newRepository|readingLong|readingFailed|limits|reviewOffline|answeredElsewhere|netOffline|doneMember|loading|loadingLong|many|longName|focus",
         "pinned": "false",
         "width": "wide",
         "text": "100"
@@ -19457,6 +19482,31 @@
         "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
       },
       "status": "not-started"
+    },
+    {
+      "board": "DeskProjectHome",
+      "state": {
+        "state": "deleted",
+        "pinned": "false",
+        "width": "wide",
+        "text": "100"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-deleted-slot.tsx#ProjectDeletedSlot"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/project-deletion.spec.ts#Deleted Project link, restore permissions, Undo, and associated content",
+      "exceptions": [
+        {
+          "state": {
+            "state": "deleted"
+          },
+          "what": "The deleted Project uses the browser Workspace bar, the recorded actor and date, Restore and Back to Projects.",
+          "reason": "The Web page keeps its Workspace navigation and shows the restoration window for the deleted Project.",
+          "ticket": "SIGO-1623"
+        }
+      ]
     },
     {
       "board": "DeskProjectHome",

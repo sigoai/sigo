@@ -28,7 +28,8 @@ Manifest records (`docs/design/manifest.json`):
 | state=new / plan / back / watch / done / bot / offline / switch / handover, pinned=true / false, width=wide, text=100 | desktop | not-started | 0 |
 | state=reading / asks / ready / calm / review / failed / noBot / firstMessage / notLead / guest, pinned=false, width=wide, text=100 | desktop | partial | 1 |
 | state=back / about / watch / review / handover, pinned=false, width=narrow / small, text=100 | desktop | not-started | 0 |
-| state=newRepository / readingLong / readingFailed / limits / reviewOffline / answeredElsewhere / netOffline / doneMember / deleted / loading / loadingLong / many / longName / focus, pinned=false, width=wide, text=100 | desktop | not-started | 0 |
+| state=newRepository / readingLong / readingFailed / limits / reviewOffline / answeredElsewhere / netOffline / doneMember / loading / loadingLong / many / longName / focus, pinned=false, width=wide, text=100 | desktop | not-started | 0 |
+| state=deleted, pinned=false, width=wide, text=100 | desktop | partial | 1 |
 | state=menu / finished / paused / canceled, pinned=false, width=wide, text=100 | desktop | partial | 1 |
 | state=memberMenu, pinned=false, width=wide, text=100 | desktop | partial | 1 |
 | state=newNoBot, pinned=false, width=wide, text=100 | desktop | partial | 2 |
@@ -139,8 +140,6 @@ State screenshots (run `pnpm design:render DeskProjectHome` into `docs/design/ex
 | state=netOffline, width=wide, text=100, pinned=false | light | `DeskProjectHome/state-netOffline__width-wide__text-100__pinned-false.light.png` |
 | state=doneMember, width=wide, text=100, pinned=false | dark | `DeskProjectHome/state-doneMember__width-wide__text-100__pinned-false.dark.png` |
 | state=doneMember, width=wide, text=100, pinned=false | light | `DeskProjectHome/state-doneMember__width-wide__text-100__pinned-false.light.png` |
-| state=deleted, width=wide, text=100, pinned=false | dark | `DeskProjectHome/state-deleted__width-wide__text-100__pinned-false.dark.png` |
-| state=deleted, width=wide, text=100, pinned=false | light | `DeskProjectHome/state-deleted__width-wide__text-100__pinned-false.light.png` |
 | state=loading, width=wide, text=100, pinned=false | dark | `DeskProjectHome/state-loading__width-wide__text-100__pinned-false.dark.png` |
 | state=loading, width=wide, text=100, pinned=false | light | `DeskProjectHome/state-loading__width-wide__text-100__pinned-false.light.png` |
 | state=loadingLong, width=wide, text=100, pinned=false | dark | `DeskProjectHome/state-loadingLong__width-wide__text-100__pinned-false.dark.png` |
@@ -151,6 +150,8 @@ State screenshots (run `pnpm design:render DeskProjectHome` into `docs/design/ex
 | state=longName, width=wide, text=100, pinned=false | light | `DeskProjectHome/state-longName__width-wide__text-100__pinned-false.light.png` |
 | state=focus, width=wide, text=100, pinned=false | dark | `DeskProjectHome/state-focus__width-wide__text-100__pinned-false.dark.png` |
 | state=focus, width=wide, text=100, pinned=false | light | `DeskProjectHome/state-focus__width-wide__text-100__pinned-false.light.png` |
+| state=deleted, width=wide, text=100, pinned=false | dark | `DeskProjectHome/state-deleted__width-wide__text-100__pinned-false.dark.png` |
+| state=deleted, width=wide, text=100, pinned=false | light | `DeskProjectHome/state-deleted__width-wide__text-100__pinned-false.light.png` |
 | state=menu, width=wide, text=100, pinned=false | dark | `DeskProjectHome/state-menu__width-wide__text-100__pinned-false.dark.png` |
 | state=menu, width=wide, text=100, pinned=false | light | `DeskProjectHome/state-menu__width-wide__text-100__pinned-false.light.png` |
 | state=finished, width=wide, text=100, pinned=false | dark | `DeskProjectHome/state-finished__width-wide__text-100__pinned-false.dark.png` |

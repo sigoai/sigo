@@ -3,7 +3,7 @@
 # Desktop · Projects (DeskProjectList)
 
 - Source: [DeskProjectList.dc.html](../DeskProjectList.dc.html)
-- Source hash: `sha256:b148d70e0b9c8214`
+- Source hash: `sha256:6b42b7c6e148771e`
 - Page title: Desktop · Projects
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -25,9 +25,9 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | state=list / closed / empty / guest, platform=desktop, width=wide | desktop | partial | 0 |
-| state=list / closed / empty / guest, platform=web | web | partial | 0 |
+| state=list / closed / empty / guest, platform=web | web | partial | 2 |
 | state=list, platform=desktop, width=small | desktop | not-started | 0 |
-| state=list, platform=web, width=small | web | not-started | 0 |
+| state=list, platform=web, width=small | web | partial | 1 |
 | state=moving / rowMenu / chinese, platform=desktop, width=wide | desktop | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskProjectList` into `docs/design/export/DeskProjectList/`, 2×, not committed):

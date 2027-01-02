@@ -26,6 +26,7 @@ import {
   useWorkspaceTasksSession,
   type WorkspaceTasksContextValue,
 } from "../../tasks/workspace-tasks-sync-context.tsx";
+import { projectGoalSentences } from "./project-model.ts";
 
 export function mayManageProject(
   project: WorkspaceProject,
@@ -65,7 +66,6 @@ export function useProjectTaskMetrics(session: WorkspaceSyncSession) {
     Array.from(metrics, ([id, { tasks, outcomes }]) => [
       id,
       {
-        taskCount: tasks.length,
         tasks,
         outcomes: outcomes.sort((a, b) =>
           a.orderKey < b.orderKey ? -1 : a.orderKey > b.orderKey ? 1 : 0,
@@ -77,7 +77,6 @@ export function useProjectTaskMetrics(session: WorkspaceSyncSession) {
 }
 
 export const emptyProjectMetrics = {
-  taskCount: 0,
   tasks: [] as TaskRow[],
   outcomes: [] as ProjectOutcome[],
   progress: calculateProjectProgress([]),
@@ -107,7 +106,7 @@ export function projectGoalError(summary: string) {
   if (!/[^\p{White_Space}\p{Default_Ignorable_Code_Point}]/u.test(summary)) {
     return "Write a goal with visible characters.";
   }
-  if ([...new Intl.Segmenter("en", { granularity: "sentence" }).segment(summary)].length > 2) {
+  if ([...projectGoalSentences(summary)].length > 2) {
     return "Keep the goal to two sentences.";
   }
 }

@@ -135,12 +135,18 @@ async function verifyProjectPerformance(
   try {
     await seed(fixture);
     const page = await fixture.openMember();
-    const peer = await fixture.openOwner();
     const workspaceTabs = page.getByRole("tablist", { name: "Payments tabs" });
     const projectsTab = workspaceTabs.getByRole("tab", { name: "Projects", exact: true });
     await expect(page.locator('[data-slot="project-row"]')).toHaveCount(projectCount, {
       timeout: 30_000,
     });
+    // Let the first browser finish loading the large snapshot before the peer signs in.
+    const peer = await fixture.openOwner();
+    const peerProject = projectRow(peer, projectName);
+    const retry = peer.getByRole("button", { name: "Retry", exact: true });
+    await expect(peerProject.or(retry)).toBeVisible({ timeout: 30_000 });
+    if (await retry.isVisible()) await retry.click();
+    await expect(peerProject).toBeVisible({ timeout: 60_000 });
     await workspaceTabs.getByRole("tab", { name: "Tasks", exact: true }).click();
     const taskCountVisible = (count: string) => page.getByText(new RegExp(`^${count} open$`));
     await expect(taskCountVisible("7,?000")).toBeVisible();
@@ -237,7 +243,7 @@ async function verifyProjectPerformance(
     await candidate.click();
 
     const replacement = "Acceptance payments refresh";
-    await projectRow(peer, projectName).getByRole("link").click();
+    await peerProject.getByRole("link").click();
     const heading = (target: Page, name: string) =>
       target.getByRole("heading", { name, exact: true });
     await expect(heading(peer, projectName)).toBeVisible();

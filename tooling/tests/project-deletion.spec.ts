@@ -17,7 +17,6 @@ import {
   workspaceSchema,
 } from "../../contexts/workspaces/src/contract.ts";
 import { signInAs, startAccountSite } from "./account-fixture.ts";
-import { recordDesignShot } from "./design-shot.ts";
 import { createProject } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
 
@@ -122,6 +121,13 @@ test("Deleted Project link, restore permissions, Undo, and associated content", 
         text: "100",
         width: "wide",
       });
+      await memberPage.keyboard.press("Escape");
+      await mutate(UPDATE_PROJECT_MUTATION, { id: projectId, status: "completed" });
+      await expect(memberPage.getByRole("heading", { name: "Project finished" })).toBeVisible();
+      await expect(memberPage.getByRole("button", { name: "Reopen" })).toHaveCount(0);
+      await mutate(UPDATE_PROJECT_MUTATION, { id: projectId, status: "in_progress" });
+      await expect(memberPage.getByText("Everything is met", { exact: true })).toBeVisible();
+      await memberPage.getByRole("button", { name: "Project actions" }).click();
       await memberPage.getByRole("menuitem", { name: "Change name and icon…" }).click();
       await expect(memberPage.getByRole("textbox", { name: "Project name" })).toBeFocused();
       await memberPage.keyboard.press("Escape");
@@ -197,19 +203,12 @@ test("Deleted Project link, restore permissions, Undo, and associated content", 
       const panel = page.getByRole("region", { name: "Payments Projects" });
       const bounds = await panel.boundingBox();
       expect(bounds?.height).toBeGreaterThan(800);
-      if (process.env.SIGO_DESIGN_SHOTS) {
-        for (const width of ["wide", "narrow"] as const) {
-          await page.setViewportSize({ width: width === "wide" ? 1440 : 1100, height: 900 });
-          for (const theme of ["light", "dark"] as const) {
-            await page.emulateMedia({ colorScheme: theme });
-            await recordDesignShot(page, {
-              board: "DeskProjectDetail",
-              state: { state: "deleted", width, platform: "web" },
-              theme,
-            });
-          }
-        }
-      }
+      await captureProjectDesign(page, "web", "DeskProjectHome", {
+        state: "deleted",
+        width: "wide",
+        text: "100",
+        pinned: "false",
+      });
       await deleted.getByRole("link", { name: "Back to Projects" }).click();
       await expect(
         page.getByRole("heading", { name: "What are you working toward?" }),

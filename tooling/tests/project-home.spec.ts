@@ -6,7 +6,12 @@ import {
   projectMutationResultSchema,
 } from "../../contexts/workspaces/src/contract.ts";
 import { recordDesignShot } from "./design-shot.ts";
-import { startProjectAcceptance, openProjectActivity } from "./project-acceptance-fixture.ts";
+import {
+  createProject,
+  openProjectActivity,
+  projectRow,
+  startProjectAcceptance,
+} from "./project-acceptance-fixture.ts";
 
 async function homeShot(page: Page, state: string, width = "wide") {
   for (const theme of ["light", "dark"] as const) {
@@ -43,6 +48,69 @@ async function moveTask(page: Page, title: string, outcome: string) {
   await page.getByRole("menuitem", { name: "Move to..." }).hover();
   await page.getByRole("menuitem", { name: outcome, exact: true }).click();
 }
+
+test("A Member writes a Project by hand from New Project to Finish Project", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const fixture = await startProjectAcceptance(browser);
+  try {
+    const page = await fixture.openMember();
+    const name = "Receipts reach every shop";
+    const goal = "Every shop can download a receipt. Refunds show the original payment.";
+    const document = "Receipt checks";
+    const first = "Every payment has a receipt";
+    const second = "Refunds show the original payment";
+    await createProject(page, name);
+    await expect(button(page, "Lead: Mei")).toBeVisible();
+    await page.getByRole("button", { name: /^Edit Goal/ }).click();
+    await enter(page, "Goal", goal);
+    await expect(page.getByText(goal, { exact: true })).toBeVisible();
+    await button(page, "New Document").click();
+    await page.getByRole("textbox", { name: "Document title" }).fill(document);
+    await button(page, "Create Document").click();
+    await expect(page.getByRole("link", { name: document })).toBeVisible();
+    for (const [sentence, title] of [
+      [first, "Check receipt downloads"],
+      [second, "Verify refund references"],
+    ] as const) {
+      await button(page, "Add outcome").click();
+      await enter(page, "Outcome", sentence);
+      const group = page.getByRole("region", { name: sentence });
+      await group.getByRole("button", { name: "Add Task", exact: true }).click();
+      await enter(page, "Task title", title);
+      await expect(group.getByRole("button", { name: title, exact: true })).toBeVisible();
+    }
+    await expect(page.getByText("0 of 2 outcomes met")).toBeVisible();
+    await expect(page.getByText("Not sorted yet")).toHaveCount(0);
+    await outcomeAction(page, first, "Add evidence...");
+    const dialog = page.getByRole("dialog", { name: "Add evidence" });
+    await dialog.getByLabel("Evidence type").selectOption("document");
+    await dialog.getByLabel("Document", { exact: true }).selectOption({ label: document });
+    await button(page, "Add evidence").click();
+    const evidence = page
+      .getByRole("list", { name: "Evidence" })
+      .getByRole("link", { name: document });
+    await expect(evidence).toBeVisible();
+    await outcomeAction(page, first, "Mark as met");
+    await expect(page.getByText("1 of 2 outcomes met")).toBeVisible();
+    await expect(button(page, "Finish Project")).toHaveCount(0);
+    await outcomeAction(page, second, "Mark as met");
+    await expect(page.getByText("2 of 2 outcomes met")).toBeVisible();
+    await button(page, "Finish Project").click();
+    await expect(page.getByRole("heading", { name: "Project finished" })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Project finished" })).toBeVisible();
+    await expect(evidence).toBeVisible();
+    await page.getByRole("link", { name: "All Projects", exact: true }).click();
+    await expect(projectRow(page, name)).toHaveCount(0);
+    await button(page, "Show 1 finished").click();
+    await expect(projectRow(page, name)).toContainText("2 of 2 outcomes met");
+    await expect(projectRow(page, name)).toContainText("Every shop can download a receipt.");
+  } finally {
+    await fixture.dispose();
+  }
+});
 
 test("Project Activity keeps the original values and excludes Task changes for Guests", async ({
   browser,

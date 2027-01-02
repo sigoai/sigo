@@ -18,7 +18,7 @@ body{margin:0}
 </helmet>
 <div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 20px; -webkit-font-smoothing: antialiased">
   <!-- The Projects of a Workspace: which goals are open, how far each is, who leads. The rows are those of DeskTaskList -->
-  <!-- moving and rowMenu are the list once a Project is a page that a Bot moves forward (decision 0258). list, closed, empty and guest show what is built today, and go when it is -->
+  <!-- moving and rowMenu are the list once a Project is a page that a Bot moves forward (decision 0258). list, closed, empty and guest show the hand-written flow -->
   <div style="{{windowStyle}}">
   <div style="{{shellWrap}}">
     <dc-import name="DeskShell" width="{{shellWidth}}" theme="{{theme}}" platform="{{platform}}" bots="populated" workspaces="shared" workspaces-active="true" projects="{{pinned}}" inbox="{{inbox}}" hint-size="100%,900px"></dc-import>
@@ -89,7 +89,7 @@ class Component extends DCLogic {
     // The status of a Project: the circles of a Task, and two bars for paused
     const PS = { progress: S.progress, planned: S.planned, paused: { ...S.planned, mark: '', pie: 'M5.800 5.500h1.500v5H5.800zM8.700 5.500h1.500v5H8.700z' }, done: S.accepted };
     const PIN = 'M12 17v5M9 10.760a2 2 0 0 1-1.110 1.790l-1.780.900A2 2 0 0 0 5 15.240V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.760a2 2 0 0 0-1.110-1.790l-1.780-.900A2 2 0 0 1 15 10.760V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z';
-    const now = (name) => { if (!moving) return { state: '', says: '', stateColor: '', pin: null, menu: null, ground: 'transparent', href: 'DeskProjectDetail.dc.html' };
+    const now = (name) => { if (!moving) return { state: '', says: '', stateColor: '', pin: null, menu: null, ground: 'transparent', href: 'DeskProjectHome.dc.html' };
       const kind = { 'Payments v2': 'needs', 'Instant payouts': 'working' }[name] ?? '', on = name === 'Payments v2', hover = menu && name === 'Instant payouts';
       return { state: kind, says: { needs: 'Needs you', working: 'Working' }[kind] ?? '', stateColor: kind === 'needs' ? 'var(--fg)' : 'var(--fg-muted)', ground: hover ? 'var(--fill-hover)' : 'transparent', href: 'DeskProjectHome.dc.html',
         pin: { on: String(on), label: on ? 'Unpin' : 'Pin to sidebar', fill: on ? 'currentColor' : 'none', style: 'position: relative; width: 28px; height: 28px; flex: none; display: grid; place-items: center; margin-left: 4px; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted); opacity: ' + (on || hover ? '1' : '0') + ';' },

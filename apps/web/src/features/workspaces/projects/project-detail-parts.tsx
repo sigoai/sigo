@@ -17,7 +17,7 @@ import { formatShortDueDate } from "../../tasks/task-glyphs.tsx";
 import { TaskDueDatePicker, ProjectLeadPicker } from "../../tasks/task-pickers.tsx";
 import { useWorkspaceTasksSession } from "../../tasks/workspace-tasks-sync-context.tsx";
 import type { ProjectDetailSlotProps } from "./project-detail-slot-props.ts";
-import { repositorySuggestions } from "./project-model.ts";
+import { projectProgressLabel, repositorySuggestions } from "./project-model.ts";
 import {
   ProjectPinButton,
   ProjectPinMenuItem,
@@ -134,9 +134,7 @@ export function ProjectProperties({
     >
       <span className="text-label text-fg-muted">Progress</span>
       <span className="min-h-6.5 content-center tabular-nums">
-        {progress.total
-          ? `${String(progress.completed)} of ${String(progress.total)} outcomes met`
-          : "No outcomes yet"}
+        {projectProgressLabel(progress)}
       </span>
       <span className="text-label text-fg-muted">Lead</span>
       {mayManageProject(project, workspaceContext) ? (

@@ -41,10 +41,6 @@ async function editProjectName(page: Page, from: string, to: string) {
   await field.press("Enter");
 }
 
-async function shot(page: Page, board: string, state: Record<string, string>) {
-  await recordDesignShot(page, { board, state: { ...state, platform }, theme });
-}
-
 async function projectBarShot(page: Page, primary: boolean, guest: boolean) {
   await recordDesignShot(page.locator('[data-slot="workspace-top-bar"]'), {
     board: "DeskWorkspaceBar",
@@ -124,7 +120,6 @@ test("Projects list, creation, detail, search, clipboard, live replica, and Gues
     await page.getByRole("tab", { name: "Projects", exact: true }).click();
     await expect(page).toHaveURL(/tab=projects/);
     await expect(page.getByRole("heading", { name: "What are you working toward?" })).toBeVisible();
-    await shot(page, "DeskProjectList", { state: "empty" });
     await page.getByRole("button", { name: "New Project" }).click();
     const goal = page.getByRole("textbox", { name: "What should be true when it is done?" });
     await expect(goal).toBeFocused();
@@ -297,20 +292,21 @@ test("Projects list, creation, detail, search, clipboard, live replica, and Gues
       page
         .locator('[data-slot="project-row"]')
         .filter({ hasText: "Instant payouts" })
-        .locator(".text-danger"),
-    ).toHaveText("Dec 5");
+        .locator("time"),
+    ).toHaveText("Overdue Dec 5");
     await expect(
       page.getByRole("region", { name: "Planned", exact: true }).getByRole("listitem").last(),
     ).toContainText("Receipt attachments");
     await expect(page.getByRole("region", { name: "Backlog", exact: true })).toHaveCount(0);
     await expect(page.getByText("Earlier canceled")).toHaveCount(0);
-    await shot(page, "DeskProjectList", { state: "list" });
     await projectBarShot(page, true, false);
-    await page.getByRole("button", { name: /^Closed/ }).click();
+    await page.getByRole("button", { name: "Show 2 finished", exact: true }).click();
     await expect(
-      page.getByRole("region", { name: "Closed", exact: true }).getByRole("listitem").first(),
+      page.getByRole("region", { name: "Canceled", exact: true }).getByRole("listitem").first(),
     ).toContainText("Earlier canceled");
-    await shot(page, "DeskProjectList", { state: "closed" });
+    await expect(
+      page.getByRole("region", { name: "Completed", exact: true }).getByRole("listitem").first(),
+    ).toContainText("Later completed");
     await projectRow(page, "Instant payouts").getByRole("link").click();
     await page.getByRole("button", { name: "Edit repositories" }).click();
     await page.getByRole("textbox", { name: "Repository remote" }).fill("acme");
@@ -383,7 +379,6 @@ test("Projects list, creation, detail, search, clipboard, live replica, and Gues
     await memberPage.setViewportSize({ width: 1440, height: 900 });
     await memberPage.getByRole("link", { name: "All Projects", exact: true }).click();
     await expect(memberPage.getByRole("button", { name: "New Project" })).toHaveCount(0);
-    await shot(memberPage, "DeskProjectList", { state: "guest" });
     await projectBarShot(memberPage, true, true);
   } finally {
     await memberContext?.close();

@@ -336,6 +336,22 @@ it("syncs a Project tombstone, rejects edits, and restores it once for the lead 
       payload: { id: projectId, name: "Payments", leadAccountId: lead.accountId },
     });
 
+    await expect(
+      kernel.executeMutation({
+        accountId: guest.accountId,
+        mutationId: "guest-create",
+        type: "projects.create",
+        payload: { id: crypto.randomUUID(), name: "New Project" },
+      }),
+    ).rejects.toMatchObject({ code: "GUEST_READ_ONLY" });
+    await expect(
+      kernel.executeMutation({
+        accountId: guest.accountId,
+        mutationId: "guest-update",
+        type: "projects.update",
+        payload: { id: projectId, name: "Changed by Guest" },
+      }),
+    ).rejects.toMatchObject({ code: "GUEST_READ_ONLY" });
     await expect(mutate(guest.accountId, "guest-delete", "projects.delete")).rejects.toMatchObject({
       code: "GUEST_READ_ONLY",
     });

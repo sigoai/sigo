@@ -136,7 +136,9 @@ it.each([6, 7])(
           {
             collection: TASKS_COLLECTION,
             items: expect.arrayContaining(
-              tasks.map((task) => expect.objectContaining({ ...task, title: "backlog" })),
+              tasks.map((task) =>
+                expect.objectContaining({ ...task, title: "backlog", outcomeId: null }),
+              ),
             ),
           },
         ]),

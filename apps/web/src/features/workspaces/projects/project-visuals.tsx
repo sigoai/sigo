@@ -14,7 +14,6 @@ import {
 } from "lucide-react";
 
 import { cn, statusTone } from "../../../ui/index.ts";
-import type { ProjectGroup } from "./project-model.ts";
 
 export const projectIcons = [
   { id: "box", label: "Box", Icon: Box },
@@ -61,39 +60,16 @@ const statusIcons = {
   paused: CirclePause,
   completed: CircleCheck,
   canceled: CircleX,
-  closed: CircleCheck,
 };
-const statusColors: Readonly<Record<ProjectStatus | ProjectGroup, string>> = {
+const statusColors: Readonly<Record<ProjectStatus, string>> = {
   in_progress: statusTone("active"),
   planned: "text-fg-subtle",
-  paused: "text-status-attention",
+  paused: "text-fg-subtle",
   completed: "text-status-done",
   canceled: "text-fg-subtle",
-  closed: "text-status-done",
 };
 
-export function ProjectStatusIcon({ status }: { status: ProjectStatus | ProjectGroup }) {
+export function ProjectStatusIcon({ status }: { status: ProjectStatus }) {
   const Icon = statusIcons[status];
   return <Icon aria-hidden="true" className={cn("size-3.5 shrink-0", statusColors[status])} />;
-}
-
-export function ProjectProgressRing({ ratio }: { ratio: number | null }) {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 16 16" className="size-3.5 shrink-0 fill-none">
-      <circle cx="8" cy="8" r="6.25" strokeWidth="1.5" className="stroke-line-control" />
-      {ratio !== null && ratio > 0 && (
-        <circle
-          cx="8"
-          cy="8"
-          r="6.25"
-          pathLength="100"
-          strokeWidth="1.5"
-          strokeDasharray={`${String(ratio * 100)} 100`}
-          strokeLinecap="round"
-          transform="rotate(-90 8 8)"
-          className={cn("stroke-current", statusTone(ratio >= 1 ? "done" : "active"))}
-        />
-      )}
-    </svg>
-  );
 }

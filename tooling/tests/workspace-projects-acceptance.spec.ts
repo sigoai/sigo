@@ -293,7 +293,6 @@ async function verifyDeletion(
   member: Page,
   owner: Page,
   fixture: ProjectAcceptance,
-  platform: ProjectPlatform,
   info: TestInfo,
 ) {
   await member.getByRole("button", { name: "New Document", exact: true }).click();
@@ -321,10 +320,6 @@ async function verifyDeletion(
     await expect(restore(page)).toBeVisible();
   }
   await scanProject(deleted(member), "deleted", info);
-  await captureProjectDesign(member, platform, "DeskProjectDetail", { state: "deleted" }, [
-    "wide",
-    "narrow",
-  ]);
   await deleted(member).getByRole("link", { name: "Back to Projects" }).click();
   await expect(projectRow(member, "Offline confirmed")).toBeVisible();
   await expect(projectRow(member, renamed)).toHaveCount(0);
@@ -402,7 +397,7 @@ async function verifyProjectAcceptance(
     await verifyOfflineQueue(owner, member, fixture);
     await scanProject(member.getByRole("region", { name: "Payments Projects" }), "list", info);
     await verifyCompletion(member, owner, fixture, info);
-    await verifyDeletion(member, owner, fixture, platform, info);
+    await verifyDeletion(member, owner, fixture, info);
   } finally {
     await fixture.dispose();
   }

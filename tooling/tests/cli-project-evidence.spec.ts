@@ -7,6 +7,45 @@ import { runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
 test.use({ trace: "off", screenshot: "off", video: "off" });
 test.setTimeout(120_000);
 
+test("compiled CLI creates a Project, records evidence and a decision, and finishes it", async () => {
+  await withProjectCli((env, accountId) => {
+    const command = (...args: string[]) => {
+      const result = runSigoCapture(env, [...args, "--json"]);
+      expect(result.code, result.output).toBe(0);
+      return JSON.parse(result.stdout);
+    };
+    const project = (...args: string[]) => command("project", ...args);
+    const id = z
+      .uuid()
+      .parse(project("create", "Receipts", "--summary", "Every payment has a receipt.").project.id);
+    const outcome = z.uuid().parse(project("outcome", "add", id, "Receipts are downloadable").id);
+    const task = command(
+      "task",
+      "create",
+      "Check downloads",
+      "--project",
+      id,
+      "--outcome",
+      outcome,
+    );
+    expect(task.task).toMatchObject({ projectId: id, outcomeId: outcome });
+    const url = "https://example.test/receipts";
+    project("evidence", "add", id, outcome, "--url", url);
+    project("decision", "add", id, "Keep the original receipt after a refund.");
+    project("outcome", "mark-met", id, outcome);
+    project("finish", id);
+    expect(project("view", id)).toMatchObject({
+      project: { id, status: "completed", leadAccountId: accountId },
+      outcomes: [{ id: outcome, sentence: "Receipts are downloadable" }],
+      progress: { completed: 1, total: 1, ratio: 1 },
+      evidence: [{ outcomeId: outcome, kind: "link", url }],
+      decisions: [
+        { authorAccountId: accountId, text: "Keep the original receipt after a refund." },
+      ],
+    });
+  });
+});
+
 test("compiled CLI lists, attaches and removes evidence in the Service and offline", async () => {
   await withProjectCli(async (env, _accountId, service) => {
     const project = (...args: string[]) => {
