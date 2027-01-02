@@ -666,8 +666,9 @@ test("Members write and take back decisions in About and Guests read the finishe
       "datetime",
       /^\d{4}-\d{2}-\d{2}/,
     );
-    await button(page, `Decision actions: ${original}`).focus();
-    await page.keyboard.press("Enter");
+    const actions = button(page, `Decision actions: ${original}`);
+    await expect(actions).toBeEnabled();
+    await actions.press("Enter");
     await homeShot(page, "decisionMenu");
     await page.getByRole("menuitem", { name: "Edit" }).click();
     await expect(field).toHaveValue(original);

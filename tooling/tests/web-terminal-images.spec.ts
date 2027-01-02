@@ -14,6 +14,7 @@ import {
   screen,
   takeControl,
   viewport,
+  waitingForConnection,
 } from "./web-terminal-page.ts";
 import { useWebTerminals } from "./web-terminal-program.ts";
 
@@ -34,8 +35,6 @@ const huge = multiChunkPng(750_000);
 const QUOTED = /'([^']+)'/u;
 
 const status = (page: Page, text: string) => page.getByRole("status").filter({ hasText: text });
-const waiting = (page: Page) =>
-  page.getByRole("status").filter({ hasText: /Reconnecting|Computer offline/ });
 const uploading = (page: Page) => status(page, "Uploading image");
 const notice = (page: Page) =>
   viewport(page).locator("xpath=..").getByRole("alert").filter({ visible: true });
@@ -169,9 +168,9 @@ test("a lost connection ends the upload with the next step, and nothing is sent 
   relay?.drop();
   await expect(notice(page)).toContainText("Paste the image again");
   await expect(uploading(page)).toHaveCount(0);
-  await expect(waiting(page)).toBeVisible();
+  await expect(waitingForConnection(page)).toBeVisible();
   relay?.restore();
-  await expect(waiting(page)).toHaveCount(0, { timeout: 20_000 });
+  await expect(waitingForConnection(page)).toHaveCount(0, { timeout: 20_000 });
   await expect(observing(page)).toHaveCount(0);
   await page.keyboard.type("k");
   await program.expectNew("k");
