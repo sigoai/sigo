@@ -27,6 +27,8 @@ interface SplitSidebarSection {
 interface SplitSidebarProps extends Omit<React.ComponentProps<"nav">, "children"> {
   /** Optional leading section above Spaces (Bots on DeskShell per Decision 0051). */
   leading?: SplitSidebarSection | undefined;
+  /** Optional section between Bots and Spaces for pinned Projects. */
+  middle?: SplitSidebarSection | undefined;
   /** Top section: capped at 45% height (Spaces on DeskShell). */
   top: SplitSidebarSection | undefined;
   /** Bottom section: fills the remaining height (Inbox on DeskShell). */
@@ -105,7 +107,7 @@ function Section({ section, className }: { section: SplitSidebarSection; classNa
  * and Inbox below filling the remaining height, separated by whitespace with no divider lines;
  * each collapses and scrolls independently while keeping its header pinned.
  */
-function SplitSidebar({ leading, top, bottom, className, ...props }: SplitSidebarProps) {
+function SplitSidebar({ leading, middle, top, bottom, className, ...props }: SplitSidebarProps) {
   return (
     <nav
       data-slot="split-sidebar"
@@ -113,7 +115,13 @@ function SplitSidebar({ leading, top, bottom, className, ...props }: SplitSideba
       {...props}
     >
       {leading && <Section section={leading} className="max-h-[35%] flex-none gap-0.5" />}
-      {top && <Section section={top} className="max-h-[45%] flex-none" />}
+      {middle && <Section section={middle} className="max-h-[20%] flex-none gap-0.5" />}
+      {top && (
+        <Section
+          section={top}
+          className={middle ? "max-h-[30%] flex-none" : "max-h-[45%] flex-none"}
+        />
+      )}
       <Section section={bottom} className="flex-1" />
     </nav>
   );

@@ -232,6 +232,18 @@ const projectRecordSchema = z.strictObject({
   deletedByName: z.string().nullable(),
 });
 
+export const pinnedProjectSchema: z.ZodObject<
+  {
+    id: z.ZodUUID;
+    name: z.ZodString;
+    shortId: z.ZodString;
+    icon: z.ZodNullable<z.ZodString>;
+    color: typeof workspaceColorSchema;
+  },
+  z.core.$strict
+> = projectRecordSchema.pick({ id: true, name: true, shortId: true, icon: true, color: true });
+export type PinnedProject = z.infer<typeof pinnedProjectSchema>;
+
 /** Validates a Project already normalized for consumers, including the CLI JSON Schema. */
 export const canonicalWorkspaceProjectSchema: z.ZodType<WorkspaceProject> = projectRecordSchema;
 

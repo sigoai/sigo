@@ -48,17 +48,32 @@ import {
   outcomeResultSchema,
   projectOutcomeSchema,
 } from "./project-outcome-contract.ts";
+import {
+  PINNED_PROJECTS_QUERY,
+  pinnedProjectsSchema,
+  PROJECT_PINS_COLLECTION,
+  SET_PROJECT_PIN_MUTATION,
+  projectPinSchema,
+  setProjectPinInputSchema,
+  setProjectPinResultSchema,
+} from "./project-pin-contract.ts";
 
 /** Project rows, events and mutations in the Workspace sync contract. */
 export const PROJECTS_SYNC_CONTRACT: WorkspaceSyncContractPart = {
   collections: {
+    [PROJECT_PINS_COLLECTION]: projectPinSchema,
     [PROJECT_EVIDENCE_COLLECTION]: projectEvidenceSchema,
     [PROJECT_DECISIONS_COLLECTION]: projectDecisionSchema,
     [PROJECT_OUTCOMES_COLLECTION]: projectOutcomeSchema,
     [PROJECTS_COLLECTION]: workspaceProjectSchema,
     [PROJECT_EVENTS_COLLECTION]: projectEventSchema,
   },
+  queries: { [PINNED_PROJECTS_QUERY]: pinnedProjectsSchema },
   mutations: {
+    [SET_PROJECT_PIN_MUTATION]: {
+      input: setProjectPinInputSchema,
+      result: setProjectPinResultSchema,
+    },
     [ADD_EVIDENCE_MUTATION]: { input: addEvidenceInputSchema, result: evidenceResultSchema },
     [REMOVE_EVIDENCE_MUTATION]: { input: evidenceIdentitySchema, result: evidenceResultSchema },
     [UPDATE_DECISION_MUTATION]: { input: decisionInputSchema, result: decisionResultSchema },

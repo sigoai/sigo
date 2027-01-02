@@ -31,6 +31,7 @@ pub const WORKSPACE_SYNC_REQUIRED_FIELDS: &[(&str, &[&str])] = &[
     ("project_events", &["actorAccountId", "actorName", "createdAt", "fromValue", "id", "kind", "projectId", "toValue"]),
     ("project_evidence", &[]),
     ("project_outcomes", &["deletedAt", "id", "metAt", "metBy", "orderKey", "projectId", "sentence"]),
+    ("project_pins", &["id", "projectId"]),
     ("projects", &["createdAt", "icon", "id", "leadAccountId", "name", "repositories", "status", "summary", "targetDate", "updatedAt"]),
     ("task_completions", &["actorAccountId", "actorName", "createdAt", "id", "taskId"]),
     ("task_deliveries", &["agentName", "checks", "decision", "deliveredAt", "deliveredBy", "deliveredByName", "environmentName", "files", "findings", "id", "pullRequest", "revision", "source", "summary", "taskId"]),

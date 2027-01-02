@@ -22,6 +22,7 @@ pub const DOCUMENTS_COLLECTION: &str = "documents";
 pub const PROJECTS_COLLECTION: &str = "projects";
 pub const PROJECT_EVIDENCE_COLLECTION: &str = "project_evidence";
 pub const PROJECT_OUTCOMES_COLLECTION: &str = "project_outcomes";
+pub(crate) const PROJECT_PINS_COLLECTION: &str = "project_pins";
 pub const PROJECT_DECISIONS_COLLECTION: &str = "project_decisions";
 pub const PROJECT_EVENTS_COLLECTION: &str = "project_events";
 pub const TASK_RELATIONS_COLLECTION: &str = "task_relations";
@@ -81,6 +82,7 @@ pub fn is_replica_collection(collection: &str) -> bool {
             | PROJECT_EVIDENCE_COLLECTION
             | PROJECT_OUTCOMES_COLLECTION
             | PROJECT_DECISIONS_COLLECTION
+            | PROJECT_PINS_COLLECTION
             | PROJECT_EVENTS_COLLECTION
             | TASK_RELATIONS_COLLECTION
             | TASK_DELIVERIES_COLLECTION

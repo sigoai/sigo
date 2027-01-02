@@ -101,6 +101,8 @@ export {
   createWorkspaceProject,
   matchingWorkspaceProjects,
   projectEventSchema,
+  pinnedProjectSchema,
+  type PinnedProject,
   projectLifecycleInputSchema,
   projectRestoreDeadline,
   projectMutationResultSchema,
@@ -202,6 +204,18 @@ export type {
   WorkspaceSyncContractPart,
   WorkspaceSyncMutationContract,
 } from "./contract/sync-contract-part.ts";
+export {
+  PINNED_PROJECTS_QUERY,
+  PROJECT_PINS_COLLECTION,
+  PROJECT_PINS_PATH,
+  SET_PROJECT_PIN_MUTATION,
+  accountPinnedProjectsSchema,
+  pinnedProjectsSchema,
+  projectPinSchema,
+  setProjectPinInputSchema,
+  setProjectPinResultSchema,
+  type ProjectPin,
+} from "./project-pin-contract.ts";
 export { PROJECTS_SYNC_CONTRACT } from "./project-sync-contract.ts";
 export * from "./contract/recovery.ts";
 

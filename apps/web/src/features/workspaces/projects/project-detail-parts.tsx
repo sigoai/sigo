@@ -1,8 +1,4 @@
-import {
-  PROJECT_STATUS_LABELS,
-  projectLinkReference,
-  type WorkspaceProject,
-} from "@sigo/workspaces/contract";
+import { PROJECT_STATUS_LABELS, type WorkspaceProject } from "@sigo/workspaces/contract";
 import { History, Link2, MoreHorizontal, Trash2 } from "lucide-react";
 import { useState } from "react";
 
@@ -16,11 +12,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../../../ui/index.ts";
-import { pageHrefOr } from "../../account/page-location.ts";
-import {
-  buildWorkspaceResourceShareUrl,
-  copyTextToClipboard,
-} from "../../tasks/task-detail-helpers.ts";
 import { formatShortDueDate } from "../../tasks/task-glyphs.tsx";
 import { TaskDueDatePicker, ProjectLeadPicker } from "../../tasks/task-pickers.tsx";
 import { useWorkspaceTasksSession } from "../../tasks/workspace-tasks-sync-context.tsx";
@@ -28,7 +19,14 @@ import { ProjectDeleteDialog } from "./project-delete-dialog.tsx";
 import type { ProjectDetailSlotProps } from "./project-detail-slot-props.ts";
 import { repositorySuggestions } from "./project-model.ts";
 import { ProjectStatusPicker } from "./project-pickers.tsx";
+import {
+  ProjectPinButton,
+  ProjectPinMenuItem,
+  usePinnedProjectIds,
+  useProjectPin,
+} from "./project-pin.tsx";
 import { ProjectRepositories } from "./project-repositories.tsx";
+import { useCopyProjectLink } from "./use-copy-project-link.ts";
 import { mayManageProject } from "./workspace-projects.ts";
 
 export function ProjectDetailActions({
@@ -42,32 +40,12 @@ export function ProjectDetailActions({
 }) {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const context = useWorkspaceTasksSession();
-  const { workspace, serviceOrigin, showInfoToast } = context;
   const canManage = mayManageProject(project, context);
-  async function copyLink() {
-    const href = new URL(pageHrefOr("https://sigo.sh/"));
-    const service = href.searchParams.get("service");
-    const base = new URL("/", href);
-    if (service) base.searchParams.set("service", service);
-    const url = buildWorkspaceResourceShareUrl(
-      base.href,
-      workspace.id,
-      { kind: "project", id: projectLinkReference(project) },
-      { serviceOrigin },
-    );
-    try {
-      const copied = await copyTextToClipboard(url);
-      if (copied) {
-        showInfoToast(`Copied link to ${project.name}`);
-        return;
-      }
-    } catch {
-      // The clipboard can be unavailable or denied by the browser.
-    }
-    showInfoToast("Could not copy the Project link.");
-  }
+  const pin = useProjectPin(project.id, usePinnedProjectIds().has(project.id));
+  const copyLink = useCopyProjectLink(project);
   return (
     <>
+      {pin && <ProjectPinButton pin={pin} />}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" size="small" iconOnly aria-label="Project actions">
@@ -81,6 +59,7 @@ export function ProjectDetailActions({
           <DropdownMenuItem onSelect={openActivity}>
             <History aria-hidden="true" /> Activity
           </DropdownMenuItem>
+          {pin && <ProjectPinMenuItem pin={pin} />}
           {canManage && (
             <DropdownMenuItem variant="destructive" onSelect={() => setDeleteOpen(true)}>
               <Trash2 aria-hidden="true" /> Delete Project...

@@ -32,6 +32,11 @@ import {
   ADD_OUTCOME_MUTATION,
   PROJECT_OUTCOMES_COLLECTION,
 } from "../project-outcome-contract.ts";
+import {
+  PINNED_PROJECTS_QUERY,
+  PROJECT_PINS_COLLECTION,
+  SET_PROJECT_PIN_MUTATION,
+} from "../project-pin-contract.ts";
 import { PROJECTS_SYNC_CONTRACT } from "../project-sync-contract.ts";
 import {
   addDecision,
@@ -51,6 +56,7 @@ import {
   handleUpdateProject,
 } from "./workspace-project-mutations.ts";
 import { addOutcome, changeOutcome, readProjectOutcomes } from "./workspace-project-outcomes.ts";
+import { readPinnedProjects, readProjectPins, setProjectPin } from "./workspace-project-pins.ts";
 import {
   projectColumns,
   readProjectEvents,
@@ -257,9 +263,23 @@ export function createProjectsWorkspaceModule(
             CREATE INDEX project_decision_time_idx ON project_decisions (project_id, created_at DESC, id DESC);
           `,
         },
+        {
+          version: 13,
+          name: "add_project_pins",
+          sql: `
+            CREATE TABLE project_pins (
+              account_id TEXT NOT NULL,
+              project_id TEXT NOT NULL REFERENCES projects(id),
+              id TEXT NOT NULL UNIQUE,
+              PRIMARY KEY (account_id, project_id)
+            );
+            CREATE INDEX project_pins_project_idx ON project_pins (project_id);
+          `,
+        },
       ],
     },
     mutations: {
+      [SET_PROJECT_PIN_MUTATION]: setProjectPin,
       [ADD_EVIDENCE_MUTATION]: (ctx, raw) => changeEvidence(ctx, raw, true),
       [REMOVE_EVIDENCE_MUTATION]: (ctx, raw) => changeEvidence(ctx, raw, false),
       [ADD_DECISION_MUTATION]: addDecision,
@@ -279,6 +299,8 @@ export function createProjectsWorkspaceModule(
         handleProjectLifecycle(ctx, payload, "restored"),
     },
     queries: {
+      [PINNED_PROJECTS_QUERY]: ({ store, actorAccountId }) =>
+        readPinnedProjects(store, actorAccountId),
       [RESOLVE_PROJECT_LINK_QUERY]: ({ store }, input) => {
         const lookup = projectLinkLookupSchema.parse(input);
         const row =
@@ -288,7 +310,8 @@ export function createProjectsWorkspaceModule(
         return row ? projectLinkReference(readStoredProject(row)) : null;
       },
     },
-    readSnapshot: (tx) => [
+    readSnapshot: (tx, _key, accountId) => [
+      { collection: PROJECT_PINS_COLLECTION, items: readProjectPins(tx, accountId) },
       { collection: PROJECTS_COLLECTION, items: readProjects(tx) },
       { collection: PROJECT_EVIDENCE_COLLECTION, items: readProjectEvidence(tx) },
       { collection: PROJECT_OUTCOMES_COLLECTION, items: readProjectOutcomes(tx) },

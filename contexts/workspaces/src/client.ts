@@ -55,6 +55,7 @@ export {
   projectOutcomesCollectionDescriptor,
   projectEvidenceCollectionDescriptor,
   projectDecisionsCollectionDescriptor,
+  projectPinsCollectionDescriptor,
   projectsCollectionDescriptor,
 } from "./client/workspace-content-collections.ts";
 
@@ -66,5 +67,6 @@ export {
   resolveProjectByWorkspaceKey,
   updateProjectOptimistically,
 } from "./client/project-client.ts";
+export { setProjectPinned, fetchPinnedProjects } from "./client/project-pin-client.ts";
 export { mutateDecisionOptimistically } from "./client/project-decision-client.ts";
 export { mutateOutcomeOptimistically } from "./client/project-outcome-client.ts";

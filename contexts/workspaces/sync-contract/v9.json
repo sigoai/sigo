@@ -1253,6 +1253,25 @@
       ],
       "type": "object"
     },
+    "project_pins": {
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "type": "string"
+        },
+        "projectId": {
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "projectId"
+      ],
+      "type": "object"
+    },
     "projects": {
       "properties": {
         "closedAt": {
@@ -7228,6 +7247,37 @@
         },
         "required": [
           "decision"
+        ],
+        "type": "object"
+      }
+    },
+    "projects.setPinned": {
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "pinned": {
+            "type": "boolean"
+          },
+          "projectId": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId",
+          "pinned"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "properties": {
+          "pinned": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "pinned"
         ],
         "type": "object"
       }
@@ -22130,6 +22180,57 @@
           "type": "null"
         }
       ]
+    },
+    "projects.pinned": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "color": {
+            "enum": [
+              "tile-1",
+              "tile-2",
+              "tile-3",
+              "tile-4"
+            ],
+            "type": "string"
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z][a-z0-9-]{0,47}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "pattern": "^[^\\p{Cc}\\p{Cf}]+$",
+            "type": "string"
+          },
+          "shortId": {
+            "pattern": "^[0-9a-f]{12}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "shortId",
+          "icon",
+          "color"
+        ],
+        "type": "object"
+      },
+      "type": "array"
     },
     "tasks.getContext": {
       "anyOf": [

@@ -1,9 +1,17 @@
 import type { WorkspaceMember, WorkspaceProject } from "@sigo/workspaces/contract";
-import { Link } from "@tanstack/react-router";
-import { ChevronRight } from "lucide-react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { ArrowUpRight, ChevronRight, Link2 } from "lucide-react";
 import { useState } from "react";
 
-import { Button, cn, EmptyPage } from "../../../ui/index.ts";
+import {
+  Button,
+  cn,
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger,
+  EmptyPage,
+} from "../../../ui/index.ts";
 import { formatShortDueDate, TaskAssigneeAvatar } from "../../tasks/task-glyphs.tsx";
 import { projectLink } from "../workspaces-links.ts";
 import {
@@ -13,7 +21,14 @@ import {
   projectGroups,
   type ProjectGroup,
 } from "./project-model.ts";
+import {
+  ProjectPinButton,
+  ProjectPinMenuItem,
+  usePinnedProjectIds,
+  useProjectPin,
+} from "./project-pin.tsx";
 import { ProjectIcon, ProjectProgressRing, ProjectStatusIcon } from "./project-visuals.tsx";
+import { useCopyProjectLink } from "./use-copy-project-link.ts";
 import { emptyProjectMetrics, useProjectTaskMetrics } from "./workspace-projects.ts";
 
 const columns =
@@ -21,62 +36,84 @@ const columns =
 
 function ProjectRow({
   project,
+  pinned,
   workspaceId,
   lead,
   metrics,
   today,
 }: {
   project: WorkspaceProject;
+  pinned: boolean;
   workspaceId: string;
   lead: WorkspaceMember | undefined;
   metrics: typeof emptyProjectMetrics;
   today: Date;
 }) {
+  const pin = useProjectPin(project.id, pinned);
+  const copyLink = useCopyProjectLink(project);
+  const navigate = useNavigate();
   return (
-    <li data-slot="project-row">
-      <Link
-        {...projectLink(workspaceId, project)}
-        className={cn(
-          columns,
-          "min-h-10 rounded-inner px-3 text-body text-fg no-underline outline-none hover:bg-fill-faint focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-inset",
-        )}
-      >
-        <span className="flex min-w-0 items-center gap-2.5">
-          <ProjectIcon icon={project.icon} color={project.color} />
-          <span className="truncate font-medium">{project.name}</span>
-          {project.summary && (
-            <span className="min-w-0 truncate text-fg-muted">{project.summary}</span>
-          )}
-        </span>
-        <span className="hidden sm:flex sm:justify-center">
-          <TaskAssigneeAvatar label="Lead" name={lead?.name} size="xs" />
-        </span>
-        <span
-          className={cn(
-            "hidden text-label tabular-nums sm:inline",
-            isProjectOverdue(project, today) ? "text-danger" : "text-fg-muted",
-          )}
+    <ContextMenu>
+      <ContextMenuTrigger asChild>
+        <li
+          data-slot="project-row"
+          className="group/project flex items-center rounded-row hover:bg-fill-faint data-[state=open]:bg-fill-faint"
         >
-          {project.targetDate ? (
-            <time dateTime={project.targetDate}>{formatShortDueDate(project.targetDate)}</time>
-          ) : (
-            "No date"
-          )}
-        </span>
-        <span className="inline-flex items-center gap-1.5 text-label text-fg-muted tabular-nums">
-          <ProjectProgressRing ratio={metrics.progress.ratio} />
-          {metrics.progress.ratio === null
-            ? "\u2014"
-            : `${String(Math.round(metrics.progress.ratio * 100))}%`}
-        </span>
-        <span
-          className="text-right text-label text-fg-muted tabular-nums"
-          aria-label={`${String(metrics.taskCount)} Tasks`}
-        >
-          {String(metrics.taskCount)}
-        </span>
-      </Link>
-    </li>
+          <Link
+            {...projectLink(workspaceId, project)}
+            className={cn(
+              columns,
+              "min-h-10 min-w-0 flex-1 rounded-inner px-3 text-body text-fg no-underline outline-none focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-inset",
+            )}
+          >
+            <span className="flex min-w-0 items-center gap-2.5">
+              <ProjectIcon icon={project.icon} color={project.color} />
+              <span className="truncate font-medium">{project.name}</span>
+              {project.summary && (
+                <span className="min-w-0 truncate text-fg-muted">{project.summary}</span>
+              )}
+            </span>
+            <span className="hidden sm:flex sm:justify-center">
+              <TaskAssigneeAvatar label="Lead" name={lead?.name} size="xs" />
+            </span>
+            <span
+              className={cn(
+                "hidden text-label tabular-nums sm:inline",
+                isProjectOverdue(project, today) ? "text-danger" : "text-fg-muted",
+              )}
+            >
+              {project.targetDate ? (
+                <time dateTime={project.targetDate}>{formatShortDueDate(project.targetDate)}</time>
+              ) : (
+                "No date"
+              )}
+            </span>
+            <span className="inline-flex items-center gap-1.5 text-label text-fg-muted tabular-nums">
+              <ProjectProgressRing ratio={metrics.progress.ratio} />
+              {metrics.progress.ratio === null
+                ? "\u2014"
+                : `${String(Math.round(metrics.progress.ratio * 100))}%`}
+            </span>
+            <span
+              className="text-right text-label text-fg-muted tabular-nums"
+              aria-label={`${String(metrics.taskCount)} Tasks`}
+            >
+              {String(metrics.taskCount)}
+            </span>
+          </Link>
+          {pin && <ProjectPinButton pin={pin} row />}
+        </li>
+      </ContextMenuTrigger>
+      <ContextMenuContent aria-label={project.name} className="w-52">
+        <ContextMenuItem onSelect={() => void navigate(projectLink(workspaceId, project))}>
+          <ArrowUpRight aria-hidden="true" /> Open
+        </ContextMenuItem>
+        <ContextMenuItem onSelect={() => void copyLink()}>
+          <Link2 aria-hidden="true" /> Copy link
+        </ContextMenuItem>
+        {pin && <ProjectPinMenuItem pin={pin} contextMenu />}
+      </ContextMenuContent>
+    </ContextMenu>
   );
 }
 
@@ -103,6 +140,7 @@ export function ProjectList({
   metrics: ReturnType<typeof useProjectTaskMetrics>;
   onNew?: (() => void) | undefined;
 }) {
+  const pinnedIds = usePinnedProjectIds();
   const [closedExpanded, setClosedExpanded] = useState(false);
   const [today] = useState(() => new Date());
   if (projects.length === 0) {
@@ -125,7 +163,7 @@ export function ProjectList({
   const memberById = new Map(members.map((member) => [member.accountId, member]));
   return (
     <div data-slot="project-list" className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-      <div className={cn(columns, "min-h-11 px-3 text-label text-fg-muted")}>
+      <div className={cn(columns, "min-h-11 px-3 text-label text-fg-muted", onNew && "pr-10")}>
         <div className="flex items-center gap-2">
           <h1 className="m-0 text-body-lg font-semibold text-fg">Projects</h1>
           <span className="text-fg-subtle">{String(openCount)} open</span>
@@ -170,6 +208,7 @@ export function ProjectList({
                   <ProjectRow
                     key={project.id}
                     project={project}
+                    pinned={pinnedIds.has(project.id)}
                     workspaceId={workspaceId}
                     lead={memberById.get(project.leadAccountId ?? "")}
                     metrics={metrics.get(project.id) ?? emptyProjectMetrics}

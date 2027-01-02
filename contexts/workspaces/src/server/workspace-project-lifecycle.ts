@@ -9,6 +9,7 @@ import { PROJECT_DECISIONS_COLLECTION } from "../project-decision-contract.ts";
 import { PROJECT_EVIDENCE_COLLECTION } from "../project-evidence-contract.ts";
 import { PROJECT_OUTCOMES_COLLECTION } from "../project-outcome-contract.ts";
 import { projectPurgeAlarmOwner } from "./workspace-project-mutations.ts";
+import { removeProjectPins } from "./workspace-project-pins.ts";
 import {
   emitProject,
   projectColumns,
@@ -30,6 +31,7 @@ export async function purgeExpiredProjects(ctx: WorkspaceHookContext): Promise<v
     for (const raw of rows) {
       const { id } = entityIdRow.parse(raw);
       system.clearProjectReferences(id);
+      removeProjectPins(system, { projectId: id });
       for (const row of system.tx.all("SELECT id FROM project_outcomes WHERE project_id = ?", id)) {
         const outcomeId = entityIdRow.parse(row).id;
         for (const evidence of system.tx.all(
@@ -98,6 +100,7 @@ export async function clearProjectLead(
   previousName: string | null,
 ): Promise<void> {
   await ctx.runSystemTransaction((system) => {
+    removeProjectPins(system, { accountId });
     const projects = system.tx
       .all(`SELECT ${projectColumns} FROM projects WHERE lead_account_id = ?`, accountId)
       .map(readStoredProject);

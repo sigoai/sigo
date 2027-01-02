@@ -12821,8 +12821,21 @@
         "width": "wide"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-list.tsx#ProjectList"
+      },
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "rowMenu"
+          },
+          "what": "The Web sidebar shows the pinned Project with its colored icon. The menu opens at the pointer and the list still shows the current columns.",
+          "reason": "The browser uses the shared Project icon and context menu. SIGO-1623 covers the final list columns. Bot work indicators come with the Project Bot flow.",
+          "ticket": "SIGO-1622"
+        }
+      ],
+      "fixture": "e2e:tooling/tests/project-pins.spec.ts#Project pins follow the account across devices, pages and Project restoration"
     },
     {
       "board": "DeskProjectDetail",
@@ -19404,7 +19417,18 @@
       "target": {
         "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
       },
-      "status": "not-started"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "guest"
+          },
+          "what": "The guest sees the Project without a pin button.",
+          "reason": "A Guest can read the Project. Pins require a Workspace Member or Owner.",
+          "ticket": "SIGO-1622"
+        }
+      ],
+      "fixture": "e2e:tooling/tests/project-pins.spec.ts#Project pins follow the account across devices, pages and Project restoration"
     },
     {
       "board": "DeskProjectHome",
@@ -19432,7 +19456,18 @@
       "target": {
         "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
       },
-      "status": "not-started"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "menu|memberMenu"
+          },
+          "what": "Project actions includes Pin to sidebar or Unpin alongside the header pin.",
+          "reason": "Members can change the pin from the menu with the keyboard as well as from the header and list.",
+          "ticket": "SIGO-1622"
+        }
+      ],
+      "fixture": "e2e:tooling/tests/project-pins.spec.ts#Project pins follow the account across devices, pages and Project restoration"
     },
     {
       "board": "DeskProjectHome",
@@ -19603,16 +19638,8 @@
             "state": "evidence"
           },
           "what": "The hand-written page uses the Workspace bar, the New Bot action, the current About controls and a remove button on hover. Evidence rows show the link destination and check result.",
-          "reason": "The review uses the current Workspace shell. Project pins and lifecycle controls arrive in their own Tasks. A member can remove each manual item directly.",
+          "reason": "The review uses the current Workspace shell. The lifecycle controls arrive in their own Task. A member can remove each manual item directly.",
           "ticket": "SIGO-1617"
-        },
-        {
-          "state": {
-            "state": "byHand|outcomeMenu|reopened|taskMenu|unsorted"
-          },
-          "what": "The header has no pin button.",
-          "reason": "Pins need an account-private collection.",
-          "ticket": "SIGO-1622"
         },
         {
           "state": {
@@ -19662,14 +19689,6 @@
           "what": "About retains the status picker and the existing Document actions.",
           "reason": "The Project lead needs status controls until the lifecycle menu ships. A Workspace member can still create and move Documents here.",
           "ticket": "SIGO-1620"
-        },
-        {
-          "state": {
-            "state": "made"
-          },
-          "what": "The header has no pin button.",
-          "reason": "Pins need an account-private collection.",
-          "ticket": "SIGO-1622"
         },
         {
           "state": {

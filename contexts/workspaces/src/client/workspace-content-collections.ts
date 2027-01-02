@@ -22,6 +22,11 @@ import {
   type ProjectOutcome,
 } from "../project-outcome-contract.ts";
 import {
+  PROJECT_PINS_COLLECTION,
+  projectPinSchema,
+  type ProjectPin,
+} from "../project-pin-contract.ts";
+import {
   defineWorkspaceCollection,
   type WorkspaceSyncCollectionDescriptor,
   type WorkspaceSyncCollectionEntry,
@@ -62,10 +67,18 @@ export const projectDecisionsCollectionDescriptor: WorkspaceSyncCollectionDescri
     getKey: (decision) => decision.id,
   });
 
+export const projectPinsCollectionDescriptor: WorkspaceSyncCollectionDescriptor<ProjectPin> =
+  defineWorkspaceCollection({
+    name: PROJECT_PINS_COLLECTION,
+    schema: projectPinSchema,
+    getKey: (pin) => pin.id,
+  });
+
 export const WORKSPACE_CONTENT_SYNC_COLLECTIONS: readonly WorkspaceSyncCollectionEntry[] = [
   projectsCollectionDescriptor,
   projectEventsCollectionDescriptor,
   projectOutcomesCollectionDescriptor,
   projectEvidenceCollectionDescriptor,
   projectDecisionsCollectionDescriptor,
+  projectPinsCollectionDescriptor,
 ];

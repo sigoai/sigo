@@ -26,9 +26,9 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | state=new / plan / back / watch / done / bot / offline / switch / handover, pinned=true / false, width=wide, text=100 | desktop | not-started | 0 |
-| state=reading / asks / ready / calm / review / failed / noBot / firstMessage / notLead / guest, pinned=false, width=wide, text=100 | desktop | not-started | 0 |
+| state=reading / asks / ready / calm / review / failed / noBot / firstMessage / notLead / guest, pinned=false, width=wide, text=100 | desktop | partial | 1 |
 | state=back / about / watch / review / handover, pinned=false, width=narrow / small, text=100 | desktop | not-started | 0 |
-| state=newRepository / readingLong / readingFailed / menu / memberMenu / limits / reviewOffline / answeredElsewhere / netOffline / doneMember / deleted / loading / loadingLong / many / longName / focus, pinned=false, width=wide, text=100 | desktop | not-started | 0 |
+| state=newRepository / readingLong / readingFailed / menu / memberMenu / limits / reviewOffline / answeredElsewhere / netOffline / doneMember / deleted / loading / loadingLong / many / longName / focus, pinned=false, width=wide, text=100 | desktop | partial | 1 |
 | state=newNoBot, pinned=false, width=wide, text=100 | desktop | partial | 2 |
 | state=longName / loadingLong, pinned=false, width=small, text=100 | desktop | not-started | 0 |
 | state=back / asks, pinned=false, width=wide, text=125 | desktop | not-started | 0 |
@@ -37,8 +37,8 @@ Manifest records (`docs/design/manifest.json`):
 | state=activity, pinned=false, width=narrow / small, text=100 | desktop | not-started | 0 |
 | state=chinese / chineseWatch, pinned=true, width=wide, text=100 | desktop | not-started | 0 |
 | state=chinese, pinned=true, width=small, text=100 | desktop | not-started | 0 |
-| state=byHand / evidence / taskMenu / outcomeMenu / reopened / finished / paused / canceled / unsorted, pinned=false, width=wide, text=100 | desktop | partial | 5 |
-| state=made, pinned=false, width=wide, text=100 | desktop | partial | 4 |
+| state=byHand / evidence / taskMenu / outcomeMenu / reopened / finished / paused / canceled / unsorted, pinned=false, width=wide, text=100 | desktop | partial | 4 |
+| state=made, pinned=false, width=wide, text=100 | desktop | partial | 3 |
 | state=byHand / unsorted, pinned=false, width=small, text=100 | desktop | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskProjectHome` into `docs/design/export/DeskProjectHome/`, 2×, not committed):

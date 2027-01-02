@@ -17,10 +17,10 @@ use crate::types::{
     CHANGE_TASK_RELATIONS_MUTATION, CREATE_DOCUMENT_MUTATION, CREATE_MANY_TASKS_MUTATION,
     CREATE_TASK_MUTATION, DOCUMENTS_COLLECTION, MAX_CREATE_TASK_BATCH_SIZE, MOVE_TASK_MUTATION,
     PROJECT_DECISIONS_COLLECTION, PROJECT_EVENTS_COLLECTION, PROJECT_EVIDENCE_COLLECTION,
-    PROJECT_OUTCOMES_COLLECTION, PROJECTS_COLLECTION, TASK_LABELS_COLLECTION,
-    TASK_RELATIONS_COLLECTION, TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskAssignee, TaskLabel,
-    TaskPriority, TaskRow, TaskStatusRow, UPDATE_TASK_MUTATION, WorkspaceDocumentListItem,
-    is_replica_collection, is_valid_iso_date,
+    PROJECT_OUTCOMES_COLLECTION, PROJECT_PINS_COLLECTION, PROJECTS_COLLECTION,
+    TASK_LABELS_COLLECTION, TASK_RELATIONS_COLLECTION, TASK_STATUSES_COLLECTION, TASKS_COLLECTION,
+    TaskAssignee, TaskLabel, TaskPriority, TaskRow, TaskStatusRow, UPDATE_TASK_MUTATION,
+    WorkspaceDocumentListItem, is_replica_collection, is_valid_iso_date,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -387,6 +387,23 @@ pub fn parse_replica_entity(
             Ok(Some(ReplicaEntity {
                 collection: collection.to_owned(),
                 id: decision.id,
+                number: None,
+                data_json: value.to_string(),
+            }))
+        }
+        PROJECT_PINS_COLLECTION => {
+            let pin = value
+                .as_object()
+                .ok_or(ReplicaValidationError::Rule("invalid Project pin"))?;
+            validate_uuid_field(pin, "id", true)?;
+            validate_uuid_field(pin, "projectId", true)?;
+            let id = pin
+                .get("id")
+                .and_then(Value::as_str)
+                .ok_or(ReplicaValidationError::Invalid("id"))?;
+            Ok(Some(ReplicaEntity {
+                collection: collection.to_owned(),
+                id: id.to_owned(),
                 number: None,
                 data_json: value.to_string(),
             }))

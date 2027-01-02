@@ -249,6 +249,7 @@ function ShellFrame({
                 }}
               >
                 <Sidebar
+                  accountId={accountId}
                   service={service}
                   computers={computers}
                   onRetryComputers={list.isError ? () => void list.refetch() : undefined}
