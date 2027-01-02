@@ -121,11 +121,14 @@ export function DetailContent(props: DetailContentProps) {
           openList: botPages.openList,
           opened: (conversation) => botPages.opened(key, conversation),
           moveTo: (conversation) => botPages.moveTo(key, conversation),
+          goTo: (place) =>
+            botPages.goTo({ environmentId: ref.environmentId, botId: ref.botId }, place),
           gone: () => botPages.gone(key),
           showTask: (taskId) => botPages.showTask(key, taskId),
           leave: () => botPages.leave(key),
         }}
         decision={entry.decision}
+        link={entry.link}
         botName={entry.name}
         onOpenTerminal={(reference, title) => onOpenBotTerminal(reference, title)}
         onOpenBot={(id) => props.onOpenBot(id, ref.environmentId)}

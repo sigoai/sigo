@@ -676,3 +676,49 @@ test("a new name whose reply was lost stays when the computer took it", async ()
   expect(await screen.findByText("The computer did not reply. Try again.")).toBeVisible();
   expect(await title()).toHaveTextContent("Money back");
 });
+
+const lit = () => document.querySelector("[data-message][data-lit]");
+
+test("a link to a message opens its conversation there, and the address forgets it", async () => {
+  const page = openPage(
+    { conversation: refunds.id, message: "2" },
+    {
+      before: (mac) => {
+        mac.wrote(refunds.id, "Before");
+        mac.says(refunds.id, "The port is 8443");
+      },
+    },
+  );
+  await waitFor(() => expect(lit()).toHaveTextContent("The port is 8443"));
+  expect(document.activeElement).toBe(lit());
+  await waitFor(() =>
+    expect(new URLSearchParams(page.history.location.search).has("message")).toBe(false),
+  );
+  expect(page.conversation()).toBe(refunds.id);
+});
+
+test("a message that is gone is said to be gone, and no number is no message", async () => {
+  openPage(
+    { conversation: refunds.id, message: "70" },
+    { before: (mac) => void mac.wrote(refunds.id, "Before") },
+  );
+  expect(await screen.findByText("The message in this link no longer exists.")).toBeVisible();
+  expect(lit()).toBeNull();
+});
+
+test("a link that the Bot wrote leads to the message without leaving the page", async () => {
+  const link = `https://app.example.com/computers/${MAC}/bots/${bot.id}?conversation=${refunds.id}&message=2`;
+  const page = openPage(
+    {},
+    {
+      before: (mac) => {
+        mac.says(bot.id, `You decided it [there](${link}).`);
+        mac.wrote(refunds.id, "Before");
+        mac.says(refunds.id, "The port is 8443");
+      },
+    },
+  );
+  fireEvent.click(await screen.findByRole("link", { name: "there" }));
+  await waitFor(() => expect(lit()).toHaveTextContent("The port is 8443"));
+  expect(page.conversation()).toBe(refunds.id);
+});

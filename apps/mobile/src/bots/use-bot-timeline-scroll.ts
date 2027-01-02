@@ -80,6 +80,28 @@ export function useBotTimelineScroll<Item>(list: RefObject<FlatList<Item> | null
     list.current?.scrollToOffset({ offset: Math.max(0, offset), animated: true });
   }
 
+  /** To the row at `index` of the list, which counts from the newest one. */
+  function scrollToRow(index: number) {
+    dragOffset.current = null;
+    follow(false);
+    list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: false });
+  }
+
+  /** Rows that were never drawn have no height yet: go near, and try again once they are there. */
+  function onScrollToIndexFailed({
+    index,
+    averageItemLength,
+  }: {
+    readonly index: number;
+    readonly averageItemLength: number;
+  }) {
+    list.current?.scrollToOffset({ offset: averageItemLength * index, animated: false });
+    setTimeout(() => {
+      if (!following.current)
+        list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: false });
+    }, 100);
+  }
+
   return {
     atLatest,
     topScrolled,
@@ -91,5 +113,7 @@ export function useBotTimelineScroll<Item>(list: RefObject<FlatList<Item> | null
     onLayout,
     jumpToLatest,
     scrollToFooter,
+    scrollToRow,
+    onScrollToIndexFailed,
   };
 }

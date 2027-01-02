@@ -88,7 +88,7 @@ Decided by the agent on delegation with SIGO-1574 (P1, P3).
 
 - **A search reads the stored messages. There is no index.** SQLite keeps its full-text module switched off ([ADR-0072](./0072-rust-host-daemon-and-sigo-cli.md)). FTS5 with its `trigram` tokenizer finds no word of one or two characters, and most Chinese words have two, so it would need the same scan beside it. For 100,000 synthetic messages (98 MB of text, mostly Chinese) it took 583 MB more on the disk, next to 181 MB of messages. Reading all of them took 0.6 to 1.0 s on a busy computer, which is years of daily use and less than one model request. An index becomes worth it when real histories are ten times as large.
 - **What a tool gave back is kept in at most 2,000 characters,** its beginning and its end, and is found like a message. Results that repeat something with a place of its own are not kept: conversations, `SOUL.md`, `MEMORY.md`, skills, Routine reports, and the text of an Attachment, which belongs to one conversation ([ADR-0124](./0124-a-bot-conversation-takes-images-and-files.md)). They move with a Bot, the newest 2 MiB of them, and count as text from outside there, because the turns that read them stay behind.
-- **The link leads to the conversation, not to the message.** It is an address of the Web app. Desktop and Mobile open it in the browser.
+- **The link leads to the message.** It is an address of the Web app that names the conversation, or the Task that it is about, and the `seq` of the message. In the chat of the same Bot, every client opens it in place. The message is scrolled to and lit for a moment. When it is gone, the page says so.
 
 ## What a message does while a turn runs (2027-01-02)
 

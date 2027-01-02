@@ -10,6 +10,12 @@ export const ARCHIVED_CONVERSATION_LINE = "Archived. Your next message brings it
 export const GONE_CONVERSATION_NOTICE =
   "The conversation in this link no longer exists. This is the Main conversation.";
 
+/** When the message that a link names is not in its conversation. */
+export const GONE_MESSAGE_NOTICE = "The message in this link no longer exists.";
+
+/** When the Task that a link names is not there. */
+export const GONE_TASK_NOTICE = "The Task in this link no longer exists.";
+
 /** Under the row of Main, while there is no other conversation. */
 export function oneConversationLine(botName: string): string {
   return `A new conversation keeps a subject apart. ${botName} still knows its rules and what it remembers.`;

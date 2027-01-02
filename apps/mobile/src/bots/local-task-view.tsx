@@ -6,6 +6,7 @@ import {
   cancelTaskQuestion,
   localTaskPage,
   taskDetailsView,
+  type BotPlace,
   type BotSummary,
   type CoreTerminalRef,
   type LocalTask,
@@ -43,6 +44,7 @@ import { DelegatedAnswers } from "../ui/patterns/review-card/DelegatedAnswers.ts
 import { LocalTaskFiles } from "./bot-file-row.tsx";
 import { HomeProblem, HomeSection, HomeText } from "./bot-home-parts.tsx";
 import { BotReplyBubble } from "./bot-reply-bubble.tsx";
+import { LinkedRow, useLinkedMessage } from "./linked-message.tsx";
 import { TellAboutTask } from "./tell-about-task.tsx";
 import { useForeground } from "./use-foreground.ts";
 
@@ -58,6 +60,8 @@ export interface LocalTaskPlace {
   readonly offline: boolean;
   /** Leads to the message field, with the first words of a message about the Task. */
   readonly onTell: (draft: string) => void;
+  /** The message about a Task that a link leads to. */
+  readonly link?: BotPlace | undefined;
   /** Shows what it asks, which stands in the conversation. */
   readonly onShowInChat: (taskId: string) => void;
   /** Undefined when this phone does not know the terminal. */
@@ -100,6 +104,12 @@ export function LocalTaskView({
   );
   // Undefined once the Task is over: then there is nothing left to change.
   const details = taskDetailsView(task, { botName: bot.name, computer, now, offline });
+  const [gone, setGone] = useState("");
+  const lit = useLinkedMessage(place.link?.task === task.id ? place.link : undefined, {
+    items: said.content?.items,
+    settled: !offline,
+    say: setGone,
+  });
   const openTerminal = page.terminal && place.openTerminal(page.terminal, task.title);
 
   function cancel() {
@@ -173,27 +183,25 @@ export function LocalTaskView({
               said={said}
             />
           )}
+          {gone !== "" && <HomeText>{gone}</HomeText>}
           <View className="px-1">
             {page.moments.map((moment, index) => (
-              <Moment
-                key={moment.key}
-                moment={moment}
-                bot={bot}
-                last={index === page.moments.length - 1}
-              >
-                {place.cards.map(
-                  (card) =>
-                    card.kind === "answers" &&
-                    card.key === `${task.id}:answers:${moment.answersOf}` && (
-                      <DelegatedAnswers
-                        key={card.key}
-                        answers={card.view}
-                        botName={bot.name}
-                        onCorrect={(answer) => place.onCorrect(card, answer)}
-                      />
-                    ),
-                )}
-              </Moment>
+              <LinkedRow key={moment.key} lit={lit !== undefined && moment.seq === lit}>
+                <Moment moment={moment} bot={bot} last={index === page.moments.length - 1}>
+                  {place.cards.map(
+                    (card) =>
+                      card.kind === "answers" &&
+                      card.key === `${task.id}:answers:${moment.answersOf}` && (
+                        <DelegatedAnswers
+                          key={card.key}
+                          answers={card.view}
+                          botName={bot.name}
+                          onCorrect={(answer) => place.onCorrect(card, answer)}
+                        />
+                      ),
+                  )}
+                </Moment>
+              </LinkedRow>
             ))}
           </View>
         </HomeSection>
