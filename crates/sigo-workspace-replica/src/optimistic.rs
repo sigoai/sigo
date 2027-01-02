@@ -15,11 +15,12 @@ use crate::sort_key::{
     MoveTaskPositionInput, leading_manual_order_key, order_task_insertion, preview_task_move,
     task_siblings,
 };
+use crate::task_match::TaskQuery;
 use crate::types::{
     CHANGE_TASK_RELATIONS_MUTATION, CREATE_MANY_TASKS_MUTATION, CREATE_TASK_MUTATION,
-    MOVE_TASK_MUTATION, TaskAssignee, TaskPriority, TaskRow, TaskStatusCategory, TaskStatusRole,
-    TaskStatusRow, UPDATE_TASK_MUTATION, default_task_statuses, find_task_status_by_name,
-    resolve_task_status, task_status_for_role,
+    MOVE_TASK_MUTATION, TaskAssignee, TaskLabel, TaskPriority, TaskRow, TaskStatusCategory,
+    TaskStatusRole, TaskStatusRow, UPDATE_TASK_MUTATION, default_task_statuses,
+    find_task_status_by_name, resolve_task_status, task_status_for_role,
 };
 
 pub fn optimistic_task_rows(
@@ -556,10 +557,11 @@ where
     }
 }
 
-/// Filters, searches, groups by status category, and sorts Tasks identically to `selectTaskRows`.
+/// Filters, searches, groups by status category, and sorts Tasks. A search finds descriptions too.
 pub fn select_task_rows(
     tasks: Vec<TaskRow>,
     statuses: &[TaskStatusRow],
+    labels: &[TaskLabel],
     filters: &TaskFilters,
     account_id: &AccountId,
 ) -> Vec<TaskRow> {
@@ -578,16 +580,7 @@ pub fn select_task_rows(
         None
     };
 
-    let normalized_search = filters
-        .search
-        .as_deref()
-        .map(|s| s.trim().to_lowercase())
-        .unwrap_or_default();
-    let search_tokens: Vec<&str> = if normalized_search.is_empty() {
-        Vec::new()
-    } else {
-        normalized_search.split_whitespace().collect()
-    };
+    let query = filters.search.as_deref().and_then(TaskQuery::parse);
 
     let mut buckets: HashMap<TaskStatusCategory, Vec<TaskRow>> = HashMap::new();
     for task in tasks {
@@ -616,8 +609,8 @@ pub fn select_task_rows(
         {
             continue;
         }
-        if !normalized_search.is_empty()
-            && !matches_task_search(&task, &normalized_search, &search_tokens)
+        if let Some(query) = &query
+            && query.find(&task, labels).is_none()
         {
             continue;
         }
@@ -644,35 +637,4 @@ pub fn select_task_rows(
         }
     }
     ordered
-}
-
-fn matches_task_search(task: &TaskRow, normalized_query: &str, tokens: &[&str]) -> bool {
-    let id_lower = match (&task.identifier, task.number) {
-        (Some(ident), _) => ident.to_lowercase(),
-        (None, Some(num)) => num.to_string(),
-        (None, None) => String::new(),
-    };
-    if !id_lower.is_empty() && id_lower.contains(normalized_query) {
-        return true;
-    }
-    let title_lower = task.title.to_lowercase();
-    if title_lower.contains(normalized_query) {
-        return true;
-    }
-    let desc_lower = if task.description_markdown.is_empty() {
-        String::new()
-    } else {
-        task.description_markdown.to_lowercase()
-    };
-    if !desc_lower.is_empty() && desc_lower.contains(normalized_query) {
-        return true;
-    }
-    if tokens.len() <= 1 {
-        return false;
-    }
-    tokens.iter().all(|tok| {
-        (!id_lower.is_empty() && id_lower.contains(tok))
-            || title_lower.contains(tok)
-            || (!desc_lower.is_empty() && desc_lower.contains(tok))
-    })
 }

@@ -32,6 +32,7 @@ mod store;
 mod sync;
 mod task_graph;
 mod task_list;
+mod task_match;
 mod types;
 
 pub use comments::{
@@ -117,6 +118,7 @@ pub use store::{
 };
 pub use task_graph::{TaskGraph, list_names};
 pub use task_list::{TaskRelations, TaskTable, find_task_label, resolve_task_label};
+pub use task_match::{TaskMatchCircle, TaskQuery};
 pub use types::{
     CHANGE_TASK_RELATIONS_MUTATION, CREATE_DOCUMENT_MUTATION, CREATE_MANY_TASKS_MUTATION,
     CREATE_TASK_MUTATION, DOCUMENTS_COLLECTION, GET_DOCUMENT_QUERY, MAX_CREATE_TASK_BATCH_SIZE,

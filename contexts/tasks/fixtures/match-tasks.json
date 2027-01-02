@@ -1,0 +1,197 @@
+{
+  "cases": [
+    {
+      "name": "two words in the title, in its order",
+      "query": "telegram 图片",
+      "task": { "identifier": "SIGO-1475", "title": "Telegram 机器人发送图片失败" },
+      "circle": "primary",
+      "marked": { "title": "[Telegram] 机器人发送[图片]失败" }
+    },
+    {
+      "name": "two words in the title, in another order",
+      "query": "图片 telegram",
+      "task": { "identifier": "SIGO-1475", "title": "Telegram 机器人发送图片失败" },
+      "circle": "primary",
+      "marked": { "title": "[Telegram] 机器人发送[图片]失败" }
+    },
+    {
+      "name": "full-width letters and an ideographic space in the query",
+      "query": "ＴＥＬＥＧＲＡＭ　图片",
+      "task": { "title": "Telegram 图片" },
+      "circle": "primary",
+      "marked": { "title": "[Telegram] [图片]" }
+    },
+    {
+      "name": "full-width letters in the title",
+      "query": "telegram",
+      "task": { "title": "修复 ＴｅｌｅＧｒａｍ 登录" },
+      "circle": "primary",
+      "marked": { "title": "修复 [ＴｅｌｅＧｒａｍ] 登录" }
+    },
+    {
+      "name": "one word is missing",
+      "query": "telegram 视频",
+      "task": { "title": "Telegram 图片", "description": "只有图片" },
+      "circle": null
+    },
+    {
+      "name": "the number and the name of a label",
+      "query": "1475 Bug",
+      "task": { "identifier": "SIGO-1475", "title": "Upload fails", "labels": ["docs", "bug"] },
+      "circle": "primary",
+      "marked": { "identifier": "SIGO-[1475]", "labels": ["docs", "[bug]"] }
+    },
+    {
+      "name": "another number with that label",
+      "query": "1475 bug",
+      "task": { "identifier": "SIGO-1476", "title": "Upload fails", "labels": ["bug"] },
+      "circle": null
+    },
+    {
+      "name": "the whole identifier",
+      "query": "sigo-1475",
+      "task": { "identifier": "SIGO-1475", "title": "Upload fails" },
+      "circle": "primary",
+      "marked": { "identifier": "[SIGO-1475]" }
+    },
+    {
+      "name": "a label name with two words, found by one",
+      "query": "体验",
+      "task": { "title": "Upload fails", "labels": ["用户 体验"] },
+      "circle": "primary",
+      "marked": { "labels": ["用户 [体验]"] }
+    },
+    {
+      "name": "scattered letters",
+      "query": "sgtm",
+      "task": {
+        "identifier": "SIGO-1",
+        "title": "Show the group of a terminal menu",
+        "description": "Sigo terminal"
+      },
+      "circle": null
+    },
+    {
+      "name": "the words are not joined across fields",
+      "query": "failsbug",
+      "task": { "title": "Upload fails", "labels": ["bug"] },
+      "circle": null
+    },
+    {
+      "name": "only in the description",
+      "query": "idempotency",
+      "task": { "title": "Update retries", "description": "Handle **idempotency** keys." },
+      "circle": "description",
+      "marked": { "description": "Handle **[idempotency]** keys." }
+    },
+    {
+      "name": "one word in the title and another in the description",
+      "query": "keys retries",
+      "task": { "title": "Update retries", "description": "Handle idempotency keys." },
+      "circle": "description",
+      "marked": { "title": "Update [retries]", "description": "Handle idempotency [keys]." }
+    },
+    {
+      "name": "in the title and the description alike",
+      "query": "retries",
+      "task": { "title": "Update retries", "description": "More retries." },
+      "circle": "primary",
+      "marked": { "title": "Update [retries]" }
+    },
+    {
+      "name": "the description is clipped around the word that was missing",
+      "query": "needle",
+      "task": {
+        "title": "Haystack",
+        "description": "aaaaaaaaaa bbbbbbbbbb cccccccccc dddddddddd\n\n  Ｎｅｅｄｌｅ   eeeeeeeeee ffffffffff gggggggggg hhhhhhhhhh iiiiiiiiii jjjjjjjjjj"
+      },
+      "circle": "description",
+      "marked": {
+        "description": "...bb cccccccccc dddddddddd [Ｎｅｅｄｌｅ] eeeeeeeeee ffffffffff gggggggggg hhhhhhhhhh iiiiiiiiii jjjjjj..."
+      }
+    },
+    {
+      "name": "emoji before the word",
+      "query": "deploy",
+      "task": { "title": "🚀👩‍💻 Ｆｉｘ Deploy 🎉 deploy" },
+      "circle": "primary",
+      "marked": { "title": "🚀👩‍💻 Ｆｉｘ [Deploy] 🎉 [deploy]" }
+    },
+    {
+      "name": "characters that grow when they are normalized, before the word",
+      "query": "web",
+      "task": { "title": "㍿ … ﬁx İ ½ Web" },
+      "circle": "primary",
+      "marked": { "title": "㍿ … ﬁx İ ½ [Web]" }
+    },
+    {
+      "name": "a part of a character that grows marks the whole character",
+      "query": "ix",
+      "task": { "title": "Hot ﬁx" },
+      "circle": "primary",
+      "marked": { "title": "Hot [ﬁx]" }
+    },
+    {
+      "name": "combining marks compose",
+      "query": "café",
+      "task": { "title": "A cafe\u0301 opens" },
+      "circle": "primary",
+      "marked": { "title": "A [cafe\u0301] opens" }
+    },
+    {
+      "name": "a half-width voiced mark composes",
+      "query": "ガイド",
+      "task": { "title": "新しいｶﾞｲﾄﾞです" },
+      "circle": "primary",
+      "marked": { "title": "新しい[ｶﾞｲﾄﾞ]です" }
+    },
+    {
+      "name": "decomposed Hangul",
+      "query": "한글",
+      "task": { "title": "\u1112\u1161\u11ab\u1100\u1173\u11af 입력" },
+      "circle": "primary",
+      "marked": { "title": "[\u1112\u1161\u11ab\u1100\u1173\u11af] 입력" }
+    },
+    {
+      "name": "a final sigma is a sigma",
+      "query": "ΟΔΟΣ",
+      "task": { "title": "οδοσα και οδος" },
+      "circle": "primary",
+      "marked": { "title": "[οδοσ]α και [οδος]" }
+    },
+    {
+      "name": "words that overlap are marked once",
+      "query": "deploy loyal",
+      "task": { "title": "deployal loyal" },
+      "circle": "primary",
+      "marked": { "title": "[deployal] [loyal]" }
+    },
+    {
+      "name": "standalone Hangul letters after a word are not part of it",
+      "query": "test",
+      "task": { "title": "Testㅋㅋ done" },
+      "circle": "primary",
+      "marked": { "title": "[Test]ㅋㅋ done" }
+    },
+    {
+      "name": "a standalone Hangul letter after a space",
+      "query": "ㄱ",
+      "task": { "title": "항목 ㄱㄴㄷ" },
+      "circle": "primary",
+      "marked": { "title": "항목 [ㄱ]ㄴㄷ" }
+    },
+    {
+      "name": "places that overlap are marked together",
+      "query": "aba",
+      "task": { "title": "x ababa" },
+      "circle": "primary",
+      "marked": { "title": "x [ababa]" }
+    },
+    {
+      "name": "a Task without a number yet",
+      "query": "1475",
+      "task": { "title": "New Task" },
+      "circle": null
+    }
+  ]
+}

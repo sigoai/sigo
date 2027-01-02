@@ -60,7 +60,7 @@ impl TaskTable {
             .filter(|task| !filters.ready || graph.is_ready(task))
             .cloned()
             .collect();
-        let selected = select_task_rows(candidates, statuses, filters, account);
+        let selected = select_task_rows(candidates, statuses, &self.labels, filters, account);
         let relations = selected
             .iter()
             .map(|task| (task.id.clone(), graph.entries(&task.id)))
