@@ -12,6 +12,7 @@ import type {
 } from "./conversation-schemas.ts";
 import { conversationIdSchema } from "./core-schemas.ts";
 import type { BotDecisionCardView } from "./decision-card-schemas.ts";
+import { keptOn } from "./kept-on-device.ts";
 import {
   CODING_PLAN_NAMES,
   limitedPlan,
@@ -291,11 +292,6 @@ export interface MessageLook {
 /** Where a message that waits has its words: under it, under a later one, or in the message field. */
 export type WaitingPlace = "line" | "beside" | "editing";
 
-/** The device as its owner calls it, such as `this iPhone`, `this Mac` or `this browser`. */
-export function keptOn(device: string): string {
-  return `${device === "this browser" ? "in" : "on"} ${device}`;
-}
-
 /** What a message waits for, after `waited for`. What comes back by itself says that it is there again. */
 export function waitedFor(wait: MessageWait, computerName: string): string {
   const back = ", which is back now";
@@ -352,30 +348,6 @@ function keptWords(
     case "nowhere":
       return ` There is no room to keep it ${keptOn(device)}, so leave ${sentWhileOpen} open.`;
   }
-}
-
-/** What stands above the message field while nothing waits yet. `files`: some are in the field, and those need the computer. */
-export function beforeItWaits(
-  wait: MessageWait,
-  {
-    computerName,
-    device,
-    files,
-  }: { readonly computerName: string; readonly device: string; readonly files: boolean },
-): string {
-  const what =
-    wait.kind === "connection" ? "There is no connection." : `${computerName} is offline.`;
-  return files
-    ? `${what} Images and files can be sent when it is back.`
-    : `${what} What you send waits ${keptOn(device)}.`;
-}
-
-/** What signing out does to the messages that this device keeps. Undefined when there are none. */
-export function signOutDeletes(count: number, device: string): string | undefined {
-  if (count === 0) return undefined;
-  return count === 1
-    ? `1 message that waits ${keptOn(device)} is deleted.`
-    : `${count} messages that wait ${keptOn(device)} are deleted.`;
 }
 
 /** What can be done with a message that the Bot does not have. */

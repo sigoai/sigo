@@ -247,12 +247,12 @@ fn what_is_written_and_done_is_told_in_its_own_conversation() {
             let mut events = chat.state.subscribe_events();
             let mut finished = chat.state.turns.owner_messages().subscribe();
             let rivers = chat.script("About rivers", |reply| {
-                reply.write("Rivers run").hang().say("Rivers run down.")
+                reply.write("Rivers run").hang().say("They end in the sea.")
             });
             let tea = chat.script("About tea", |reply| {
                 let note = json!({ "entry": "Likes tea" });
                 let reply = reply.hang().call("bot_update_memory", note).write("Tea is");
-                reply.hang().say("Tea is hot.")
+                reply.hang().say("It is hot.")
             });
             chat.send(None, "About rivers").await;
             chat.send(Some("side_1"), "About tea").await;
@@ -272,8 +272,8 @@ fn what_is_written_and_done_is_told_in_its_own_conversation() {
                 told.take(&serde_json::from_str(&event.event_json).unwrap());
             }
             let (main, side) = (&told.steps[&chat.bot], &told.steps["side_1"]);
-            assert!(side.contains("bot_update_memory"), "{side}");
-            assert!(!main.contains("bot_update_memory"), "{main}");
+            assert!(side.contains("Updating its memory"), "{side}");
+            assert!(!main.contains("its memory"), "{main}");
 
             // So does a device that opens one of them now.
             for (conversation, text) in &half {
@@ -291,9 +291,12 @@ fn what_is_written_and_done_is_told_in_its_own_conversation() {
 
             // The one that ends first takes nothing of the other with it.
             tea.wake();
-            assert_eq!(answer(&mut finished).await, "Tea is hot.");
+            assert_eq!(answer(&mut finished).await, "Tea is\n\nIt is hot.");
             rivers.wake();
-            assert_eq!(answer(&mut finished).await, "Rivers run down.");
+            assert_eq!(
+                answer(&mut finished).await,
+                "Rivers run\n\nThey end in the sea."
+            );
             assert!(!chat.reads(None).await.contains("Tea"));
             assert!(!chat.reads(Some("side_1")).await.contains("Rivers"));
             chat.close().await;

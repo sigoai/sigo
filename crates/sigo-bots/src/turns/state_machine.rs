@@ -502,7 +502,7 @@ impl TurnEngine {
                     if tool_calls.is_empty() {
                         let admission = self.admission(conversation).lock_owned().await;
                         let Some(answers) = self.answers_what_it_saw(&turn).await else {
-                            self.keep_overtaken_answer(&target, &bot_id, &turn_id).await;
+                            self.keep_overtaken_answer(target, &bot_id, &turn_id).await;
                             final_reply.clear();
                             continue;
                         };
