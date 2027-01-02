@@ -405,11 +405,10 @@ export function createDesktopBridgeClient(
     onToggleRightPanel: (listener) => events.onToggleRightPanel(listener),
     onDesktopUpdate: (listener) => events.onDesktopUpdate(listener),
     onConnectorSignInReturned: (listener) => events.onConnectorSignInReturned(listener),
+    onSendKeptMessages: (listener) => events.onSendKeptMessages(listener),
     onFocusSurface: (listener) => events.onFocusSurface(listener),
     onFocusState: (listener) => events.onFocusState(listener),
-    onPaletteSearchRequest(listener) {
-      return events.onPaletteSearchRequest(listener);
-    },
+    onPaletteSearchRequest: (listener) => events.onPaletteSearchRequest(listener),
     dispose() {
       if (disposed) return;
       disposed = true;

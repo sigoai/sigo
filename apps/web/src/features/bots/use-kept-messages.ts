@@ -37,5 +37,6 @@ export function useKeptMessages(
         })
       : [],
     scope !== undefined,
+    desktopHost?.client.onSendKeptMessages,
   );
 }

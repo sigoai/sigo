@@ -330,7 +330,7 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
     let native_cases = vectors["nativeToWeb"]
         .as_array()
         .expect("nativeToWeb array");
-    assert_eq!(native_cases.len(), 20);
+    assert_eq!(native_cases.len(), 21);
     for case in native_cases {
         let name = case["name"].as_str().expect("name");
         let wire = decode_hex(case["wireHex"].as_str().expect("wireHex"));
@@ -501,6 +501,10 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
                 }
                 other => panic!("unexpected payload for {name}: {other:?}"),
             },
+            "sendKeptMessages" => assert!(matches!(
+                decoded.payload,
+                Some(native_to_web::Payload::SendKeptMessages(_))
+            )),
             "connectorSignInReturned" => match &decoded.payload {
                 Some(native_to_web::Payload::ConnectorSignInReturned(returned)) => {
                     assert_eq!(returned.answer, expected["answer"].as_str().unwrap());

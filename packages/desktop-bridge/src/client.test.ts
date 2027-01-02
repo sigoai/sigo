@@ -470,6 +470,13 @@ describe("createDesktopBridgeClient", () => {
     deliver({ requestId: "", payload: returned });
     expect(answers).toEqual(["code=c&state=s"]);
 
+    const asked = vi.fn();
+    const stopAsking = client.onSendKeptMessages(asked);
+    deliver({ requestId: "", payload: { case: "sendKeptMessages", value: {} } });
+    stopAsking();
+    deliver({ requestId: "", payload: { case: "sendKeptMessages", value: {} } });
+    expect(asked).toHaveBeenCalledOnce();
+
     client.dispose();
   });
 

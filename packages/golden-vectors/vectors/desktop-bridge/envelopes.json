@@ -410,7 +410,11 @@
         "requestId": "",
         "payloadCase": "syncShortcuts",
         "preferencesJson": "{\"version\":3,\"host\":\"desktop\",\"platform\":\"macos\",\"bindings\":[]}",
-        "globalKeystrokes": ["cmd+k", "cmd+w", "cmd+1"]
+        "globalKeystrokes": [
+          "cmd+k",
+          "cmd+w",
+          "cmd+1"
+        ]
       }
     },
     {
@@ -455,6 +459,15 @@
         "requestId": "",
         "payloadCase": "connectorSignInReturned",
         "answer": "code=c-1&state=s-1"
+      }
+    },
+    {
+      "name": "send_kept_messages",
+      "wireHex": "aa0100",
+      "wireBase64": "qgEA",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "sendKeptMessages"
       }
     },
     {

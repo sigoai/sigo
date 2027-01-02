@@ -29,7 +29,9 @@ beforeEach(() => forgetBotOutgoing({ kind: "service", origin }));
 
 test("every page of Desktop sends what this Mac keeps, and native knows how many a sign-out deletes", () => {
   const reportKeptMessages = vi.fn();
-  const desktopHost = { serviceOrigin: new URL(origin), client: { reportKeptMessages } };
+  const onSendKeptMessages = () => () => {};
+  const client = { reportKeptMessages, onSendKeptMessages };
+  const desktopHost = { serviceOrigin: new URL(origin), client };
   const iris = botOutgoing(origin, "env-1", "iris");
   iris.add(message("one"));
   const cache = createTestQueryClient();
@@ -56,4 +58,34 @@ test("every page of Desktop sends what this Mac keeps, and native knows how many
     forgetBotOutgoing({ kind: "environment", origin, environmentId: "env-2" });
   });
   expect(reportKeptMessages).toHaveBeenLastCalledWith(0);
+});
+
+test("a page that nobody sees looks for its computer again when native asks it to", async () => {
+  let ask = () => {};
+  const client = {
+    reportKeptMessages: vi.fn(),
+    onSendKeptMessages: (listener: () => void) => {
+      ask = listener;
+      return () => {};
+    },
+  };
+  const desktopHost = { serviceOrigin: new URL(origin), client };
+  botOutgoing(origin, "env-2", "nova").add(message("one"));
+  const cache = createTestQueryClient();
+  const refetch = vi.spyOn(cache.getQueryCache(), "notify");
+  cache.setQueryData(accountQueryKeys.environments(origin), {
+    environments: [{ id: "env-2", online: false }],
+  });
+  render(
+    <QueryClientProvider client={cache}>
+      <DesktopKeptMessages desktopHost={desktopHost as unknown as DesktopHost} />
+    </QueryClientProvider>,
+  );
+  const fetches = () =>
+    refetch.mock.calls.filter(
+      ([event]) => event.type === "updated" && event.action.type === "fetch",
+    ).length;
+  const before = fetches();
+  act(() => ask());
+  await vi.waitFor(() => expect(fetches()).toBe(before + 1));
 });

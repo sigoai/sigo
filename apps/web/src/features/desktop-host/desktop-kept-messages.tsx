@@ -32,11 +32,13 @@ function Sender({
   readonly service: URL;
   readonly desktopHost: DesktopHost;
 }) {
-  const { data } = useQuery({
+  const { data, refetch } = useQuery({
     ...accountEnvironmentsQuery(service, desktopHost),
     // The page is mostly behind the terminals, and has to notice there that a computer is back.
     refetchIntervalInBackground: true,
   });
+  const { client } = desktopHost;
+  useEffect(() => client.onSendKeptMessages(() => void refetch()), [client, refetch]);
   const listed = data?.environments ?? [];
   // This computer can be in no account. A try wakes nothing, and ends at once while its daemon is gone.
   const own = data

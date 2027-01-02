@@ -8,7 +8,7 @@ use sigo_protocol::desktop_bridge::v1::{
     CarrierStreamOpened, CarrierStreamReset, CloseWebTab, ConnectorSignInReturned,
     CreatedPersonalAccessTokenResult, DensityPreference, DesktopUpdatePhase, FocusWebSurface,
     NativeToWeb, NavigateWebSurface, OwnerAccessActionResponse, PaletteSearchItemKind,
-    PaletteSearchRequest, RightPanelState, SensitiveAccountActionCompleted,
+    PaletteSearchRequest, RightPanelState, SendKeptMessages, SensitiveAccountActionCompleted,
     SensitiveAccountActionError, SensitiveAccountActionResponse, SensitiveActionErrorCode,
     SessionCleared, SyncDesktopUpdate, SyncPreferences, SyncShortcuts, ThemePreference,
     ToggleRightPanel, WebFocusState, WebToNative, native_to_web, owner_access_action_request,
@@ -855,6 +855,12 @@ pub fn encode_bridge_outgoing(outgoing: &BridgeOutgoing) -> Vec<u8> {
             payload: Some(native_to_web::Payload::ToggleRightPanel(ToggleRightPanel {
                 tab_id: tab_id.to_string(),
             })),
+        },
+        BridgeOutgoing::SendKeptMessages => NativeToWeb {
+            request_id: String::new(),
+            payload: Some(native_to_web::Payload::SendKeptMessages(
+                SendKeptMessages {},
+            )),
         },
         BridgeOutgoing::SyncDesktopUpdate {
             phase,

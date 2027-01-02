@@ -279,6 +279,26 @@ fn a_page_gets_the_latest_step_of_an_update_when_it_loads() {
 }
 
 #[test]
+fn a_page_behind_the_terminals_is_asked_to_send_what_it_keeps() {
+    let asks = |web: &mut State| {
+        web.settle();
+        web.apply(Command::SendKeptMessages);
+        let effects = web.settle().1;
+        effects.iter().any(|it| matches!(it, Effect::Deliver(_)))
+    };
+    let mut web = State::new(Snapshot::default());
+    web.transition(None, WebHostEvent::Demanded);
+    web.transition(None, WebHostEvent::BridgeReady);
+    web.apply(Command::Account {
+        service_origin: String::new(),
+        id: Some(AccountId::from_static("ada")),
+    });
+    assert!(!asks(&mut web), "nothing waits");
+    web.apply(Command::KeptMessages(1));
+    assert!(asks(&mut web));
+}
+
+#[test]
 fn kept_messages_are_of_one_account_and_go_with_its_session() {
     let account = |id: Option<&'static str>| Command::Account {
         service_origin: String::new(),

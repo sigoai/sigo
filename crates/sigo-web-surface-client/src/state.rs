@@ -96,6 +96,8 @@ pub enum Command {
     ServiceOrigin(String),
     /// The page counted the messages to Bots that only its storage has.
     KeptMessages(u32),
+    /// A page that keeps messages shall try them again, also behind the terminals.
+    SendKeptMessages,
     BlockedBridge,
     BlockedNavigation,
     Title(String),
@@ -594,6 +596,13 @@ impl State {
         }
     }
 
+    fn send_kept_messages(&mut self) {
+        if self.host.is_ready() && self.snapshot.kept_messages() > 0 {
+            let frame = encode_bridge_outgoing(&BridgeOutgoing::SendKeptMessages);
+            self.effects.push(Effect::Deliver(BASE64_STD.encode(frame)));
+        }
+    }
+
     fn ready(&mut self, generation: u64, route: String, mounted_tabs: u32) -> bool {
         if generation != self.host.generation() {
             return false;
@@ -790,6 +799,7 @@ impl State {
                 self.desktop_update = Some(frame);
             }
             Command::ConnectorSignInReturned(answer) => self.connector_sign_in_returned(&answer),
+            Command::SendKeptMessages => self.send_kept_messages(),
             Command::Jwt { generation, frame } => {
                 if generation != self.host.generation() {
                     return false;
