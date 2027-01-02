@@ -124,6 +124,49 @@ test("an open Task stays open with its draft when the Workspace URL changes else
   await expect(page.getByText("Half a thought")).toBeVisible();
 });
 
+test("an open Task keeps its local copy when one list of Workspaces leaves it out", async ({
+  page,
+  site,
+}) => {
+  await page.goto(site.url("/payments/tasks/PAY-1"));
+  await expect(page).toHaveTitle(TASK);
+  const replicas = () =>
+    page.evaluate(() =>
+      Object.keys(localStorage)
+        .filter((key) => key.includes("sync-replica"))
+        .map((key) => localStorage.getItem(key)?.length ?? 0),
+    );
+  await expect.poll(async () => (await replicas()).length).toBe(1);
+  await page.evaluate(() => {
+    new MutationObserver(() => {
+      if (document.body.textContent?.includes("You no longer have access"))
+        document.body.dataset["lost"] = "true";
+    }).observe(document.body, { childList: true, subtree: true });
+    const remove = Storage.prototype.removeItem;
+    Storage.prototype.removeItem = function (key) {
+      if (key.includes("sync-replica")) document.body.dataset["erased"] = "true";
+      remove.call(this, key);
+    };
+  });
+  // The Service answers so while a change of the members is being recorded.
+  let lists = 0;
+  await page.route("**/v1/workspaces", (route) => {
+    lists += 1;
+    return lists === 1 ? route.fulfill({ json: [] }) : route.continue();
+  });
+  const confirmed = page.waitForResponse(`**/v1/workspaces/${site.id}`);
+  await comeBack(page);
+  expect((await confirmed).status()).toBe(200);
+  expect(lists).toBeGreaterThan(0);
+  await expect(page.getByRole("heading", { name: "Fix payment" })).toBeVisible();
+  await expect(page).toHaveTitle(TASK);
+  expect(await page.evaluate(() => ({ ...document.body.dataset }))).not.toMatchObject({
+    lost: "true",
+  });
+  expect(await page.evaluate(() => document.body.dataset["erased"])).toBeUndefined();
+  expect((await replicas()).length).toBe(1);
+});
+
 test("an approved request opens the Task before the list of Workspaces knows it", async ({
   browser,
   page,

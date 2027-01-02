@@ -28,7 +28,7 @@ export function useWorkspaceResolution(api: WorkspacesApi, requested: string | u
         readonly workspace: Workspace;
         /** The address that led here, which the list may not know yet. */
         readonly address: string;
-        /** The list had it. Only then does a list without it say that access is gone. */
+        /** The list had it. Only then is a list without it a reason to ask whether access is gone. */
         readonly listed: boolean;
       }
     | undefined
@@ -59,7 +59,7 @@ export function useWorkspaceResolution(api: WorkspacesApi, requested: string | u
   const current =
     known ??
     (lookup.data?.kind === "member" && !offline ? lookup.data.workspace : undefined) ??
-    (watching?.listed ? undefined : watching?.workspace);
+    watching?.workspace;
   const verification = useVerificationAccess();
   const openId = current?.id ?? watching?.workspace.id;
   // The list leaves a paused Workspace out, so its address is known from here only. Someone who asked for no
@@ -121,18 +121,20 @@ export function useWorkspaceResolution(api: WorkspacesApi, requested: string | u
     detail.isError &&
     (workspaceErrorCode(detail.error) === WORKSPACE_ERROR_CODES.notFound ||
       workspaceErrorCode(detail.error) === WORKSPACE_ERROR_CODES.memberPaused);
-  const trackedVanished = watching?.listed === true && workspaces.isSuccess && !current;
+  // A list leaves out a Workspace whose members are being changed, so the Workspace itself has to confirm that it is gone.
+  const trackedVanished = watching?.listed === true && workspaces.isSuccess && !known;
+  const recheck = useEffectEvent(() => void detail.refetch());
+  useEffect(() => {
+    if (trackedVanished) recheck();
+  }, [trackedVanished]);
 
   useEffect(() => {
-    if ((pausedAccess || detailNotFound || trackedVanished) && watchedId) {
+    if ((pausedAccess || detailNotFound) && watchedId) {
       void eraseWorkspaceTaskStorage(api.origin, watchedId);
     }
-  }, [pausedAccess, detailNotFound, trackedVanished, watchedId, api.origin]);
+  }, [pausedAccess, detailNotFound, watchedId, api.origin]);
 
-  const missing =
-    detailNotFound ||
-    trackedVanished ||
-    (isForeignLink && lookup.data?.kind === "missing" && !offline);
+  const missing = detailNotFound || (isForeignLink && lookup.data?.kind === "missing" && !offline);
   const checkingAccess = (missing || !current) && verification.isFetching && !verification.data;
   let target: "there" | "gone" | undefined;
   if (pausedAccess) target = "there";
@@ -158,7 +160,7 @@ export function useWorkspaceResolution(api: WorkspacesApi, requested: string | u
     lookup,
     offline,
     checkingAccess,
-    removed: detailNotFound || trackedVanished,
+    removed: detailNotFound,
     removedName: watching?.workspace.name ?? detail.data?.name ?? current?.name,
     clearTracked: () => setTracked(undefined),
     watchedId,

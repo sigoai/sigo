@@ -189,7 +189,12 @@ export async function handleWorkspacesApi(
         const journal = deps.grants.getByName(id);
         return {
           current: async (workspace, accountId) => {
-            const roster = await journal.roster(workspace);
+            let roster = await journal.roster(workspace);
+            if (!roster) {
+              if ((await journal.evidence(workspace))?.phase === "intent") return "changing";
+              // The change may have ended between the two reads.
+              roster = await journal.roster(workspace);
+            }
             if (!roster) return false;
             return roster.paused?.some((m) => m.accountId === accountId) ? "paused" : true;
           },
