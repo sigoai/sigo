@@ -1,12 +1,13 @@
 // What an agent or a Bot wrote, at phone size (IOSChat, IOSBotChat). Both read the same; a Bot's stands in a bubble.
 // Code blocks and tables scroll sideways instead of wrapping.
-import { memo, useState } from "react";
+import { memo, use, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 
 import { openLink } from "../../../platform/open-link.ts";
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
 import { Icon } from "../../primitives/icon/Icon.tsx";
 import { ChatCodeBlock } from "./ChatCodeBlock.tsx";
+import { ChatLinkContext } from "./chatLinks.ts";
 import { updateChatMarkdown, type ChatBlock, type ChatInline } from "./chatMarkdown.ts";
 import { fadeInlines, lastInlines, withStrength } from "./freshInlines.ts";
 import { useChatLook } from "./useChatLook.ts";
@@ -29,6 +30,7 @@ function Inlines({
   readonly fresh?: number;
 }) {
   const { fg, accent } = useThemeColors();
+  const openHere = use(ChatLinkContext);
   return fadeInlines(inlines, fresh).map((inline, index) =>
     inline.kind === "text" && !inline.struck && inline.strength === undefined ? (
       inline.text
@@ -49,7 +51,10 @@ function Inlines({
         })}
         {...(inline.href && {
           accessibilityRole: "link",
-          onPress: () => void openLink(inline.href ?? ""),
+          onPress: () => {
+            const href = inline.href ?? "";
+            if (!openHere(href)) void openLink(href);
+          },
         })}
       >
         {inline.kind === "code" && CODE_EDGE}

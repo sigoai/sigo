@@ -16,6 +16,7 @@ import {
   screen,
   takeControl,
   viewport,
+  waitingForConnection,
 } from "./web-terminal-page.ts";
 import { MAC_CHROME, startProgram, WINDOWS_CHROME } from "./web-terminal-program.ts";
 
@@ -311,7 +312,7 @@ test("a commit around a lost connection never gains a leading space", async ({ b
     );
     await takeControl(page);
     const cdp = await page.context().newCDPSession(page);
-    const status = page.getByRole("status").filter({ hasText: /Reconnecting|Computer offline/ });
+    const status = waitingForConnection(page);
     const space = async () => {
       // How a Pinyin input method takes the space that chooses a candidate.
       const key = { key: "Process", code: "Space", windowsVirtualKeyCode: 229 };

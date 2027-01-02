@@ -5,15 +5,15 @@ use crate::deliveries::{TaskDeliveryState, TaskDeliverySummary};
 use crate::model::UnsentChange;
 use crate::mutations::CacheInfo;
 use crate::project_validation::project_short_id;
-use crate::projects::{ProjectProgress, ProjectStatus, WorkspaceProject};
+use crate::projects::{ProjectOutcome, ProjectProgress, ProjectStatus, WorkspaceProject};
 use crate::relations::{TaskRelationEntry, TaskRelationSide};
 use crate::types::{
     TaskAssignee, TaskLabel, TaskPriority, TaskProjectContext, TaskRow, TaskStatusCategory,
     TaskStatusRole, TaskStatusRow, WorkspaceDocument, WorkspaceDocumentListItem,
 };
 use sigo_protocol::workspaces::v1::{
-    DocumentEntry, DocumentListItemEntry, ProjectEntry, ProjectProgressEntry, ReplicaCacheInfo,
-    TaskAssignee as WireAssignee, TaskCommentEntry, TaskCommentThreadEntry,
+    DocumentEntry, DocumentListItemEntry, ProjectEntry, ProjectOutcomeEntry, ProjectProgressEntry,
+    ReplicaCacheInfo, TaskAssignee as WireAssignee, TaskCommentEntry, TaskCommentThreadEntry,
     TaskCommentThreadResolutionEntry, TaskEntry, TaskLabelEntry, TaskProjectContextEntry,
     TaskRelationEntry as WireRelation, TaskStatusEntry, UnsentChangeEntry, WorkspaceEntry,
     task_assignee::Target,
@@ -208,6 +208,7 @@ pub fn task_to_proto(task: &TaskRow) -> TaskEntry {
         due_date: task.due_date.clone().unwrap_or_default(),
         description_markdown: task.description_markdown.clone(),
         description_source: task.description_source.clone(),
+        outcome_id: task.outcome_id.as_ref().map(ToString::to_string),
         has_project_id: task.project_id.is_some(),
         project_id: task
             .project_id
@@ -281,6 +282,7 @@ pub fn task_from_proto(entry: TaskEntry) -> Result<TaskRow, IdError> {
         due_date: entry.has_due_date.then_some(entry.due_date),
         description_markdown: entry.description_markdown,
         description_source: entry.description_source,
+        outcome_id: entry.outcome_id.map(|id| id.parse()).transpose()?,
         project_id: entry
             .has_project_id
             .then_some(entry.project_id)
@@ -396,7 +398,6 @@ fn comment_from_proto(
 pub fn project_context_to_proto(ctx: &TaskProjectContext) -> TaskProjectContextEntry {
     TaskProjectContextEntry {
         id: ctx.id.to_string(),
-        brief_markdown: ctx.brief_markdown.clone(),
         has_default_repository: ctx.default_repository.is_some(),
         default_repository: ctx.default_repository.clone().unwrap_or_default(),
     }
@@ -407,7 +408,6 @@ pub fn project_context_from_proto(
 ) -> Result<TaskProjectContext, IdError> {
     Ok(TaskProjectContext {
         id: entry.id.parse()?,
-        brief_markdown: entry.brief_markdown,
         default_repository: entry
             .has_default_repository
             .then_some(entry.default_repository),
@@ -655,7 +655,6 @@ pub fn project_to_proto(project: &WorkspaceProject) -> ProjectEntry {
         has_icon: project.icon.is_some(),
         icon: project.icon.clone().unwrap_or_default(),
         color: project.color.clone(),
-        brief_markdown: project.brief_markdown.clone(),
         status: project.status.as_str().to_owned(),
         has_lead_account_id: project.lead_account_id.is_some(),
         lead_account_id: project
@@ -708,7 +707,6 @@ pub fn project_from_proto(entry: ProjectEntry) -> Result<WorkspaceProject, IdErr
         } else {
             entry.color
         },
-        brief_markdown: entry.brief_markdown,
         status: ProjectStatus::parse(&entry.status).unwrap_or(ProjectStatus::Planned),
         lead_account_id: entry
             .has_lead_account_id
@@ -733,6 +731,32 @@ pub fn project_from_proto(entry: ProjectEntry) -> Result<WorkspaceProject, IdErr
             .transpose()?,
         deleted_by_name: entry.has_deleted_by_name.then_some(entry.deleted_by_name),
         updated_at: entry.updated_at,
+    })
+}
+
+pub fn project_outcome_to_proto(outcome: &ProjectOutcome) -> ProjectOutcomeEntry {
+    ProjectOutcomeEntry {
+        id: outcome.id.to_string(),
+        project_id: outcome.project_id.to_string(),
+        sentence: outcome.sentence.clone(),
+        note: outcome.note.clone(),
+        order_key: outcome.order_key.clone(),
+        met_by: outcome.met_by.as_ref().map(ToString::to_string),
+        met_at: outcome.met_at,
+        deleted_at: outcome.deleted_at,
+    }
+}
+
+pub fn project_outcome_from_proto(entry: ProjectOutcomeEntry) -> Result<ProjectOutcome, IdError> {
+    Ok(ProjectOutcome {
+        id: entry.id.parse()?,
+        project_id: entry.project_id.parse()?,
+        sentence: entry.sentence,
+        note: entry.note,
+        order_key: entry.order_key,
+        met_by: entry.met_by.map(|id| id.parse()).transpose()?,
+        met_at: entry.met_at,
+        deleted_at: entry.deleted_at,
     })
 }
 

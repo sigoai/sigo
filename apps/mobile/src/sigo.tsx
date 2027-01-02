@@ -24,9 +24,9 @@ import { useNow } from "./inbox/use-now.ts";
 import { LendingHost } from "./lending/lending-host.tsx";
 import { useMobileBack } from "./mobile-back.ts";
 import { readMobileLink, resolveMobileLaunch } from "./mobile-launch.ts";
+import { openBotPlace } from "./mobile-navigation-bots.ts";
 import {
   clearMobileNavigationEnvironment,
-  openBotFromPush,
   openMobileExplainer,
   clearMobileNavigationService,
   initialMobileNavigation,
@@ -103,29 +103,28 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
   );
 
   const serviceOrigin = service?.origin;
-  const [pendingDecision, setPendingDecision] = useState(
-    destination?.kind === "decision" ? destination : undefined,
+  const [pendingBot, setPendingBot] = useState(
+    destination?.kind === "bot" ? destination : undefined,
   );
   useEffect(() => {
-    if (!signedIn || !serviceOrigin || !pendingDecision) return;
+    if (!signedIn || !serviceOrigin || !pendingBot) return;
     const controller = new AbortController();
     // A link cannot select a Service. Check its origin against the signed-in Service's discovery.
     void accountApi(new URL(serviceOrigin))
       .probe(controller.signal)
       .then((result) => {
         if (controller.signal.aborted) return;
-        setPendingDecision(undefined);
-        if (!result.ok || result.metadata.web?.replace(/\/$/, "") !== pendingDecision.origin)
-          return;
-        setNav((current) => openBotFromPush(current, pendingDecision));
+        setPendingBot(undefined);
+        if (!result.ok || result.metadata.web?.replace(/\/$/, "") !== pendingBot.origin) return;
+        setNav((current) => openBotPlace(current, pendingBot));
         setVerification(undefined);
       })
       .catch(() => {
         // The probe only rejects on cancellation or a failed network read.
-        if (!controller.signal.aborted) setPendingDecision(undefined);
+        if (!controller.signal.aborted) setPendingBot(undefined);
       });
     return () => controller.abort();
-  }, [signedIn, serviceOrigin, pendingDecision]);
+  }, [signedIn, serviceOrigin, pendingBot]);
   useEffect(
     () =>
       mobileAccess.listen((scope) => {
@@ -207,8 +206,8 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
 
   const openIncoming = useEffectEvent((input: string) => {
     const next = readMobileLink(input, service);
-    if (next?.kind === "decision") {
-      setPendingDecision(next);
+    if (next?.kind === "bot") {
+      setPendingBot(next);
     } else if (next?.kind === "inbox") {
       goToInbox();
     } else if (next?.kind === "workspace_join") {

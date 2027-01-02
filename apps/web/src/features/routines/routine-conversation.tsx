@@ -40,6 +40,7 @@ import { aboutEditing, INSTEAD_OF_OLD, StillWantedNotice } from "../bots/bot-wai
 import { newOperationId } from "../bots/bots-api.ts";
 import { useKeepingDevice } from "../bots/keeping-device.ts";
 import { MessageSight } from "../bots/message-sight.tsx";
+import type { FindLinkedMessage } from "../bots/use-bot-page-links.ts";
 import type { OpenRoutine } from "./routine-detail.tsx";
 
 export function RoutineConversation({
@@ -50,6 +51,7 @@ export function RoutineConversation({
   online,
   cards,
   memory,
+  message,
   onShow,
   onChangeModel,
   computerName,
@@ -71,6 +73,8 @@ export function RoutineConversation({
   readonly block: BotBlock | undefined;
   readonly answering: boolean;
   readonly memory: TimelineMemory;
+  /** The message in here that a link leads to. */
+  readonly message?: FindLinkedMessage | undefined;
   readonly onShow: () => void;
   readonly onChangeModel: () => void;
   readonly computerName: string;
@@ -160,7 +164,7 @@ export function RoutineConversation({
     >
       {(images) => (
         <>
-          <BotTimeline>
+          <BotTimeline message={message?.(items, online)}>
             <div className="flex flex-wrap items-center justify-center gap-0.5 text-label text-fg-subtle">
               <time>
                 {dayLabel(hit.createdAt, now)}, {clockTime(hit.createdAt)}
@@ -191,7 +195,13 @@ export function RoutineConversation({
                 );
               if (item.kind === "assistant_message")
                 return (
-                  <div key={item.id} data-slot="bot-assistant-message">
+                  <div
+                    key={item.id}
+                    data-slot="bot-assistant-message"
+                    data-message={item.seq}
+                    tabIndex={-1}
+                    className="outline-none"
+                  >
                     <BotReplyBody item={item} botName={bot.name} reach={reach} />
                   </div>
                 );

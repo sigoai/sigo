@@ -15,7 +15,7 @@ import { readOpenBlockers } from "./task-relation-records.ts";
 import { resolveTaskStatusForTaskWrite } from "./task-status-resolution.ts";
 import { applyTaskUpdate } from "./task-store-mutations.ts";
 import {
-  projectForTask,
+  placementForTask,
   buildDeletedTaskConflictError,
   recordTaskEvent,
   recordWorkEnd,
@@ -86,7 +86,7 @@ export function handleStartWork(ctx: WorkspaceMutationContext, payload: unknown)
       active.environmentId === fields.environmentId &&
       previous.actor_account_id === ctx.actorAccountId
     ) {
-      return { task: toTaskRow(task, ctx.workspaceKey, projectForTask(ctx.tx, task)) };
+      return { task: toTaskRow(task, ctx.workspaceKey, placementForTask(ctx.tx, task)) };
     }
     throw new WorkspaceStoreError("CONFLICT", "This work has already ended.", {
       reason: "work_ended",

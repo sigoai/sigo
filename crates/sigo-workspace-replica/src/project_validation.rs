@@ -1,4 +1,5 @@
 use crate::short_id::ProjectShortId;
+pub use sigo_types::id::is_strict_uuid;
 use sigo_types::id::{AccountId, ProjectId};
 use std::collections::HashSet;
 
@@ -6,38 +7,14 @@ use serde_json::{Map, Value};
 use sigo_service_client::WorkspaceRole;
 use url::Url;
 
+use crate::comments::is_agent_name;
 use crate::mutations::ReplicaValidationError;
 use crate::projects::{
-    CREATE_PROJECT_MUTATION, DELETE_PROJECT_MUTATION, MAX_PROJECT_BRIEF_BYTES,
-    MAX_PROJECT_REPOSITORIES, PROJECT_RESTORE_WINDOW_MS, ProjectStatus, ProjectUpdateFields,
-    RESTORE_PROJECT_MUTATION, UPDATE_PROJECT_MUTATION, WorkspaceProject,
+    CREATE_PROJECT_MUTATION, DELETE_PROJECT_MUTATION, MAX_PROJECT_REPOSITORIES,
+    PROJECT_RESTORE_WINDOW_MS, ProjectStatus, ProjectUpdateFields, RESTORE_PROJECT_MUTATION,
+    UPDATE_PROJECT_MUTATION, WorkspaceProject,
 };
 use crate::types::is_valid_iso_date;
-
-pub fn is_strict_uuid(value: &str) -> bool {
-    let b = value.as_bytes();
-    if b.len() != 36 || [8, 13, 18, 23].iter().any(|&idx| b.get(idx) != Some(&b'-')) {
-        return false;
-    }
-    for (idx, &ch) in b.iter().enumerate() {
-        if matches!(idx, 8 | 13 | 18 | 23) {
-            continue;
-        }
-        if !ch.is_ascii_hexdigit() {
-            return false;
-        }
-    }
-    if value.eq_ignore_ascii_case("00000000-0000-0000-0000-000000000000")
-        || value.eq_ignore_ascii_case("ffffffff-ffff-ffff-ffff-ffffffffffff")
-    {
-        return true;
-    }
-    let (Some(&version), Some(&variant)) = (b.get(14), b.get(19)) else {
-        return false;
-    };
-    (b'1'..=b'8').contains(&version)
-        && matches!(variant.to_ascii_lowercase(), b'8' | b'9' | b'a' | b'b')
-}
 
 pub fn is_valid_short_id(value: &str) -> bool {
     value.len() == 12
@@ -76,9 +53,19 @@ pub fn can_restore_project(
     if now >= project_restore_deadline(deleted_at) {
         return false;
     }
+    can_manage_project(project, account_id, role)
+}
+
+pub(crate) fn can_manage_project(
+    project: &WorkspaceProject,
+    account_id: Option<&AccountId>,
+    role: WorkspaceRole,
+) -> bool {
     match role {
         WorkspaceRole::Owner => true,
-        WorkspaceRole::Member => account_id.is_some() && account_id == project.deleted_by.as_ref(),
+        WorkspaceRole::Member => {
+            account_id.is_some() && account_id == project.lead_account_id.as_ref()
+        }
         WorkspaceRole::Guest => false,
     }
 }
@@ -119,7 +106,7 @@ fn is_unicode_format(ch: char) -> bool {
     )
 }
 
-fn has_control_or_format(s: &str) -> bool {
+pub(crate) fn has_control_or_format(s: &str) -> bool {
     s.chars().any(|ch| ch.is_control() || is_unicode_format(ch))
 }
 
@@ -346,6 +333,7 @@ pub fn normalize_create_project_payload(payload: &Value) -> Result<Value, Replic
         if !matches!(
             key.as_str(),
             "id" | "name"
+                | "via"
                 | "summary"
                 | "icon"
                 | "color"
@@ -353,7 +341,6 @@ pub fn normalize_create_project_payload(payload: &Value) -> Result<Value, Replic
                 | "leadAccountId"
                 | "targetDate"
                 | "repositories"
-                | "briefMarkdown"
         ) {
             return Err(ReplicaValidationError::UnexpectedField(key.clone()));
         }
@@ -376,16 +363,9 @@ pub fn normalize_create_project_payload(payload: &Value) -> Result<Value, Replic
 
     normalize_optional_project_fields(obj, &mut out)?;
 
-    if let Some(brief_val) = obj.get("briefMarkdown") {
-        let brief = brief_val.as_str().ok_or(ReplicaValidationError::Rule(
-            "briefMarkdown must be a string",
-        ))?;
-        if brief.len() > MAX_PROJECT_BRIEF_BYTES {
-            return Err(ReplicaValidationError::Rule("briefMarkdown exceeds 512 KB"));
-        }
-        out.insert("briefMarkdown".to_owned(), Value::String(brief.to_owned()));
+    if let Some(via) = project_agent(obj)? {
+        out.insert("via".to_owned(), via.clone());
     }
-
     Ok(Value::Object(out))
 }
 
@@ -398,6 +378,7 @@ pub fn normalize_update_project_payload(payload: &Value) -> Result<Value, Replic
         if !matches!(
             key.as_str(),
             "id" | "name"
+                | "via"
                 | "summary"
                 | "icon"
                 | "color"
@@ -434,7 +415,18 @@ pub fn normalize_update_project_payload(payload: &Value) -> Result<Value, Replic
             "update requires at least one field",
         ));
     }
+    if let Some(via) = project_agent(obj)? {
+        out.insert("via".to_owned(), via.clone());
+    }
     Ok(Value::Object(out))
+}
+
+fn project_agent(obj: &Map<String, Value>) -> Result<Option<&Value>, ReplicaValidationError> {
+    let via = obj.get("via");
+    if via.is_some_and(|value| value.as_str().is_none_or(|name| !is_agent_name(name))) {
+        return Err(ReplicaValidationError::Rule("invalid Project agent name"));
+    }
+    Ok(via)
 }
 
 /// Validates a `projects.delete` or `projects.restore` payload matching `projectLifecycleInputSchema`.
@@ -442,9 +434,10 @@ pub fn validate_project_lifecycle_payload(payload: &Value) -> Result<(), Replica
     let obj = payload
         .as_object()
         .ok_or(ReplicaValidationError::Rule("payload must be an object"))?;
-    if obj.len() != 1 || !obj.contains_key("id") {
+    project_agent(obj)?;
+    if obj.keys().any(|key| !matches!(key.as_str(), "id" | "via")) {
         return Err(ReplicaValidationError::Rule(
-            "lifecycle payload must contain only id",
+            "unexpected Project lifecycle field",
         ));
     }
     let id = obj
@@ -579,11 +572,6 @@ pub fn create_workspace_project_from_payload(
         .and_then(Value::as_str)
         .unwrap_or("tile-1")
         .to_owned();
-    let brief_markdown = obj
-        .get("briefMarkdown")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_owned();
     let status = obj
         .get("status")
         .and_then(Value::as_str)
@@ -616,7 +604,6 @@ pub fn create_workspace_project_from_payload(
         summary,
         icon,
         color,
-        brief_markdown,
         status,
         lead_account_id,
         target_date,

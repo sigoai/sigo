@@ -5,6 +5,7 @@ import type { TerminalReference } from "@sigo/terminals/contract";
 
 import { deleteBotFromList } from "./bot-deletions.ts";
 import { BotHome, type BotHomeProps } from "./bot-home.tsx";
+import type { LocalTaskPlace } from "./local-task-view.tsx";
 import type { BotConversationActions } from "./use-bot-conversation.ts";
 import type { BotHomeController } from "./use-bot-home.ts";
 
@@ -26,6 +27,7 @@ export function BotChatHome({
   onForget,
   onDeleted,
   onOpenTerminal,
+  link,
 }: Pick<BotHomeProps, "place" | "bot" | "now" | "taskHome" | "onOpenRoutine" | "onOpenOutside"> & {
   readonly home: BotHomeController;
   readonly conv: BotConversationActions;
@@ -40,7 +42,7 @@ export function BotChatHome({
   readonly onForget: () => void;
   readonly onDeleted: () => void;
   readonly onOpenTerminal: (reference: TerminalReference, title?: string) => void;
-}) {
+} & Pick<LocalTaskPlace, "link">) {
   const { localTasks, state } = conv;
   const { environmentId, computerName } = place;
   return (
@@ -66,6 +68,7 @@ export function BotChatHome({
         onCorrect: localTasks.answer,
         computer: computerName,
         offline: !live,
+        link,
         onTell: (words) => home.leave(() => onWrite(words)),
         onShowInChat: (id) => home.leave(() => onShowTask(id)),
         openTerminal: (terminal, title) =>

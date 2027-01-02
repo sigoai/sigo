@@ -273,9 +273,12 @@ function SignedInWorkspacesView({
           />
         )}
         {activeWorkspace && activeTab === "Tasks" && <WorkspaceNewTaskButton />}
-        {activeWorkspace && showProjects && !projectReference && (
-          <WorkspaceNewProjectButton onClick={() => setNewProjectWorkspace(activeWorkspace.id)} />
-        )}
+        {activeWorkspace &&
+          showProjects &&
+          !projectReference &&
+          newProjectWorkspace !== activeWorkspace.id && (
+            <WorkspaceNewProjectButton onClick={() => setNewProjectWorkspace(activeWorkspace.id)} />
+          )}
         {activeWorkspace && showDocuments && (
           <WorkspaceNewDocumentButton
             onCreated={(created) => void navigate(documentLink(activeWorkspace.id, created))}

@@ -8,7 +8,6 @@ import {
   type ProjectPlatform,
 } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
-import { dragTaskPointer } from "./task-pointer-drag.ts";
 import { openTaskFilter } from "./task-toolbar.ts";
 
 async function verifyTaskProjects(browser: Browser, platform: ProjectPlatform) {
@@ -95,45 +94,24 @@ async function verifyTaskProjects(browser: Browser, platform: ProjectPlatform) {
     ]);
 
     await breadcrumb.getByRole("button", { name: "Payments v2", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Status: In progress" })).toBeVisible();
-    await page.getByRole("tab", { name: /^Tasks \d/ }).click();
-    await expect(rootLink).toBeVisible();
-    await expect(taskLink("Check fees")).toBeVisible();
-    await expect(taskLink("Reconcile failed payouts")).toHaveCount(0);
-    await captureProjectDesign(page, platform, "DeskProjectDetail", { state: "tasks" }, [
-      "wide",
-      "narrow",
-    ]);
-    await page.getByRole("radio", { name: "Kanban" }).click();
-    await page.getByRole("button", { name: "Display", exact: true }).click();
-    await page.getByRole("menuitem", { name: /^Ordering/ }).hover();
-    await page.getByRole("menuitemradio", { name: "Manual", exact: true }).click();
-    await expect(page.getByRole("region", { name: "In progress", exact: true })).toContainText(
-      "Fix Safari pay click",
-    );
-    const planColumn = page.getByRole("region", { name: "Todo", exact: true });
-    const feeCard = planColumn.getByRole("article").filter({ hasText: "Check fees" });
-    const inProgressColumn = page.getByRole("region", { name: "In progress", exact: true });
-    await dragTaskPointer(page, feeCard.getByRole("link"), inProgressColumn);
-    await expect(inProgressColumn.getByText("Status → In progress", { exact: true })).toBeVisible();
-    await captureProjectDesign(
-      page,
-      platform,
-      "DeskProjectDetail",
-      { state: "drag-manual" },
-      ["wide"],
-      { includeTaskToast: true },
-    );
-    await page.mouse.up();
-    await expect(inProgressColumn).toContainText("Check fees");
-    await page.getByRole("radio", { name: "List" }).click();
-
-    await page.getByRole("button", { name: "New Task", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: "New Task" });
-    await expect(dialog.getByRole("button", { name: "Project: Payments v2" })).toBeVisible();
-    await dialog.getByRole("textbox", { name: "Title" }).fill("Retry ledger posts");
-    await dialog.getByRole("button", { name: /Create Task/ }).click();
-    await expect(taskLink("Retry ledger posts")).toBeVisible();
+    const projectProperties = page.getByRole("group", { name: "Project properties" });
+    await expect(projectProperties).toContainText("In progress");
+    await expect(projectProperties.getByRole("button", { name: /^Status:/ })).toHaveCount(0);
+    const unsorted = page.getByRole("region", { name: "Not sorted yet" });
+    await expect(unsorted).toContainText("Fix Safari pay click");
+    await expect(unsorted).toContainText("Check fees");
+    await expect(unsorted).not.toContainText("Reconcile failed payouts");
+    await page.getByRole("button", { name: "Add outcome" }).click();
+    const outcome = page.getByRole("textbox", { name: "Outcome" });
+    await outcome.fill("A shop can retry a ledger post");
+    await outcome.press("Enter");
+    await page.getByRole("button", { name: "Add Task", exact: true }).click();
+    const title = page.getByRole("textbox", { name: "Task title" });
+    await title.fill("Retry ledger posts");
+    await title.press("Enter");
+    await expect(
+      page.getByRole("button", { name: "Retry ledger posts", exact: true }),
+    ).toBeVisible();
 
     await page.getByRole("tab", { name: "Tasks", exact: true }).click();
     const filters = page.locator('[data-slot="task-list-toolbar"]');
@@ -163,6 +141,7 @@ async function verifyTaskProjects(browser: Browser, platform: ProjectPlatform) {
     );
 
     await page.getByRole("button", { name: "New Task", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "New Task" });
     await expect(dialog.getByRole("button", { name: "Project: Payments v2" })).toBeVisible();
     await captureProjectDesign(page, platform, "DeskNewTask", { state: "project" });
     await dialog.getByRole("button", { name: "Close", exact: true }).click();

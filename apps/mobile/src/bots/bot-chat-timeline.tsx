@@ -14,7 +14,13 @@ import {
   type UnansweredCard,
 } from "@sigo/bots/contract";
 import { messageAct, type WaitingMessagesView, useTurnProgress } from "@sigo/bots/headless";
-import { type ReactElement, type ReactNode, type RefObject } from "react";
+import {
+  useEffect,
+  useEffectEvent,
+  type ReactElement,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { FlatList, Pressable, Text, View } from "react-native";
 
 import { mobileDeviceLabel } from "../environment/device-label.ts";
@@ -34,6 +40,7 @@ import type { RoutineSelection } from "./bot-routine-conversation.tsx";
 import { routineTime } from "./bot-routine-list.tsx";
 import { BotSight } from "./bot-sight.tsx";
 import { timelineKey, type BotTimelineItem } from "./bot-timeline-items.ts";
+import { LinkedRow } from "./linked-message.tsx";
 import type { BotConversationActions } from "./use-bot-conversation.ts";
 import type { useBotTimelineScroll } from "./use-bot-timeline-scroll.ts";
 
@@ -63,6 +70,7 @@ export function BotChatTimeline({
   onChangeModel,
   waiting,
   onRetryCard,
+  lit,
 }: {
   readonly scroll: {
     readonly list: RefObject<FlatList<BotTimelineItem> | null>;
@@ -92,6 +100,8 @@ export function BotChatTimeline({
   readonly waiting: Pick<WaitingMessagesView, "find" | "isCanceled" | "shows" | "act">;
   /** Asks the model once more about a message that got no answer. */
   readonly onRetryCard: (card: UnansweredCard) => void;
+  /** The `seq` of the message that a link has led to. */
+  readonly lit?: number | undefined;
 }) {
   const colors = useThemeColors();
   const side = 20 + Math.max(0, (useColumnWidth() - 680) / 2);
@@ -101,6 +111,15 @@ export function BotChatTimeline({
   const live = conversation.readOnlySource !== "snapshot";
   const { failedSummary } = conversation;
   const progress = useTurnProgress(conversation.liveConversation, state.activeTurn?.turnId);
+
+  const showLit = useEffectEvent((seq: number) => {
+    // What is not drawn itself gives way to the next one. The list counts from the newest row.
+    const at = items.findIndex((item) => "seq" in item && item.seq >= seq);
+    if (at !== -1) timeline.scrollToRow(items.length - 1 - at);
+  });
+  useEffect(() => {
+    if (lit !== undefined) showLit(lit);
+  }, [lit]);
 
   const act = messageAct({
     outgoing: conversation.outgoing,
@@ -308,6 +327,7 @@ export function BotChatTimeline({
           onMomentumScrollBegin={timeline.onUserMomentumBegin}
           onMomentumScrollEnd={timeline.onUserScrollEnd}
           onLayout={timeline.onLayout}
+          onScrollToIndexFailed={timeline.onScrollToIndexFailed}
           keyboardShouldPersistTaps="handled"
           ItemSeparatorComponent={BotTimelineGap}
           contentContainerStyle={{
@@ -347,7 +367,11 @@ export function BotChatTimeline({
                 </View>
               ),
             })}
-          renderItem={({ item }) => renderTimelineItem(item)}
+          renderItem={({ item }) => (
+            <LinkedRow lit={lit !== undefined && "seq" in item && item.seq === lit}>
+              {renderTimelineItem(item)}
+            </LinkedRow>
+          )}
         />
       </InvertedListFrame>
     </BotAttachmentsProvider>

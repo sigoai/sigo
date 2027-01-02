@@ -6,7 +6,7 @@ import { ReplyMarkdown } from "../../ui/code/reply-markdown.tsx";
 import { AgentMark, BotAvatar, cn, TaskSign } from "../../ui/index.ts";
 
 export function Moment({
-  moment: { by, key, said, sign, text, when, wrote },
+  moment: { by, key, said, seq, sign, text, when, wrote },
   bot,
   last,
   children,
@@ -25,7 +25,7 @@ export function Moment({
   else if (by === "you") mark = <User className="size-4 text-fg-muted" />;
   else mark = <AgentMark agent={by} fallback="agent" className="size-4.5" />;
   return (
-    <li className="flex gap-2.5">
+    <li data-message={seq} tabIndex={-1} className="flex gap-2.5 outline-none">
       <span aria-hidden="true" className="flex w-4.5 flex-none flex-col items-center">
         {mark}
         {!last && <span className="my-1.25 w-px flex-1 bg-line" />}

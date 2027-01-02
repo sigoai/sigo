@@ -18,7 +18,6 @@ export interface DemoProject {
   /** Days from today. */
   readonly target?: number;
   readonly repositories?: readonly string[];
-  readonly brief?: string;
   readonly deleted?: true;
 }
 
@@ -33,26 +32,6 @@ export const DEMO_PROJECTS: readonly DemoProject[] = [
     lead: "ada",
     target: 21,
     repositories: ["github.com/acme-pay/checkout-web", "github.com/acme-pay/payments-api"],
-    brief: `## Goal
-
-Raise checkout completion from **71%** to **80%** without raising the fraud rate.
-
-## Scope
-
-- One page instead of four steps
-- 3DS2 challenge inside the page, no redirect
-- Saved cards for returning buyers
-
-## Out of scope
-
-Crypto payouts and gift cards. {{person:mei}} owns the risk rules in {{project:fraud}}.
-
-## Done when
-
-1. All merchants are on the new page
-2. The old flow is deleted
-3. Support has used {{doc:runbook}} in one drill
-`,
   },
   {
     key: "fraud",
@@ -64,8 +43,6 @@ Crypto payouts and gift cards. {{person:mei}} owns the risk rules in {{project:f
     lead: "mei",
     target: -3,
     repositories: ["github.com/acme-pay/risk-engine"],
-    brief:
-      "Replace the nightly rules job with a score at authorization time, within **50 ms** at p99.",
   },
   {
     key: "ledger",
@@ -82,7 +59,7 @@ Crypto payouts and gift cards. {{person:mei}} owns the risk rules in {{project:f
     key: "partner-api",
     name: "Partner API",
     summary: "Let platforms create merchants and read payouts.",
-    status: "backlog",
+    status: "planned",
     icon: "globe",
     color: "tile-4",
     lead: null,
@@ -120,7 +97,7 @@ Crypto payouts and gift cards. {{person:mei}} owns the risk rules in {{project:f
     key: "gift-cards",
     name: "Gift cards",
     summary: "Deleted by the seed so that restore can be tried.",
-    status: "backlog",
+    status: "planned",
     icon: "card",
     color: "tile-3",
     lead: "ada",

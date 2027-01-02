@@ -9,12 +9,9 @@ import { isAppleTaskKeyboard, isTaskComposingKey } from "./task-undo-stack.ts";
 
 export function useTaskDescriptionSelectionToolbar(
   containerRef: RefObject<HTMLElement | null>,
-  options: Pick<
-    CollabTiptapSurfaceProps,
-    "isBrief" | "readOnly" | "onConvertSelection" | "session"
-  >,
+  options: Pick<CollabTiptapSurfaceProps, "readOnly" | "onConvertSelection" | "session">,
 ) {
-  const { isBrief, readOnly, onConvertSelection, session } = options;
+  const { readOnly, onConvertSelection, session } = options;
   const [position, setPosition] = useState<{ readonly top: number; readonly left: number } | null>(
     null,
   );
@@ -22,7 +19,7 @@ export function useTaskDescriptionSelectionToolbar(
   const pending = useRef(false);
 
   function selectedEntries(editor: Editor, withAnchors = false) {
-    if (readOnly || isBrief || !onConvertSelection || editor.view.composing) return [];
+    if (readOnly || !onConvertSelection || editor.view.composing) return [];
     const { from, to } = editor.state.selection;
     return readTaskDescriptionSelection(
       editor.state.doc,

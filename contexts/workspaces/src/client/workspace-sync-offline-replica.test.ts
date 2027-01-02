@@ -40,6 +40,7 @@ describe("WorkspaceSyncClient offline replica and undo", () => {
         ],
       });
       const active = openWorkspaceSyncSession({
+        accountId: "alice",
         workspaceId,
         serviceOrigin: "https://api.test",
         getToken: () => "tok-alice",
@@ -54,9 +55,30 @@ describe("WorkspaceSyncClient offline replica and undo", () => {
       session = active;
       await active.ready;
       const current = () => active.getCollection(projectsCollectionDescriptor).get(id);
+      const other = "770a1cdc-c11b-4c1f-98ac-ba8c680e45f9";
+      await harness.kernel.executeMutation({
+        accountId: "owner",
+        mutationId: "owner-create",
+        type: "projects.create",
+        payload: { id: other, name: "Other" },
+      });
+      await expect
+        .poll(() => active.getCollection(projectsCollectionDescriptor).get(other)?.name)
+        .toBe("Other");
       harness.setOnline(false);
       await expect.poll(() => active.getStatus()).toBe("disconnected");
       const created = createProjectOptimistically(active, { id, name: "Payments v2" }, "alice");
+      const denied = [
+        updateProjectOptimistically(active, { id, status: "completed", via: "Codex" }),
+        updateProjectOptimistically(active, { id: other, name: "Taken", leadAccountId: "alice" }),
+        deleteProjectOptimistically(active, other, { accountId: "alice", name: "Alice" }),
+      ].map((handle) => expect(handle?.confirmed).rejects.toMatchObject({ code: "FORBIDDEN" }));
+      expect(current()).toMatchObject({ status: "planned", closedAt: null });
+      expect(active.getCollection(projectsCollectionDescriptor).get(other)).toMatchObject({
+        name: "Other",
+        leadAccountId: "owner",
+        deletedAt: null,
+      });
       const deleted = deleteProjectOptimistically(active, id, {
         accountId: "alice",
         name: "Alice",
@@ -66,7 +88,7 @@ describe("WorkspaceSyncClient offline replica and undo", () => {
       expect(current()).toMatchObject({ deletedBy: null, deletedAt: null });
       harness.setOnline(true);
       active.reconnect();
-      await Promise.all([created.confirmed, deleted?.confirmed, restored?.confirmed]);
+      await Promise.all([created.confirmed, deleted?.confirmed, restored?.confirmed, ...denied]);
       expect(current()).toMatchObject({ name: "Payments v2", deletedAt: null });
 
       harness.setOnline(false);
@@ -152,6 +174,90 @@ describe("WorkspaceSyncClient offline replica and undo", () => {
     } finally {
       release();
       active.close();
+      harness.close();
+    }
+  });
+
+  it("refreshes a cached Backlog Project and keeps the pending edit across restart", async () => {
+    const harness = createTestHarness({ modules: [createProjectsWorkspaceModule()] });
+    const workspaceId = "ws-project-cache";
+    const id = "660a1cdc-c11b-4c1f-98ac-ba8c680e45f9";
+    const options = {
+      workspaceId,
+      serviceOrigin: "https://api.test",
+      accountId: "alice",
+      indexedDB: new IDBFactory(),
+      broadcastChannel: null,
+      autoReconnect: false,
+      getToken: () => "tok-alice",
+      connectWebSocket: harness.connectAs("alice"),
+      fetch: harness.fetchAs("alice"),
+      collections: [projectsCollectionDescriptor, projectEventsCollectionDescriptor],
+    } as const;
+    let active: ReturnType<typeof openWorkspaceSyncSession> | undefined;
+    try {
+      await harness.kernel.applyRosterSnapshot({
+        workspaceId,
+        workspaceKey: "PAY",
+        rosterVersion: 1,
+        deletedAt: null,
+        members: [{ accountId: "alice", role: "owner" }],
+      });
+      const created = await harness.kernel.executeMutation({
+        accountId: "alice",
+        mutationId: "seed",
+        type: "projects.create",
+        payload: { id, name: "Payments" },
+      });
+      active = openWorkspaceSyncSession(options);
+      await active.ready;
+      harness.setOnline(false);
+      await expect.poll(() => active?.getStatus()).toBe("disconnected");
+      const edit = updateProjectOptimistically(active, { id, summary: "Offline" });
+      if (!edit) throw new Error("Expected a pending edit.");
+      const pending = edit.confirmed.catch(() => undefined);
+      await expect.poll(() => active?.getPendingCount()).toBe(1);
+      active.close();
+      await pending;
+
+      const storage = createIndexedDbWorkspaceStorage(options);
+      const cached = await storage.loadInitialState();
+      const project = cached?.collections.projects?.[0];
+      if (!cached || !project) throw new Error("Expected a cached Project.");
+      const events = cached.collections.project_events ?? [];
+      const statusEvent = events.find((event) => event.kind === "status");
+      if (!statusEvent) throw new Error("Expected a cached status change.");
+      await storage.saveSnapshot({
+        ...cached,
+        collections: {
+          ...cached.collections,
+          projects: [{ ...project, status: "backlog" }],
+          project_events: [
+            ...events.filter((event) => event !== statusEvent),
+            { ...statusEvent, toValue: "backlog" },
+          ],
+        },
+      });
+      active = openWorkspaceSyncSession(options);
+      await active.localReady;
+      expect(active.getSeq()).toBe(created.seq);
+      expect(active.getPendingCount()).toBe(1);
+      // Invalid cached rows request a new snapshot on the next connection.
+      expect(active.getStatus()).toBe("error");
+      harness.setOnline(true);
+      active.reconnect();
+      await active.ready;
+      await active.waitForOutboxIdle();
+      expect(active.getCollection(projectsCollectionDescriptor).get(id)).toMatchObject({
+        status: "planned",
+        summary: "Offline",
+      });
+      expect(active.getCollection(projectEventsCollectionDescriptor).list()).toContainEqual(
+        expect.objectContaining({ kind: "status", toValue: "planned" }),
+      );
+      expect(harness.sentMutationCounts.get(edit.mutationId)).toBe(1);
+    } finally {
+      active?.close();
       harness.close();
     }
   });

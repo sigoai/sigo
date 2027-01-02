@@ -63,7 +63,7 @@ const WORKSPACE_HOME = [
   /^apps\/server\/src\/workspace-operator(?:-workflow|-schema)?\.ts$/,
   /^apps\/server\/src\/workspace-rebuild(?:-.+)?\.ts$/,
   /^apps\/server\/src\/workspace-store(?:-.+)?\.ts$/,
-  /^apps\/server\/src\/workspace-sync-(?:contract|steps)\.ts$/,
+  /^apps\/server\/src\/workspace-sync-(?:contract|steps|step-v\d+)\.ts$/,
   /^apps\/server\/src\/collab-room\.ts$/,
   /^apps\/server\/src\/collab-rooms-module\.ts$/,
 ];

@@ -1,64 +1,9 @@
-import {
-  PROJECT_STATUS_LABELS,
-  projectStatusSchema,
-  type ProjectStatus,
-  type WorkspaceColor,
-} from "@sigo/workspaces/contract";
+import type { WorkspaceColor } from "@sigo/workspaces/contract";
 import { Check } from "lucide-react";
 
-import {
-  Button,
-  cn,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "../../../ui/index.ts";
+import { cn, Popover, PopoverContent, PopoverTrigger } from "../../../ui/index.ts";
 import { WorkspaceColorRadios } from "../workspace-color-radios.tsx";
-import { ProjectIcon, projectIcons, ProjectStatusIcon } from "./project-visuals.tsx";
-
-export function ProjectStatusPicker({
-  value,
-  onChange,
-}: {
-  value: ProjectStatus;
-  onChange: (value: ProjectStatus) => void;
-}) {
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          variant="outline"
-          size="small"
-          aria-label={`Status: ${PROJECT_STATUS_LABELS[value]}`}
-          className="rounded-capsule"
-        >
-          <ProjectStatusIcon status={value} />
-          {PROJECT_STATUS_LABELS[value]}
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" aria-label="Project status">
-        <DropdownMenuRadioGroup
-          value={value}
-          onValueChange={(next) => onChange(projectStatusSchema.parse(next))}
-        >
-          {(["backlog", "planned", "in_progress", "paused", "completed", "canceled"] as const).map(
-            (status) => (
-              <DropdownMenuRadioItem key={status} value={status}>
-                <ProjectStatusIcon status={status} />
-                {PROJECT_STATUS_LABELS[status]}
-              </DropdownMenuRadioItem>
-            ),
-          )}
-        </DropdownMenuRadioGroup>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
-}
+import { ProjectIcon, projectIcons } from "./project-visuals.tsx";
 
 export function ProjectAppearancePicker({
   icon,
@@ -80,7 +25,7 @@ export function ProjectAppearancePicker({
           aria-label="Project icon and color"
           className="shrink-0 cursor-pointer rounded-tile focus-visible:ring-2 focus-visible:ring-line-focus"
         >
-          <ProjectIcon icon={icon} color={color} className="size-8" />
+          <ProjectIcon icon={icon} color={color} className="size-7" />
         </button>
       </PopoverTrigger>
       <PopoverContent

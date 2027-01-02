@@ -10,17 +10,18 @@ import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 export function useCommentReader(
   task: { id: string; number?: number | null },
   now: number,
+  readOnly = false,
 ): TaskCommentReader {
   const { session, members, currentAccountId, commentDrafts, isOffline, syncStatus } =
     useWorkspaceTasksSession();
   const roster = taskActivityRoster(members);
   // Guests write here too, so this is not `canMutate`.
-  const canPost = currentAccountId !== null && syncStatus !== "upgrade-required";
+  const canPost = !readOnly && currentAccountId !== null && syncStatus !== "upgrade-required";
   const editing = useTaskCommentEditing(task.id);
   const actionsFor = useTaskCommentActions(task, editing, canPost);
 
   function react({ id, subject }: CommentRow, emoji: string, reacted: boolean) {
-    if (currentAccountId === null) return;
+    if (readOnly || currentAccountId === null) return;
     const sent = setCommentReactionOptimistically(session, {
       subject,
       commentId: id,

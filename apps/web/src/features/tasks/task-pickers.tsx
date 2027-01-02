@@ -139,7 +139,8 @@ export function ProjectLeadPicker({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button type="button" aria-label={`Lead: ${label}`} className={CHIP_TRIGGER_CLASS}>
+        <button type="button" className={CHIP_TRIGGER_CLASS}>
+          <span className="sr-only">Lead: </span>
           <TaskAssigneeAvatar name={selectedMember?.name} size="xs" withRole={false} />
           <span className="max-w-32 truncate">{label}</span>
         </button>

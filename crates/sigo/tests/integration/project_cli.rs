@@ -376,7 +376,7 @@ fn handle_mock_request(
                         json!({
                             "json": {
                                 "code": "FORBIDDEN",
-                                "message": "Only the person who deleted this Project or the Workspace Owner can restore it."
+                                "message": "Only the Project lead or a Workspace Owner can do this."
                             }
                         }),
                     );
@@ -435,6 +435,9 @@ fn run_sigo(
     let mut cmd = Command::new(sigo_bin());
     cmd.args(args)
         .env("PATH", crate::path_with_fake_opener())
+        .env_remove("CODEX_CI")
+        .env_remove("CODEX_THREAD_ID")
+        .env_remove("CODEX_SANDBOX")
         .env("SIGO_STATE_DIR", state_dir)
         .env("SIGO_SERVICE_ORIGIN", origin)
         .env("SIGO_TOKEN", token)
@@ -489,6 +492,29 @@ fn project_cli_crud_delete_restore_errors_and_web_links() {
     );
     assert!(stdout.contains("sigo workspace unsent"));
 
+    for verb in ["create", "edit"] {
+        let (code, stdout, _) = run_sigo(
+            &state_dir,
+            &origin,
+            &pat,
+            &[],
+            &[
+                "project",
+                verb,
+                "Payments v2",
+                "--status",
+                "backlog",
+                "--json",
+            ],
+        );
+        assert_eq!(code, 2, "{stdout}");
+        let rejected: Value = serde_json::from_str(&stdout).unwrap();
+        assert_eq!(
+            rejected["error"]["message"],
+            "Choose a Project status: planned, in_progress, paused, completed, or canceled."
+        );
+    }
+
     // 1. Create with metadata & SCP repo normalization
     let (code, stdout, stderr) = run_sigo(
         &state_dir,
@@ -500,7 +526,7 @@ fn project_cli_crud_delete_restore_errors_and_web_links() {
             "create",
             "Payments v2",
             "--status",
-            "backlog",
+            "planned",
             "--color",
             "tile-3",
             "--summary",
@@ -641,7 +667,7 @@ fn project_cli_crud_delete_restore_errors_and_web_links() {
     let denied_restore: Value = serde_json::from_str(&stdout).unwrap();
     assert_eq!(
         denied_restore["error"]["message"],
-        "Only the person who deleted this Project or the Workspace Owner can restore it."
+        "Only the Project lead or a Workspace Owner can do this."
     );
 
     state.lock().unwrap().forbid_restore = false;

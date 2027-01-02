@@ -111,11 +111,27 @@ export async function checkFiles(
     if (row.r2_key !== key) throw new Error("Invalid attachment key");
     await verify("attachment/" + attachment + "/1/file", env.CLOUD_STORAGE, key);
   }
+  for (const row of sql.exec("SELECT r2_key FROM collab_revision_deletions").toArray()) {
+    const key = z.string().parse(row.r2_key);
+    const revision = key
+      .split("/")
+      .at(-1)
+      ?.replace(/\.json$/, "");
+    if (
+      revision &&
+      inventory.has("revision/" + revision + "/1/json") &&
+      key === collabRevisionR2Key(id, revision)
+    ) {
+      await verify("revision/" + revision + "/1/json", env.CLOUD_STORAGE, key);
+    }
+  }
   for (const { id: revisionId } of sql.exec("SELECT id FROM collab_revisions").toArray()) {
     const revision = z.string().parse(revisionId);
     const r = sql
       .exec(
-        "SELECT r.*,w.entity_id expected,w.entity_type kind FROM collab_revisions r LEFT JOIN ws_rooms w USING(room_id) WHERE r.id=?",
+        `SELECT r.*,coalesce(w.entity_id,d.id) expected,coalesce(w.entity_type,'document') kind
+         FROM collab_revisions r LEFT JOIN ws_rooms w USING(room_id)
+         LEFT JOIN documents d ON r.room_id='document-body:'||d.id WHERE r.id=?`,
         revision,
       )
       .one();

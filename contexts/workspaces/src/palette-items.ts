@@ -37,7 +37,7 @@ export function projectPaletteItems(snapshot: {
   readonly workspaceName: string;
   readonly projects: readonly Pick<
     WorkspaceProject,
-    "id" | "name" | "status" | "summary" | "briefMarkdown" | "deletedAt"
+    "id" | "name" | "status" | "summary" | "deletedAt"
   >[];
 }): PaletteItem[] {
   const { workspaceId, workspaceName } = snapshot;
@@ -47,7 +47,7 @@ export function projectPaletteItems(snapshot: {
       ref: { kind: "project", workspaceId, projectId: project.id },
       title: project.name,
       subtitle: `${workspaceName} · ${PROJECT_STATUS_LABELS[project.status]}`,
-      searchTerms: [project.summary, project.briefMarkdown].filter(Boolean),
+      searchTerms: [project.summary].filter(Boolean),
       primaryCommand: OPEN_PROJECT_COMMAND,
       enterable: false,
     }));

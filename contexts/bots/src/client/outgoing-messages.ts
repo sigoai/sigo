@@ -105,6 +105,8 @@ export function createOutgoingMessages(storage?: OutgoingStorage): OutgoingMessa
     string,
     { users: number; end?: () => void; readonly mine: Promise<boolean> }
   >();
+  /** When this window is out of a conversation again. The device gives the name back later than it was freed. */
+  const leaving = new Map<string, Promise<void>>();
   /** What is over, for a device that refuses to delete it: it must not be sent once more. */
   const over = new Set<string>();
   const listeners = new Set<(conversationId: string) => void>();
@@ -185,17 +187,21 @@ export function createOutgoingMessages(storage?: OutgoingStorage): OutgoingMessa
       return before.mine;
     }
     const use: { users: number; end?: () => void } = { users: 1 };
+    const last = leaving.get(conversationId);
     const mine = new Promise<boolean>((resolve) => {
-      if (!storage?.alone) return resolve(true);
+      const { alone: enter } = storage ?? {};
+      if (!enter) return resolve(true);
       const untilFree = () =>
         new Promise<void>((end) => {
-          use.end = end;
+          // Everybody here may have left before it was given.
+          if (use.users === 0) end();
+          else use.end = end;
           resolve(true);
         });
-      void storage.alone(conversationId, untilFree).then((ran) => {
-        resolve(ran);
-        return ran;
-      });
+      const left = Promise.resolve(last)
+        .then(() => enter(conversationId, untilFree))
+        .then(resolve, () => resolve(false));
+      leaving.set(conversationId, left);
     });
     owned.set(conversationId, Object.assign(use, { mine }));
     return mine;

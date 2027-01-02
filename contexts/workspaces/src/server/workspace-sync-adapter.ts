@@ -51,6 +51,7 @@ export interface SyncContractStep {
 }
 
 export interface WorkspaceSyncAdapter {
+  readonly version: number;
   readonly mutation: (input: WorkspaceMutateInput) => WorkspaceMutateInput;
   /** `type` is the mutation type that the client sent. */
   readonly mutationOutput: (type: string, output: WorkspaceMutateOutput) => WorkspaceMutateOutput;
@@ -114,6 +115,7 @@ export function createWorkspaceSyncAdapter(
   };
 
   return {
+    version,
     change,
     mutation: (input) => {
       let { type, payload } = input;

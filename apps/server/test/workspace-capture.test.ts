@@ -81,6 +81,9 @@ test("a recovery slice contains receipts and an uninitialized body, never a late
   );
   await d1.prepare("UPDATE workspaces SET version=version+1 WHERE id=?").bind(id).run();
   expect(await rpc("capture")).toBeNull();
+  expect(await rpc("captureForBackup")).toEqual({
+    error: "Workspace capture stopped while matching the current grants to the journal",
+  });
 });
 
 test("paused upload prevents a mixed cut across concurrent closed rooms", async () => {
@@ -166,6 +169,9 @@ test("paused upload prevents a mixed cut across concurrent closed rooms", async 
     entityId: "empty",
   });
   expect(await rpc("capture")).toBeNull();
+  expect(await rpc("captureForBackup")).toEqual({
+    error: "Workspace capture stopped while pinning the collaboration rooms (missing source room)",
+  });
 });
 
 test.runIf(process.env["SIGO_CAPTURE_BENCHMARK"] === "1")(

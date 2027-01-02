@@ -5,7 +5,11 @@ import {
   PROJECT_RESTORE_WINDOW_MS,
   PROJECTS_COLLECTION,
 } from "../project-contract.ts";
+import { PROJECT_DECISIONS_COLLECTION } from "../project-decision-contract.ts";
+import { PROJECT_EVIDENCE_COLLECTION } from "../project-evidence-contract.ts";
+import { PROJECT_OUTCOMES_COLLECTION } from "../project-outcome-contract.ts";
 import { projectPurgeAlarmOwner } from "./workspace-project-mutations.ts";
+import { removeProjectPins } from "./workspace-project-pins.ts";
 import {
   emitProject,
   projectColumns,
@@ -27,6 +31,40 @@ export async function purgeExpiredProjects(ctx: WorkspaceHookContext): Promise<v
     for (const raw of rows) {
       const { id } = entityIdRow.parse(raw);
       system.clearProjectReferences(id);
+      removeProjectPins(system, { projectId: id });
+      for (const row of system.tx.all("SELECT id FROM project_outcomes WHERE project_id = ?", id)) {
+        const outcomeId = entityIdRow.parse(row).id;
+        for (const evidence of system.tx.all(
+          "DELETE FROM project_evidence WHERE outcome_id = ? RETURNING id",
+          outcomeId,
+        )) {
+          system.emitChange({
+            collection: PROJECT_EVIDENCE_COLLECTION,
+            op: "delete",
+            entityId: entityIdRow.parse(evidence).id,
+            payload: null,
+          });
+        }
+        system.emitChange({
+          collection: PROJECT_OUTCOMES_COLLECTION,
+          op: "delete",
+          entityId: outcomeId,
+          payload: null,
+        });
+      }
+      system.tx.run("DELETE FROM project_outcomes WHERE project_id = ?", id);
+      for (const row of system.tx.all(
+        "SELECT id FROM project_decisions WHERE project_id = ?",
+        id,
+      )) {
+        system.emitChange({
+          collection: PROJECT_DECISIONS_COLLECTION,
+          op: "delete",
+          entityId: entityIdRow.parse(row).id,
+          payload: null,
+        });
+      }
+      system.tx.run("DELETE FROM project_decisions WHERE project_id = ?", id);
       for (const row of system.tx.all("SELECT id FROM project_events WHERE project_id = ?", id)) {
         system.emitChange({
           collection: PROJECT_EVENTS_COLLECTION,
@@ -60,8 +98,10 @@ export async function clearProjectLead(
   ctx: WorkspaceHookContext,
   accountId: string,
   previousName: string | null,
+  reason: "removed" | "demoted",
 ): Promise<void> {
   await ctx.runSystemTransaction((system) => {
+    removeProjectPins(system, { accountId });
     const projects = system.tx
       .all(`SELECT ${projectColumns} FROM projects WHERE lead_account_id = ?`, accountId)
       .map(readStoredProject);
@@ -78,7 +118,8 @@ export async function clearProjectLead(
         kind: "lead",
         actorAccountId: null,
         actorName: null,
-        fromValue: previousName ?? accountId,
+        fromValue: accountId,
+        details: { kind: "lead", fromName: previousName, toName: null, reason },
         toValue: null,
       });
     }

@@ -290,13 +290,13 @@ export function createTasksWorkspaceModule({
 
       // Stream open Tasks before closed Tasks (ADR-0059 / SIGO-647 spec).
       const taskRows = tx.all(
-        `WITH RECURSIVE task_projects(id, project_id) AS (
-           SELECT id, project_id FROM tasks WHERE parent_task_id IS NULL AND project_id IS NOT NULL
+        `WITH RECURSIVE task_projects(id, project_id, outcome_id) AS (
+           SELECT id, project_id, outcome_id FROM tasks WHERE parent_task_id IS NULL AND project_id IS NOT NULL
            UNION
-           SELECT t.id, p.project_id FROM tasks t JOIN task_projects p ON t.parent_task_id = p.id
+           SELECT t.id, p.project_id, p.outcome_id FROM tasks t JOIN task_projects p ON t.parent_task_id = p.id
          )
          SELECT t.id, t.number, t.title, t.status_id, t.priority, t.assignee, t.work_json, ${taskDeliverySql("t.id")}, t.due_date,
-                t.description_markdown, t.description_source, p.project_id, t.parent_task_id,
+                t.description_markdown, t.description_source, p.project_id, p.outcome_id, t.parent_task_id,
                 t.sub_task_order_key, t.manual_order_key, t.delete_root_id, t.position_operation_id, ${taskLabelIdsSql("t.id")},
                 t.created_by, t.created_at, t.updated_at, t.deleted_at, t.deleted_by, t.deleted_by_name
          FROM tasks t
@@ -322,7 +322,10 @@ export function createTasksWorkspaceModule({
           collection: TASKS_COLLECTION,
           items: taskRows.map((raw) => {
             const row = parseStoredTaskRowFast(raw);
-            return toTaskRow(row, workspaceKey, row.project_id);
+            return toTaskRow(row, workspaceKey, {
+              projectId: row.project_id,
+              outcomeId: row.outcome_id,
+            });
           }),
         },
         {
@@ -359,17 +362,32 @@ export function createTasksWorkspaceModule({
       onWorkspaceDeleted: stopWorkspaceAlerts,
       onWorkspaceRestored: markAllMentionSummaries,
     },
+    onClearOutcomeReferences: (ctx, outcomeId) => {
+      const rows = ctx.tx.all(
+        `UPDATE tasks SET outcome_id = NULL, updated_at = ? WHERE outcome_id = ? RETURNING ${TASK_SELECT_COLUMNS}`,
+        ctx.now,
+        outcomeId,
+      );
+      for (const raw of rows) {
+        const task = parseStoredTaskRowFast(raw);
+        if (task.deleted_at !== null) continue;
+        const placement = { projectId: task.project_id, outcomeId: null };
+        emitTask(ctx, toTaskRow(task, ctx.workspaceKey, placement));
+        emitTaskDescendants(ctx, task.id, placement);
+      }
+    },
     onClearProjectReferences: (ctx, projectId) => {
       // Only roots project this reference. Clear old stored child references too.
       const rows = ctx.tx.all(
-        `UPDATE tasks SET project_id = NULL WHERE project_id = ? RETURNING ${TASK_SELECT_COLUMNS}`,
+        `UPDATE tasks SET project_id = NULL, outcome_id = NULL WHERE project_id = ? RETURNING ${TASK_SELECT_COLUMNS}`,
         projectId,
       );
       for (const raw of rows) {
         const task = parseStoredTaskRowFast(raw);
         if (task.parent_task_id !== null) continue;
-        if (task.deleted_at === null) emitTask(ctx, toTaskRow(task, ctx.workspaceKey, null));
-        emitTaskDescendants(ctx, task.id, null);
+        if (task.deleted_at === null)
+          emitTask(ctx, toTaskRow(task, ctx.workspaceKey, { projectId: null, outcomeId: null }));
+        emitTaskDescendants(ctx, task.id, { projectId: null, outcomeId: null });
       }
     },
     async onAlarm(ctx) {

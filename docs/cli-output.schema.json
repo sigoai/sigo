@@ -3044,7 +3044,7 @@
               },
               "status": {
                 "type": "string",
-                "enum": ["backlog", "planned", "in_progress", "paused", "completed", "canceled"]
+                "enum": ["planned", "in_progress", "paused", "completed", "canceled"]
               },
               "leadAccountId": {
                 "anyOf": [
@@ -3323,7 +3323,7 @@
             },
             "status": {
               "type": "string",
-              "enum": ["backlog", "planned", "in_progress", "paused", "completed", "canceled"]
+              "enum": ["planned", "in_progress", "paused", "completed", "canceled"]
             },
             "leadAccountId": {
               "anyOf": [
@@ -3510,9 +3510,187 @@
               "type": "null"
             }
           ]
+        },
+        "outcomes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "projectId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "sentence": {
+                "type": "string"
+              },
+              "orderKey": {
+                "type": "string"
+              },
+              "metBy": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "metAt": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "deletedAt": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": ["id", "projectId", "sentence", "orderKey", "metBy", "metAt", "deletedAt"],
+            "additionalProperties": false
+          }
+        },
+        "decisions": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/projectDecision" }
+        },
+        "evidence": {
+          "$ref": "#/$defs/projectEvidence"
         }
       },
-      "required": ["schemaVersion", "type", "workspace", "project", "cache"],
+      "required": [
+        "schemaVersion",
+        "type",
+        "workspace",
+        "project",
+        "cache",
+        "outcomes",
+        "evidence",
+        "decisions"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schemaVersion": { "type": "number", "const": 1 },
+        "type": { "type": "string", "const": "project_decision_list" },
+        "projectId": { "type": "string", "format": "uuid" },
+        "decisions": { "type": "array", "items": { "$ref": "#/$defs/projectDecision" } }
+      },
+      "required": ["schemaVersion", "type", "projectId", "decisions"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schemaVersion": { "type": "number", "const": 1 },
+        "type": { "type": "string", "const": "project_decision_write" },
+        "projectId": { "type": "string", "format": "uuid" },
+        "id": { "type": "string", "format": "uuid" },
+        "mutationId": { "type": "string", "format": "uuid" },
+        "queued": { "type": "boolean" },
+        "decision": { "anyOf": [{ "$ref": "#/$defs/projectDecision" }, { "type": "null" }] }
+      },
+      "required": ["schemaVersion", "type", "projectId", "id", "mutationId", "queued", "decision"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "type": {
+          "type": "string",
+          "const": "project_evidence_list"
+        },
+        "projectId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "outcomeId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "evidence": {
+          "$ref": "#/$defs/projectEvidence"
+        }
+      },
+      "required": ["schemaVersion", "type", "projectId", "outcomeId", "evidence"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "type": {
+          "type": "string",
+          "const": "project_evidence_write"
+        },
+        "projectId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "outcomeId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "mutationId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "queued": {
+          "type": "boolean"
+        },
+        "evidence": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/manualEvidence"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "type",
+        "projectId",
+        "outcomeId",
+        "id",
+        "mutationId",
+        "queued",
+        "evidence"
+      ],
       "additionalProperties": false
     },
     {
@@ -3583,7 +3761,7 @@
             },
             "status": {
               "type": "string",
-              "enum": ["backlog", "planned", "in_progress", "paused", "completed", "canceled"]
+              "enum": ["planned", "in_progress", "paused", "completed", "canceled"]
             },
             "leadAccountId": {
               "anyOf": [
@@ -3720,6 +3898,109 @@
         }
       },
       "required": ["schemaVersion", "type", "operation", "id", "mutationId", "queued"],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "type": {
+          "type": "string",
+          "const": "project_outcome_write"
+        },
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "projectId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "mutationId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "queued": {
+          "type": "boolean"
+        },
+        "outcome": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "projectId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "sentence": {
+                  "type": "string"
+                },
+                "orderKey": {
+                  "type": "string"
+                },
+                "metBy": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "metAt": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "deletedAt": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "projectId",
+                "sentence",
+                "orderKey",
+                "metBy",
+                "metAt",
+                "deletedAt"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["schemaVersion", "type", "id", "projectId", "mutationId", "queued", "outcome"],
       "additionalProperties": false
     },
     {
@@ -5665,6 +5946,193 @@
           }
         }
       ]
+    },
+    "manualEvidence": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "outcomeId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "createdAt": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "createdBy": {
+              "type": "string",
+              "minLength": 1
+            },
+            "kind": {
+              "const": "document"
+            },
+            "documentId": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "projectId",
+            "outcomeId",
+            "id",
+            "createdAt",
+            "createdBy",
+            "kind",
+            "documentId"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "outcomeId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "createdAt": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "createdBy": {
+              "type": "string",
+              "minLength": 1
+            },
+            "kind": {
+              "const": "link"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": ["projectId", "outcomeId", "id", "createdAt", "createdBy", "kind", "url"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "outcomeId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "createdAt": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "createdBy": {
+              "type": "string",
+              "minLength": 1
+            },
+            "kind": {
+              "const": "check"
+            },
+            "command": {
+              "type": "string"
+            },
+            "summary": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "projectId",
+            "outcomeId",
+            "id",
+            "createdAt",
+            "createdBy",
+            "kind",
+            "command",
+            "summary"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "projectDecision": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "format": "uuid" },
+        "projectId": { "type": "string", "format": "uuid" },
+        "text": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "authorAccountId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "integer", "minimum": 0 },
+        "takenBackAt": { "type": ["integer", "null"], "minimum": 0 }
+      },
+      "required": ["id", "projectId", "text", "authorAccountId", "createdAt", "takenBackAt"],
+      "additionalProperties": false
+    },
+    "projectEvidence": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "#/$defs/manualEvidence"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "projectId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "outcomeId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "kind": {
+                "const": "delivery"
+              },
+              "taskId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "title": {
+                "type": "string"
+              },
+              "identifier": {
+                "type": ["string", "null"]
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "projectId",
+              "outcomeId",
+              "kind",
+              "taskId",
+              "title",
+              "identifier",
+              "revision"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
     }
   }
 }

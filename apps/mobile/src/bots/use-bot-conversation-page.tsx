@@ -1,6 +1,6 @@
 // What a page of a Bot's chat adds for the conversation that it shows (decision 0238): its bar, the menu of a Side
 // conversation, and the ways to the other pages.
-import { NEW_BOT_CONVERSATION, type BotSummary } from "@sigo/bots/contract";
+import { NEW_BOT_CONVERSATION, type BotPlace, type BotSummary } from "@sigo/bots/contract";
 import { useLeaveGoneConversation } from "@sigo/bots/headless";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 
@@ -19,6 +19,8 @@ export interface BotConversationRoutes {
   readonly opened: (conversationId: string) => void;
   /** The linked card is in this Side conversation, whose page takes the place of Main. */
   readonly moveTo: (conversationId: string) => void;
+  /** A link of what is written here leads to this place of the same Bot. */
+  readonly goTo: (place: BotPlace) => void;
   /** The Bot has no such conversation: its Main conversation says so. */
   readonly gone: () => void;
   /** `Show in chat` on a Task: what it asks and its results are in the Main conversation. */

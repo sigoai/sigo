@@ -251,6 +251,23 @@ describe("BotChatScreen (IOSBotChat), the conversation", () => {
     act(() => root.unmount());
   });
 
+  it("goes to the message that a link names, and says so when it is gone", () => {
+    const later: BotConversationItem = { ...history, id: "assistant-later", turnId: "t-2", seq: 5 };
+    const { root } = open({ state: { items: [history, later] } }, { link: { message: 2 } });
+    // The list counts from the newest row.
+    expect(native.scrollToIndex).toHaveBeenCalledWith({
+      index: 1,
+      viewPosition: 0.5,
+      animated: false,
+    });
+    expect(shows(root, "chat-jump")).toBe(true);
+    native.scrollToIndex.mockClear();
+    act(() => root.render(chat({ link: { message: 9 } })));
+    expect(native.scrollToIndex).not.toHaveBeenCalled();
+    expect(textOf(root.container)).toContain("The message in this link no longer exists.");
+    act(() => root.unmount());
+  });
+
   it("detaches on a fast upward flick and re-attaches when momentum returns to the bottom", () => {
     const { root } = open({ state: { items: [history] } });
     const scrollTo = (y: number) => ({

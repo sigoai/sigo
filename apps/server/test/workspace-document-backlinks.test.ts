@@ -16,13 +16,12 @@ import {
   UPDATE_TASK_MUTATION,
 } from "@sigo/tasks/contract";
 import { createTasksWorkspaceModule } from "@sigo/tasks/server";
-import { CREATE_PROJECT_MUTATION } from "@sigo/workspaces/contract";
 import { createProjectsWorkspaceModule, WorkspaceStoreKernel } from "@sigo/workspaces/server";
 import { describe, expect, it } from "vitest";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-describe("WorkspaceStore document_backlinks across Documents, Tasks, and Projects", () => {
+describe("WorkspaceStore document_backlinks across Documents and Tasks", () => {
   it("tracks Task description backlinks with live status, hides on soft-delete, restores on undo, and purges rows", async () => {
     const store = openNodeSqliteStore(":memory:");
     let now = 1_765_700_000_000;
@@ -60,16 +59,11 @@ describe("WorkspaceStore document_backlinks across Documents, Tasks, and Project
       const targetDocId = createDocumentId(now);
       const sourceDocId = createDocumentId(now + 1);
       const taskId = crypto.randomUUID();
-      const projectId = crypto.randomUUID();
+      const otherDocId = createDocumentId();
 
       await mutate(CREATE_DOCUMENT_MUTATION, { id: targetDocId, title: "Checkout runbook" });
       await mutate(CREATE_DOCUMENT_MUTATION, { id: sourceDocId, title: "Incident log" });
-      await mutate(CREATE_PROJECT_MUTATION, {
-        id: projectId,
-        name: "Safari checkout",
-        summary: "Safari checkout rollout",
-        status: "in_progress",
-      });
+      await mutate(CREATE_DOCUMENT_MUTATION, { id: otherDocId, title: "Safari checkout" });
       await mutate(CREATE_TASK_MUTATION, {
         id: taskId,
         title: "Safari pay button",
@@ -84,10 +78,10 @@ describe("WorkspaceStore document_backlinks across Documents, Tasks, and Project
       });
       now += 1_000;
       await kernel.applyEntityBodySnapshot({
-        entityType: "project",
-        entityId: projectId,
-        bodyKind: "brief",
-        markdown: `Brief: follow [Checkout runbook](sigo://document/${targetDocId}) for every release.`,
+        entityType: "document",
+        entityId: otherDocId,
+        bodyKind: "body",
+        markdown: `Notes: follow [Checkout runbook](sigo://document/${targetDocId}) for every release.`,
       });
       now += 1_000;
       await kernel.applyEntityBodySnapshot({
@@ -169,7 +163,7 @@ describe("WorkspaceStore document_backlinks across Documents, Tasks, and Project
           payload: targetDocId,
         }),
       );
-      expect(afterDelete.map((r) => r.sourceType).sort()).toEqual(["document", "project"]);
+      expect(afterDelete.map((r) => r.sourceType).sort()).toEqual(["document", "document"]);
 
       // Restore Task -> immediately reappears in Backlinks.
       await mutate(RESTORE_TASK_MUTATION, { id: taskId });
@@ -180,7 +174,11 @@ describe("WorkspaceStore document_backlinks across Documents, Tasks, and Project
           payload: targetDocId,
         }),
       );
-      expect(afterRestore.map((r) => r.sourceType).sort()).toEqual(["document", "project", "task"]);
+      expect(afterRestore.map((r) => r.sourceType).sort()).toEqual([
+        "document",
+        "document",
+        "task",
+      ]);
 
       // Purge Task after 30 days -> removes its document_backlinks row completely.
       await mutate(DELETE_TASK_MUTATION, { id: taskId });

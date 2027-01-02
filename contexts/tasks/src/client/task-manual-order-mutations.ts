@@ -59,13 +59,16 @@ export function moveManualTaskOrderOptimistically(
   return { mutationId, confirmed };
 }
 
+type BoardUndoPosition = TaskBoardPosition & { outcomeId?: string | null };
+
 export function moveTaskBoardOptimistically(
   session: WorkspaceSyncSession,
   input: TaskBoardMoveInput,
-  undoPositions: readonly TaskBoardPosition[] = [],
+  undoPositions: readonly BoardUndoPosition[] = [],
 ): { readonly mutationId: string; readonly confirmed: Promise<TaskBoardMoveResult> } {
   const mutationId = uuidv7();
-  const positions = "positions" in input ? input.positions : undoPositions;
+  const positions: readonly BoardUndoPosition[] =
+    "positions" in input ? input.positions : undoPositions;
   const tasks = session.getCollection(tasksCollectionDescriptor);
   const statuses = new Map(
     session
@@ -90,7 +93,12 @@ export function moveTaskBoardOptimistically(
       collection: TASKS_COLLECTION,
       op: "patch",
       id,
-      patch: { ...position, ...(changedProperty && { updatedAt: now }) },
+      patch: {
+        ...position,
+        ...(position.projectId !== undefined &&
+          position.projectId !== current.projectId && { outcomeId: position.outcomeId ?? null }),
+        ...(changedProperty && { updatedAt: now }),
+      },
     });
     if ("undoOperationId" in input) {
       if (addLabelIds?.length || removeLabelIds?.length)
@@ -107,7 +115,9 @@ export function moveTaskBoardOptimistically(
         ...optimisticTaskLabelDiff(session, current, { addLabelIds, removeLabelIds }),
       );
     if (position.projectId !== undefined && position.projectId !== current.projectId)
-      optimistic.push(...optimisticProjectMoves(tasks.list(), id, position.projectId));
+      optimistic.push(
+        ...optimisticProjectMoves(tasks.list(), id, position.projectId, position.outcomeId ?? null),
+      );
     if (startsTask)
       optimistic.push(
         ...optimisticProjectAutoStart(
@@ -160,7 +170,7 @@ function withManualOrderAnchors<T extends TaskBoardPosition>(
 export function inverseTaskBoardPositions(
   session: WorkspaceSyncSession,
   positions: readonly TaskBoardPosition[],
-): TaskBoardPosition[] {
+): BoardUndoPosition[] {
   const tasks = session.getCollection(tasksCollectionDescriptor);
   return positions.flatMap(
     ({
@@ -186,7 +196,7 @@ export function inverseTaskBoardPositions(
           ...(statusId !== undefined && { statusId: task.statusId }),
           ...(priority !== undefined && { priority: task.priority }),
           ...(assignee !== undefined && { assignee: task.assignee }),
-          ...(projectId !== undefined && { projectId: task.projectId }),
+          ...(projectId !== undefined && { projectId: task.projectId, outcomeId: task.outcomeId }),
           ...(removed.length > 0 && { addLabelIds: removed }),
           ...(added.length > 0 && { removeLabelIds: added }),
         },

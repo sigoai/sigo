@@ -99,6 +99,7 @@ function fastParseTaskRow(raw: unknown): TaskRow | undefined {
     descriptionMarkdown,
     descriptionSource,
     projectId,
+    outcomeId,
     parentTaskId,
     subTaskOrderKey,
     manualOrderKey,
@@ -130,6 +131,8 @@ function fastParseTaskRow(raw: unknown): TaskRow | undefined {
     typeof descriptionMarkdown !== "string" ||
     !isValidDescriptionSource(descriptionSource) ||
     !isNullableString(projectId) ||
+    !isNullableString(outcomeId) ||
+    (outcomeId !== null && !taskRowSchema.shape.outcomeId.safeParse(outcomeId).success) ||
     !isNullableString(parentTaskId) ||
     !isNullableString(subTaskOrderKey) ||
     typeof manualOrderKey !== "string" ||
@@ -160,6 +163,7 @@ function fastParseTaskRow(raw: unknown): TaskRow | undefined {
     descriptionMarkdown,
     descriptionSource,
     projectId,
+    outcomeId,
     parentTaskId,
     subTaskOrderKey,
     manualOrderKey,
@@ -172,13 +176,30 @@ function fastParseTaskRow(raw: unknown): TaskRow | undefined {
   };
 }
 
-export const tasksCollectionDescriptor: WorkspaceSyncCollectionDescriptor<TaskRow> =
-  defineWorkspaceCollection({
+export const tasksCollectionDescriptor: WorkspaceSyncCollectionDescriptor<TaskRow> = {
+  ...defineWorkspaceCollection({
     name: TASKS_COLLECTION,
     schema: taskRowSchema,
     getKey: (task) => task.id,
     fastParse: fastParseTaskRow,
-  });
+  }),
+  onClearOutcomeReferences(session, { projectId, id }) {
+    return session
+      .getCollection(tasksCollectionDescriptor)
+      .list()
+      .filter((task) => task.projectId === projectId && task.outcomeId === id)
+      .map((task) => ({
+        collection: TASKS_COLLECTION,
+        op: "patch",
+        id: task.id,
+        patch: { outcomeId: null },
+        when: [
+          { field: "projectId", op: "eq", value: projectId },
+          { field: "outcomeId", op: "eq", value: id },
+        ],
+      }));
+  },
+};
 
 export const taskStatusesCollectionDescriptor: WorkspaceSyncCollectionDescriptor<TaskStatusRow> =
   defineWorkspaceCollection({

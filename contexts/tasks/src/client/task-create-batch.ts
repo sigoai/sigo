@@ -93,6 +93,7 @@ export function createTasksOptimistically(
       dueDate: task.dueDate ?? null,
       parentTaskId,
       projectId,
+      outcomeId: parentTaskId === null ? (task.outcomeId ?? null) : (parent?.outcomeId ?? null),
       subTaskOrderKey,
       manualOrderKey: leadingManualTaskKey(
         [...existing.values()].filter((task) => task.deletedAt === null),

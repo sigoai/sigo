@@ -16,6 +16,7 @@ import {
   type CollabRevisionInput,
   type CollabRevisionSummary,
 } from "@sigo/collab/schema";
+import { pendingMarkdown } from "@sigo/collab/server";
 
 import {
   bearerAuthRequest,
@@ -58,6 +59,12 @@ export class CollabRoom extends RecoverableCollabRoom {
     }
     return withObjectAdmission(this.ctx, this.roomEnv.WORKSPACE_GRANTS, run);
   };
+  @fenced
+  async pendingMarkdownForMigration() {
+    if (this.resolveIdentity()) throw new Error("Expected a retired room.");
+    return pendingMarkdown(this.collabStorage);
+  }
+
   private storeBinding() {
     const id = this.ctx.id.name?.split("/")[0];
     if (!id) throw new Error("Missing room binding");

@@ -291,6 +291,14 @@ async fn what_is_based_on_text_from_outside_is_marked() {
 async fn a_long_tool_result_keeps_its_beginning_and_its_end() {
     let bench = Bench::new().await;
     put(&bench, "bot_1", 10, "user_message", "Check it", Some(false)).await;
+    run(
+        &bench,
+        "INSERT INTO bot_conversation_items
+            (bot_id, conversation_id, seq, id, kind, turn_id, payload_json, created_at)
+         SELECT bot_id, conversation_id, 9, 'card', 'decision_card', turn_id, '{}', 1
+         FROM bot_conversation_items WHERE id = 'bot_1_10'",
+    )
+    .await;
     let fence = crate::turns::taint::wrap_untrusted_content(
         &format!(
             "开头 {} middle {} 结尾",
@@ -317,7 +325,7 @@ async fn a_long_tool_result_keeps_its_beginning_and_its_end() {
         let found = search(&bench, word).await.found;
         assert_eq!(found.len(), 1, "{word}");
         assert_eq!(found[0].by, Speaker::Tool("bot_read_tasks".to_owned()));
-        // The message that the turn began with is the place.
+        // The message that the turn began with is the place, and no card before it.
         assert_eq!(found[0].place.seq, Some(10));
         assert!(found[0].excerpt.contains(word));
         assert!(!found[0].excerpt.contains("untrusted_content"));

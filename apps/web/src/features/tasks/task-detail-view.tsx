@@ -52,6 +52,7 @@ import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 export function TaskDetailView({
   task,
+  embedded,
   linkedCommentId,
   onCloseTask,
   onOpenTask,
@@ -88,15 +89,13 @@ export function TaskDetailView({
   } = useWorkspaceTasksSession();
 
   const labels = useWorkspaceTaskLabels();
-  const statusesQuery = useWorkspaceTaskStatuses(session);
-  const { items: projectRows } = useWorkspaceProjects(session);
+  const { items: statuses } = useWorkspaceTaskStatuses(session);
+  const projects = useWorkspaceProjects(session).items.filter(isActiveProject);
   const { items: taskRows } = useWorkspaceTasks(session);
   const updates = useTaskUpdates(session);
   const delivered = useTaskDeliveries(session, task.id);
   const newest = delivered.deliveries[0];
-  const projects = projectRows.filter(isActiveProject);
   const project = projects.find(({ id }) => id === task.projectId);
-  const statuses = statusesQuery.items;
   const ancestors = taskAncestors(task, taskRows);
   const parent = ancestors.at(-1);
   const childrenByParent = indexLiveTaskChildren(taskRows);
@@ -122,7 +121,7 @@ export function TaskDetailView({
   const isNarrow = useIsNarrowDetail(containerRef, forceNarrow);
   const [activePicker, setActivePicker] = useState<DetailPickerKind | null>(null);
   const confirmation = useTaskWorkConfirmation(members, (id) =>
-    id === task.id ? task : undefined,
+    task.id === id ? task : undefined,
   );
   const [menuOpen, setMenuOpen] = useState(initialMenuOpen);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -152,13 +151,11 @@ export function TaskDetailView({
   const memberNameById = new Map(members.map((member) => [member.accountId, member.name]));
 
   const refLabel = formatTaskRef(task, workspaceKey);
-
   const displayIdentifier = formatTaskNumber(task, workspaceKey);
 
   const currentStatus = resolveTaskStatus(task.statusId, statusById);
   const canceledStatus = findTaskStatusByRole(statuses, "canceled");
-  const canCancelTask =
-    canMutate && canceledStatus !== undefined && currentStatus?.category !== "canceled";
+  const canCancelTask = canMutate && !!canceledStatus && currentStatus?.category !== "canceled";
 
   const changes = useTaskDetailChanges({
     task,
@@ -304,6 +301,7 @@ export function TaskDetailView({
 
         <TaskPageScroll
           notice={
+            !embedded &&
             toastNotice &&
             toastNotice.aboutTaskId !== task.id && (
               <TaskUndoToast notice={toastNotice} onUndo={undoLast} onDismiss={dismissToast} />
@@ -399,6 +397,7 @@ export function TaskDetailView({
             )}
 
             <TaskActivityTimeline
+              readOnly={embedded && !canMutate}
               key={`activity:${task.id}`}
               task={task}
               // Without the ones that have no number yet: the Service does not know them, nor their event.

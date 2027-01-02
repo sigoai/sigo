@@ -50,14 +50,8 @@ describe("@sigo/collab/schema", () => {
       });
     });
 
-    it("parses a UUID Project brief room and rejects non-UUID IDs", () => {
-      const entityId = "660a1cdc-c11b-4c1f-98ac-ba8c680e45f9";
-      expect(parseCollabRoomId(`project-brief:${entityId}`)).toEqual({
-        entityType: "project",
-        bodyKind: "brief",
-        entityId,
-      });
-      expect(parseCollabRoomId("project-brief:project")).toBeNull();
+    it("rejects the removed room type", () => {
+      expect(parseCollabRoomId("project-brief:660a1cdc-c11b-4c1f-98ac-ba8c680e45f9")).toBeNull();
     });
 
     it("parses API-origin room WebSocket and revision HTTP routes", () => {

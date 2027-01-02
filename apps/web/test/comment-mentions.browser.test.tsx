@@ -33,6 +33,7 @@ function task(number: number, title: string): TaskRow {
     descriptionMarkdown: "",
     descriptionSource: "client",
     projectId: null,
+    outcomeId: null,
     parentTaskId: null,
     subTaskOrderKey: null,
     manualOrderKey: "a",

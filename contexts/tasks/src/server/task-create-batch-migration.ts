@@ -1,3 +1,14 @@
+// Installed after the outcome column exists, including on databases with older batch receipts.
+export const taskBatchOutcomeGuard = `
+  CREATE TRIGGER task_batch_item_outcome AFTER UPDATE OF outcome_id ON tasks
+  WHEN NEW.outcome_id IS NOT OLD.outcome_id
+  BEGIN
+    UPDATE task_create_batch_items SET conflict = 'edited'
+    WHERE task_id = NEW.id AND conflict IS NULL;
+    DELETE FROM task_field_writes WHERE task_id = NEW.id AND field = 'projectId';
+  END;
+`;
+
 export const taskCreateBatchSql = `
   CREATE TABLE task_create_batches (
     id TEXT PRIMARY KEY,

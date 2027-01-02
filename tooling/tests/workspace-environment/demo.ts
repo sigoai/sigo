@@ -154,7 +154,6 @@ class DemoSeeder {
         leadAccountId: project.lead && this.#people[project.lead].accountId,
         targetDate: project.target === undefined ? null : dateIn(project.target),
         repositories: project.repositories ?? [],
-        briefMarkdown: this.#mentions(project.brief ?? ""),
       });
     }
   }

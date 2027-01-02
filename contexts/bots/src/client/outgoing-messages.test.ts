@@ -1,5 +1,5 @@
 import { DaemonRpcError, DOMAIN_CODES, StatusCode } from "@sigo/daemon-protocol";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 
 import { createOutgoingMessages, type OutgoingStorage } from "../client.ts";
 import type { OutgoingMessage } from "../contract.ts";
@@ -214,6 +214,45 @@ test("what was written before the message that is changed goes meanwhile", async
   expect(seen).toEqual(["a", undefined]);
   // The other windows stay out until the change is over.
   expect(await createOutgoingMessages(mac.window()).alone("main", send)).toBe(false);
+});
+
+/** A browser grants a lock and gets it back a moment later, never at once. */
+function browserLocks(ms = 5) {
+  const taken = new Set<string>();
+  const later = () => new Promise((resolve) => setTimeout(resolve, ms));
+  return async (name: string, work: () => Promise<void>) => {
+    if (taken.has(name)) return later().then(() => false);
+    taken.add(name);
+    await later();
+    await work();
+    await later();
+    taken.delete(name);
+    return true;
+  };
+}
+
+test("the next message can be changed right after another one of its conversation", async () => {
+  const [mac, alone] = [device(), browserLocks()];
+  const window = createOutgoingMessages({ ...mac.window(), alone });
+  window.add(message("a"));
+  window.add(message("b"));
+  expect(await window.hold("a")).toBe(true);
+  window.release("a");
+  expect(await window.hold("b")).toBe(true);
+});
+
+test("a page that is left before the browser answered keeps nobody out", async () => {
+  const [mac, alone] = [device(), browserLocks()];
+  const window = createOutgoingMessages({ ...mac.window(), alone });
+  window.add(message("a"));
+  const held = window.hold("a");
+  window.release("a");
+  await held;
+  const sent = vi.fn(async () => undefined);
+  expect(await window.alone("main", sent)).toBe(true);
+  expect(sent).toHaveBeenCalledOnce();
+  const other = createOutgoingMessages({ ...mac.window(), alone });
+  await vi.waitFor(async () => expect(await other.hold("a")).toBe(true));
 });
 
 test("the message that opened a conversation opens it for those after it", () => {

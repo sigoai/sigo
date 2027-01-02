@@ -11,12 +11,16 @@ export const botParamsSchema = z.object({
 /**
  * `?connectors=` opens the settings of the Bot there; the page takes it out of the address. `?conversation=` names the
  * Side conversation that stands in the place of the Main conversation, `new` for one that is
- * not begun, or `waiting` for the one that waits longest for the owner.
+ * not begun, or `waiting` for the one that waits longest for the owner. `?task=` opens the page of a Task, and
+ * `?message=` is the `seq` of a message in the conversation that the address names. Both are read from the text of the
+ * address (`readBotPlace`).
  */
 export const botSearchSchema = z.object({
   decision: decisionIdSchema.optional().catch(undefined),
   conversation: conversationIdSchema.optional().catch(undefined),
   outside: conversationIdSchema.optional().catch(undefined),
+  task: z.unknown().optional(),
+  message: z.unknown().optional(),
   connectors: z.enum(BOT_CONNECTORS_REQUESTS).optional().catch(undefined),
 });
 

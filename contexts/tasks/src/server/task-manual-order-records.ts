@@ -18,6 +18,7 @@ interface ReceiptPosition {
   previousAssignee?: TaskAssignee | undefined;
   nextAssignee?: TaskAssignee | undefined;
   previousProjectId?: string | null | undefined;
+  previousOutcomeId?: string | null | undefined;
   nextProjectId?: string | null | undefined;
   changedLabels?: boolean | undefined;
   previousWrites?: Record<TaskField, TaskFieldWrite | null> | undefined;
@@ -34,6 +35,7 @@ export const receiptPositionSchema: z.ZodType<ReceiptPosition> = z.object({
   previousAssignee: taskAssigneeSchema.optional(),
   nextAssignee: taskAssigneeSchema.optional(),
   previousProjectId: z.string().nullable().optional(),
+  previousOutcomeId: z.string().nullable().optional(),
   nextProjectId: z.string().nullable().optional(),
   changedLabels: z.boolean().optional(),
   previousWrites: z

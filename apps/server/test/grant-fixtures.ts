@@ -26,12 +26,23 @@ export const grantFixtureWorker = {
  return Response.json(await snapshot);
  }
  if(operation==="capture")return Response.json(await journal.capture(id));
+ if(operation==="captureForBackup"){
+   try{return Response.json(await journal.capture(id,10000));}
+   catch(error){return Response.json({error:error.message});}
+ }
  if(operation==="rebuild"){
   const {point,frozen,fault,older}=JSON.parse(subject);
   const candidate=await journal.recovery(id,{...frozen,type:"candidate"});
   if(older){
    point.tables=point.tables.filter(t=>!older.tables.includes(t.name));
    point.tables.find(t=>t.name==="schema_migrations").rows-=older.migrations.length;
+  }
+  // Reuse a captured Yjs body as the old Project room in this historical point.
+  const retired=older?.retiredProject;
+  if(retired){
+   const original=point.rooms.find(room=>room.roomId==="task-description:first");
+   point.rooms.push({...original,roomId:"project-brief:"+retired});
+   point.tables.find(t=>t.name==="ws_rooms").rows++;
   }
   if(fault==="history")point.tables.find(t=>t.name==="collab_revisions").rows=1;
   const read=async (name,offset,roomId)=>{
@@ -40,9 +51,13 @@ export const grantFixtureWorker = {
    revision_number:1,schema_version:2,body_json:null,r2_key:"workspaces/"+id+"/revisions/lost.json",
    title:null,byte_length:50,editors_json:"[]",cause:"start",restored_from_id:null,name:null,
    changes_json:null,created_at:1,restored_from_created_at:null,superseded:0}];
-   const object=roomId?env.ROOMS.getByName(id+"/"+roomId):env.STORE.getByName(id);
+   const source=retired&&roomId==="project-brief:"+retired?"task-description:first":roomId;
+   const object=source?env.ROOMS.getByName(id+"/"+source):env.STORE.getByName(id);
    const rows=await object.readRecoverySlice(point.pointId,name,offset);
    if(older&&!roomId){
+    if(retired&&name==="ws_rooms")rows.push({...rows.find(row=>row.room_id==="task-description:first"),
+      room_id:"project-brief:"+retired,entity_id:retired,entity_type:"project"});
+    if(retired&&name==="projects")rows[0].brief_markdown="Outdated projection";
     if(name==="schema_migrations")return rows.filter(row=>!older.migrations.includes(row.namespace+"/"+row.version));
     for(const row of rows){
      for(const column of older.columns[name]??[])delete row[column];

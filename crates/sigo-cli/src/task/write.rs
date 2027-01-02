@@ -13,10 +13,9 @@ use sigo_workspace_replica::{
 
 use crate::acting_agent::acting_agent;
 use crate::codes::ErrorCode;
-use crate::output::{CliError, OutputWriter, RequestId};
+use crate::output::{CliError, OutputWriter};
 use crate::workspace::{
-    MutationData, Workspace, WorkspaceOperation, WorkspaceReply, new_id, sanitize_display,
-    workspace_request,
+    Workspace, Written, new_id, sanitize_display, submit_mutation, unconfirmed_write,
 };
 
 /// Who makes a change, for an agent (ADR-0077).
@@ -39,12 +38,6 @@ pub(super) struct TaskWriter<'a> {
     operation: &'static str,
     agent: Option<String>,
     reason: Option<&'a str>,
-}
-
-/// A write that the Service confirmed, or that waits on this computer.
-pub(super) struct Written {
-    mutation_id: WorkspaceMutationId,
-    result: Option<Value>,
 }
 
 impl<'a> TaskWriter<'a> {
@@ -93,9 +86,8 @@ impl<'a> TaskWriter<'a> {
                 payload.insert("reason".to_owned(), json!(reason));
             }
         }
-        let mutation_id: WorkspaceMutationId = new_id()?;
         let mutation = ReplicaMutation {
-            mutation_id: mutation_id.clone(),
+            mutation_id: new_id()?,
             mutation_type: mutation_type.to_owned(),
             payload: Value::Object(payload),
         };
@@ -110,30 +102,14 @@ impl<'a> TaskWriter<'a> {
                 format!("sigo task {} --help", self.operation),
             ));
         }
-        let reply = workspace_request(
+        submit_mutation(
             self.state_dir,
-            WorkspaceOperation::Mutate {
-                workspace_id: self.workspace.id.clone(),
-                mutation,
-                wait: !self.no_wait,
-            },
+            self.workspace.id.clone(),
+            mutation,
+            !self.no_wait,
+            unconfirmed,
         )
-        .await?;
-        let (confirmed, result) = match reply {
-            WorkspaceReply::Mutation(MutationData::Queued { mutation_id }) => (mutation_id, None),
-            WorkspaceReply::Mutation(MutationData::Confirmed {
-                mutation_id,
-                result,
-            }) => (mutation_id, Some(result)),
-            _ => return Err(unconfirmed(&mutation_id)),
-        };
-        if confirmed != mutation_id {
-            return Err(unconfirmed(&mutation_id));
-        }
-        Ok(Written {
-            mutation_id,
-            result,
-        })
+        .await
     }
 
     /// `id` is what the write is about, `more` what is known of it once the Service has confirmed it.
@@ -183,16 +159,19 @@ impl<'a> TaskWriter<'a> {
 }
 
 impl Written {
-    pub(super) fn is_queued(&self) -> bool {
+    pub(in crate::task) fn is_queued(&self) -> bool {
         self.result.is_none()
     }
 
-    pub(super) fn mutation_id(&self) -> &WorkspaceMutationId {
+    pub(in crate::task) fn mutation_id(&self) -> &WorkspaceMutationId {
         &self.mutation_id
     }
 
     /// Part of the answer of the Service, or nothing for a write that waits.
-    pub(super) fn read<T: DeserializeOwned>(&self, pointer: &str) -> Result<Option<T>, CliError> {
+    pub(in crate::task) fn read<T: DeserializeOwned>(
+        &self,
+        pointer: &str,
+    ) -> Result<Option<T>, CliError> {
         let Some(result) = &self.result else {
             return Ok(None);
         };
@@ -205,12 +184,5 @@ impl Written {
 }
 
 fn unconfirmed(mutation_id: &WorkspaceMutationId) -> CliError {
-    CliError {
-        request_id: Some(RequestId::Mutation(mutation_id.clone())),
-        ..CliError::new(
-            ErrorCode::Failed,
-            "Could not confirm the Workspace write.",
-            "sigo task list",
-        )
-    }
+    unconfirmed_write(mutation_id, "sigo task list")
 }

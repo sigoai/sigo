@@ -19,6 +19,7 @@ export const CAPTURE_LIMIT_MS = 1_000;
 export async function boundedCapture<T>(
   run: (deadline: number) => Promise<T>,
   deadline: number = Date.now() + CAPTURE_LIMIT_MS,
+  onError?: (error: unknown) => void,
 ): Promise<T | null> {
   if (Date.now() >= deadline) return null;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -28,7 +29,8 @@ export async function boundedCapture<T>(
   try {
     const result = await Promise.race([timeout, run(deadline)]);
     return Date.now() < deadline ? result : null;
-  } catch {
+  } catch (error) {
+    onError?.(error);
     return null;
   } finally {
     if (timer !== undefined) clearTimeout(timer);
@@ -156,7 +158,6 @@ export function pinStore(
   const sql = storage.sql;
   const entities = sql
     .exec(`SELECT 'task-description:'||id roomId FROM tasks
- UNION ALL SELECT 'project-brief:'||id FROM projects
  UNION ALL SELECT 'document-body:'||id FROM documents ORDER BY roomId`)
     .toArray()
     .map((row) => z.string().parse(row.roomId));
@@ -270,16 +271,22 @@ export async function captureUnderBarrier(
   id: string,
   deadline: number,
   fence?: { phase: "frozen" | "smoke"; operationId: string },
+  stage?: (step: string) => void,
 ) {
+  stage?.("checking the Workspace route");
   const route = await captureRoute(storage, env, id, fence);
   if (!route) return null;
+  stage?.("checking the grant journal");
   const last = await log.latest(id);
   if (last?.event !== "commit") return null;
+  stage?.("matching the current grants to the journal");
   const grants = await readGrants(env.DB, id);
   if (!grants || JSON.stringify(grants) !== last.state) return null;
+  stage?.("reading the Workspace registry");
   const registry = await captureRegistry(env.DB, id);
   const pointId = crypto.randomUUID();
   const capturedAt = Date.now();
+  stage?.("pinning the Workspace store");
   const store = await env.WORKSPACE_STORE.getByName(route.bindingId).pinRecoverySlice(
     { pointId, deadline },
     id,
@@ -292,7 +299,9 @@ export async function captureUnderBarrier(
       .map((row) => row.room),
   );
   if (Date.now() >= deadline) return null;
+  stage?.("pinning the collaboration rooms");
   const rooms = await pinRooms(env, route.bindingId, { pointId, deadline }, store.rooms, routed);
+  stage?.("rechecking the grants and route");
   if (
     JSON.stringify(await readGrants(env.DB, id)) !== last.state ||
     JSON.stringify(await captureRoute(storage, env, id, fence)) !== JSON.stringify(route) ||

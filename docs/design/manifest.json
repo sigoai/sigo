@@ -12725,7 +12725,25 @@
         "component": "apps/web/src/features/workspaces/projects/project-list.tsx#ProjectList"
       },
       "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "list|closed|empty|guest"
+          },
+          "what": "The browser uses the Workspace bar with Explainers, the current sidebar and the shared Project icons. Members have a pin button on each row.",
+          "reason": "The hand-written Projects share the browser shell. The row reserves room for the pin so the date and lead stay in place on hover.",
+          "ticket": "SIGO-1623"
+        },
+        {
+          "state": {
+            "state": "list|closed|guest"
+          },
+          "what": "The Show finished control follows the groups, with distinct Completed and Canceled headings when expanded.",
+          "reason": "The two kinds of finished Projects keep their own status and both stay out of the open list.",
+          "ticket": "SIGO-1623"
+        }
+      ]
     },
     {
       "board": "DeskProjectList",
@@ -12746,8 +12764,21 @@
         "width": "small"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-list.tsx#ProjectList"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states",
+      "exceptions": [
+        {
+          "state": {
+            "state": "list"
+          },
+          "what": "The narrow Web list keeps the Workspace shell and wraps long names. The first sentence is hidden when the row is too narrow.",
+          "reason": "The name, progress, target and lead remain readable with the row pin.",
+          "ticket": "SIGO-1623"
+        }
+      ]
     },
     {
       "board": "DeskProjectList",
@@ -12757,6 +12788,63 @@
         "width": "wide"
       },
       "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-list.tsx#ProjectList"
+      },
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "rowMenu"
+          },
+          "what": "The Web sidebar shows the pinned Project with its colored icon. The row menu opens at the pointer. The list shows the first sentence and the count of met outcomes.",
+          "reason": "The browser uses the shared Project icon and context menu. Bot work indicators come with the Project Bot flow.",
+          "ticket": "SIGO-1622"
+        }
+      ],
+      "fixture": "e2e:tooling/tests/project-pins.spec.ts#Project pins follow the account across devices, pages and Project restoration"
+    },
+    {
+      "board": "DeskProjectDetail",
+      "state": {
+        "state": "overview",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskProjectDetail",
+      "state": {
+        "state": "guest",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskProjectDetail",
+      "state": {
+        "state": "all-done|all-done-member",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskProjectDetail",
+      "state": {
+        "state": "deleted",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
       "target": {},
       "status": "not-started"
     },
@@ -12765,70 +12853,11 @@
       "state": {
         "state": "overview",
         "width": "wide|narrow",
-        "platform": "desktop"
-      },
-      "platform": "desktop",
-      "target": {
-        "component": "apps/web/src/features/workspaces/projects/project-overview-slot.tsx#ProjectOverviewSlot"
-      },
-      "fixture": "manual:verify-desktop",
-      "status": "partial"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "state": {
-        "state": "guest",
-        "width": "wide|narrow",
-        "platform": "desktop"
-      },
-      "platform": "desktop",
-      "target": {
-        "component": "apps/web/src/features/workspaces/projects/project-overview-slot.tsx#ProjectOverviewSlot"
-      },
-      "fixture": "manual:verify-desktop",
-      "status": "partial"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "state": {
-        "state": "all-done|all-done-member",
-        "width": "wide|narrow",
-        "platform": "desktop"
-      },
-      "platform": "desktop",
-      "target": {
-        "component": "apps/web/src/features/workspaces/projects/project-overview-slot.tsx#ProjectCompletionBanner"
-      },
-      "fixture": "manual:verify-desktop",
-      "status": "partial"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "state": {
-        "state": "deleted",
-        "width": "wide|narrow",
-        "platform": "desktop"
-      },
-      "platform": "desktop",
-      "target": {
-        "component": "apps/web/src/features/workspaces/projects/project-deleted-slot.tsx#ProjectDeletedSlot"
-      },
-      "fixture": "manual:verify-desktop",
-      "status": "partial"
-    },
-    {
-      "board": "DeskProjectDetail",
-      "state": {
-        "state": "overview",
-        "width": "wide|narrow",
         "platform": "web"
       },
       "platform": "web",
-      "target": {
-        "component": "apps/web/src/features/workspaces/projects/project-overview-slot.tsx#ProjectOverviewSlot"
-      },
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions",
-      "status": "partial"
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskProjectDetail",
@@ -12838,11 +12867,8 @@
         "platform": "web"
       },
       "platform": "web",
-      "target": {
-        "component": "apps/web/src/features/workspaces/projects/project-overview-slot.tsx#ProjectOverviewSlot"
-      },
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions",
-      "status": "partial"
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskProjectDetail",
@@ -12852,11 +12878,8 @@
         "platform": "web"
       },
       "platform": "web",
-      "target": {
-        "component": "apps/web/src/features/workspaces/projects/project-overview-slot.tsx#ProjectCompletionBanner"
-      },
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions",
-      "status": "partial"
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskProjectDetail",
@@ -12866,11 +12889,8 @@
         "platform": "web"
       },
       "platform": "web",
-      "target": {
-        "component": "apps/web/src/features/workspaces/projects/project-deleted-slot.tsx#ProjectDeletedSlot"
-      },
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions",
-      "status": "partial"
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskProjectDetail",
@@ -12923,11 +12943,8 @@
         "platform": "desktop"
       },
       "platform": "desktop",
-      "target": {
-        "component": "apps/web/src/features/workspaces/projects/new-project-dialog.tsx#NewProjectDialog"
-      },
-      "fixture": "manual:verify-desktop",
-      "status": "partial"
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskNewProject",
@@ -12936,11 +12953,8 @@
         "platform": "web"
       },
       "platform": "web",
-      "target": {
-        "component": "apps/web/src/features/workspaces/projects/new-project-dialog.tsx#NewProjectDialog"
-      },
-      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states",
-      "status": "partial"
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskWorkspaceDocuments",
@@ -13178,7 +13192,7 @@
             "state": "mention",
             "platform": "desktop"
           },
-          "what": "Mention picker renders People, Tasks, Documents, and Projects groups with live filtering, keyboard navigation, and live inline chips across Documents, Task descriptions, and Project briefs; surrounding Document header omits M2 History and Comments controls",
+          "what": "Mention picker renders People, Tasks, Documents, and Projects groups with live filtering, keyboard navigation, and live inline chips across Documents and Task descriptions; surrounding Document header omits M2 History and Comments controls",
           "reason": "History and Comments land in M2.",
           "ticket": "SIGO-799"
         }
@@ -13202,7 +13216,7 @@
             "state": "mention",
             "platform": "web"
           },
-          "what": "Mention picker renders People, Tasks, Documents, and Projects groups with live filtering, keyboard navigation, and live inline chips across Documents, Task descriptions, and Project briefs; surrounding Document header omits M2 History and Comments controls",
+          "what": "Mention picker renders People, Tasks, Documents, and Projects groups with live filtering, keyboard navigation, and live inline chips across Documents and Task descriptions; surrounding Document header omits M2 History and Comments controls",
           "reason": "History and Comments land in M2.",
           "ticket": "SIGO-799"
         }
@@ -13226,9 +13240,9 @@
             "state": "backlinks",
             "platform": "desktop"
           },
-          "what": "Backlinks section lists live mentioning Documents, Tasks, and Projects with excerpts, kind labels, click navigation, and immediate soft-delete filtering; surrounding Document header omits M2 History and Comments controls",
-          "reason": "History and Comments land in M2.",
-          "ticket": "SIGO-799"
+          "what": "Backlinks show Documents and Tasks with excerpts, kind labels, click navigation, and immediate soft-delete filtering. The board shows a Project row",
+          "reason": "Project text moved to Documents, which now appear as the source of those mentions (ADR-0131).",
+          "ticket": "SIGO-1621"
         }
       ]
     },
@@ -13250,9 +13264,9 @@
             "state": "backlinks",
             "platform": "web"
           },
-          "what": "Backlinks section lists live mentioning Documents, Tasks, and Projects with excerpts, kind labels, click navigation, and immediate soft-delete filtering; surrounding Document header omits M2 History and Comments controls",
-          "reason": "History and Comments land in M2.",
-          "ticket": "SIGO-799"
+          "what": "Backlinks show Documents and Tasks with excerpts, kind labels, click navigation, and immediate soft-delete filtering. The board shows a Project row",
+          "reason": "Project text moved to Documents, which now appear as the source of those mentions (ADR-0131).",
+          "ticket": "SIGO-1621"
         }
       ]
     },
@@ -19244,21 +19258,8 @@
         "width": "wide"
       },
       "platform": "desktop",
-      "target": {
-        "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
-      },
-      "status": "implemented",
-      "fixture": "manual:verify-desktop",
-      "exceptions": [
-        {
-          "state": {
-            "state": "history"
-          },
-          "what": "Shared version previews use the diff fills at 70% opacity at every width.",
-          "reason": "With the original fills, light text contrast falls below AA at 4.47:1 for additions and 4.38:1 for deletions. The diff foreground tokens stay unchanged.",
-          "ticket": "SIGO-1439"
-        }
-      ]
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskProjectDetail",
@@ -19268,11 +19269,8 @@
         "width": "small"
       },
       "platform": "desktop",
-      "target": {
-        "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
-      },
-      "status": "partial",
-      "fixture": "manual:verify-desktop"
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "EarlierVersions",
@@ -19376,21 +19374,8 @@
         "width": "wide"
       },
       "platform": "web",
-      "target": {
-        "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
-      },
-      "status": "implemented",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Project brief versions",
-      "exceptions": [
-        {
-          "state": {
-            "state": "history"
-          },
-          "what": "Shared version previews use the diff fills at 70% opacity at every width.",
-          "reason": "With the original fills, light text contrast falls below AA at 4.47:1 for additions and 4.38:1 for deletions. The diff foreground tokens stay unchanged.",
-          "ticket": "SIGO-1439"
-        }
-      ]
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskProjectDetail",
@@ -19400,11 +19385,8 @@
         "width": "small"
       },
       "platform": "web",
-      "target": {
-        "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
-      },
-      "status": "implemented",
-      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Project brief versions"
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskProjectHome",
@@ -19416,23 +19398,34 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/workspaces/projects/project-overview-slot.tsx#ProjectOverviewSlot"
+        "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
       },
       "status": "not-started"
     },
     {
       "board": "DeskProjectHome",
       "state": {
-        "state": "reading|asks|ready|calm|review|failed|noBot|firstMessage|notLead|guest|oldEmpty|oldTasks|sorted",
+        "state": "reading|asks|ready|calm|review|failed|noBot|firstMessage|notLead|guest",
         "pinned": "false",
         "width": "wide",
         "text": "100"
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/workspaces/projects/project-overview-slot.tsx#ProjectOverviewSlot"
+        "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
       },
-      "status": "not-started"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "guest"
+          },
+          "what": "The guest sees the Project without a pin button.",
+          "reason": "A Guest can read the Project. Pins require a Workspace Member or Owner.",
+          "ticket": "SIGO-1622"
+        }
+      ],
+      "fixture": "e2e:tooling/tests/project-pins.spec.ts#Project pins follow the account across devices, pages and Project restoration"
     },
     {
       "board": "DeskProjectHome",
@@ -19444,23 +19437,131 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/workspaces/projects/project-overview-slot.tsx#ProjectOverviewSlot"
+        "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
       },
       "status": "not-started"
     },
     {
       "board": "DeskProjectHome",
       "state": {
-        "state": "newRepository|newNoBot|readingLong|readingFailed|menu|limits|history|historyOne|reviewOffline|answeredElsewhere|netOffline|doneMember|deleted|loading|loadingLong|many|longName|focus",
+        "state": "newRepository|readingLong|readingFailed|limits|reviewOffline|answeredElsewhere|netOffline|doneMember|loading|loadingLong|many|longName|focus",
         "pinned": "false",
         "width": "wide",
         "text": "100"
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/workspaces/projects/project-overview-slot.tsx#ProjectOverviewSlot"
+        "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
       },
       "status": "not-started"
+    },
+    {
+      "board": "DeskProjectHome",
+      "state": {
+        "state": "deleted",
+        "pinned": "false",
+        "width": "wide",
+        "text": "100"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-deleted-slot.tsx#ProjectDeletedSlot"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/project-deletion.spec.ts#Deleted Project link, restore permissions, Undo, and associated content",
+      "exceptions": [
+        {
+          "state": {
+            "state": "deleted"
+          },
+          "what": "The deleted Project uses the browser Workspace bar, the recorded actor and date, Restore and Back to Projects.",
+          "reason": "The Web page keeps its Workspace navigation and shows the restoration window for the deleted Project.",
+          "ticket": "SIGO-1623"
+        }
+      ]
+    },
+    {
+      "board": "DeskProjectHome",
+      "state": {
+        "state": "menu|finished|paused|canceled",
+        "pinned": "false",
+        "width": "wide",
+        "text": "100"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/workspace-projects-acceptance.spec.ts#Integrated Project lifecycle, two editors, offline sync and Guest permissions",
+      "exceptions": [
+        {
+          "state": {
+            "state": "menu|finished|paused|canceled"
+          },
+          "what": "The browser keeps the Workspace bar and sidebar. About shows status and Document actions. The page menu includes the pin control and uses the actual Project, its lead and its record.",
+          "reason": "The Web shell stays available. Lifecycle cards give the current state without attributing the change to the reader. Activity holds the author and time.",
+          "ticket": "SIGO-1620"
+        }
+      ]
+    },
+    {
+      "board": "DeskProjectHome",
+      "state": {
+        "state": "memberMenu",
+        "pinned": "false",
+        "width": "wide",
+        "text": "100"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/project-deletion.spec.ts#Deleted Project link, restore permissions, Undo, and associated content",
+      "exceptions": [
+        {
+          "state": {
+            "state": "memberMenu"
+          },
+          "what": "The browser keeps the Workspace bar and sidebar. About shows status and Document actions. The page menu includes the pin control and uses the actual Project, its lead and its record.",
+          "reason": "The Web shell stays available. Lifecycle cards give the current state without attributing the change to the reader. Activity holds the author and time.",
+          "ticket": "SIGO-1620"
+        }
+      ]
+    },
+    {
+      "board": "DeskProjectHome",
+      "state": {
+        "state": "newNoBot",
+        "pinned": "false",
+        "width": "wide",
+        "text": "100"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/new-project.tsx#NewProject"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states",
+      "exceptions": [
+        {
+          "state": {
+            "state": "newNoBot"
+          },
+          "what": "The goal field has one action, Create Project. The repository and New Bot chips are absent",
+          "reason": "The hand-written flow needs only the goal. Repositories can be added in About and Bot planning is a later step.",
+          "ticket": "SIGO-1616"
+        },
+        {
+          "state": {
+            "state": "newNoBot"
+          },
+          "what": "The Workspace bar and sidebar follow the Web shell",
+          "reason": "The Project opens inside the current Workspace in the browser.",
+          "ticket": "SIGO-1616"
+        }
+      ]
     },
     {
       "board": "DeskProjectHome",
@@ -19472,7 +19573,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/workspaces/projects/project-overview-slot.tsx#ProjectOverviewSlot"
+        "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
       },
       "status": "not-started"
     },
@@ -19486,35 +19587,70 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/workspaces/projects/project-overview-slot.tsx#ProjectOverviewSlot"
+        "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
       },
       "status": "not-started"
     },
     {
       "board": "DeskProjectHome",
       "state": {
-        "state": "decisionNew|decisionMenu|decisionTaken|activity",
+        "state": "decisionNew|decisionMenu|decisionTaken",
         "pinned": "false",
         "width": "wide",
         "text": "100"
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/workspaces/projects/project-overview-slot.tsx#ProjectOverviewSlot"
+        "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/project-home.spec.ts#Members write and take back decisions in About and Guests read the finished Project",
+      "exceptions": [
+        {
+          "state": {
+            "state": "decisionNew|decisionMenu|decisionTaken"
+          },
+          "what": "The page uses the Workspace sidebar, the Project actions menu and Document actions. The bottom card offers New Bot.",
+          "reason": "The hand-written flow keeps the existing Web shell and Project controls. Bot planning and the conversation come later."
+        }
+      ]
     },
     {
       "board": "DeskProjectHome",
       "state": {
-        "state": "activity|history",
+        "state": "activity",
+        "pinned": "false",
+        "width": "wide",
+        "text": "100"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/project-home.spec.ts#Project Activity keeps the original values and excludes Task changes for Guests",
+      "exceptions": [
+        {
+          "state": {
+            "state": "activity"
+          },
+          "what": "The Guest view has the Workspace sidebar and no Bot conversation. Activity shows the old and new values, the actor and the full date and time.",
+          "reason": "Guests can inspect the same Project history. Showing the time distinguishes changes made on the same day. Bot conversations come later.",
+          "ticket": "SIGO-1619"
+        }
+      ]
+    },
+    {
+      "board": "DeskProjectHome",
+      "state": {
+        "state": "activity",
         "pinned": "false",
         "width": "narrow|small",
         "text": "100"
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/workspaces/projects/project-overview-slot.tsx#ProjectOverviewSlot"
+        "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
       },
       "status": "not-started"
     },
@@ -19528,7 +19664,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/workspaces/projects/project-overview-slot.tsx#ProjectOverviewSlot"
+        "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
       },
       "status": "not-started"
     },
@@ -19542,23 +19678,99 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/workspaces/projects/project-overview-slot.tsx#ProjectOverviewSlot"
+        "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
       },
       "status": "not-started"
     },
     {
       "board": "DeskProjectHome",
       "state": {
-        "state": "made|byHand|outcomeMenu|reopened|finished|paused|canceled|unsorted",
+        "state": "byHand|evidence|taskMenu|outcomeMenu|reopened|unsorted",
         "pinned": "false",
         "width": "wide",
         "text": "100"
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/workspaces/projects/project-overview-slot.tsx#ProjectOverviewSlot"
+        "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/project-home.spec.ts#Members write outcomes and Tasks where they stand and Guests see the same record",
+      "exceptions": [
+        {
+          "state": {
+            "state": "byHand|unsorted|reopened|taskMenu|outcomeMenu"
+          },
+          "what": "About shows a read-only status and the existing Document actions.",
+          "reason": "The status follows the first Task and lifecycle actions. A Workspace member can still create and move Documents here.",
+          "ticket": "SIGO-1620"
+        },
+        {
+          "state": {
+            "state": "evidence"
+          },
+          "what": "The hand-written page uses the Workspace bar, the New Bot action, the current About controls and a remove button on hover. Evidence rows show the link destination and check result.",
+          "reason": "The review uses the current Workspace shell. The lifecycle controls arrive in their own Task. A member can remove each manual item directly.",
+          "ticket": "SIGO-1617"
+        },
+        {
+          "state": {
+            "state": "byHand|unsorted|reopened|taskMenu|outcomeMenu"
+          },
+          "what": "The Workspace bar and sidebar follow the current shell. The bottom card uses the existing New Bot action and keeps the Undo notice above its controls. Outcome menus have Move up and Move down.",
+          "reason": "The hand-written page has no Project conversation. Visible sorting controls support keyboard operation, and a separate notice keeps the card buttons reachable.",
+          "ticket": "SIGO-1615"
+        },
+        {
+          "state": {
+            "state": "reopened|unsorted|taskMenu"
+          },
+          "what": "The page shows the latest assignment and reopening notice instead of the sample line on recent work.",
+          "reason": "The hand-written flow uses the shared Workspace Undo notice. The recent changes summary depends on Project Activity.",
+          "ticket": "SIGO-1619"
+        }
+      ]
+    },
+    {
+      "board": "DeskProjectHome",
+      "state": {
+        "state": "made",
+        "pinned": "false",
+        "width": "wide",
+        "text": "100"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
+      },
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/project-design.spec.ts#Projects list and creation design states",
+      "exceptions": [
+        {
+          "state": {
+            "state": "made"
+          },
+          "what": "The name editor selects the name derived from the goal. The page shows the creation Undo notice",
+          "reason": "The Project needs a valid name at creation. Selecting it lets the author type a replacement directly.",
+          "ticket": "SIGO-1616"
+        },
+        {
+          "state": {
+            "state": "made"
+          },
+          "what": "About shows a read-only status and the existing Document actions.",
+          "reason": "The status follows the first Task and lifecycle actions. A Workspace member can still create and move Documents here.",
+          "ticket": "SIGO-1620"
+        },
+        {
+          "state": {
+            "state": "made"
+          },
+          "what": "The Workspace bar and sidebar follow the Web shell",
+          "reason": "The Project opens inside the current Workspace in the browser.",
+          "ticket": "SIGO-1616"
+        }
+      ]
     },
     {
       "board": "DeskProjectHome",
@@ -19570,9 +19782,20 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/workspaces/projects/project-overview-slot.tsx#ProjectOverviewSlot"
+        "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/project-home.spec.ts#Members write outcomes and Tasks where they stand and Guests see the same record",
+      "exceptions": [
+        {
+          "state": {
+            "state": "byHand|unsorted"
+          },
+          "what": "The narrow page uses the existing Workspace bar and the hand-written bottom card.",
+          "reason": "A single card holds the Project until the user opens About. The Workspace stays visible when the window is narrow.",
+          "ticket": "SIGO-1615"
+        }
+      ]
     },
     {
       "board": "PhoneTerminals",

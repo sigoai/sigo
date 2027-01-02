@@ -195,6 +195,7 @@ export const workspaceSyncRouter: Router<WorkspaceSyncContract, WorkspaceSyncRpc
         const output = await execute({
           accountId: context.accountId,
           ...context.adapter.mutation(input),
+          contractVersion: context.adapter.version,
           ...(context.socketId !== undefined && { excludeSocketId: context.socketId }),
         });
         return { ...context.adapter.mutationOutput(input.type, output), ...stamp };

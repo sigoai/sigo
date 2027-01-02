@@ -1,9 +1,10 @@
-import { NEW_BOT_CONVERSATION, localTaskHome, workOfConversation } from "@sigo/bots/contract";
-import { asksInCard, decisionTarget, type LocalTaskCard } from "@sigo/bots/headless";
+import { NEW_BOT_CONVERSATION } from "@sigo/bots/contract";
+import { decisionTarget, type LocalTaskCard } from "@sigo/bots/headless";
 import { formatQuotaResetTime } from "@sigo/cloud-environments/headless";
 import { useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 
+import { ReplyLinkContext } from "../../ui/code/reply-markdown.tsx";
 import { useNow } from "../../ui/lib/clock.tsx";
 import { useCloudUsage } from "../cloud/cloud-api.ts";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
@@ -25,7 +26,15 @@ import { useBotLend } from "./bot-lend-cards.tsx";
 import { BotPageConversation } from "./bot-page-conversation.tsx";
 import { BotPageGate } from "./bot-page-gate.tsx";
 import { BotPageLayout } from "./bot-page-layout.tsx";
-import { answerProblemOf, botPresence, isFirstPage, type BotPageProps } from "./bot-page-state.ts";
+import {
+  answerProblemOf,
+  botPresence,
+  isFirstPage,
+  pageFrame,
+  pageMemory,
+  workOfPage,
+  type BotPageProps,
+} from "./bot-page-state.ts";
 import { botStanding } from "./bot-place.ts";
 import type { BotTimelineHandle } from "./bot-timeline.tsx";
 import { useBotComputer, useBotConversation, useBotLocalTasks } from "./bots-api.ts";
@@ -34,6 +43,7 @@ import { useBotChatHandlers } from "./use-bot-chat-handlers.ts";
 import { useBotHome } from "./use-bot-home.ts";
 import { useBotPageConversation } from "./use-bot-page-conversation.ts";
 import { useBotPageField } from "./use-bot-page-field.ts";
+import { useBotPageLinks } from "./use-bot-page-links.ts";
 import { useDiscoveryRefreshOnFocus } from "./use-discovery-refresh.ts";
 import { useLivePreview } from "./use-live-preview.ts";
 
@@ -47,7 +57,8 @@ export function BotPage(props: BotPageProps) {
   return <OneBotPage key={`${props.environmentId}:${props.botId}`} {...props} />;
 }
 
-function OneBotPage({ environmentId, botId, panelHost, request, decision, address }: BotPageProps) {
+function OneBotPage(props: BotPageProps) {
+  const { environmentId, botId, panelHost, request, decision, address } = props;
   const navigate = useNavigate();
   const openTerminal = useOpenWorkbenchTerminal();
   const workbench = useEnvironmentContext();
@@ -120,6 +131,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
   const botFailed = !isLoading && (Boolean(pageFailure) || !bot);
   const home = useBotHome(bot !== undefined, request, aside);
   const cardsById = new Map(decisionCards.map((card) => [card.id, card]));
+  const links = useBotPageLinks(props, standing, home.show, localTasks.tasks);
   const linked = decisionTarget(standing.decision, cardsById, localTasks, !canReadLive);
   const livePreview = useLivePreview({
     environmentId,
@@ -148,16 +160,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
 
   useRestoredFallback(isLoading ? undefined : botPresence(failure?.kind, bot !== undefined));
 
-  const page = {
-    open: home.open,
-    onOpenChange(open: boolean) {
-      // Over the conversation of a Routine, the name is the one of the Routine.
-      if (open && routine) home.show({ page: "routines", routineId: routine.hit.routineId });
-      else home.setOpen(open);
-    },
-    notRead: standing.list.notRead,
-    panelHost,
-  };
+  const page = pageFrame(home, standing, panelHost);
   if (botFailed || isLoading || !bot || !open || standing.resolving) {
     return (
       <BotPageGate
@@ -176,11 +179,6 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
   });
   const resetTimeLabel = cloudUsage.data && formatQuotaResetTime(cloudUsage.data.resetsAt);
 
-  const taskHome = localTaskHome(localTasks.tasks ?? [], {
-    agent: bot.agentDriver,
-    now,
-    offline: isLocalOffline ? computerName : undefined,
-  });
   const nobodyWroteYet = isFirstPage(
     { responsibility: bot.responsibility, items, activeTurn, hasEarlierMessages },
     standing,
@@ -188,8 +186,11 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
   );
   // Each Local Task is shown where the owner asked for it.
   const sideId = open.kind === "side" ? open.id : undefined;
-  const here = workOfConversation(aside ? sideId : bot.ownerConversationId, localTasks, view);
-  const asks = asksInCard(aside ? standing.sideCards : standing.mainCards, here.cards, {
+  const { taskHome, here, asks } = workOfPage(bot, localTasks, view, {
+    conversation: aside ? sideId : bot.ownerConversationId,
+    cards: aside ? standing.sideCards : standing.mainCards,
+    now,
+    offline: isLocalOffline ? computerName : undefined,
     answering: activeTurn !== null,
     taskId,
     linked: linked?.key,
@@ -199,12 +200,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
     openId: routine?.hit.conversationId,
     onConversation: setRoutine,
   };
-  const memory = {
-    documents,
-    onOpen: () => home.show({ page: "memory" }),
-    onUndo: canReadLive ? handlers.handleUndoMemory : undefined,
-    undoing: handlers.undoing,
-  };
+  const memory = pageMemory(documents, home, handlers, canReadLive);
   const openOutside = (id: string) => home.show({ page: "outside", id });
   const write = (draft?: string) => {
     setRoutine(undefined);
@@ -218,7 +214,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
   };
 
   return (
-    <>
+    <ReplyLinkContext value={links.open}>
       <BotPageLayout
         {...page}
         label={`${bot.name} session`}
@@ -258,6 +254,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
               documents={documents}
               outsideConversations={view.outsideConversations}
               conversation={conversation}
+              linkedIn={links.inTask}
               savedOutside={
                 controller.read?.source === "snapshot"
                   ? controller.read.snapshot.outsideConversations
@@ -300,6 +297,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
             bot={bot}
             selection={routine}
             memory={memory}
+            message={links.inRoutine}
             skills={skills}
             onAnswer={handlers.handleAnswerCard}
             answering={answerDecision.isPending}
@@ -330,6 +328,7 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
                 open.kind === "new" ? "new" : aside ? "side" : nobodyWroteYet ? "first" : "main",
               timelineRef,
               linked: linked?.key,
+              message: links.in(sideId)?.(items, canReadLive),
               items,
               outgoing: owner.outgoing,
               waiting,
@@ -413,6 +412,6 @@ function OneBotPage({ environmentId, botId, panelHost, request, decision, addres
         onReplaceCredentialClose={() => setReplaceCredentialId(null)}
         onMigrationClose={() => setMigrationDirection(null)}
       />
-    </>
+    </ReplyLinkContext>
   );
 }

@@ -329,7 +329,7 @@ fn write_dispatch_arm(
             writeln!(
                 out,
                 "                    let reply = service.{name}(capability, ::sigo_rpc::RequestStream::new(requests)).await?;
-                    ::sigo_rpc::generated::send_response(&responses, &::sigo_rpc::generated::Message::encode_to_vec(&reply)).await"
+                    ::sigo_rpc::generated::send_response(&responses, &::sigo_rpc::generated::encode_message(&reply)).await"
             )?;
         }
         return writeln!(out, "                }})\n            }}");
@@ -350,7 +350,7 @@ fn write_dispatch_arm(
                 "unary(requests, responses, "
             },
             format!(
-                "service.{name}(capability, request).await.map(|reply| ::sigo_rpc::generated::Message::encode_to_vec(&reply))"
+                "service.{name}(capability, request).await.map(|reply| ::sigo_rpc::generated::encode_message(&reply))"
             ),
         )
     };

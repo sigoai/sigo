@@ -35,6 +35,7 @@ import { useBotConversationPage, useShownTask } from "./use-bot-conversation-pag
 import { useBotConversation } from "./use-bot-conversation.ts";
 import { useBotField } from "./use-bot-field.ts";
 import { useBotHome } from "./use-bot-home.ts";
+import { useBotPlace } from "./use-bot-place.ts";
 import { useBotTimelineScroll } from "./use-bot-timeline-scroll.ts";
 import { useDiscoveryRefreshOnForeground } from "./use-discovery-refresh.ts";
 import { useFreshStartNotice } from "./use-fresh-start-notice.ts";
@@ -51,6 +52,7 @@ export function BotChatScreen({
   task: shownTask,
   routes,
   decision,
+  link,
   initialOutside,
   online = true,
   quotaExhausted: quotaExhaustedProp = false,
@@ -169,7 +171,9 @@ export function BotChatScreen({
     scrolled: timeline.topScrolled,
     onProblem: say,
   });
+  const place = useBotPlace(link, { conv, live, home, say });
   const routines = useBotRoutinePages({
+    link: place.inRoutine,
     view,
     setView,
     conv,
@@ -212,8 +216,6 @@ export function BotChatScreen({
   });
   const wrote = conv.outgoing.messages.length > 0;
   const problemOfAsk = asks[0]?.from === "bot" && problem?.cardId === asks[0].card.id;
-
-  const notice = conversationGone ? GONE_CONVERSATION_NOTICE : linked?.notice;
 
   function write(words?: string) {
     if (words !== undefined) setDraft((current) => (current.trim() === "" ? words : current));
@@ -265,6 +267,7 @@ export function BotChatScreen({
             onOpenMemory={() => home.open({ page: "memory" })}
             onUndoMemory={live ? (receipt) => void handlers.undoMemory(receipt) : undefined}
             waiting={waiting}
+            lit={place.lit}
             onRetryCard={(card) => void answerCard(card, { decision: "retry" })}
             onOpenTask={openTask}
             taskCards={
@@ -293,7 +296,7 @@ export function BotChatScreen({
           />
         )}
 
-        <BotChatNotice text={notice} />
+        <BotChatNotice text={conversationGone ? GONE_CONVERSATION_NOTICE : linked?.notice} />
         {!page.unknown && (
           <BotChatComposer
             botName={name}
@@ -375,6 +378,7 @@ export function BotChatScreen({
       {bot && (
         <BotChatHome
           home={home}
+          link={place.inTask}
           place={{ service, environmentId, computerName: environmentName, online }}
           conv={conv}
           bot={bot}
