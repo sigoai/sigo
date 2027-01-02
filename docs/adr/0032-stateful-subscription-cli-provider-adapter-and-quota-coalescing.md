@@ -146,16 +146,18 @@ The terms of use of a subscription behind another product are not judged here (S
 
 Measured on 2027-01-01 on macOS with the signed-in CLIs of one owner and the arguments of Sigo, 37 model calls in all. `app-server` had the same features turned off. The arguments of Codex were those before SIGO-1570, which changes only the tools it is offered. **Claude Code, Codex and Antigravity may each run several sessions of one account at the same time, in different conversations. Within one conversation the turns stay in order.** What happens when a sign-in is renewed meanwhile is verified only as far as the last table says.
 
-### What the lock of a Bot protects today
+### What the lock of a Bot protected
 
-`model_slots` in the turn engine gives a subscription CLI exclusive access for each step of a turn (SIGO-1339). It was a precaution: ADR-0105 could not test signed-in sessions.
+Until SIGO-1584, `model_slots` in the turn engine gave a subscription CLI exclusive access for each step of a turn (SIGO-1339). It was a precaution: ADR-0105 could not test signed-in sessions.
 
 - **It makes the conversations of one Bot take turns,** and it keeps a CLI and an API model apart while the model of the Bot changes. Nothing was found that needs either.
 - **It does not protect the sign-in or the limits of the account.** Another Bot, a Task conversation, an Attempt and the owner's own terminals use the same account without it.
 - **It does not protect a session file.** One turn at a time in each conversation does that, with the cursor, which has the conversation in its key and is consumed before a resume.
 - **It costs summaries.** A summary waits for the lock inside its limit of 30 s, so a long step of another conversation leads to the fallback.
 
-So SIGO-1584 can remove it for all three CLIs. It has to keep one turn at a time in each conversation, also for a kept process.
+So SIGO-1584 removed it for all three CLIs. A lock for each conversation stays: its session, also a kept process, has one user at a time. A turn keeps the model that it began with.
+
+**All threads of Codex end with their server.** Sigo ends it by force when one thread does what only a foreign tool can do, or does not close. A turn of another conversation then starts again by itself in a new server when none of its tools ran. When one ran, the turn fails and says that a problem in another conversation stopped Codex, and only the owner can try it again, so no tool runs twice by itself.
 
 ### What was seen
 

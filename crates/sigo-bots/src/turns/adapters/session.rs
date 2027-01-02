@@ -247,7 +247,7 @@ impl CliSession {
                 self.turn.output.captured_session_id = Some(thread.id.clone());
                 self.turn.began = Some(thread.id.clone());
                 let begun = thread.start_turn(codex::turn_input(prompt)).await;
-                if goes_on && begun.is_err() {
+                if (goes_on || thread.server_was_killed()) && begun.is_err() {
                     self.turn.over = Some(Over::Broken);
                     return Ok(());
                 }
@@ -388,8 +388,7 @@ impl CliSession {
         if let Some(mut running) = self.running.take() {
             if let Some(bridge) = running.bridge() {
                 // A CLI that crashed may not have told of its call.
-                self.turn.saw_tool |= bridge.ran_tool();
-                bridge.end_turn().await;
+                self.turn.saw_tool |= bridge.end_turn().await;
             }
             if self.turn.can_go_on(&running, &self.launch) {
                 self.running = Some(running);
@@ -398,7 +397,8 @@ impl CliSession {
                 running.close().await;
             }
         }
-        exit.can_start_again = self.turn.goes_on && !self.turn.saw_tool;
+        // The server of Codex can end because of another conversation, and then it says nothing about this one.
+        exit.can_start_again = (self.turn.goes_on || exit.ended_by_another) && !self.turn.saw_tool;
         exit.timed_out = self.turn.timed_out.take();
         exit.stopped = self.turn.stopped_at.is_some();
         exit.session_stays = self.running.is_some();
@@ -524,12 +524,15 @@ impl Turn {
                 exit.status = process.end(grace).await;
                 exit.output_tail = process.errors.take().await;
             }
-            Running::Codex { thread, .. } => match &self.output.terminal_error {
-                Some((UNEXPECTED_TOOL, ..)) => thread.kill_server(),
-                Some(("auth_failed" | "limit_reached", ..)) => thread.retire_server(),
-                _ if exits => (exit.status, exit.output_tail) = thread.server_ended().await,
-                _ => {}
-            },
+            Running::Codex { thread, .. } => {
+                exit.ended_by_another = thread.server_was_killed();
+                match &self.output.terminal_error {
+                    Some((UNEXPECTED_TOOL, ..)) => thread.kill_server(),
+                    Some(("auth_failed" | "limit_reached", ..)) => thread.retire_server(),
+                    _ if exits => (exit.status, exit.output_tail) = thread.server_ended().await,
+                    _ => {}
+                }
+            }
         }
     }
 

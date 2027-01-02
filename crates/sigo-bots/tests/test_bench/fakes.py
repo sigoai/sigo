@@ -414,6 +414,8 @@ def brain(client):
             os._exit(1)
         elif step["do"] == "hang":
             wait_for(base + ".wake", client.stopped)
+        elif step["do"] == "run_command":
+            client.runs_command()
         elif step["do"] == "write":
             client.writes(step["text"])
         elif step["do"] == "work":
@@ -503,6 +505,10 @@ class CodexBrain:
     def says(self, text):
         self.turn.says(text)
 
+    def runs_command(self):
+        """What Codex can only do with a tool that is not of Sigo."""
+        self.turn.emit("item/started", item={"type": "commandExecution"})
+
     def fails(self, why):
         self.turn.ends("failed", {"message": why, "codexErrorInfo": "serverOverloaded"})
 
@@ -541,6 +547,7 @@ class ClaudeBrain:
         self.input_format = flags.get("--input-format", "text")
         self.allowed = flags.get("--allowedTools", "").split(",")
         self.resumes = flags.get("--resume")
+        self.model = flags.get("--model")
         self.session = self.resumes or str(uuid.uuid4())
         folders = os.path.expanduser("~/.claude/projects/*/")
         if self.resumes and not glob.glob(folders + self.session + ".jsonl"):
@@ -616,6 +623,7 @@ class ClaudeBrain:
         resumes = self.resumes if self.turns == 1 else self.session
         self.given = {"content": content, "resumes": resumes, "pid": os.getpid(), "turn": self.turns}
         self.given.update(directory=os.getcwd(), left=os.listdir())
+        self.given.update(model=self.model)
         for number, source in enumerate(pictures):
             with open(os.path.join(os.environ["CLAUDE_CODE_TMPDIR"], f"{number}.png"), "wb") as file:
                 file.write(base64.b64decode(source["data"]))

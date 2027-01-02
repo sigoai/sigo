@@ -223,13 +223,6 @@ impl TurnEngine {
             sessions: None,
             codex: std::sync::Arc::clone(&self.core.codex),
         };
-        let slots = super::super::shared_lock(&self.model_slots, bot);
-        let slot = async {
-            match target {
-                ResolvedBrainTarget::SubscriptionCli { .. } => (Some(slots.write().await), None),
-                ResolvedBrainTarget::HttpApi { .. } => (None, Some(slots.read().await)),
-            }
-        };
         let (events, _) = mpsc::channel(1);
         let (_cancel, rx) = tokio::sync::watch::channel(false);
         let generation = async {
@@ -244,13 +237,15 @@ impl TurnEngine {
                 std::task::Poll::Pending => generation.await,
             }
         };
-        match within_limit(slot, generation).await {
-            Some(ProviderStepOutcome::Completed {
+        // The run has no session, no tools and a directory of its own, so it shares nothing with the run of
+        // an answer (ADR-0032).
+        match tokio::time::timeout(GENERATION_LIMIT, generation).await {
+            Ok(ProviderStepOutcome::Completed {
                 text, tool_calls, ..
             }) if tool_calls.is_empty() => {
                 Draft::read(&text).ok_or_else(|| no_summary("the model wrote something else"))
             }
-            Some(ProviderStepOutcome::Failed(failure))
+            Ok(ProviderStepOutcome::Failed(failure))
                 if failure.is_quota_exhausted
                     || matches!(
                         failure.failure_code.as_str(),
@@ -260,9 +255,9 @@ impl TurnEngine {
                 self.report_model_failure(bot, target, &failure).await;
                 Err(TurnContextError::Model(Box::new(failure)))
             }
-            Some(ProviderStepOutcome::Failed(failure)) => Err(no_summary(&failure.summary)),
-            Some(_) => Err(no_summary("the model called a tool or stopped")),
-            None => Err(no_summary("the model took too long")),
+            Ok(ProviderStepOutcome::Failed(failure)) => Err(no_summary(&failure.summary)),
+            Ok(_) => Err(no_summary("the model called a tool or stopped")),
+            Err(_) => Err(no_summary("the model took too long")),
         }
     }
 }
@@ -272,33 +267,9 @@ fn no_summary(reason: &str) -> TurnContextError {
     TurnContextError::SummaryFailed
 }
 
-/// `None` when `generation` takes too long. The wait for the `slot` of the model does not count, because
-/// another answer of the Bot may hold it for as long as it needs.
-async fn within_limit<S, T>(
-    slot: impl Future<Output = S>,
-    generation: impl Future<Output = T>,
-) -> Option<T> {
-    let _slot = slot.await;
-    tokio::time::timeout(GENERATION_LIMIT, generation)
-        .await
-        .ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tokio::time::sleep;
-
-    #[tokio::test(start_paused = true)]
-    async fn only_the_work_of_the_model_counts_against_the_limit() {
-        let slot = || sleep(Duration::from_hours(1));
-        let takes = async |seconds| {
-            sleep(Duration::from_secs(seconds)).await;
-            "summary"
-        };
-        assert_eq!(within_limit(slot(), takes(119)).await, Some("summary"));
-        assert_eq!(within_limit(slot(), takes(121)).await, None);
-    }
 
     #[test]
     fn a_summary_is_read_with_or_without_words_around_it() {

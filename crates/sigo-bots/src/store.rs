@@ -57,8 +57,8 @@ pub(crate) fn sync_bot_task_counts_tx(conn: &Connection, bot_id: &BotId) -> Resu
     Ok(())
 }
 
-/// The turns of active Bots whose decision is settled. They run one after the other, and a
-/// Runtime that ends before has to start again for them.
+/// The turns of active Bots whose decision is settled. Those of one conversation run one after the
+/// other, and a Runtime that ends before has to start again for them.
 pub(crate) const CAN_GO_ON_SQL: &str = "FROM bot_turns t
     JOIN bot_decision_cards c ON c.id = t.parked_card_id AND c.conversation_id = t.conversation_id
     JOIN bot_bots b ON b.id = t.bot_id

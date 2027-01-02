@@ -1,5 +1,8 @@
 use super::*;
 use sigo_bots::OutsideAccess;
+use sigo_model_access::{ModelReadiness, ModelTargetError, ResolvedModelTarget};
+use sigo_types::id::{CredentialId, ModelId};
+use sigo_types::time::UnixMs;
 
 #[tokio::test]
 async fn parked_owner_does_not_hold_up_an_outside_answer() {
@@ -472,4 +475,121 @@ async fn a_directory_answer_waits_for_the_owner_slot_and_for_resume() {
         assert!(requests[1].to_string().contains("Project directory"));
         bench.state.shutdown();
     }
+}
+
+/// An API whose owner can choose another model at any time.
+struct ChosenModel {
+    api: HttpModelAccess,
+    model: std::sync::Mutex<&'static str>,
+}
+
+impl ModelAccessPort for ChosenModel {
+    fn auto_assign_ready_coding_plan<'a>(&'a self, bot: &'a BotId) -> BoxFuture<'a, ()> {
+        self.api.auto_assign_ready_coding_plan(bot)
+    }
+
+    fn model_readiness<'a>(&'a self, bot: &'a BotId) -> BoxFuture<'a, ModelReadiness> {
+        self.api.model_readiness(bot)
+    }
+
+    fn resolve_model_target<'a>(
+        &'a self,
+        bot: &'a BotId,
+    ) -> BoxFuture<'a, Result<ResolvedModelTarget, ModelTargetError>> {
+        Box::pin(async move {
+            let mut target = self.api.resolve_model_target(bot).await?;
+            if let ResolvedModelTarget::HttpApi { model_id, .. } = &mut target {
+                *model_id = self.model.lock().unwrap().parse().unwrap();
+            }
+            Ok(target)
+        })
+    }
+
+    fn report_cli_quota_exhausted<'a>(
+        &'a self,
+        _: &'a str,
+        _: Option<&'a ModelId>,
+        _: &'a str,
+        _: Option<UnixMs>,
+        _: Vec<BotId>,
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
+
+    fn report_credential_runtime_failure<'a>(
+        &'a self,
+        _: &'a CredentialId,
+        _: &'a str,
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
+
+    fn report_credential_limit<'a>(
+        &'a self,
+        _: &'a CredentialId,
+        _: &'a str,
+        _: Option<UnixMs>,
+        _: Vec<BotId>,
+    ) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
+
+    fn report_cli_signed_out<'a>(&'a self, _: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
+
+    fn refresh_host_runtimes(&self, _: bool) -> BoxFuture<'_, ()> {
+        Box::pin(async {})
+    }
+}
+
+/// An API model is asked once for each step of a turn (SIGO-1584).
+#[tokio::test]
+async fn a_turn_ends_with_the_model_that_it_began_with() {
+    let root = Root::new();
+    let protocol = "openai-completions";
+    let release = Arc::new(Notify::new());
+    let (base_url, requests) = model_endpoint_gated(
+        vec![
+            asks(protocol, "list_routines", &json!({})),
+            replies(protocol, "First answer"),
+            replies(protocol, "Second answer"),
+        ],
+        None,
+        Some(Arc::clone(&release)),
+    )
+    .await;
+    let brain = Arc::new(ChosenModel {
+        api: HttpModelAccess { protocol, base_url },
+        model: std::sync::Mutex::new("before"),
+    });
+    let bench = Bench::start(&root.0, Arc::<ChosenModel>::clone(&brain)).await;
+    eventually("first model request", async || {
+        (!requests.lock().unwrap().is_empty()).then_some(())
+    })
+    .await;
+    *brain.model.lock().unwrap() = "after";
+    release.notify_one();
+    bench.says("First answer").await;
+
+    let port = bench.state.turns.owner_messages();
+    let more = sigo_bots::ChatMessage::new("Telegram", "More");
+    let bot = bench.bot_id.parse().unwrap();
+    port.send(
+        bot,
+        "more".parse().unwrap(),
+        more,
+        sigo_bots::ChatTarget::Main,
+    )
+    .await
+    .unwrap();
+    bench.says("Second answer").await;
+    let asked: Vec<_> = requests
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|request| request["model"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(asked, ["before", "before", "after"]);
+    bench.state.shutdown();
 }

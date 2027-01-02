@@ -740,8 +740,11 @@ struct CliExit {
     status: Option<ExitStatus>,
     timed_out: Option<(&'static str, String)>,
     stopped: bool,
-    /// The process had a turn before this one, and no tool started in this one. So a new session can
-    /// take the turn when it turns out that the process was of no use.
+    /// Sigo ended the process because of another conversation that shared it.
+    ended_by_another: bool,
+    /// No tool started in the turn, and the process had a turn before this one or was ended because of
+    /// another conversation. So a new session can take the turn when it turns out that the process was of
+    /// no use.
     can_start_again: bool,
     /// The next turn can go on in the session.
     session_stays: bool,
@@ -756,6 +759,7 @@ impl CliOutput {
             status,
             timed_out,
             stopped,
+            ended_by_another,
             can_start_again,
             session_stays,
         } = exit;
@@ -811,6 +815,14 @@ impl CliOutput {
                 output_tail
             };
             return failed(code, msg, is_quota, resets_at, output_tail);
+        }
+
+        if ended_by_another && !terminal_done {
+            let summary = format!(
+                "{agent_name} was stopped because of a problem in another conversation. Look at what was \
+                 done here before you try again."
+            );
+            return failed("process_exit", summary, false, None, Vec::new());
         }
 
         if !terminal_done && let Some(status) = status.filter(|status| !status.success()) {

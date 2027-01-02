@@ -110,7 +110,16 @@ impl CodexServers {
         bridge: Option<&CliMcpBridge>,
     ) -> std::io::Result<CodexThread> {
         let wait_ms = CliTurnDeadlines::from_env().first_event_ms;
-        let opening = async { self.get(launch).await?.open(launch, resume, bridge).await };
+        let opening = async {
+            let server = self.get(launch).await?;
+            match Arc::clone(&server).open(launch, resume, bridge).await {
+                // Another conversation ended it meanwhile.
+                Err(_) if server.was_killed() => {
+                    self.get(launch).await?.open(launch, resume, bridge).await
+                }
+                opened => opened,
+            }
+        };
         timeout(Duration::from_millis(wait_ms), opening)
             .await
             .unwrap_or_else(|_| Err(std::io::Error::other(deadline_message(false, wait_ms))))
@@ -347,6 +356,8 @@ pub(super) struct Server {
     leader: Option<u32>,
     /// No new thread goes to it, and those it has end with their turns.
     retired: AtomicBool,
+    /// Sigo ended it by force, for all its threads.
+    killed: AtomicBool,
     _reader: JoinSet<()>,
     directory: PrivateDirectory,
 }
@@ -425,6 +436,7 @@ impl Server {
             })),
             leader,
             retired: AtomicBool::new(false),
+            killed: AtomicBool::new(false),
             _reader: reader,
             directory,
         })
@@ -506,8 +518,14 @@ impl Server {
 
     fn kill(&self) {
         self.retired.store(true, Ordering::Relaxed);
+        // Before the threads read that it is gone.
+        self.killed.store(true, Ordering::SeqCst);
         // Once its output has ended, its number can belong to another process.
         kill_child_group(self.leader.filter(|_| self.is_running()));
+    }
+
+    fn was_killed(&self) -> bool {
+        self.killed.load(Ordering::SeqCst)
     }
 
     fn is_running(&self) -> bool {
@@ -620,6 +638,11 @@ impl CodexThread {
     /// Ends the process, also for the other conversations: it did what it must not be able to do.
     pub(super) fn kill_server(&self) {
         self.server.kill();
+    }
+
+    /// Whether Sigo ended the process by force, which another conversation can be the reason for.
+    pub(super) fn server_was_killed(&self) -> bool {
+        self.server.was_killed()
     }
 
     pub(super) async fn server_ended(&self) -> (Option<ExitStatus>, Vec<String>) {
