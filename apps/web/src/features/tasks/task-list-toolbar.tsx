@@ -1,4 +1,5 @@
 import {
+  hasActiveTaskFilters,
   taskStatusFilterFrom,
   taskStatusFilterIds,
   type TaskListFilters,
@@ -7,33 +8,21 @@ import {
 } from "@sigo/tasks/contract";
 import type { WorkspaceMember, WorkspaceProject } from "@sigo/workspaces/contract";
 import { Columns3, List, ListFilter } from "lucide-react";
-import { Fragment, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
-import {
-  cn,
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-  DropdownMenuPortal,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
-} from "../../ui/index.ts";
+import { cn, DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../../ui/index.ts";
 import { TaskDisplayMenu } from "./task-display-menu.tsx";
 import { useShowLastChange, type TaskGroupingPreferences } from "./task-display-preferences.ts";
-import { TaskFilterButton } from "./task-filter-button.tsx";
+import { FilterChip, FilterMenuItem } from "./task-filter-choice.tsx";
 import { taskFilterChoices } from "./task-filter-choices.tsx";
-import { TaskLabelFilterButton, type TaskLabelFilterOptions } from "./task-label-filter.tsx";
-import { FILTER_CHIP_CLASS, hasActiveTaskFilters } from "./task-list-filters.ts";
-import { TaskStatusFilterButton } from "./task-status-filter.tsx";
+import type { TaskLabelFilterOptions } from "./task-label-filter.tsx";
+import { FILTER_CHIP_CLASS } from "./task-list-filters.ts";
+import type { TaskStatusFilterOptions } from "./task-status-filter.tsx";
 import type { TaskViewActions } from "./task-view-actions.ts";
 import type { TaskViewFormTarget } from "./task-view-form.tsx";
 import { TaskViewSaveControls } from "./task-view-save.tsx";
 import { TaskViewTabs } from "./task-view-tabs.tsx";
 import type { OpenTaskView } from "./use-task-view.ts";
-
-export { hasActiveTaskFilters } from "./task-list-filters.ts";
 
 export interface TaskListToolbarProps {
   readonly view: OpenTaskView;
@@ -91,13 +80,7 @@ export function TaskListToolbar({
     menuTrigger.current?.focus();
     return true;
   };
-  const choices = taskFilterChoices({
-    filters,
-    onFiltersChange,
-    members,
-    projects: isProjectList ? undefined : projects,
-  });
-  const statusFilter = {
+  const statusFilter: TaskStatusFilterOptions = {
     statuses,
     counts: statusCounts ?? new Map<string, number>(),
     value: taskStatusFilterIds(filters, statuses),
@@ -107,6 +90,15 @@ export function TaskListToolbar({
       onFiltersChange({ ...filters, ...taskStatusFilterFrom(statusIds, statuses) }),
     onClear: () => onFiltersChange({ ...filters, statusIds: undefined, categories: undefined }),
   };
+  const choices = taskFilterChoices({
+    filters,
+    onFiltersChange,
+    members,
+    projects: isProjectList ? undefined : projects,
+    assigneePicker: { open: assigneeOpen, onOpenChange: setAssigneeOpen },
+    statusFilter,
+    labelFilter,
+  });
   // A built-in View says what it shows by its name. Any other filter stands in a second row.
   const secondRow =
     view.changed ||
@@ -155,46 +147,14 @@ export function TaskListToolbar({
             }}
           >
             {choices.map((choice) => (
-              <Fragment key={choice.name}>
-                {choice.picker ? (
-                  <DropdownMenuItem
-                    onSelect={() => {
-                      openedFromMenu.current = true;
-                      setAssigneeOpen(true);
-                    }}
-                  >
-                    {choice.name}
-                  </DropdownMenuItem>
-                ) : (
-                  <DropdownMenuSub>
-                    <DropdownMenuSubTrigger>{choice.name}</DropdownMenuSubTrigger>
-                    <DropdownMenuPortal>
-                      <DropdownMenuSubContent aria-label={`Filter by ${choice.name.toLowerCase()}`}>
-                        {choice.items}
-                      </DropdownMenuSubContent>
-                    </DropdownMenuPortal>
-                  </DropdownMenuSub>
-                )}
-                {choice.picker && (
-                  <DropdownMenuItem
-                    onSelect={() => {
-                      openedFromMenu.current = true;
-                      setStatusOpen(true);
-                    }}
-                  >
-                    Status
-                  </DropdownMenuItem>
-                )}
-              </Fragment>
+              <FilterMenuItem
+                key={choice.name}
+                choice={choice}
+                onOpenPicker={() => {
+                  openedFromMenu.current = true;
+                }}
+              />
             ))}
-            <DropdownMenuItem
-              onSelect={() => {
-                openedFromMenu.current = true;
-                labelFilter.onOpenChange(true);
-              }}
-            >
-              Labels
-            </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
         <span className="hidden flex-none px-1.5 text-label text-fg-subtle tabular-nums @min-[38rem]:inline">
@@ -252,19 +212,8 @@ export function TaskListToolbar({
           className="flex min-h-9 flex-wrap items-center gap-1.5 px-4 pb-2"
         >
           {choices.map((choice) => (
-            <Fragment key={choice.name}>
-              <TaskFilterButton
-                choice={choice}
-                open={assigneeOpen}
-                onOpenChange={setAssigneeOpen}
-                restoreFocus={restoreMenuFocus}
-              />
-              {choice.picker && (
-                <TaskStatusFilterButton options={statusFilter} restoreFocus={restoreMenuFocus} />
-              )}
-            </Fragment>
+            <FilterChip key={choice.name} choice={choice} restoreFocus={restoreMenuFocus} />
           ))}
-          <TaskLabelFilterButton options={labelFilter} restoreFocus={restoreMenuFocus} />
           <span className="flex-1" />
           {view.changed && !isProjectList && (
             <TaskViewSaveControls

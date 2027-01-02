@@ -50,6 +50,35 @@ async function comeBack(page: Page) {
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
 }
 
+test("a waiting card covers the Kanban controls behind it", async ({ browser }) => {
+  const fixture = await startProjectAcceptance(browser);
+  try {
+    const mei = sender(fixture, fixture.member);
+    await mei.task("apple", "Apple Pay on web checkout");
+    await mei.assign("apple", fixture.owner.accountId);
+    const page = await fixture.openOwner();
+    await openTasks(page);
+    await page.getByRole("radio", { name: "Kanban" }).click();
+    // The first card's status button sits behind the notice in a short window.
+    await page.setViewportSize({ width: 1100, height: 300 });
+    const status = page.getByRole("region", { name: "Task Kanban" }).getByRole("button", {
+      name: /^Status:/,
+    });
+    await expect(status).toBeVisible();
+    await expect(card(page)).toHaveAccessibleName("Apple Pay on web checkout");
+    const covered = await status.evaluate((button) => {
+      const { x, y, width, height } = button.getBoundingClientRect();
+      const hit = document.elementFromPoint(x + width / 2, y + height / 2);
+      return !!hit?.closest('[data-slot="waiting-mention"]');
+    });
+    expect(covered).toBe(true);
+    await card(page).getByRole("button", { name: "Later" }).click();
+    await status.click({ trial: true });
+  } finally {
+    await fixture.dispose();
+  }
+});
+
 test("an assignment lights Tasks and waits in one card until opened or withdrawn", async ({
   browser,
 }) => {

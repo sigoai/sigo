@@ -14,6 +14,32 @@ async function chooseSubTasks(page: Page, mode: "Nested" | "Flat" | "Hidden") {
   await page.getByRole("menuitemradio", { name: mode, exact: true }).click();
 }
 
+/** Tasks with sub-tasks alone, saved as a View and still there after a reload. */
+async function verifySubTaskFilter(page: Page, shot: (state: string) => Promise<void>) {
+  const rows = page.locator('[data-slot="task-row"]');
+  const parents = ["#PAY-1", "#PAY-2", "#PAY-3", "#PAY-4"];
+  const shown = () =>
+    rows
+      .locator('a[href^="#PAY-"]')
+      .evaluateAll((links) => links.map((link) => link.getAttribute("href") ?? ""))
+      .then((hrefs) => hrefs.toSorted((left, right) => left.localeCompare(right)));
+  await page.getByRole("button", { name: "Filter", exact: true }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Has sub-tasks" }).click();
+  await expect.poll(shown).toEqual(parents);
+  await shot("filter-sub-tasks");
+
+  await page.getByRole("button", { name: "Save as View…" }).click();
+  const form = page.getByRole("dialog", { name: "New View" });
+  await form.getByRole("textbox", { name: "Name" }).fill("Parents");
+  await form.getByRole("textbox", { name: "Name" }).press("Enter");
+  await expect(taskViewTab(page, "Parents, only you")).toHaveAttribute("aria-current", "page");
+  await page.reload();
+  await expect.poll(shown).toEqual(parents);
+  await expect(page.getByRole("button", { name: "Clear the Has sub-tasks filter" })).toBeVisible();
+  await taskViewTab(page, "All tasks").click();
+  await expect(rows.filter({ has: page.locator('a[href="#PAY-6"]') })).toHaveCount(1);
+}
+
 async function verifyTaskViews(browser: Browser, platform: ProjectPlatform) {
   const fixture = await startProjectAcceptance(browser, platform);
   try {
@@ -167,6 +193,7 @@ async function verifyTaskViews(browser: Browser, platform: ProjectPlatform) {
     await shot("flat");
 
     await chooseSubTasks(page, "Nested");
+    await verifySubTaskFilter(page, shot);
     await page.getByRole("radio", { name: "Kanban" }).click();
     const board = page.getByRole("region", { name: "Task Kanban" });
     const inReview = board.getByRole("region", { name: "In review" });

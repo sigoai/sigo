@@ -1,9 +1,7 @@
 import {
   resolveTaskStatus,
   TASK_CATEGORY_LABELS,
-  TASK_LABEL_MATCH_MODES,
   type TaskDueDateFilter,
-  type TaskListFilters,
   type TaskStatusCategory,
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
@@ -30,18 +28,6 @@ export function toggleInArray<T>(
     ? current.filter((item) => item !== value)
     : [...current, value];
   return next.length > 0 ? next : undefined;
-}
-
-export function hasActiveTaskFilters(filters: TaskListFilters): boolean {
-  return (
-    (filters.statusIds !== undefined && filters.statusIds.length > 0) ||
-    Boolean(filters.categories?.length) ||
-    (filters.priorities !== undefined && filters.priorities.length > 0) ||
-    (filters.assignees !== undefined && filters.assignees.length > 0) ||
-    filters.dueDate !== undefined ||
-    Boolean(filters.projectIds?.length) ||
-    TASK_LABEL_MATCH_MODES.some((mode) => Boolean(filters.labels?.[mode].length))
-  );
 }
 
 export interface TaskStatusFilterSummaryItem {

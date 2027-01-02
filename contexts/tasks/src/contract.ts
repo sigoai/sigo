@@ -23,6 +23,7 @@ export {
   BUILT_IN_TASK_VIEWS,
   DEFAULT_TASK_VIEW_DEFINITION,
   UPDATES_TASK_VIEW,
+  hasActiveTaskFilters,
   sameTaskViewDefinition,
   taskViewDefinitionSchema,
   type BuiltInTaskView,
@@ -143,8 +144,8 @@ export {
   type TaskCommandFilters,
   type TaskDueDateFilter,
   type TaskListFilters,
-  type TaskSearchMatch,
 } from "./domain/query.ts";
+export type { TaskSearchMatch } from "./domain/task-search.ts";
 export { taskStatusFilterFrom, taskStatusFilterIds } from "./domain/task-status-filter.ts";
 export { compareTasksByOrdering, type TaskOrdering } from "./domain/task-ordering.ts";
 
