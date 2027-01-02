@@ -130,8 +130,8 @@
         },
         {
           "state": {},
-          "what": "The sidebar has no pinned Projects, so the menu of one does not open.",
-          "reason": "A Project that a Bot moves forward, and its place in the sidebar, are proposed (ADR-0131, decision 0257) and not built."
+          "what": "There is no group Pinned on top of the sidebar. Only an agent can be pinned, and no pinned row has Move Up, Move Down or dragging.",
+          "reason": "Bots, Spaces, agents and Projects in one group Pinned are decided and not built (decision 0278, ADR-0135)."
         }
       ]
     },
@@ -1282,6 +1282,43 @@
           "ticket": "SIGO-1216"
         }
       ]
+    },
+    {
+      "board": "DeskShell",
+      "state": {
+        "pinned": "none",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/sidebar/DeskSidebar.tsx#DeskSidebar"
+      },
+      "fixture": "desktop-native:apps/desktop/src/shell/DeskShell.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "DeskShell",
+      "state": {
+        "pinned": "mixed|many|offline|all",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/sidebar/DeskSidebar.tsx#DeskSidebar"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "DeskShell",
+      "state": {
+        "pinned": "mixed|offline",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/shell/web-shell.tsx#WebShell"
+      },
+      "status": "not-started"
     },
     {
       "board": "PaneCard",
@@ -2894,6 +2931,13 @@
           "what": "Web surface entities (Tasks, Projects, Documents, Explainers) append as dedicated sections once the Web SPA bridge is ready and are omitted while offline or unmounted without blocking native results.",
           "reason": "Native palette indexes Computers, Spaces, Terminals, Inbox, Bots, Workspaces, and Commands in Rust immediately without depending on WKWebView readiness.",
           "ticket": "SIGO-1109"
+        },
+        {
+          "state": {
+            "view": "empty|actions"
+          },
+          "what": "The palette still has Favorites, its key and Add to Favorites, and no Pin for a Space",
+          "reason": "Pin takes the place of Favorites together with the group Pinned, which is not built (decision 0278, ADR-0135)."
         }
       ]
     },
@@ -2949,7 +2993,7 @@
           "state": {
             "view": "empty|results"
           },
-          "what": "No Favorites, no action panel and no way inside a Space; the footer has no keys for them",
+          "what": "No action panel and no way inside a Space; the footer has no keys for them",
           "reason": "Web finds and runs in this version; these views are a follow-up",
           "ticket": "SIGO-1284"
         },
@@ -5637,7 +5681,29 @@
     {
       "board": "MainInboxPins",
       "state": {
-        "state": "pinned|rowMenu"
+        "state": "pinned"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/sidebar/DeskSidebar.tsx#DeskSidebar"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "MainInboxPins",
+      "state": {
+        "state": "pinned"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/shell/sidebar/inbox-section.tsx#useAgentsSection"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "MainInboxPins",
+      "state": {
+        "state": "rowMenu"
       },
       "platform": "desktop",
       "target": {
@@ -5659,7 +5725,7 @@
     {
       "board": "MainInboxPins",
       "state": {
-        "state": "pinned|rowMenu"
+        "state": "rowMenu"
       },
       "platform": "web",
       "target": {

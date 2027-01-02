@@ -3,7 +3,7 @@
 # Desktop · Project home (draft) (DeskProjectHome)
 
 - Source: [DeskProjectHome.dc.html](../DeskProjectHome.dc.html)
-- Source hash: `sha256:bfb25f8df584ecba`
+- Source hash: `sha256:5305d1183e184545`
 - Page title: Desktop · Project home
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -932,7 +932,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “You, Nov 28”
 - “Started the Project”
 - “Unpin”
-- “Pin to sidebar”
+- “Pin”
 - “所有银行卡收款改走新账本，同一笔付款不会记两次。商户当天收到货款，旧的结算页面在 1 月 16 日关闭。”
 - “Shops can take card payments on an iPhone, without a reader.”
 - “Merchants get their money the same day, not two days later. Every payout comes with a receipt and can be checked against the books.”

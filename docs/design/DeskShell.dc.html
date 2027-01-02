@@ -107,6 +107,7 @@ body{margin:0}
                 <!-- Native NSMenu on macOS (decision 0156), one row anatomy (decision 0166) -->
                 <div role="menu" aria-label="{{r.name}}" style="position: absolute; z-index: 3; {{r.menuAt}}; left: 44px; box-sizing: border-box; width: 196px; padding: 4px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover)">
                   <sc-for list="{{rowMenu}}" as="rm" hint-placeholder-count="4">
+                    <sc-if value="{{rm.rule}}" hint-placeholder-val="{{ false }}"><div role="separator" style="height: 1px; margin: 4px -4px; background: var(--line-overlay-divider)"></div></sc-if>
                     <button type="button" role="menuitem" aria-disabled="{{rm.disabled}}" style="{{rm.style}}">
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="{{rm.icon}}"></path></svg>
                       <span style="flex: 1">{{rm.label}}</span>
@@ -326,7 +327,7 @@ body{margin:0}
 </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"focus":{"editor":"enum","options":["claude","zsh","dev"],"default":"claude"},"claudeView":{"editor":"enum","options":["terminal","chat","changes"],"default":"terminal"},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"fullScreen":{"editor":"boolean","default":false},"sidebarCollapsed":{"editor":"boolean","default":false},"width":{"editor":"enum","options":["wide","medium","narrow"],"default":"wide"},"sidebarOver":{"editor":"boolean","default":false},"keys":{"editor":"enum","options":["none","sidebar","list","command"],"default":"none"},"tucked":{"editor":"boolean","default":false},"tabs":{"editor":"enum","options":["several","one","many","list"],"default":"several"},"agentSort":{"editor":"enum","options":["need","space"],"default":"need"},"tabCreateOpen":{"editor":"boolean","default":false},"scratchRunning":{"editor":null},"bots":{"editor":"enum","options":["signedOut","empty","populated","localOffline","quotaExhausted","unavailable","needsFix"],"default":"populated"},"inboxUnavailable":{"editor":"boolean","default":false},"computers":{"editor":"enum","options":["this","other","all"],"default":"this"},"reach":{"editor":"enum","options":["online","offline","notApproved","noneApproved","allOffline"],"default":"online"},"machines":{"editor":"enum","options":["none","online","opened","offline","empty"],"default":"none"},"computerUpdate":{"editor":"enum","options":["none","computer","app"],"default":"none"},"update":{"editor":"enum","options":["none","downloading","ready","available"],"default":"none"},"accountMenu":{"editor":"boolean","default":false},"workspaces":{"editor":"enum","options":["off","solo","shared"],"default":"solo"},"workspacesActive":{"editor":null},"current":{"editor":null},"botSelected":{"editor":null},"botAdd":{"editor":null},"projects":{"editor":null},"worktree":{"editor":null},"panes":{"editor":null},"viewer":{"editor":null},"filesToggle":{"editor":null},"changeCount":{"editor":null},"headerEnd":{"editor":null},"offlineMachine":{"editor":null},"offlineFor":{"editor":null},"dimMain":{"editor":null},"workEmpty":{"editor":null},"workNotice":{"editor":null},"grid":{"editor":null},"dividers":{"editor":null},"diffStats":{"editor":null},"inbox":{"editor":null},"explainerEntry":{"editor":null},"paneProps":{"editor":null},"toast":{"editor":null},"deviceWaiting":{"editor":"boolean","default":false},"computerNotice":{"editor":null},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"focus":{"editor":"enum","options":["claude","zsh","dev"],"default":"claude"},"claudeView":{"editor":"enum","options":["terminal","chat","changes"],"default":"terminal"},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"fullScreen":{"editor":"boolean","default":false},"sidebarCollapsed":{"editor":"boolean","default":false},"width":{"editor":"enum","options":["wide","medium","narrow"],"default":"wide"},"sidebarOver":{"editor":"boolean","default":false},"keys":{"editor":"enum","options":["none","sidebar","list","command"],"default":"none"},"tucked":{"editor":"boolean","default":false},"tabs":{"editor":"enum","options":["several","one","many","list"],"default":"several"},"agentSort":{"editor":"enum","options":["need","space"],"default":"need"},"tabCreateOpen":{"editor":"boolean","default":false},"scratchRunning":{"editor":null},"bots":{"editor":"enum","options":["signedOut","empty","populated","localOffline","quotaExhausted","unavailable","needsFix"],"default":"populated"},"inboxUnavailable":{"editor":"boolean","default":false},"pinned":{"editor":"enum","options":["none","mixed","many","offline","all"],"default":"none"},"computers":{"editor":"enum","options":["this","other","all"],"default":"this"},"reach":{"editor":"enum","options":["online","offline","notApproved","noneApproved","allOffline"],"default":"online"},"machines":{"editor":"enum","options":["none","online","opened","offline","empty"],"default":"none"},"computerUpdate":{"editor":"enum","options":["none","computer","app"],"default":"none"},"update":{"editor":"enum","options":["none","downloading","ready","available"],"default":"none"},"accountMenu":{"editor":"boolean","default":false},"workspaces":{"editor":"enum","options":["off","solo","shared"],"default":"solo"},"workspacesActive":{"editor":null},"current":{"editor":null},"botSelected":{"editor":null},"botAdd":{"editor":null},"projects":{"editor":null},"worktree":{"editor":null},"panes":{"editor":null},"viewer":{"editor":null},"filesToggle":{"editor":null},"changeCount":{"editor":null},"headerEnd":{"editor":null},"offlineMachine":{"editor":null},"offlineFor":{"editor":null},"dimMain":{"editor":null},"workEmpty":{"editor":null},"workNotice":{"editor":null},"grid":{"editor":null},"dividers":{"editor":null},"diffStats":{"editor":null},"inbox":{"editor":null},"explainerEntry":{"editor":null},"paneProps":{"editor":null},"toast":{"editor":null},"deviceWaiting":{"editor":"boolean","default":false},"computerNotice":{"editor":null},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -490,7 +491,16 @@ class Component extends DCLogic {
     const current = page ? '' : inbox.tries ? triesName : this.props.botSelected ? this.props.botSelected
       : inbox.peek ? inbox.peek : blank || focus === 'none' ? '' : this.props.current ? this.props.current : plain ? 'sigo' : focus === 'dev' ? 'pnpm dev:web' : leadName;
     const snoozed = new Set(inbox.snoozed ?? []);
-    const pins = new Set(inbox.pins ?? []);
+    // pinned: what this person pinned is the first group, Bots, Spaces, agents and Projects mixed, in the order of the person (decision 0278). A pinned row leaves its old place. mixed = one of each, one that needs you, a Space with its worktree, and one of a computer that the filter does not list;
+    // many = Projects of two Workspaces, a worktree alone, helpers, long names; offline = two of a computer that is away; all = every Bot, Space and agent that is listed, so the sections keep only their name and their buttons. Another board names agents in inbox.pins, and Projects in projects
+    const pinnedMode = this.props.pinned ?? 'none';
+    const longAgent = 'Move the workspace sync contract to version 3 and migrate old data';
+    const project = (name, icon, kind, workspace) => ({ name, icon, kind, workspace });
+    const pinnedThings = { mixed: ['shop-web', 'Iris', leadName, project('Instant payouts', 'M13 3L6 13.500h6L10.500 21 18 10.500h-6z', 'work'), 'Metrics API'],
+      many: [project('Move all card payments to the new ledger before January ends', 'M4 6.5h16v11H4zM4 10.5h16', 'needs', 'Payments'), longAgent, 'PR acceptance', 'fix/safari-pay', 'Review MR 769', project('First customers', 'M6 21V4M6 5h12l-3 4 3 4H6', '', 'Side project'), 'acme-app', 'explainers'],
+      offline: ['Iris', 'service-api', 'Metrics API', 'shop-web'],
+      all: ['Iris', leadName, 'sigo', 'Computer slowdown check', 'shop-web', 'Review MR 769', 'Sentry on-call', 'Checkout error 8F21', 'Audit terminal shortcuts', 'acme-app', 'Check GitHub Runner', 'PR acceptance', 'Add an index to the orders table'] }[pinnedMode] ?? [...(this.props.projects ?? []), ...(inbox.pins ?? [])];
+    const pins = new Set(pinnedThings.filter((thing) => typeof thing === 'string'));
 
     // Rows: 30px, icon 16px. Level 0 is a Bot, a computer or an agent, 1 a Space, 2 a worktree of it, 3 a helper of the agent above. A Space is level with its computer, as in herdr-app: the computer is a small gray label, so only what belongs to a row is indented.
     // The right end holds one thing: + while the pointer is on a place, otherwise its mark
@@ -511,7 +521,7 @@ class Component extends DCLogic {
         extraStyle: 'font-size: 12px; color: ' + (sel ? 'var(--fg-muted)' : 'var(--fg-subtle)') + ';' + (o.bare && !o.off ? ' margin-right: 20px;' : ''),
         iconStyle: 'width: 16px; height: 18px; flex: none; display: grid; place-items: center; color: var(--fg-subtle);',
         nameStyle: 'flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: ' + tone + ';' + (o.computer ? ' font-size: 11px;' : ''),
-        rowStyle: 'position: relative; min-height: ' + (o.computer ? 26 : level > 1 ? 28 : 30) + 'px; box-sizing: border-box; display: flex; align-items: center; gap: ' + (level > 1 ? 8 : 9) + 'px; padding: 0 10px 0 ' + inset[level] + 'px; border-radius: var(--radius-row); text-decoration: none; color: var(--fg);' + (keys === 'sidebar' && name === 'Computer slowdown check' ? ' box-shadow: inset 0 0 0 2px var(--line-focus);' : ''),
+        rowStyle: 'position: relative; min-height: ' + (o.computer ? 26 : level > 1 ? 28 : 30) + 'px; box-sizing: border-box; display: flex; align-items: center; gap: ' + (level > 1 ? 8 : 9) + 'px; padding: 0 10px 0 ' + inset[level] + 'px; border-radius: var(--radius-row); text-decoration: none; color: ' + (o.gray ? 'var(--fg-subtle)' : 'var(--fg)') + ';' + (keys === 'sidebar' && name === 'Computer slowdown check' ? ' box-shadow: inset 0 0 0 2px var(--line-focus);' : ''),
         wrapStyle: 'position: relative; flex: none;' + (o.last ? ' margin-bottom: 4px;' : ''),
         lent: inbox.lent?.[name] ?? '', lentLabel: inbox.lent?.[name] ? 'Lent to ' + (inbox.lentTo ?? 'PR acceptance') : '', extra: o.extra ?? '', extraMax: o.extraMax ?? '84px', extraClass: o.state ? '' : 'tree-rest', chevron: !!o.computer && (!o.off || !!o.keeps) && !o.bare, chevronGap: o.keeps ? '0' : '20px', chevronIcon: o.shut ? icons.chevron : icons.chevronDown, hover: o.hover ?? '', unread: !!o.unread,
         helpersIcon: o.helpersShown == null ? '' : o.helpersShown ? icons.chevronDown : icons.chevron, helpersLabel: o.helpersShown ? 'Hide helpers' : 'Show helpers',
@@ -525,7 +535,7 @@ class Component extends DCLogic {
     // reach, only in the browser (decision 0272), which sits at none of the computers: offline = vps-tokyo is away and keeps its last known content, which can be read and not used; notApproved = it has not let this browser in, and choosing it asks;
     // noneApproved = no computer has yet (WebFirstUse); allOffline = every one is away, so what was there last stays open
     const reach = onWeb ? this.props.reach ?? 'online' : 'online';
-    const offlineMachine = this.props.offlineMachine ?? (botsMode === 'localOffline' ? 'MacBook Pro' : '');
+    const offlineMachine = this.props.offlineMachine ?? (botsMode === 'localOffline' ? 'MacBook Pro' : pinnedMode === 'offline' ? 'vps-tokyo' : '');
     const offlineFor = this.props.offlineFor ?? (botsMode === 'localOffline' ? 'Offline for 12 minutes' : '');
     const computers = [['MacBook Pro', 'laptop', blank ? workEmpty.spaces ?? [] : ['sigo', 'shop-web', 'acme-app']],
       ...(hasAccount ? [['Mac mini', 'mini', ['explainers', 'media']], ['vps-tokyo', 'server', ['service-api', 'relay']]] : [])].filter(([name]) => !(inbox.without ?? []).includes(name));
@@ -545,6 +555,7 @@ class Component extends DCLogic {
       ['pnpm dev:web', { at: 'sigo', kind: 'idle', agent: 'shell', time: '1h', branch: 'feat/sigo-13' }],
       ...(tabsMode === 'many' || tabsMode === 'list' ? manyMore.map(([name, agent, kind]) => [name, { at: 'sigo', kind, agent, time: '2h', branch: 'main' }]) : []),
       ['Review MR 769', { at: 'shop-web', kind: 'work', agent: 'codex', time: '6m', branch: 'main' }],
+      ...(pinnedMode === 'many' ? [[longAgent, { at: 'shop-web', kind: 'needs', agent: 'codex', time: '2h', branch: 'main' }]] : []),
       ['Check GitHub Runner', { at: 'acme-app', kind: 'idle', agent: 'claude', time: '1h', branch: 'develop' }],
       ['Metrics API', { at: 'service-api', kind: 'work', agent: 'agy', time: '23m', branch: 'main' }],
       ...(hasAccount && botsMode !== 'empty' && !botsProblem ? [
@@ -637,17 +648,21 @@ class Component extends DCLogic {
     // In a browser without a computer that let it in there is nowhere to make a Bot or a Space, so neither is offered (decision 0272)
     const noComputer = onWeb && hasAccount && (!computers.length || shutOut);
     const lone = computers.length === 1 && !computers[0][2].length && !away(computers[0][0]) && !unapproved(computers[0][0]) && machines === 'none';
-    const computerRows = lone ? [] : computers.filter(([name]) => !only || name === only).flatMap(([name, kind, spaces]) => {
+    // A Space and its worktrees, in Spaces and in Pinned. A pinned one is not in Spaces; a worktree that is pinned alone is not below its Space
+    const spaceRows = (space, off, o) => {
+      const trees = (worktrees[space] ?? []).filter((t) => !pins.has(t));
+      return [row(space, { level: 1, off, mark: spaceColors[space], ...(hasTabs && space === tabSpace ? {} : { moving: inside(space).some(([, a]) => a.kind === 'work'), waiting: inside(space).some(([, a]) => a.kind === 'needs') }), add: 'New in ' + space, extra: (git[space] ?? []).filter(Boolean).join(' '), extraMax: '120px', selected: hasTabs && space === tabSpace, ...o, last: o.last && !trees.length }),
+        ...trees.map((t, j) => row(t, { level: 2, off, icon: icons.branch, last: o.last && j === trees.length - 1 }))];
+    };
+    // The only listed computer has no row either while all its Spaces are pinned: its + is the + of Spaces
+    const allPinned = (name, spaces) => name === only && spaces.length > 0 && spaces.every((space) => pins.has(space)) && !(name === 'MacBook Pro' && machineRows.length);
+    const computerRows = lone ? [] : computers.filter(([name, , spaces]) => (!only || name === only) && !allPinned(name, spaces)).flatMap(([name, kind, spaces]) => {
       const old = name === 'vps-tokyo' ? update : null, off = !!old || away(name) || unapproved(name), keeps = away(name) && !old, shut = (off && !keeps) || (name === here || name === only ? folded.has(name) : !unfolded.has(name));
       // The one in use is open, also while it is offline, and it keeps what it had; every other one waits folded (decision 0272)
       // The computer Sigo runs on is This computer: its host name is long and says nothing new
       const host = name === 'MacBook Pro' && !off, own = host && !onWeb, says = own ? 'This computer' : name;
       return [row(says, { computer: true, icon: icons[kind], off, keeps, shut, add: 'New Space on ' + (own ? 'this computer' : name), tail: shut && !off ? tail(spaces.flatMap(inside)) : null, extra: old ? old[0] : unapproved(name) && !(reach === 'noneApproved' && name === 'vps-tokyo') ? 'Not approved' : off ? 'Offline' : '', extraMax: old ? '110px' : undefined, retry: old ? 'Try ' + name + ' again' : '', tip: old ? name + ', ' + old.join('\n') : [says, unapproved(name) ? 'choose it to ask' : off ? offlineFor || (onWeb ? 'offline for 3 days' : '') : ''].filter(Boolean).join(', '), last: shut }),
-        ...(shut ? [] : spaces.flatMap((space, i) => {
-          const trees = worktrees[space] ?? [], last = i === spaces.length - 1 && !(host && machineRows.length);
-          return [row(space, { level: 1, off, mark: spaceColors[space], ...(hasTabs && space === tabSpace ? {} : { moving: inside(space).some(([, o]) => o.kind === 'work'), waiting: inside(space).some(([, o]) => o.kind === 'needs') }), add: 'New in ' + space, extra: (git[space] ?? []).filter(Boolean).join(' '), extraMax: '120px', selected: hasTabs && space === tabSpace, last: last && !trees.length }),
-            ...trees.map((t, j) => row(t, { level: 2, off, icon: icons.branch, last: last && j === trees.length - 1 }))];
-        })), ...(shut || !host ? [] : machineRows)];
+        ...(shut ? [] : spaces.filter((space) => !pins.has(space)).flatMap((space, i, rest) => spaceRows(space, off, { last: i === rest.length - 1 && !(host && machineRows.length) }))), ...(shut || !host ? [] : machineRows)];
     });
 
     // Bots: one row each. Its dots move while it works, all Bots on one beat, and the end of its row says that it needs you or has something new. At rest there is no mark. What it works on is an agent like any other, in the list below; paused ones are left to Search. offline = its computer cannot be reached; quota = cloud time used up for today
@@ -658,62 +673,78 @@ class Component extends DCLogic {
     const botKind = (name) => ['needs', 'work', 'done'].find((kind) => tasks.some(([title, o]) => o.at === name && o.kind === kind && !snoozed.has(title)));
     const botRows = bots.map((b, place) => row(b.name, { bot: b.bot, place, mood: botKind(b.name) === 'work' ? 'working' : 'idle', kind: botKind(b.name), state: ['needs', 'done'].includes(botKind(b.name)) && !b.off && !b.paused, off: b.off || b.paused, extra: b.off ? 'Offline' : b.paused ? 'Paused' : '', href: 'DeskBotChat.dc.html' }));
     // Without a Bot its first row makes one, in the place and the shape of a Bot, and the + of the group comes with the first Bot. Signed out it leads to signing in (decision 0254)
-    const noBots = !botsProblem && !noComputer && !botRows.filter(() => lists('')).length;
-    if (noBots) botRows.splice(0, botRows.length, { ...row('New Bot', { icon: icons.plus, quiet: true, tip: hasAccount ? 'New Bot' : 'New Bot, sign in first', href: hasAccount ? 'DeskBotNew.dc.html' : 'DeskAccount.dc.html' }), iconSize: 12, iconStyle: 'width: 18px; height: 18px; margin: 0 -1px; box-sizing: border-box; flex: none; display: grid; place-items: center; border: 1px dashed var(--line-control); border-radius: var(--radius-capsule); color: var(--fg-subtle);' });
+    const listedBots = botRows.filter((r) => lists('') && !pins.has(r.name));
+    const noBots = !botsProblem && !noComputer && !botRows.filter((r) => lists('') || pins.has(r.name)).length;
+    if (noBots) listedBots.push({ ...row('New Bot', { icon: icons.plus, quiet: true, tip: hasAccount ? 'New Bot' : 'New Bot, sign in first', href: hasAccount ? 'DeskBotNew.dc.html' : 'DeskAccount.dc.html' }), iconSize: 12, iconStyle: 'width: 18px; height: 18px; margin: 0 -1px; box-sizing: border-box; flex: none; display: grid; place-items: center; border: 1px dashed var(--line-control); border-radius: var(--radius-capsule); color: var(--fg-subtle);' });
     const quietBots = new Set(bots.filter((b) => b.off || b.paused).map((b) => b.name));
 
     // What the red dot of the folded sidebar stands for: every agent that needs you, plus what waits on Workspaces (inbox.waiting)
     const needsCount = tasks.filter(([name, o]) => o.kind === 'needs' && !snoozed.has(name) && !quietBots.has(o.at)).length + (inbox.waiting ?? 0);
-    // Agents: Pinned, then by state (agentSort need) or by Space. The states have one order. A group shows only while an agent is in it (decision 0254). Every group has the same head, lighter than the name of the section, and only the rows say the state with a mark (decision 0195). Idle starts folded, and only a person folds or opens a group. Agents on a reminder have a group while there are any. Idle agents that no tab shows, and those done for more than a day, are the last group, folded and not in the total (decision 0184). Plain terminals are not agents: they are panes and tabs
-    const agentRow = ([name, o]) => {
+    // Agents: by state (agentSort need) or by Space. The states have one order. A group shows only while an agent is in it (decision 0254). Every group has the same head, lighter than the name of the section, and only the rows say the state with a mark (decision 0195). Idle starts folded, and only a person folds or opens a group. Agents on a reminder have a group while there are any. Idle agents that no tab shows, and those done for more than a day, are the last group, folded and not in the total (decision 0184). Plain terminals are not agents: they are panes and tabs
+    const agentRow = ([name, o], over) => {
       const team = helpers[name] ?? [], kids = folded.has(name) ? [] : team;
       const bot = botDefs.find(([b]) => b === o.at);
       const { icon, extra, ...rest } = o;
-      return [row(name, { ...rest, ...(icon ? { icon } : {}), ...(bot ? { bot: bot[1] } : {}), state: true, quiet: o.kind === 'idle', menuUp: o.kind !== 'needs', lead: agentSort === 'space' && !pins.has(name) ? '' : o.at, extra: o.time ?? '', tip: name, helpersShown: team.length ? kids.length > 0 : null }),
+      return [row(name, { ...rest, ...(icon ? { icon } : {}), ...(bot ? { bot: bot[1] } : {}), state: true, quiet: o.kind === 'idle', menuUp: o.kind !== 'needs', lead: agentSort === 'space' && !pins.has(name) ? '' : o.at, extra: o.time ?? '', ...over, tip: name, helpersShown: team.length ? kids.length > 0 : null }),
         ...kids.map(([h, kind]) => row(h, { kind, state: true, agent: 'codex', level: 3 }))];
     };
     const agentSort = this.props.agentSort ?? 'need';
     // The browser lists the agents of every computer it is connected to; the ones of a computer that is away stay with their Space
-    const everyone = tasks.filter(([name, o]) => o.agent !== 'shell' && !quietBots.has(o.at) && !(onWeb && o.off)), listed = everyone.filter(([, o]) => lists(o.at));
+    const everyone = tasks.filter(([name, o]) => o.agent !== 'shell' && !quietBots.has(o.at) && !(onWeb && o.off) && !pins.has(name)), listed = everyone.filter(([, o]) => lists(o.at));
     const waitElsewhere = everyone.filter(([name, o]) => o.kind === 'needs' && !snoozed.has(name) && !lists(o.at)).length;
-    const parked = ['SIGO-19 mobile forms', 'SIGO-20 mobile overlays', 'SIGO-21 mobile display', 'SIGO-22 completeness'].map((name, i) => [name, { agent: 'claude', at: 'sigo', kind: 'idle', time: i + 2 + 'd' }]).filter(([, o]) => lists(o.at) && !(onWeb && blank) && !(onWeb && away('MacBook Pro')));
+    const parked = pinnedMode === 'all' ? [] : ['SIGO-19 mobile forms', 'SIGO-20 mobile overlays', 'SIGO-21 mobile display', 'SIGO-22 completeness'].map((name, i) => [name, { agent: 'claude', at: 'sigo', kind: 'idle', time: i + 2 + 'd' }]).filter(([, o]) => lists(o.at) && !(onWeb && blank) && !(onWeb && away('MacBook Pro')));
     const agentNeeds = listed.filter(([name, o]) => o.kind === 'needs' && !snoozed.has(name)).length;
-    const loose = listed.filter(([name]) => !pins.has(name));
     // By state the one that changed last is first (decision 0271); by Space agents stay in the order of their tabs
     const minutes = ([, o]) => parseInt(o.time ?? '0', 10) * ({ h: 60, d: 1440 }[(o.time ?? '').slice(-1)] ?? 1), newest = (list) => [...list].sort((a, b) => minutes(a) - minutes(b));
     const stateOf = ([name, o]) => snoozed.has(name) ? 'Snoozed' : { needs: 'Needs you', done: 'Done', work: 'Working' }[o.kind] ?? 'Idle';
     const places = [...computers.flatMap(([, , spaces]) => spaces), ...bots.map((b) => b.name)];
-    const agentGroups = (agentSort === 'space' ? places.map((at) => [at, loose.filter(([, o]) => o.at === at)]) : ['Needs you', 'Done', 'Working', 'Snoozed', 'Idle'].map((state) => [state, newest(loose.filter((t) => stateOf(t) === state))]));
+    const agentGroups = (agentSort === 'space' ? places.map((at) => [at, listed.filter(([, o]) => o.at === at)]) : ['Needs you', 'Done', 'Working', 'Snoozed', 'Idle'].map((state) => [state, newest(listed.filter((t) => stateOf(t) === state))]));
     const list = 'flex: none; display: flex; flex-direction: column; gap: 1px; margin-top: 12px;';
     const head = 'flex: none; display: flex; align-items: center; padding: 0 4px 0 9px; font-size: 12px; line-height: 16px; height: ';
     // The name of a section stands 6px over what it holds and 18px under the section before; inside a section, a computer and its Spaces or a state and its agents, rows are 1px apart (decision 0254)
     const group = (title, rows, o) => ({ title, rows, says: '', problem: '', problemAction: '', problemNote: '', hasHead: true, folds: false, shut: false, count: '', label: '', total: '', note: '', tail: '', labelStyle: '', foldIcon: icons.chevronDown, expanded: 'true', addLabel: '', addHref: '#', addIcon: icons.plus, addPopup: null, filter: '', filterDot: '', headStyle: head + '26px; margin-bottom: 5px; font-weight: 600; color: var(--fg-muted);', style: list, ...o });
     const stateGroup = ([label, members], i) => {
       const shut = label === 'Idle' || label === 'Without a tab' ? !unfolded.has(label) : folded.has(label);
-      return group('', shut ? [] : members.flatMap(agentRow), { folds: true, label, count: String(members.length), shut, expanded: String(!shut), foldIcon: shut ? icons.chevron : icons.chevronDown, ...(shut ? tail(members.filter(([name]) => !snoozed.has(name))) : {}),
+      return group('', shut ? [] : members.flatMap((member) => agentRow(member)), { folds: true, label, count: String(members.length), shut, expanded: String(!shut), foldIcon: shut ? icons.chevron : icons.chevronDown, ...(shut ? tail(members.filter(([name]) => !snoozed.has(name))) : {}),
         labelStyle: 'font-weight: 400; color: var(--fg-subtle);', headStyle: head.replace('0 4px 0 9px', '0 10px 0 9px') + '26px;', style: list.replace('12px', i ? '4px' : '1px') });
     };
-    const pinnedTasks = listed.filter(([name]) => pins.has(name));
+    // Pinned (decision 0278): each row is the one it is elsewhere, at one left edge. Its end says one thing: Offline while its computer is away, else the computer when the filter does not list it, else what the row says anyway. An agent that names its computer leaves out its Space, or nothing of its title would fit
+    const workspaceNames = new Set(pinnedThings.map((thing) => thing.workspace).filter(Boolean));
+    // While its computer is away the tooltip of the row names the computer, also when the name is not cut off: an exception to rule M21
+    const pinnedRows = pinnedThings.flatMap((thing) => {
+      if (typeof thing !== 'string') return [row(thing.name, { icon: thing.icon, extra: workspaceNames.size > 1 ? thing.workspace ?? '' : '', extraMax: '84px', state: true, kind: thing.kind, selected: thing.selected, href: 'DeskProjectHome.dc.html' })];
+      const bot = botRows.find((r) => r.name === thing);
+      if (bot) return [bot.away === 'true' && bot.extra === 'Offline' ? { ...bot, tip: thing + ', on ' + botDefs.find(([b]) => b === thing)[2] } : bot];
+      const agent = tasks.find(([name]) => name === thing), tree = Object.keys(worktrees).find((space) => worktrees[space].includes(thing));
+      const at = computerOf(agent ? agent[1].at : tree ?? thing) ?? (agent ? 'MacBook Pro' : '');
+      if (!at) return [];
+      const off = away(at), end = off ? 'Offline' : lists(agent ? agent[1].at : tree ?? thing) ? '' : at === 'MacBook Pro' && !onWeb ? 'This computer' : at;
+      const says = { off, ...(end ? { extra: end, extraMax: '84px', tip: thing + ', on ' + at } : {}) };
+      if (agent) return agentRow(agent, { ...says, ...(off ? { state: false, gray: true } : end ? { lead: '' } : {}) });
+      return tree ? [row(thing, { icon: icons.branch, lead: tree, add: 'New in ' + thing, gray: off, ...says })] : spaceRows(thing, off, says);
+    });
     const box = ' position: relative; display: flex; flex-direction: column;', scroll = 'min-height: 0; box-sizing: border-box; overflow: hidden;', fade = (h) => ' mask-image: linear-gradient(to bottom, var(--fg) calc(100% - ' + h + 'px), transparent);';
+    // Every listed agent is pinned: Agents is its name and its button, and leaves the height to the lists above
+    const agentsPinned = !listed.length && !parked.length && tasks.some(([name, o]) => o.agent !== 'shell' && pins.has(name));
     const regions = [
-      { thumb: 0, style: 'flex: 0 1 auto; min-height: 0; max-height: 60%;' + box, listStyle: scroll + ' padding-bottom: 18px;' + fade(12), groups: [
+      { thumb: 0, style: 'flex: 0 1 auto; min-height: 0;' + (agentsPinned ? '' : ' max-height: 60%;') + box, listStyle: scroll + ' padding-bottom: 18px;' + fade(12), groups: [
+        // First, and only while it holds something. It does not fold and has no button: a row is pinned where it is (decision 0278)
+        ...(pinnedRows.length ? [group('Pinned', pinnedRows, { style: list.replace('12px', '0') })] : []),
         // Always here. Bots need an account, so signed out the + leads to signing in (decision 0186)
-        group('Bots', botRows.filter(() => noBots || lists('')), { ...botsProblem, says: noComputer ? 'Agents that work on their own.' : '', addLabel: noBots || noComputer ? '' : hasAccount ? 'New Bot' : 'Sign in to create Bots', addHref: hasAccount ? 'DeskBotNew.dc.html' : 'DeskAccount.dc.html', style: list.replace('12px', '0') }),
-        // projects: only the Projects this person pinned. They live in their Workspace and are made there, so there is no + here, and without a pin there is no group (DeskProjectHome)
-        ...(this.props.projects?.length ? [group('Projects', this.props.projects.map((p) => row(p.name, { icon: p.icon, extra: p.workspace ?? '', extraMax: '84px', state: true, kind: p.kind, selected: p.selected, href: 'DeskProjectHome.dc.html' })), { style: list.replace('12px', '18px') })] : []),
-        group('Spaces', computerRows, { says: computerRows.length ? '' : 'The folders you work in.', addLabel: noComputer ? '' : 'New Space or computer', addHref: 'DeskAddMachine.dc.html', style: list.replace('12px', '18px'),
+        group('Bots', listedBots, { ...botsProblem, says: noComputer ? 'Agents that work on their own.' : '', addLabel: noBots || noComputer ? '' : hasAccount ? 'New Bot' : 'Sign in to create Bots', addHref: hasAccount ? 'DeskBotNew.dc.html' : 'DeskAccount.dc.html', style: list.replace('12px', pinnedRows.length ? '18px' : '0') }),
+        group('Spaces', computerRows, { says: computerRows.length || computers.some(([name, , spaces]) => allPinned(name, spaces)) ? '' : 'The folders you work in.', addLabel: noComputer ? '' : 'New Space or computer', addHref: 'DeskAddMachine.dc.html', style: list.replace('12px', '18px'),
           // Its native menu is in DeskSidebarMenus. The dot says that somebody waits where the list does not reach
           filter: canFilter ? 'Filter by computer: ' + (only === 'MacBook Pro' ? 'This computer' : only || 'All computers') : '', filterDot: waitElsewhere ? waitElsewhere + (waitElsewhere === 1 ? ' needs you' : ' need you') + ' on other computers' : '' })
       ] },
       // The Inbox of a computer could not be followed. The last known rows stay below
       ...(this.props.inboxUnavailable ? [{ thumb: 0, style: 'flex: none;' + box, listStyle: scroll, groups: [group('', [], { hasHead: false, problem: 'Inbox unavailable', problemAction: 'Try again', style: list.replace('12px', '0') })] }] : []),
       // Without an agent the section is its name and one line, as Bots and Spaces are (decision 0186)
-      !listed.length ? { thumb: 0, style: 'flex: none;' + box, listStyle: scroll, groups: [group('Agents', [], { says: reach === 'allOffline' ? 'They show again when a computer is online.' : 'Whoever works in your Spaces.', style: list.replace('12px', '0') })] }
+      !listed.length && !agentsPinned ? { thumb: 0, style: 'flex: none;' + box, listStyle: scroll, groups: [group('Agents', [], { says: reach === 'allOffline' ? 'They show again when a computer is online.' : 'Whoever works in your Spaces.', style: list.replace('12px', '0') })] }
       // The scroll bar shows while the list scrolls: here, with more agents than fit
-      : { thumb: tabsMode === 'many' || tabsMode === 'list' ? 132 : 0, style: 'flex: 1 1 0; min-height: 40%;' + box, listStyle: 'flex: 1; ' + scroll + fade(24), groups: [
+      : { thumb: tabsMode === 'many' || tabsMode === 'list' ? 132 : 0, style: (agentsPinned ? 'flex: none;' : 'flex: 1 1 0; min-height: 40%;') + box, listStyle: agentsPinned ? scroll : 'flex: 1; ' + scroll + fade(24), groups: [
         // The button opens a menu, Group by, with State and Space (DeskSidebarMenus); its icon is the one of the choice
-        group('Agents', [], { total: String(listed.length), note: agentSort === 'space' && agentNeeds ? agentNeeds + (agentNeeds === 1 ? ' needs you' : ' need you') : '', addLabel: agentSort === 'space' ? 'Group by: Space' : 'Group by: State', addIcon: agentSort === 'space' ? icons.dots : icons.states, addPopup: 'menu', style: list.replace('12px', '0') }),
-        ...[['Pinned', pinnedTasks], ...agentGroups, ['Without a tab', newest(parked)]].filter(([label, members]) => members.length).map(stateGroup)
+        group('Agents', [], { total: agentsPinned ? '' : String(listed.length), note: agentSort === 'space' && agentNeeds ? agentNeeds + (agentNeeds === 1 ? ' needs you' : ' need you') : '', addLabel: agentSort === 'space' ? 'Group by: Space' : 'Group by: State', addIcon: agentSort === 'space' ? icons.dots : icons.states, addPopup: 'menu', style: list.replace('12px', '0') }),
+        ...[...agentGroups, ['Without a tab', newest(parked)]].filter(([label, members]) => members.length).map(stateGroup)
       ] }
     ];
     const iconBtn = 'position: relative; width: 28px; height: 28px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg-subtle);';
@@ -728,12 +759,12 @@ class Component extends DCLogic {
     // Row menu (decision 0166): none of these affects another; mark as unread is only for something already opened
     const menuTarget = tasks.find(([name]) => name === inbox.menu);
     const rowMenu = !menuTarget ? [] : [
-      ['pin', icons.pin, pins.has(inbox.menu) ? 'Unpin' : 'Pin'],
       ['unread', icons.check, 'Mark as unread', '', !!menuTarget[1].unread],
       ['snooze', icons.clock, snoozed.has(inbox.menu) ? 'Cancel reminder' : 'Remind in 1 hour'],
+      ['pin', icons.pin, pins.has(inbox.menu) ? 'Unpin' : 'Pin'],
       ['mute', icons.mute, 'Mute (push only)'],
       ...(inbox.lendItem ? [['lend', icons.lend, inbox.lendItem, '', !!inbox.lendOff]] : [])
-    ].map(([key, icon, label, note, disabled]) => ({ icon, label, note: note ?? '', disabled: String(!!disabled),
+    ].map(([key, icon, label, note, disabled]) => ({ icon, label, note: note ?? '', disabled: String(!!disabled), rule: key === 'pin' || key === 'mute',
       style: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); font: inherit; text-align: left; color: ' + (disabled ? 'var(--fg-disabled)' : 'inherit') + '; background: ' + (inbox.menuOn === key ? 'var(--fill-strong)' : 'transparent') + ';' }));
 
     // An open row menu floats over the rows and the footer; otherwise the list scrolls

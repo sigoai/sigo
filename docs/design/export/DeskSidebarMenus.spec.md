@@ -3,10 +3,10 @@
 # Component · Sidebar and title menus (DeskSidebarMenus)
 
 - Source: [DeskSidebarMenus.dc.html](../DeskSidebarMenus.dc.html)
-- Source hash: `sha256:33f523a2b5ed5f3a`
+- Source hash: `sha256:9ab9d2372c14e8ed`
 - Page title: Component · Sidebar context menus
 - Group: Shared components
-- Preview size: 1904 × 2560
+- Preview size: 1904 × 3346
 - Theme: dark / light
 
 ## State table
@@ -151,6 +151,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M5 12h14M12 5v14”
 - “M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z”
 - “M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2zM4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2”
+- “M12 19V5M5 12l7-7 7 7”
+- “M12 5v14M19 12l-7 7-7-7”
 - “M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9a9 9 0 0 1-9 9”
 - “M5 4h14a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM2 20h20”
 - “M3 6h18M7 12h10M10 18h4”
@@ -194,6 +196,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Dots”
 - “sigo ·”
 - “Done”
+- “Pinned”
+- “Payments v2”
+- “Unpin”
+- “Move Up”
+- “Move Down”
 - “Audit terminal shortcuts”
 - “SIGO-19 mobile forms”
 - “SIGO-20 mobile overlays”
@@ -220,6 +227,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Rename”
 - “Icon…”
 - “Copy path”
+- “Pin”
 - “New worktree…”
 - “Open worktree…”
 - “Close Space”
@@ -249,7 +257,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “New in sigo”
 - “Agent”
 - “On its tab the last row is Close. Delete… asks once”
-- “Pin”
 - “Mark as unread”
 - “Remind in 1 hour”
 - “Mute”
@@ -316,18 +323,25 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “On any of them. On another row it lets go of them first”
 - “Mark as read”
 - “Delete 3…”
+- “Agents without a tab”
+- “Idle, or done for more than a day. A click shows one over the page”
+- “Without a tab”
+- “Delete all 37…”
+- “Pinned Bot”
+- “A pinned Bot is always shown, so nothing here hides it”
+- “Pinned Space”
+- “It takes its worktrees along. A worktree can be pinned alone”
+- “Pinned agent”
+- “It stays here when it needs you, and is not in Needs you”
 - “Pinned Project”
 - “A row names its Workspace only when they come from several”
-- “Projects”
-- “Payments v2”
 - “Payments”
 - “First customers”
 - “Side project”
 - “Open”
 - “Copy link”
-- “Unpin”
 - “Delete”
-- “Agents without a tab”
-- “Idle, or done for more than a day. A click shows one over the page”
-- “Without a tab”
-- “Delete all 37…”
+- “Pinned, and its computer is offline”
+- “The computer keeps the pin, this device the order: only the moves work”
+- “A pinned row is dragged”
+- “The others make room. Outside of Pinned a drop does nothing”

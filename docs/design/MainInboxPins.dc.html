@@ -23,13 +23,13 @@ body{margin:0}
 class Component extends DCLogic {
   renderVals() {
     // What a person can do to the sidebar (decision 0168). Every trusted device sees the same; it ends with the terminal.
-    // pinned: two agents are kept in Pinned, above the Bots, and leave their old place
-    // rowMenu: right-click "Metrics API": Pin, Mark as unread, Remind in 1 hour, Mute
+    // pinned: two agents are in Pinned, the first group of the sidebar, and leave their old place; a helper stays below its agent (decision 0278). All four kinds together are in DeskShell, pinned
+    // rowMenu: right-click "Review MR 769": Mark as unread, Remind in 1 hour, Pin, Mute
     // reminder: Remind in 1 hour on "Computer slowdown check": a clock instead of the dot, and it is not counted until then
     // closed: what is folded shows what is inside. This computer: two agents need you and one works; Working: two work; vps-tokyo: one works
     const inbox = {
       pinned: { pins: ['SIGO-13 wrap-up', 'Review MR 769'] },
-      rowMenu: { menu: 'Metrics API', menuOn: 'pin', unfolded: ['vps-tokyo', 'service-api'] },
+      rowMenu: { menu: 'Review MR 769', menuOn: 'pin' },
       reminder: { snoozed: ['Computer slowdown check'] },
       closed: { folded: ['MacBook Pro', 'Working'] }
     }[this.props.state ?? 'pinned'];

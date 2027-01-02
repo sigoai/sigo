@@ -85,11 +85,11 @@ What holds for the page of a Project that a Bot moves forward. It is decided, dr
 | `Not sorted yet`                       | Tasks that no outcome has yet                  | `Other`, `Backlog`                    |
 | `Waits for <computer>`                 | Work of a Project whose computer is away       | `Offline`, `Stuck`, `Paused`          |
 | `Move to…`                             | A Task, to another outcome                     | `Reassign`, `Change outcome`          |
-| `Pin to sidebar`, `Unpin`              | The sidebar of this person                     | `Favorite`, `Star`                    |
+| `Pin`, `Unpin`                         | The sidebar of this person                     | `Pin to sidebar`, `Favorite`, `Star`  |
 
 ## Boards that show it
 
-`DeskProjectHome` · `DeskProjectList` (`moving`, `rowMenu`) · `DeskBotChat` (`projectAsked`, panel `tasksProjects`) · `DeskBotMaterials` (`tasksProjects`) · `DeskSidebarMenus` · `DeskShell` (`projects`)
+`DeskProjectHome` · `DeskProjectList` (`moving`, `rowMenu`) · `DeskBotChat` (`projectAsked`, panel `tasksProjects`) · `DeskBotMaterials` (`tasksProjects`) · `DeskSidebarMenus` · `DeskShell` (`pinned`)
 
 ## Not settled
 

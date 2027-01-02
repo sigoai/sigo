@@ -3,7 +3,7 @@
 # Desktop · ⌘K command palette (DeskPalette)
 
 - Source: [DeskPalette.dc.html](../DeskPalette.dc.html)
-- Source hash: `sha256:44f308a935e9d9c4`
+- Source hash: `sha256:d1909c112ef84d39`
 - Page title: Desktop · Search
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -24,7 +24,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| view=empty / results / spaces / spaces-switching / actions / inside / only-elsewhere, range=this / all | desktop | partial | 1 |
+| view=empty / results / spaces / spaces-switching / actions / inside / only-elsewhere, range=this / all | desktop | partial | 2 |
 | view=pane-name | desktop | partial | 0 |
 | view=pane-commands | desktop | partial | 0 |
 | view=labels-mixed / labels-similar / labels-empty | desktop | partial | 0 |
@@ -181,7 +181,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M12 5v8M8 9h8M8 18h8”
 - “M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.700 3.700 0 0 1 5.200 5.200l-8.600 8.600a1.800 1.800 0 0 1-2.600-2.600l7.900-7.900”
 - “M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20M12 6a6 6 0 1 0 0 12a6 6 0 1 0 0-12M12 10a2 2 0 1 0 0 4a2 2 0 1 0 0-4”
-- “M12 3l2.7 5.6 6.1.8-4.500 4.300 1.100 6.100L12 16.900l-5.400 2.900 1.100-6.100L3.200 9.400l6.100-.8z”
+- “M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z”
 - “M20 5v8a2 2 0 0 1-2 2H5M9 11l-4 4 4 4”
 - “Stripe v2”
 - “M8 4a4 4 0 0 1 0 8z”
@@ -270,4 +270,4 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “New terminal here”
 - “Reveal in Finder”
 - “Copy path”
-- “Add to Favorites”
+- “Pin”

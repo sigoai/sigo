@@ -36,6 +36,7 @@ The one main window ([DeskShell.dc.html](../../../docs/design/DeskShell.dc.html)
 - `tabCreateOpen`: true / false
 - `bots`: signedOut / empty / populated / localOffline / quotaExhausted / unavailable / needsFix
 - `inboxUnavailable`: true / false
+- `pinned`: none / mixed / many / offline / all
 - `computers`: this / other / all
 - `reach`: online / offline / notApproved / noneApproved / allOffline (only `platform=web`)
 - `machines`: none / online / opened / offline / empty
@@ -70,6 +71,7 @@ Full screen has no window controls, so Search and the sidebar button start at th
 | `scratchRunning`   | `TabStrip` / `ScratchSheet`                                               | From `SigoScratch`                                                              |
 | `bots`             | `SidebarBotsGroup`, `SidebarUnavailable`, `buildBotRows`                  | From `SigoProjection.sidebarBots()`                                             |
 | `inboxUnavailable` | `SidebarUnavailable`                                                      | From `SigoProjection.sidebarInbox().problem`                                    |
+| `pinned`           | Not built                                                                 | The group `Pinned` on top of the sidebar (decision 0278, ADR-0135). A row of an offline computer ends with `Offline`, and its tooltip names the computer, also when the name is not cut off |
 | `computers`        | `SidebarSpacesHead`, `sidebar-filter.ts`                                  | `shownEnvironmentId` of the Spaces slice, which `SidebarChromeController` keeps |
 | `reach`            | Not used                                                                  | Only the browser draws it (`platform=web`, decision 0272)                       |
 | `machines`         | `DeskSidebar` (`buildPlaceRows`)                                          | One row for each Remote machine, with its Spaces under it while it is open      |
@@ -80,7 +82,7 @@ Full screen has no window controls, so Search and the sidebar button start at th
 | `botSelected`      | `DeskSidebar`                                                             | Selected while the Web surface shows the Bot                                    |
 | `current`          | `DeskSidebar`                                                             | The row of the open agent                                                       |
 | `botAdd`           | Board-only helper                                                         | Demo helper on board only                                                       |
-| `projects`         | Not implemented                                                           | Draft: pinned Projects above Spaces, on `DeskProjectHome`                       |
+| `projects`         | Not implemented                                                           | Draft: the pinned Projects of `DeskProjectHome`, shown in the group `Pinned`      |
 | `worktree`         | Board-only helper                                                         | Names the worktree of the demo                                                  |
 | `panes`            | `SplitTree`                                                               | Geometry from `SigoLayout`                                                      |
 | `viewer`           | `PaneTitleRow`                                                            | Phone icon on the focused pane                                                  |

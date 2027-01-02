@@ -24,6 +24,7 @@ All boards show **one** person's day, so two boards can be put side by side and 
 - The terminal of SIGO-13 wrap-up lists `SIGO-19 mobile forms`, `SIGO-20 mobile overlays`, `SIGO-21 mobile display` and `SIGO-22 completeness`, and `pnpm check` with `412 passed`.
 - Connectors, by computer. They are kept on an ordinary computer, never on a Cloud computer, so where a board shows them Iris works on MacBook Pro. MacBook Pro: GitHub `zio-314` (Iris and PR acceptance, Read and write), GitHub `zio-314, only acme-app` (Nova, Read only), Linear `Payments` (Iris, Read and write; Nova, Read only), Sentry `acme-app` (Iris, Read only), Notion `Payments wiki` (Nova, Read and write), `Acme wiki` at `wiki.acme.example`, added by URL (Iris, Read and write), Vercel `zio-314` (no Bot). Mac mini: Sentry `acme-app` (Sentry on-call, Read and write), Linear `Payments` (Sentry on-call, Read only). Nova is named only here. The sign-in that expires is Linear's, and Sentry's where a Routine fails, the server that changes is Acme wiki, and the offline computer is Mac mini. GitHub's code is `WDJB-MJHT`.
 - The official site (`WebHome`) shows the same day.
+- Where a board shows what zio-314 pinned: `shop-web` with its worktree `fix/safari-pay`, `Iris`, `SIGO-13 wrap-up`, `Instant payouts` and `Metrics API`, in this order. The long list and the one with an offline computer are in `DeskShell` (`pinned`).
 - **Three things need you**: SIGO-13 wrap-up, Iris, Computer slowdown check, in this order. One result to look at: Audit terminal shortcuts.
 
 ## The questions, word for word
