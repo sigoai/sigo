@@ -13,6 +13,7 @@ use super::{
 };
 use crate::foreman;
 use crate::memory::MemoryNow;
+use crate::records::reply_text;
 use crate::{ConversationKind, OutsideAccess};
 use serde::Deserialize;
 use sigo_types::id::{BotId, ConversationId, ToolCallId, TurnId};
@@ -525,13 +526,7 @@ impl TurnEngine {
             match item.kind.as_str() {
                 "user_message" => messages.push(history_message(item, kind)),
                 "assistant_message" => {
-                    let text: String = item
-                        .parts
-                        .iter()
-                        .filter(|p| p.kind == "text")
-                        .map(|p| p.text.as_str())
-                        .collect::<Vec<_>>()
-                        .join("\n");
+                    let text = reply_text(&item.parts);
                     if !text.is_empty() {
                         messages.push(BrainMessage::new("assistant", text));
                     }
@@ -759,21 +754,10 @@ impl TurnEngine {
                 // (preserving untrusted fences!).
                 continue;
             }
-            if item.turn_id.as_ref() == Some(turn_id) && item.kind == "assistant_message" {
-                // What this turn said before it waited is in the session of the CLI. Here it would
-                // stand above the message that it answers, and the session would not fit any more.
-                continue;
-            }
             match item.kind.as_str() {
                 "user_message" => messages.push(history_message(item, kind)),
                 "assistant_message" => {
-                    let text: String = item
-                        .parts
-                        .iter()
-                        .filter(|p| p.kind == "text")
-                        .map(|p| p.text.as_str())
-                        .collect::<Vec<_>>()
-                        .join("\n");
+                    let text = reply_text(&item.parts);
                     if !text.is_empty() {
                         messages.push(BrainMessage::new("assistant", text));
                     }

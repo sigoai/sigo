@@ -1,6 +1,8 @@
 use crate::attachments::Attachment;
+use crate::records::{BotReplyPart, reply_text};
 use crate::turns::request_images::IMAGE_TOKENS;
 use crate::turns::store::JUDGE_TURN_KIND;
+use serde::Deserialize;
 use serde_json::Value;
 use sigo_types::id::{ConversationItemId, TurnId};
 
@@ -83,16 +85,9 @@ fn said<'a>(state: &BotDurableState, item: &'a ConversationItemState) -> Option<
             )
         }
         "assistant_message" => {
-            let text = item
-                .payload
-                .get("parts")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter(|p| p.get("kind").and_then(Value::as_str) == Some("text"))
-                .filter_map(|p| p.get("text").and_then(Value::as_str))
-                .collect::<Vec<_>>()
-                .join("\n");
+            let parts = item.payload.get("parts");
+            let parts = parts.and_then(|parts| Vec::<BotReplyPart>::deserialize(parts).ok());
+            let text = reply_text(&parts.unwrap_or_default());
             if text.is_empty() {
                 return None;
             }

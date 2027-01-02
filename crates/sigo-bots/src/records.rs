@@ -227,6 +227,15 @@ pub(crate) const REPLY_TEXT: &str = "text";
 /// for the eyes of the owner: no model reads it, and no search finds it.
 pub(crate) const REPLY_WITHDRAWN: &str = "withdrawn";
 
+/// The words of an answer that count, which those that were withdrawn do not.
+pub(crate) fn reply_text(parts: &[BotReplyPart]) -> String {
+    let words = parts.iter().filter(|part| part.kind == REPLY_TEXT);
+    words
+        .map(|part| part.text.as_str())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BotReplyPart {

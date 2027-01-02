@@ -1306,6 +1306,61 @@ async fn a_message_that_is_sent_again_waits_for_a_paused_bot() {
     assert_eq!(talk.prompts().len(), 2);
 }
 
+/// The disk is full for a moment. What could not be saved is not shown, because nobody could keep it when the
+/// turn fails, and it comes with the next words.
+#[tokio::test]
+async fn words_are_shown_once_they_are_saved() {
+    let talk = Talk::new().await;
+    let db = rusqlite::Connection::open(talk.root.join("state/bots.sqlite")).unwrap();
+    let full = |condition: &str| {
+        db.execute_batch(&format!(
+            "DROP TRIGGER IF EXISTS full;
+             CREATE TRIGGER full BEFORE UPDATE OF shown_text ON bot_turns WHEN {condition}
+             BEGIN SELECT RAISE(ABORT, 'the disk is full'); END;"
+        ))
+        .unwrap();
+    };
+    full("NEW.shown_text = 'One.'");
+    for (number, ends) in [
+        json!({ "fail": "The model broke" }),
+        json!({ "fail": "usage limit" }),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut events = talk.state.subscribe_events();
+        let go = format!("go{number}");
+        talk.next_run(&json!([{ "say": "One." }, { "wait": go }, { "say": " Two." }, { "wait": format!("{go}!") }, ends]));
+        talk.say(&format!("Count {number}")).await;
+        talk.prompted(number + 1).await;
+        a_moment().await;
+        let mut shown = async |words: &str| {
+            let mut text = String::new();
+            while let Ok(event) = events.try_recv() {
+                let event: Value = serde_json::from_str(&event.event_json).unwrap();
+                text.push_str(event["delta"].as_str().unwrap_or_default());
+            }
+            assert_eq!(text, words);
+        };
+        shown("").await;
+        fs::write(talk.root.join(&go), "").unwrap();
+        a_moment().await;
+        shown("One. Two.").await;
+        fs::write(talk.root.join(format!("{go}!")), "").unwrap();
+        eventually("the words in the conversation", async || {
+            (talk
+                .reads()
+                .await
+                .iter()
+                .filter(|line| *line == "One. Two.")
+                .count()
+                == number + 1)
+                .then_some(())
+        })
+        .await;
+    }
+}
+
 const SIDE: &str = "side_codex_waits";
 
 impl Talk {

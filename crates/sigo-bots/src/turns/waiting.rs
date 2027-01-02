@@ -149,13 +149,8 @@ impl TurnEngine {
     }
 
     /// Lets a turn of the owner wait that `failure` ended for a reason that goes away. `false` when it
-    /// fails. `shown_text` is what the owner has read of the answer.
-    pub(super) async fn wait_after(
-        &self,
-        turn: &TurnRecord,
-        failure: &ProviderFailure,
-        shown_text: &str,
-    ) -> bool {
+    /// fails.
+    pub(super) async fn wait_after(&self, turn: &TurnRecord, failure: &ProviderFailure) -> bool {
         let goes_away = matches!(
             failure.failure_code.as_str(),
             "limit_reached" | "auth_failed" | "invalid_key" | "out_of_credit" | "model_access"
@@ -173,7 +168,7 @@ impl TurnEngine {
         let held = self
             .core
             .turn_store
-            .hold_turn(&turn.id, reason, shown_text, self.core.now_ms())
+            .hold_turn(&turn.id, reason, self.core.now_ms())
             .await;
         let (items, bot) = match held {
             Ok(Some(held)) => held,

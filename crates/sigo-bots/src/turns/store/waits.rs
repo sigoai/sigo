@@ -14,7 +14,7 @@ use sigo_types::id::{
 use super::helpers::{append_turn_message_tx, name_attachments_tx};
 use super::{BotConversationItem, BotSummary, DecisionCardView, TurnStore, query_bot_by_id};
 use crate::attachments::MessageAttachments;
-use crate::records::{MessageWait, WaitReason, WaitingMessage};
+use crate::records::{MessageWait, REPLY_TEXT, WaitReason, WaitingMessage, reply_text};
 use crate::store::{item_columns, map_item_row};
 use crate::turns::reply::TurnReply;
 use crate::turns::state_machine::CONTEXT_FULL;
@@ -951,10 +951,9 @@ impl TurnStore {
         &self,
         turn: &TurnId,
         reason: WaitReason,
-        shown_text: &str,
         now: i64,
     ) -> Result<Option<(Vec<BotConversationItem>, BotSummary)>, StoreError> {
-        let (turn, shown_text) = (turn.clone(), shown_text.to_owned());
+        let turn = turn.clone();
         self.sqlite
             .write_async(move |conn| {
                 let tx = conn.transaction()?;
@@ -977,32 +976,19 @@ impl TurnStore {
                 )?;
                 // One wait holds all that is said in the conversation, and it ends once.
                 let mut items = super::joining::take_along_waiting_tx(&tx, &turn, true, now)?;
-                super::shown_text::clear_tx(&tx, &turn)?;
-                let text = shown_text.trim();
-                if !text.is_empty() {
-                    let payload = serde_json::json!({
-                        "kind": "assistant_message",
-                        "turnId": turn,
-                        "parts": [{ "id": "reply", "kind": "text", "text": text }],
-                    });
-                    let preview = super::truncate_preview(text, 160);
-                    let (item, _) = super::append_conversation_item_tx(
+                if let Some(shown) = super::shown_text::keep_tx(&tx, bot, &turn, REPLY_TEXT, now)? {
+                    append_turn_message_tx(
                         &tx,
                         bot,
-                        "assistant_message",
-                        Some(&turn),
-                        &payload,
-                        now,
-                        Some(&preview),
+                        &turn,
+                        "assistant",
+                        None,
+                        None,
+                        &reply_text(&shown.parts),
                         false,
+                        now,
                     )?;
-                    items.push(item);
-                    let say = |role, content: &str| {
-                        append_turn_message_tx(
-                            &tx, bot, &turn, role, None, None, content, false, now,
-                        )
-                    };
-                    say("assistant", text)?;
+                    items.push(shown);
                     super::joining::place_unread_last_tx(&tx, &turn)?;
                 }
                 let has_news: bool = tx.query_row(

@@ -25,8 +25,18 @@ pub(super) fn keep_tx(
         )
         .optional()?;
     clear_tx(conn, turn)?;
-    let shown = shown.unwrap_or_default();
-    let text = shown.trim();
+    append_tx(conn, bot, turn, (&shown.unwrap_or_default(), kind), now_ms)
+}
+
+/// Adds what a turn wrote to the conversation. `None` when it is nothing.
+pub(super) fn append_tx(
+    conn: &Connection,
+    bot: &BotId,
+    turn: &TurnId,
+    (text, kind): (&str, &str),
+    now_ms: i64,
+) -> Result<Option<BotConversationItem>, StoreError> {
+    let text = text.trim();
     if text.is_empty() {
         return Ok(None);
     }
@@ -77,11 +87,7 @@ pub(super) fn keep_all_tx(conn: &Connection, now_ms: i64) -> Result<(), StoreErr
 }
 
 impl super::TurnStore {
-    pub(in crate::turns) async fn append_shown_text(
-        &self,
-        turn: &TurnId,
-        text: String,
-    ) -> Result<(), StoreError> {
+    pub async fn append_shown_text(&self, turn: &TurnId, text: String) -> Result<(), StoreError> {
         let turn = turn.clone();
         self.sqlite
             .write_async(move |conn| {

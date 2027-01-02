@@ -15,7 +15,8 @@ const TEXT_PAUSE: Duration = Duration::from_millis(100);
 
 impl TurnEngine {
     /// Passes on what a step says, until it is over. Text is saved before a device gets it, in pieces
-    /// of what came within [`TEXT_PAUSE`]. Clients pace it themselves.
+    /// of what came within [`TEXT_PAUSE`], and what cannot be saved waits for the next piece. So nobody reads
+    /// words that a failure would lose. Clients pace it themselves.
     pub(super) async fn show_progress(
         &self,
         bot_id: &BotId,
@@ -26,6 +27,7 @@ impl TurnEngine {
     ) {
         let mut next_text = Instant::now();
         let mut read_ahead = None;
+        let mut unsaved = String::new();
         loop {
             let event = match read_ahead.take() {
                 Some(event) => event,
@@ -34,7 +36,7 @@ impl TurnEngine {
                     None => return,
                 },
             };
-            let ProviderStreamEvent::TextDelta(mut text) = event else {
+            let ProviderStreamEvent::TextDelta(more) = event else {
                 self.apply_provider_stream_event(bot_id, turn_id, event)
                     .await;
                 continue;
@@ -42,6 +44,8 @@ impl TurnEngine {
             if !shows_text {
                 continue;
             }
+            let mut text = std::mem::take(&mut unsaved);
+            text.push_str(&more);
             // The first words do not wait.
             while let Ok(Some(event)) = timeout_at(next_text, events.recv()).await {
                 match event {
@@ -53,14 +57,16 @@ impl TurnEngine {
                 }
             }
             next_text = Instant::now() + TEXT_PAUSE;
-            was_read.store(true, Ordering::Relaxed);
             let saved = self
                 .core
                 .turn_store
                 .append_shown_text(turn_id, text.clone());
             if let Err(error) = saved.await {
-                tracing::warn!(turn = %turn_id, %error, "Shown text would not survive a crash");
+                tracing::warn!(turn = %turn_id, %error, "Text is not shown, because it was not saved");
+                unsaved = text;
+                continue;
             }
+            was_read.store(true, Ordering::Relaxed);
             self.apply_provider_stream_event(bot_id, turn_id, ProviderStreamEvent::TextDelta(text))
                 .await;
         }

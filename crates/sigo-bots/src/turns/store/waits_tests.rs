@@ -136,7 +136,11 @@ async fn a_turn_that_meets_a_limit_takes_along_what_came_meanwhile_and_goes_on_o
     assert_eq!(bench.sent().await, Some(turn("turn_sent")));
     let last = bench.says_in_main("turn_last", 2_400).await;
 
-    let held = bench.store.hold_turn(&runs, LIMIT, "Half an answer", 8_000);
+    let shown = bench
+        .store
+        .append_shown_text(&runs, "Half an answer".to_owned());
+    shown.await.unwrap();
+    let held = bench.store.hold_turn(&runs, LIMIT, 8_000);
     assert!(held.await.unwrap().is_some());
     let wait = bench.the_wait().await;
     let messages: Vec<_> = wait
@@ -193,7 +197,11 @@ async fn all_messages_of_begun_work_can_be_canceled_at_once() {
     let read = bench.says_in_main("turn_read", 2_100).await;
     bench.store.take_waiting(&runs, 2_200).await.unwrap();
     let last = bench.says_in_main("turn_last", 2_300).await;
-    let held = bench.store.hold_turn(&runs, LIMIT, "Half an answer", 8_000);
+    let shown = bench
+        .store
+        .append_shown_text(&runs, "Half an answer".to_owned());
+    shown.await.unwrap();
+    let held = bench.store.hold_turn(&runs, LIMIT, 8_000);
     assert!(held.await.unwrap().is_some());
 
     let all = [&first, &read, &last];

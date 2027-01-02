@@ -21,7 +21,6 @@ use sigo_types::id::{
     AttachmentId, BotId, ConversationId, ConversationItemId, OperationId, TaskId, TurnId,
 };
 
-/// [`crate::turn_machine::BotDurableState::context_tainted`] of the stored conversation.
 /// [`BotDurableState::context_tainted`](crate::BotDurableState::context_tainted) without reading the
 /// conversation, because every message asks for it. `sim_turn_crash` compares both after each step.
 pub fn context_tainted_conn(
@@ -95,9 +94,9 @@ fn replay(
     let item_id = message_id(conversation, op)?;
     let turn = query_turn_by_op(conn, conversation, op)?;
     let item = conn.query_row(
-        &format!("SELECT {} FROM bot_conversation_items WHERE conversation_id = ?1 AND bot_id = ?2 AND kind IN ('user_message', 'canceled_message')
+        &format!("SELECT {} FROM bot_conversation_items WHERE conversation_id = ?1 AND bot_id = ?2 AND kind IN ('user_message', ?5)
            AND (id = ?3 OR turn_id = ?4) ORDER BY id = ?3 DESC, seq LIMIT 1", crate::store::item_columns()),
-        params![conversation.as_str(), bot.id.as_str(), item_id.as_str(), turn.as_ref().map(|t| t.id.as_str())], map_item_row,
+        params![conversation.as_str(), bot.id.as_str(), item_id.as_str(), turn.as_ref().map(|t| t.id.as_str()), super::CANCELED_MESSAGE], map_item_row,
     ).optional()?;
     let Some(item) = item else {
         return Ok(None);

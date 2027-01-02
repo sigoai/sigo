@@ -1,6 +1,7 @@
 //! What a conversation of a Bot with its owner shows to another one of them (ADR-0116). The tool
 //! that reads a conversation works on these paths. An Outside conversation is never among them.
 
+use crate::records::reply_text;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Deserialize;
 use sigo_store::{StoreError, row_id};
@@ -89,10 +90,7 @@ pub(super) fn said(kind: &str, payload_json: &str) -> Said {
             None => text,
         }
     } else {
-        let said = words.parts.iter().filter(|part| part.kind == "text");
-        said.map(|part| part.text.as_str())
-            .collect::<Vec<_>>()
-            .join("\n")
+        reply_text(&words.parts)
     };
     Said {
         from_owner,
