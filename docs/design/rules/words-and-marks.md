@@ -190,6 +190,7 @@ Signing out deletes what waits on the device, and the question before it says so
 | Asks you something; proposes a Bot            | `Preparing a question for you`; `Preparing a new Bot`      |
 | Prepares something to send                    | `Preparing a message`                                      |
 | Waits for a service for more than ten seconds | `Waiting for Linear`                                       |
+| Has no way to its model; two tries failed     | `Cannot reach the model, trying again`                     |
 
 **What it did** stands under its text: `Stopped`; `Withdrawn.` and why; `Remembered:`, `Corrected:`, `Forgot:` with `Undo`, then `Undone:`; `Remembered 5 things` with `Show`, or `Corrected`, `Forgot`, and `Changed 5 things` when they are not all the same.
 

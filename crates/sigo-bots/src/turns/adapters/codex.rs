@@ -323,11 +323,22 @@ impl CliOutput {
             "item/started" | "item/completed" if !is_expected(item, allowed) => {
                 return Meaning::UnexpectedTool;
             }
+            // It tries again until the network is back. With a status the service answered.
+            "error" if params["willRetry"] == true => {
+                let info = params
+                    .pointer("/error/codexErrorInfo")
+                    .unwrap_or(&Value::Null);
+                let kind = info.as_object().and_then(|kind| kind.values().next());
+                if kind.is_some_and(|kind| kind["httpStatusCode"].is_null()) {
+                    self.is_unreachable();
+                }
+            }
             "item/started" if item["type"] == "reasoning" => {
                 self.happened(ProviderStreamEvent::Thinking);
             }
             "item/started" if item["type"] == "mcpToolCall" => {
                 self.saw_first_content_event = true;
+                self.is_reached();
                 self.open_calls += 1;
             }
             "item/completed" if item["type"] == "mcpToolCall" => {

@@ -217,6 +217,7 @@ impl House {
             ("SIGO_CORE_SOCKETS", "[]".into()),
             ("SIGO_STATE_DIR", at("state")),
             ("SIGO_PORT", "0".into()),
+            ("SIGO_CLI_UNREACHABLE_TIMEOUT_MS", "4000".into()),
         ]);
         // What the test binary itself needs to run and to report.
         for name in [
@@ -566,6 +567,12 @@ impl Reply {
     /// The connection to the model breaks, and the answer begins again. Only for Codex.
     pub(crate) fn reconnect(mut self) -> Self {
         self.steps.push(json!({ "do": "reconnect" }));
+        self
+    }
+
+    /// Two tries to reach the model fail, and the program goes on trying.
+    pub(crate) fn lose_network(mut self) -> Self {
+        self.steps.push(json!({ "do": "lose_network" }));
         self
     }
 

@@ -43,6 +43,8 @@ pub(super) const END_LIMIT: Duration = Duration::from_secs(3);
 /// How long a CLI that answered may take to turn to a message that it has not taken yet.
 const TAKE_LIMIT: Duration = Duration::from_secs(10);
 
+const UNREACHED_WORDS: &str = "The model could not be reached for several minutes. Check the \
+    network of this computer, then try again.";
 const UNEXPECTED_TOOL_WORDS: &str =
     "The agent used a tool outside this turn. Choose another model and try again.";
 
@@ -535,6 +537,15 @@ impl Turn {
         };
         let message = deadline_message(is_idle, wait_ms);
         let at = self.heard_at + Duration::from_millis(wait_ms);
+        if let Some(unreachable) = &self.output.unreachable {
+            let gives_up = unreachable.since + deadlines.unreachable;
+            if gives_up < at {
+                return (
+                    gives_up,
+                    Some((FailureCode::ModelError, UNREACHED_WORDS.to_owned())),
+                );
+            }
+        }
         (at, Some((code, message)))
     }
 

@@ -151,6 +151,62 @@ async fn text_is_shown_as_it_is_written(agent: Agent, bench: TestBench) {
 }
 on_both!(text_is_shown_as_it_is_written);
 
+/// Both programs go on trying, Codex without an end.
+async fn a_model_that_cannot_be_reached_is_named(agent: Agent, bench: TestBench) {
+    const WORDS: &str = "Cannot reach the model, trying again";
+    let chat = open(agent, bench).await;
+    let bot = chat.bot().await;
+    let mut watcher = Watcher::of(&chat);
+    let reply = Reply::when("Hello").lose_network().hang().write("Hi.");
+    let (script, turn) = ask(&chat, &bot, "Hello", reply).await;
+    while !watcher.statuses.concat().contains(WORDS) {
+        watcher.next().await;
+    }
+    script.wake();
+    assert_eq!(watcher.end(&turn).await, "done");
+    assert!(watcher.statuses.pop().unwrap().contains("writing"));
+    assert_eq!(said(&chat, &bot).await, [part("text", "Hi.")]);
+
+    let note = json!({ "action": "add", "entry": "The owner likes tea" });
+    let reply = Reply::when("I like tea")
+        .call("bot_update_memory", note)
+        .lose_network()
+        .hang();
+    let (_, turn) = ask(&chat, &bot, "I like tea", reply).await;
+    assert_eq!(watcher.end(&turn).await, "failed");
+    let request = GetBotRequest {
+        bot_id: bot.clone(),
+        protocol_version: sigo_bots::BOT_CONVERSATION_PROTOCOL_VERSION,
+    };
+    let cards = chat.state.get_bot(&request).await.unwrap();
+    let card: Value = serde_json::from_str(&cards.decision_cards_json[0]).unwrap();
+    let why = card["payload"]["summary"].as_str().unwrap();
+    assert!(why.contains("could not be reached"), "{card}");
+    let memory = chat.bench.state_dir().join("bots").join(&bot);
+    let notes = || std::fs::read_to_string(memory.join("MEMORY.md")).unwrap();
+    assert_eq!(notes().matches("likes tea").count(), 1);
+
+    let script = chat
+        .bench
+        .brain_replies(&Reply::when("I like tea").write("I know."));
+    let answer = AnswerDecisionCardRequest {
+        bot_id: bot.clone(),
+        card_id: card["id"].as_str().unwrap().to_owned(),
+        expected_version: 1,
+        answer_json: json!({ "decision": "retry" }).to_string(),
+        ..Default::default()
+    };
+    let pressed = chat
+        .bots
+        .answer_decision_card(&answer, RpcCallOptions::default());
+    pressed.await.unwrap();
+    prompted(&script).await;
+    watcher.reads("I know.").await;
+    assert_eq!(notes().matches("likes tea").count(), 1);
+    chat.close().await;
+}
+on_both!(a_model_that_cannot_be_reached_is_named);
+
 #[test]
 fn a_call_that_was_refused_does_not_end_the_answer() {
     isolated(
