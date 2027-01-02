@@ -23,6 +23,9 @@ export interface BotTimelineHandle {
   jumpToLatest(): void;
 }
 
+/** The scroll event comes with the next frame after the change, later on a busy computer. */
+const JUST_CHANGED_MS = 100;
+
 export function BotTimeline({
   children,
   linked,
@@ -35,7 +38,7 @@ export function BotTimeline({
   readonly message?: LinkedMessage | undefined;
   readonly ref?: Ref<BotTimelineHandle>;
 }) {
-  const intent = useRef({ detached: false, top: 0 });
+  const intent = useRef({ detached: false, top: 0, changedAt: -Infinity });
   const [detached, setDetached] = useState(false);
   const { scrollRef, contentRef, scrollToBottom, stopScroll } = useStickToBottom({
     initial: "instant",
@@ -45,6 +48,16 @@ export function BotTimeline({
     targetScrollTop: (bottom, { scrollElement }) =>
       intent.current.detached ? scrollElement.scrollTop : bottom,
   });
+
+  useLayoutEffect(() => {
+    const content = contentRef.current;
+    if (!content) return;
+    const observer = new MutationObserver(() => {
+      intent.current.changedAt = performance.now();
+    });
+    observer.observe(content, { childList: true, characterData: true, subtree: true });
+    return () => observer.disconnect();
+  }, [contentRef]);
 
   function detach() {
     intent.current.detached = true;
@@ -60,13 +73,17 @@ export function BotTimeline({
 
   function onScroll(event: UIEvent<HTMLDivElement>) {
     const { scrollTop, scrollHeight, clientHeight } = event.currentTarget;
-    const previousTop = intent.current.top;
+    const { top: previousTop, changedAt } = intent.current;
     intent.current.top = scrollTop;
     // Allow for fractional scrollTop and use-stick-to-bottom's one-pixel inset.
     if (scrollHeight - clientHeight - scrollTop <= 2) {
       if (intent.current.detached) jumpToLatest();
-    } else if (scrollTop < previousTop || intent.current.detached) {
+    } else if (intent.current.detached) {
       detach();
+    } else if (scrollTop < previousTop) {
+      // A line that goes before the next one comes lets the browser move the list up for a moment. Nobody scrolled.
+      if (performance.now() - changedAt < JUST_CHANGED_MS) jumpToLatest();
+      else detach();
     }
   }
 
