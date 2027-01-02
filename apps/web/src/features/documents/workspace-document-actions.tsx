@@ -101,18 +101,14 @@ function NewDocumentBarAction({ onCreated }: WorkspaceNewDocumentButtonProps) {
 }
 
 export async function copyWorkspaceDocumentLink(input: {
-  readonly workspaceId: string;
+  readonly address: string;
   readonly serviceOrigin: string;
   readonly document: WorkspaceDocumentListItem;
   readonly clipboard?: { readonly writeText: (text: string) => Promise<void> } | undefined;
 }): Promise<string> {
-  const href = new URL(pageHrefOr("https://sigo.sh/"));
-  const service = href.searchParams.get("service");
-  const base = new URL("/", href);
-  if (service) base.searchParams.set("service", service);
   const url = buildWorkspaceResourceShareUrl(
-    base.href,
-    input.workspaceId,
+    pageHrefOr("https://sigo.sh/"),
+    input.address,
     { kind: "document", id: documentLinkReference(input.document) },
     { serviceOrigin: input.serviceOrigin },
   );

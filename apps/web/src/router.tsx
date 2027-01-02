@@ -29,23 +29,30 @@ export interface RouterContext {
   queryClient: QueryClient;
 }
 
+const pageTextFields = ["view", "label", "status", "comment", "tab"] as const;
+
 /** Router factory shared by app entrypoint and tests; tests inject a mock context and memory history. */
 export function createAppRouter(context: RouterContext, history?: RouterHistory) {
   return createRouter({
     routeTree,
-    // A tab ID is text even when it looks like JSON. TanStack otherwise reads "1e5" as
-    // a number and quotes strings such as "true" when writing them back.
+    // Page identifiers are text even when they look like JSON (e.g. 1e5 or true).
     parseSearch: (search) => {
-      const parsed = defaultParseSearch(search);
-      const tabs = new URLSearchParams(search).getAll("tab");
-      return tabs.length === 1 ? { ...parsed, tab: tabs[0] } : parsed;
+      const parsed: Record<string, unknown> = defaultParseSearch(search);
+      const query = new URLSearchParams(search);
+      for (const key of pageTextFields) {
+        const values = query.getAll(key);
+        if (values.length === 1) parsed[key] = values[0];
+      }
+      return parsed;
     },
     stringifySearch: (search) => {
       const encoded = defaultStringifySearch(search);
-      if (typeof search.tab !== "string") return encoded;
       const query = new URLSearchParams(encoded);
-      query.set("tab", search.tab);
-      return "?" + query.toString();
+      for (const key of pageTextFields) {
+        const value = search[key];
+        if (typeof value === "string") query.set(key, value);
+      }
+      return encoded ? "?" + query.toString() : "";
     },
     context,
     defaultPendingComponent: RoutePending,

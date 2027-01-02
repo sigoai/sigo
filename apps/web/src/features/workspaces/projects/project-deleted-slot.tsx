@@ -50,7 +50,7 @@ export function ProjectDeletedSlot({ project, workspaceContext }: ProjectDetailS
           </Button>
         )}
         <Link
-          {...projectsLink(workspace.id)}
+          {...projectsLink(workspace.address)}
           className="rounded-inner text-fg-muted underline hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
         >
           Back to Projects

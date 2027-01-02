@@ -107,7 +107,7 @@ export async function createsWorkspaceScenario({ page }: { page: Page }) {
 
     const created = page.getByRole("button", { name: "Mobile app, switch Workspace" });
     await expect(created).toBeVisible();
-    await expect(page).toHaveURL(/[?&]workspaces=[0-9a-f-]{36}/);
+    await expect(page).toHaveURL(/\/tasks\?/);
     await created.click();
     await expect(menu.getByRole("menuitemradio")).toHaveText([
       /Payments\s*PAY/,
@@ -159,7 +159,7 @@ export async function explainsServiceWithoutWorkspacesScenario({ page }: { page:
 
     await localEnv.signIn(page);
     await signInAs(page, service, account.sessionToken);
-    const workspacesHref = `${localEnv.href}?service=${encodeURIComponent(service.origin.origin)}&workspaces=open`;
+    const workspacesHref = `${localEnv.origin}/workspaces?service=${encodeURIComponent(service.origin.origin)}`;
     await page.goto(workspacesHref, { waitUntil: "domcontentloaded" });
     const card = page.getByRole("region", { name: "Workspaces" });
     await expect(

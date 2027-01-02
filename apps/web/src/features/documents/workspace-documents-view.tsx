@@ -33,6 +33,7 @@ import { DocumentTrashView } from "./document-trash-view.tsx";
 import { activeDocuments, buildDocumentTree, documentAncestorIds } from "./document-tree-model.ts";
 import { readExpandedDocumentIds, writeExpandedDocumentIds } from "./document-tree-storage.ts";
 import { DocumentsLayout } from "./document-tree.tsx";
+import { useDocumentLocation } from "./use-document-location.ts";
 import { useDocumentOffline } from "./use-document-offline.ts";
 import {
   WorkspaceDocumentDialogs,
@@ -110,6 +111,7 @@ function WorkspaceDocumentsLoaded({
   const linkedDocumentAny = selectedReference
     ? findLinkedDocument(allDocuments, selectedReference)
     : undefined;
+  useDocumentLocation(workspace, linkedDocumentAny);
   const linkedDocument =
     linkedDocumentAny && linkedDocumentAny.deletedAt === null ? linkedDocumentAny : undefined;
 
@@ -199,7 +201,7 @@ function WorkspaceDocumentsLoaded({
     },
   );
 
-  // Auto-rewrite URL slug (`?document=<slug>-<shortId>`) when a linked Document is renamed or opened by UUID.
+  // Replace a stale slug or UUID with the current Document reference.
   useEffect(() => {
     if (!selectedReference || !linkedDocument) return;
     const canonical = documentLinkReference(linkedDocument);
@@ -279,7 +281,7 @@ function WorkspaceDocumentsLoaded({
 
   async function handleCopyDocumentLink(document: WorkspaceDocumentListItem): Promise<void> {
     const notice = await copyWorkspaceDocumentLink({
-      workspaceId: workspace.id,
+      address: workspace.address,
       serviceOrigin,
       document,
       clipboard: undefined,

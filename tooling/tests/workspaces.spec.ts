@@ -73,7 +73,7 @@ test.describe("Workspaces: create and list", () => {
       await localEnv.signIn(page);
       await signInAs(page, service, account.sessionToken);
       await page.goto(
-        `${localEnv.href}?service=${encodeURIComponent(service.origin.origin)}&workspaces=open`,
+        `${localEnv.origin}/workspaces?service=${encodeURIComponent(service.origin.origin)}`,
         { waitUntil: "domcontentloaded" },
       );
       await expect(
@@ -131,7 +131,7 @@ test.describe("Workspaces: settings General", () => {
           await env.signIn(page);
           await signInAs(page, service, sessionToken);
           await page.goto(
-            `${env.href}?service=${encodeURIComponent(service.origin.origin)}&workspaces=open`,
+            `${env.origin}/workspaces?service=${encodeURIComponent(service.origin.origin)}`,
             { waitUntil: "domcontentloaded" },
           );
         },
@@ -514,7 +514,7 @@ test.describe("Workspaces: topbar Share popover and Members can invite", () => {
       // Owner opens Payments and sees avatar stack (+1) and Invite button.
       await localEnv.signIn(page);
       await signInAs(page, service, owner.sessionToken);
-      const paymentsUrl = `${localEnv.href}?service=${encodeURIComponent(service.origin.origin)}&workspaces=${workspace.id}`;
+      const paymentsUrl = `${localEnv.origin}/payments/tasks?service=${encodeURIComponent(service.origin.origin)}`;
       await page.goto(paymentsUrl, { waitUntil: "domcontentloaded" });
 
       const topBar = page.locator('[data-slot="workspace-top-bar"]');

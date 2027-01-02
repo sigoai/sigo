@@ -1,3 +1,4 @@
+import { buildPageAddress } from "@sigo/commands";
 import { workspaceAddressValueSchema } from "@sigo/workspaces/contract";
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import {
@@ -22,7 +23,7 @@ import {
   unfinishedLark,
 } from "./lark-login.ts";
 import { leaveApp } from "./page-location.ts";
-import { selectedService, serviceHome } from "./service-choice.ts";
+import { officialService, selectedService, serviceHome } from "./service-choice.ts";
 import { serviceMetadataQuery } from "./service-metadata.ts";
 import { useSignOut } from "./sign-out.ts";
 
@@ -54,8 +55,11 @@ export async function openLarkLink({ context, location, params }: Opened) {
       rememberLarkAddress(service, { address, name: found.name });
     }
     throw redirect({
-      to: "/",
-      search: { service: service.origin, workspaces: found.workspace.id },
+      href: buildPageAddress(
+        { kind: "workspaces", service: service.origin },
+        officialService?.origin,
+      ),
+      state: { workspaceId: found.workspace.id },
       replace: true,
     });
   }

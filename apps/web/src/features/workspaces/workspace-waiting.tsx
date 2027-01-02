@@ -26,7 +26,7 @@ import {
   WorkspaceInboxDoneRows,
   WorkspaceInboxNeedsYouRows,
 } from "./workspace-inbox-items.tsx";
-import { useWorkspacesApi } from "./workspaces-api.ts";
+import { useCachedWorkspaceList, useWorkspacesApi } from "./workspaces-api.ts";
 import { taskLink, documentLink } from "./workspaces-links.ts";
 
 /** Cards that the person closed with `Later`. They are back when Sigo starts again, or somebody writes again. */
@@ -143,7 +143,9 @@ function OneCard({
   const [opening, setOpening] = useState<string>();
   if (opening && !waiting.some((item) => keyOf(item) === opening)) setOpening(undefined);
   const { api, items, notifications } = useAccountWorkspaceInbox();
+  const workspaces = useCachedWorkspaceList();
   const next = waiting.find((item) => keyOf(item) !== opening && !closed.has(keyOf(item)));
+  const address = workspaces?.find((item) => item.id === next?.workspace.id)?.address;
   // The account sends the newest request first. The oldest wait across both sources takes the card.
   const request = items.toReversed().find(({ id }) => !closed.has(id));
   const pending = request && (!next || request.createdAt <= next.since) ? request : undefined;
@@ -203,11 +205,12 @@ function OneCard({
             elsewhere={next.workspace.id !== openId}
             now={now}
             onOpen={() => {
+              if (!address) return;
               setOpening(nextKey);
               void navigate(
                 next.subject.kind === "task"
-                  ? taskLink(next.workspace.id, next.subject.key)
-                  : documentLink(next.workspace.id, next.subject.id, next.commentId ?? undefined),
+                  ? taskLink(address, next.subject.key)
+                  : documentLink(address, next.subject.id, next.commentId ?? undefined),
               ).catch(() => setOpening(undefined));
             }}
             onLater={later}

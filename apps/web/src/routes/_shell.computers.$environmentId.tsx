@@ -8,8 +8,6 @@ import { ComputerRouteBody } from "../features/computers/computer-surface.tsx";
 import { BrokenComputerLink } from "../features/computers/place-unavailable.tsx";
 import { useDesktopHost } from "../features/desktop-host/use-desktop-host.ts";
 import { useOptionalEnvironmentContext } from "../features/environment/environment-context.ts";
-import { explainerSearchSchema } from "../features/explainers/explainer-links.ts";
-import { workspaceBrowserSearchSchema } from "../features/workspaces/workspaces-links.ts";
 
 /**
  * One computer and what is on it (`/computers/$environmentId/*`). The shell above provides its
@@ -25,9 +23,6 @@ function ComputerLayoutPage() {
 }
 
 export const Route = createFileRoute("/_shell/computers/$environmentId")({
-  validateSearch: workspaceBrowserSearchSchema
-    .omit({ tab: true })
-    .extend(explainerSearchSchema.shape),
   beforeLoad: async ({ context, location, params, search }) => {
     if (!isRelayId(params.environmentId)) {
       if (context.desktopHost) throw redirect({ to: "/", search: {}, replace: true });

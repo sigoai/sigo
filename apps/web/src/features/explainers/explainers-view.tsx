@@ -3,6 +3,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { cn } from "../../ui/index.ts";
+import { usePageLocation } from "../shell/use-page-location.ts";
 import type { useExplainerAccess } from "./explainer-availability.ts";
 import { ExplainerDeleteDialog, ExplainerUndoNotice } from "./explainer-deletion.tsx";
 import { useExplainerDeletion } from "./explainer-lifecycle.ts";
@@ -77,6 +78,10 @@ function ExplainersContent({
   followUpId?: string | undefined;
   standalone: boolean;
 }) {
+  usePageLocation(
+    "Explainers - Sigo",
+    requested === EXPLAINER_LIST ? { kind: "explainer", explainerId: EXPLAINER_LIST } : undefined,
+  );
   const navigate = useNavigate();
   const { remove, recover } = useExplainerDeletion(access);
   const [deleteTarget, setDeleteTarget] = useState<ExplainerSummary>();

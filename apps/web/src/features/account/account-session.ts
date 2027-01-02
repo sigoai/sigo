@@ -6,6 +6,7 @@ import {
   deviceReviewQueryOptions,
   resetServiceAccountQueries,
 } from "@sigo/accounts/headless";
+import { buildPageAddress } from "@sigo/commands";
 import { clearSessionInviteLinkSecrets } from "@sigo/workspaces/headless";
 import { isCancelledError, useQuery, type QueryClient } from "@tanstack/react-query";
 import { defaultParseSearch, redirect, type ParsedLocation } from "@tanstack/react-router";
@@ -21,7 +22,7 @@ import {
   redeemHandoff,
 } from "./account-api.ts";
 import { clearLark, completeLarkLink, larkAddressFlow, saveLarkResult } from "./lark-login.ts";
-import { selectedService } from "./service-choice.ts";
+import { selectedService, officialService } from "./service-choice.ts";
 
 // Route data and auth guards for account routes: session and the computer list are prefetched by route loaders and read from the same cache via useSuspenseQuery.
 // Unauthenticated visits to protected routes redirect to /login with the original URL; third-party sign-in always lands on the service's configured Web home
@@ -218,8 +219,11 @@ export async function requireAccount({
     // A sign-in link leads to its Workspace, also for someone who still has to ask for access there.
     if (workspace && (!back || back.startsWith("/lark/"))) {
       throw redirect({
-        to: "/",
-        search: { service: service.origin, workspaces: workspace },
+        href: buildPageAddress(
+          { kind: "workspaces", service: service.origin },
+          officialService?.origin,
+        ),
+        state: { workspaceId: workspace },
         replace: true,
       });
     }

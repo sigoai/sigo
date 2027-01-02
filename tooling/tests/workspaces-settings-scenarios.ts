@@ -162,7 +162,7 @@ export async function ownerChangesRolesScenario(
       joinedAt: Date.now() - 5_000,
     });
 
-    const workspacesUrl = `${localEnv.href}?service=${encodeURIComponent(service.origin.origin)}&workspaces=open`;
+    const workspacesUrl = `${localEnv.origin}/workspaces?service=${encodeURIComponent(service.origin.origin)}`;
 
     // Mei opens Payments in a second browser context and keeps it open while Leen manages members.
     memberContext = await browser.newContext();
@@ -257,7 +257,7 @@ export async function ownerChangesRolesScenario(
       });
     }
     await noAccess.getByRole("button", { name: "Go to Workspaces" }).click();
-    await expect(memberPage).toHaveURL(/[?&]workspaces=open/);
+    await expect(memberPage).toHaveURL(/\/workspaces\?/);
 
     // Sam leaves Payments from Workspace settings > General.
     await localEnv.signIn(memberPage);
@@ -314,7 +314,7 @@ export async function ownerInvitesByEmailScenario(
     });
     expect(created.ok).toBe(true);
     const { id: workspaceId } = (await created.json()) as { id: string };
-    const workspacesUrl = `${localEnv.href}?service=${encodeURIComponent(service.origin.origin)}&workspaces=open`;
+    const workspacesUrl = `${localEnv.origin}/workspaces?service=${encodeURIComponent(service.origin.origin)}`;
 
     // Owner opens Workspace settings > Members and invites Mei plus a second address to exercise Pending tab.
     await localEnv.signIn(page);

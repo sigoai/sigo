@@ -236,6 +236,7 @@ describe("Workspace membership transactional side effects", () => {
         await call(owner, "POST", "/v1/workspaces", {
           name: "Payments",
           key: "PAY",
+          address: "payments",
           color: "tile-1",
         }),
       );

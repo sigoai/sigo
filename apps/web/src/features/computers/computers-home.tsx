@@ -11,16 +11,14 @@ import { DesktopHostAuthPending } from "../desktop-host/desktop-host-auth-pendin
 import type { DesktopHost } from "../desktop-host/desktop-host.ts";
 import { DesktopHostSurface } from "../desktop-host/desktop-web-tab-pool.tsx";
 import { useDesktopHost, useDesktopHostSnapshot } from "../desktop-host/use-desktop-host.ts";
-import { ExplainersView } from "../explainers/explainers-view.tsx";
 import { useAccountInbox } from "../inbox/account-inbox.ts";
 import { useWorkspacesApi } from "../workspaces/workspaces-api.ts";
-import { linkedWorkspaceResource, workspacesLink } from "../workspaces/workspaces-links.ts";
-import { WorkspacesView } from "../workspaces/workspaces-view.tsx";
+import { pageLink } from "../workspaces/workspaces-links.ts";
 import { FirstUse } from "./first-use.tsx";
 import { OpeningComputer } from "./opening-computer.tsx";
 import { shownComputers } from "./workbench-computers.ts";
 
-// Page for the `/` route: First use, Workspaces or Explainers inside the Web shell (Desktop renders DesktopHostSurface with zero Web chrome).
+// Page for the `/` route: First use inside the Web shell (Desktop renders DesktopHostSurface with zero Web chrome).
 
 const route = getRouteApi("/_shell/");
 
@@ -41,30 +39,8 @@ function DesktopHome({ service, desktopHost }: { service: URL; desktopHost: Desk
 }
 
 function SignedInHome({ service }: { service: URL }) {
-  const search = route.useSearch();
   const session = useSuspenseQuery(accountSessionQuery(service)).data;
   if (!session) return null;
-  if (search.explainers) {
-    return (
-      <div className="workbench-cover text-fg">
-        <ExplainersView requested={search.explainers} followUpId={search.followUp} standalone />
-      </div>
-    );
-  }
-  if (search.workspaces) {
-    return (
-      <WorkspacesView
-        requested={search.workspaces}
-        settings={search.workspaceSettings}
-        resource={linkedWorkspaceResource(search)}
-        tab={search.tab}
-        sharedExplainer={search.sharedExplainer}
-        taskLabel={search.taskLabel}
-        taskStatus={search.taskStatus}
-        taskView={search.taskView}
-      />
-    );
-  }
   return <Entry service={service} name={session.user.name} />;
 }
 
@@ -120,10 +96,12 @@ function NextPlace({
   api: WorkspacesApi;
   onChoose: (computer: AccountEnvironments["environments"][number]) => void;
 }) {
+  const { settings } = route.useSearch();
   const workspaces = useWorkspaces(api);
   if (workspaces.isError) return <AccountUnreachable onRetry={() => void workspaces.refetch()} />;
   if (!workspaces.data) return null;
   const first = workspaces.data[0];
-  if (first) return <Navigate {...workspacesLink(first.id)} replace />;
+  if (first)
+    return <Navigate {...pageLink({ kind: "tasks", address: first.address, settings })} replace />;
   return <FirstUse name={name} computers={computers} onChoose={onChoose} />;
 }

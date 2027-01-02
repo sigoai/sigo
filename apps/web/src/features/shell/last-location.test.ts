@@ -5,6 +5,7 @@ import {
   forgetLastComputer,
   lastLocationOf,
   readLastLocation,
+  readLastWorkspace,
   recordLastLocation,
 } from "./last-location.ts";
 
@@ -28,6 +29,30 @@ describe("last location", () => {
       space: "s1",
     });
     expect(readLastLocation(bob)).toBeUndefined();
+  });
+
+  test("migrates a v1 Space and remembers the last Workspace across computer visits", () => {
+    const previous = "sigo:last-location:v1:https%3A%2F%2Fapi.example.com:ada";
+    const space = {
+      kind: "computer",
+      environmentId: COMPUTER,
+      core: "c1",
+      space: "s1",
+      layoutTab: "t1",
+    } as const;
+    localStorage.setItem(previous, JSON.stringify(space));
+    expect(readLastLocation(ada)).toEqual(space);
+    recordLastLocation(ada, {
+      kind: "workspace",
+      workspaceId: "ws_1",
+      page: { kind: "task", taskId: "t1" },
+    });
+    expect(localStorage.getItem(previous)).toBeNull();
+    recordLastLocation(ada, space);
+    expect(readLastWorkspace(ada)).toBe("ws_1");
+    expect(readLastWorkspace(bob)).toBeUndefined();
+    clearLastLocation(ada.origin);
+    expect(readLastWorkspace(ada)).toBeUndefined();
   });
 
   test("going home clears it", () => {
@@ -56,7 +81,7 @@ describe("last location", () => {
 
   test("a stored value of another shape is ignored", () => {
     recordLastLocation(ada, { kind: "workspace", workspaceId: "ws_1" });
-    const key = localStorage.key(0)!;
+    const key = "sigo:last-location:v2:https%3A%2F%2Fapi.example.com:ada";
     for (const raw of ["{", '{"kind":"terminal"}', '{"kind":"elsewhere","href":"//evil.test"}']) {
       localStorage.setItem(key, raw);
       expect(readLastLocation(ada)).toBeUndefined();
@@ -65,16 +90,8 @@ describe("last location", () => {
 });
 
 describe("the location of an address", () => {
-  test("a page over a computer wins, then the terminal, Bot or Space", () => {
+  test("the terminal, Bot or Space is remembered by id", () => {
     const params = { environmentId: COMPUTER };
-    expect(lastLocationOf(params, { workspaces: "ws_1" })).toEqual({
-      kind: "workspace",
-      workspaceId: "ws_1",
-    });
-    expect(lastLocationOf({}, { explainers: "list" })).toEqual({
-      kind: "explainer",
-      explainerId: "list",
-    });
     expect(lastLocationOf({ ...params, coreId: "c1", terminalId: "t7" }, {})).toEqual({
       kind: "terminal",
       environmentId: COMPUTER,
