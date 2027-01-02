@@ -18,7 +18,8 @@ fn codex_to_test() -> Option<PathBuf> {
 type Requests = Arc<Mutex<Vec<Value>>>;
 
 /// A scripted model with the protocol of Codex. It answers with `items` in turn and keeps every
-/// request. `$cell` in an item is the id of the script that the last `exec` left running.
+/// request. `$cell` in an item is the id of the script that the last `exec` left running. A message
+/// comes in parts, and one from [`breaks_off`] is the last that comes of its answer.
 async fn codex_model(items: Vec<Value>) -> (String, Requests) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/v1", listener.local_addr().unwrap());
@@ -74,11 +75,23 @@ async fn answer(mut stream: TcpStream, kept: Requests, items: Arc<Mutex<VecDeque
     let mut events =
         "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n"
             .to_owned();
-    for event in [
-        json!({ "type": "response.created", "response": { "id": "resp" } }),
-        json!({ "type": "response.output_item.done", "output_index": 0, "item": item }),
-        json!({ "type": "response.completed", "response": response }),
-    ] {
+    let mut sent = vec![json!({ "type": "response.created", "response": { "id": "resp" } })];
+    if let Some(text) = item.pointer("/content/0/text").and_then(Value::as_str) {
+        let mut opened = item.clone();
+        opened["content"] = json!([]);
+        sent.push(
+            json!({ "type": "response.output_item.added", "output_index": 0, "item": opened }),
+        );
+        sent.extend(text.split_inclusive(' ').map(|part| {
+            json!({ "type": "response.output_text.delta", "item_id": item["id"], "output_index": 0,
+                "content_index": 0, "delta": part })
+        }));
+    }
+    if item["status"] != "incomplete" {
+        sent.push(json!({ "type": "response.output_item.done", "output_index": 0, "item": item }));
+        sent.push(json!({ "type": "response.completed", "response": response }));
+    }
+    for event in sent {
         let kind = event["type"].as_str().unwrap();
         write!(events, "event: {kind}\ndata: {event}\n\n").unwrap();
     }
@@ -101,11 +114,46 @@ fn calls(namespace: Option<&str>, tool: &str, arguments: &Value) -> Value {
 }
 
 fn says(text: &str) -> Value {
-    json!({ "type": "message", "role": "assistant",
+    let id = format!("msg_{}", Uuid::new_v4().simple());
+    json!({ "type": "message", "id": id, "role": "assistant",
         "content": [{ "type": "output_text", "text": text, "annotations": [] }] })
 }
 
+/// The connection ends after `text`, in the middle of the message.
+fn breaks_off(text: &str) -> Value {
+    let mut item = says(text);
+    item["status"] = json!("incomplete");
+    item
+}
+
+/// The program `codex` in `root`, which runs the real one with `home` and the model at `url`. The proxy is
+/// a closed port, so that Codex reaches nothing but the model and Sigo.
+fn install_real_codex(root: &Path, home: &Path, codex: &Path, url: &str) -> PathBuf {
+    let executable = root.join("codex");
+    let program = format!(
+        r#"#!/bin/sh
+export HOME="{home}" CODEX_HOME="{home}"
+export HTTPS_PROXY=http://127.0.0.1:9 NO_PROXY=127.0.0.1
+[ "$1" = app-server ] && echo $$ >> "{root}/servers"
+exec "{codex}" "$@" -c 'model_providers.sigo.base_url="{url}"'
+"#,
+        home = home.display(),
+        root = root.display(),
+        codex = codex.display(),
+    );
+    fs::write(&executable, program).unwrap();
+    fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+    executable
+}
+
 impl Bench {
+    /// What the owner reads in the conversation.
+    async fn reads(&self, conversation: &str) -> String {
+        let said = self.conversation(conversation).await.into_iter();
+        let items = said.flat_map(|said| said.items);
+        items.map(|item| item.payload_json).collect()
+    }
+
     async fn send(&self, conversation_id: &str, operation_id: &str, text: &str) {
         let message = SendBotMessageRequest {
             wanted_at: None,
@@ -282,12 +330,22 @@ async fn the_real_codex_has_only_the_tools_of_its_conversation() {
         await new Promise((done) => setTimeout(done, 1000)); text("waited")"#;
     let turn = |reply, other| {
         let find = json!({ "query": "create issue" });
+        let options = json!([{ "label": "A", "description": "a" }]);
+        let question = json!({ "questions": [{ "id": "q", "header": "Hidden", "question": "Hidden?",
+            "options": options }] });
         [
             calls(Some("mcp__sigo"), "connectors_search_tools", &find),
             calls(Some("mcp__sigo"), other, &json!({ "title": "Theirs" })),
             script(&look),
             script(slow),
             calls(None, "wait", &json!({ "cell_id": "$cell" })),
+            calls(None, "request_user_input", &question),
+            calls(None, "request_user_input_async", &question),
+            calls(
+                None,
+                "send_message_to_user_async",
+                &json!({ "message": "Which one?" }),
+            ),
             says(reply),
         ]
     };
@@ -300,21 +358,7 @@ async fn the_real_codex_has_only_the_tools_of_its_conversation() {
         turn("Found it beside again.", of_main),
     ];
     let (url, requests) = codex_model(items.concat()).await;
-    // The proxy is a closed port, so that Codex reaches nothing but the model and Sigo.
-    let executable = root.0.join("codex");
-    let program = format!(
-        r#"#!/bin/sh
-export HOME="{home}" CODEX_HOME="{home}"
-export HTTPS_PROXY=http://127.0.0.1:9 NO_PROXY=127.0.0.1
-[ "$1" = app-server ] && echo $$ >> "{root}/servers"
-exec "{codex}" "$@" -c 'model_providers.sigo.base_url="{url}"'
-"#,
-        home = home.display(),
-        root = root.0.display(),
-        codex = codex.display(),
-    );
-    fs::write(&executable, program).unwrap();
-    fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+    let executable = install_real_codex(&root.0, &home, &codex, &url);
     let access = Arc::new(CliModelAccess { executable });
     let mut bench = Bench::create(&root.0, Arc::<CliModelAccess>::clone(&access)).await;
     let main = bench.bot_id.clone();
@@ -350,13 +394,21 @@ exec "{codex}" "$@" -c 'model_providers.sigo.base_url="{url}"'
         assert_eq!(requests.lock().unwrap().len(), asked);
 
         bench.send(conversation, operation_id, &named).await;
-        bench.answers(conversation, reply).await;
+        // A question is a part of the answer and nothing else: Codex asks nobody and starts no program for it.
+        bench
+            .answers(conversation, &format!(r"Which one?\n\n{reply}"))
+            .await;
+        assert!(!bench.reads(conversation).await.contains("Hidden"));
         let request = requests.lock().unwrap().last().unwrap().clone();
         tools.push(offered(&request));
         let outputs = outputs(&request);
-        let [.., found, others, looked, _, waited] = outputs.as_slice() else {
+        let [.., found, others, looked, _, waited, asked, asked_later, _] = outputs.as_slice()
+        else {
             panic!("{outputs:?}");
         };
+        for asked in [asked, asked_later] {
+            assert!(asked.contains("unsupported call"), "{asked}");
+        }
         assert!(found.contains("create issue fits CreateIssue"), "{found}");
         assert!(others.contains("unsupported call"), "{others}");
         // A new name here is a new ability of the Bot. Look at it before you add it.
@@ -411,4 +463,35 @@ exec "{codex}" "$@" -c 'model_providers.sigo.base_url="{url}"'
             .unwrap();
         assert!(precedence < agents);
     }
+}
+
+/// Codex sends text as the model writes it. What it drops, because the connection broke, it does not
+/// mention: another message begins, and the first one never completes.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_real_codex_writes_an_answer_again_and_it_is_there_once() {
+    let Some(codex) = codex_to_test() else { return };
+    let root = Root::new();
+    let home = root.0.join("home");
+    fs::create_dir(&home).unwrap();
+    fs::write(home.join("auth.json"), r#"{"OPENAI_API_KEY":"test"}"#).unwrap();
+    let (url, requests) =
+        codex_model(vec![breaks_off("Once upon a"), says("Once upon a time.")]).await;
+    let executable = install_real_codex(&root.0, &home, &codex, &url);
+    let bench = Bench::create(&root.0, Arc::new(CliModelAccess { executable })).await;
+    let main = bench.bot_id.clone();
+    let mut events = bench.state.subscribe_events();
+    bench.send(&main, "story", "Tell me a story").await;
+    bench.answers(&main, r#""Once upon a time.""#).await;
+    let mut shown = Vec::new();
+    while let Ok(event) = events.try_recv() {
+        let event: Value = serde_json::from_str(&event.event_json).unwrap();
+        if event["kind"] == "part_delta" {
+            shown.push(event["delta"].as_str().unwrap().to_owned());
+        }
+    }
+    assert!(shown.len() > 1, "{shown:?}");
+    assert_eq!(shown.concat(), "Once upon a time.");
+    assert_eq!(requests.lock().unwrap().len(), 2);
+    bench.state.shutdown();
+    bench.state.close().await;
 }

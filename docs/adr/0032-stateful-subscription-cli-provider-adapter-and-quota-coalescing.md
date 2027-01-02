@@ -135,7 +135,19 @@ The result of a refused call came within 0.1 s. Its text, `No such tool availabl
 - **A turn that waits for its owner** leaves its text in the conversation and goes on with another one.
 - **Nothing changes what a Bot wrote.** No secret was ever taken out of a finished answer, and the taint of a turn follows its tools, not its text. So live text needs no step of its own. It goes only where the finished answer goes among the owner's devices, inside the encrypted tunnel. Chat apps, notifications and the encrypted snapshots get nothing that is still being written.
 
-Whether text can be shown is a property of each adapter (`SHOWS_TEXT_AS_WRITTEN`). Codex and Antigravity have it off.
+Whether text can be shown is a property of each adapter (`SHOWS_TEXT_AS_WRITTEN`). Antigravity has it off.
+
+### Codex (SIGO-1585)
+
+The text of Codex is shown under the same rules, with these differences:
+
+- **Codex reports no call that it refused.** The model gets `unsupported call` and the turn goes on. So each tool in the events that is not Sigo's is one that ran: it ends the server and withdraws the text. What a script in `exec` does is not reported at all, so showing text rests on the test that compares the tools of the real Codex by name (`connector_drivers/codex_tools.rs`).
+- **Codex begins an answer again without saying so.** When the connection to the model breaks, or a message joins while it writes, the first `agentMessage` never completes and another one begins. While the new one only repeats what was shown, nothing is said, and the owner reads on where it goes further. In other words it becomes a paragraph of its own under the part that was shown, as with Claude Code, because shown text is never replaced. Then a part of the answer can be there in two wordings.
+- **The question tools are off, and one tool for messages is left.** `request_user_input` and `request_user_input_async` come back as `unsupported call`. `send_message_to_user_async` takes one text and returns at once. Codex reports it as an `agentMessage` like any other and sends no request, so it is a paragraph of the answer. Codex started no program for it, and the owner's `notify` did not run.
+
+Seen with Codex 0.180.0 on 2027-01-02. With a scripted model: a connection that broke, a message that joined, a stop, and the tools for questions. With the signed-in model, 4 turns: the first text was shown 0.001 s after Codex wrote it and 4.45 s before the end of the turn.
+
+Codex keeps every thread in the history under `~/.codex`, as `codex exec` did. Its `thread/list` names the threads of Bots too, so a program that shows this history can show them.
 
 ## One server for Codex (SIGO-1581)
 
@@ -170,7 +182,7 @@ An MCP server of the owner that is also named `sigo` keeps the Bot from starting
 
 Seen with the signed-in Codex 0.180.0 (`gpt-6.3-astra`) through Sigo on 2027-01-02, 15 turns, on a computer with 12 cores and a load average of 65 to 72:
 
-- From the message of the owner to the first text that Codex writes: 2.03 s at the median in a kept thread (12 turns, 1.58 to 2.72 s). The owner sees the text when the answer is complete, until SIGO-1585. `crates/sigo-bots/tests/first_words.rs` measures it again.
+- From the message of the owner to the first text that Codex writes: 2.03 s at the median in a kept thread (12 turns, 1.58 to 2.72 s). `crates/sigo-bots/tests/first_words.rs` measures it again.
 - The very first turn took 8.2 s although its thread was ready, and the thread was ready 13.5 s after the conversation was opened. Codex itself needed about 2 s of that when it was measured alone, with the second start for the list of models. The rest was not looked into.
 - The owner's `AGENTS.md` asks for Chinese also when the question is in English. All 12 answers to English questions were English, one to a German question was German, and the Bot gave its own name and said that it is no coding agent.
 
