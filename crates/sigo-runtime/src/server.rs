@@ -304,7 +304,7 @@ fn publish_readiness_on_change(
             tokio::select! {
                 biased;
                 () = token.cancelled() => break,
-                () = changed.notified() => bots.publish_model_readiness(None).await,
+                () = changed.notified() => bots.model_access_changed().await,
             }
         }
     });

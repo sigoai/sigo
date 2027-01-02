@@ -294,6 +294,8 @@ struct CliOutput {
     saw_first_content_event: bool,
     saw_claude_partial: bool,
     terminal_error: Option<(&'static str, String, bool, Option<i64>)>,
+    /// What Codex knows of the limit in `terminal_error`.
+    met_limit: codex_server::MetLimit,
     terminal_done: bool,
     /// What Codex wrote of a message that is not complete.
     unfinished: String,
@@ -641,6 +643,7 @@ pub(crate) async fn invoke_coding_plan_cli(
             agent_label: Some(agent_label),
             output_tail: Vec::new(),
             is_quota_exhausted: false,
+            limit_is_of_model: false,
             resets_at: None,
         });
     }
@@ -767,6 +770,7 @@ impl CliOutput {
             saw_claude_partial,
             saw_first_content_event,
             terminal_error,
+            met_limit,
             terminal_done,
             ..
         } = self;
@@ -785,6 +789,7 @@ impl CliOutput {
                 agent_label: Some(agent_label),
                 output_tail,
                 is_quota_exhausted,
+                limit_is_of_model: met_limit.is_of_model,
                 resets_at,
             })
         };

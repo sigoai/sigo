@@ -10,6 +10,55 @@ use rusqlite::params;
 use sigo_types::BoxFuture;
 use sigo_types::id::{BotId, DecisionCardId, ToolCallId, TurnId};
 
+/// The calls of `turn` that began and did not end, now that its model is gone. Nobody knows whether they
+/// did their work, so they are not run again, and the model reads that.
+pub(super) fn give_up_calls_tx(
+    conn: &rusqlite::Connection,
+    turn: &super::TurnRecord,
+    now_ms: i64,
+) -> Result<(), StoreError> {
+    let calls: Vec<(ToolCallId, String)> = {
+        let mut stmt = conn.prepare(
+            "SELECT pi_tool_call_id, tool_name FROM bot_tool_idempotency
+             WHERE conversation_id = ?1 AND turn_id = ?2 AND status = 'in_flight' ORDER BY rowid",
+        )?;
+        let rows = stmt.query_map([turn.conversation_id.as_str(), turn.id.as_str()], |row| {
+            Ok((sigo_store::row_id(row, 0)?, row.get(1)?))
+        })?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    for (call, tool) in calls {
+        let text = format!(
+            "Tool '{tool}' outcome is unknown (outcome_unknown) because the model stopped while it ran; it was not re-executed."
+        );
+        let result = serde_json::json!({
+            "text": text, "isError": true, "details": { "code": "outcome_unknown" },
+        });
+        conn.execute(
+            "UPDATE bot_tool_idempotency SET status = 'uncertain', result_json = ?3, updated_at = ?4
+             WHERE conversation_id = ?1 AND pi_tool_call_id = ?2",
+            params![
+                turn.conversation_id.as_str(),
+                call.as_str(),
+                result.to_string(),
+                now_ms
+            ],
+        )?;
+        append_turn_message_tx(
+            conn,
+            &turn.bot_id,
+            &turn.id,
+            "toolResult",
+            Some(&tool),
+            Some(&call),
+            &text,
+            false,
+            now_ms,
+        )?;
+    }
+    Ok(())
+}
+
 impl TurnStore {
     /// The call `call_id` of the conversation in which `turn_id` runs. Call IDs are unique
     /// within a conversation only.

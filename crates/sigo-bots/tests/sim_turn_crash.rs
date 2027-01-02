@@ -24,6 +24,8 @@
 //!     meanwhile, and no turn that has not ended. Before it is in place a crash leaves no trace of it;
 //! 13. a message that came while a turn ran is in the conversation once, and a turn that was cut off
 //!     after it was sent to the program keeps it. The joining boundaries check this.
+//! 13. a turn that waits for a model is given to one at most once for each wait, whatever crashes and
+//!     however many times its end is told (`model_waits.rs`).
 //!
 //! A message with an Attachment is cut off at every point between its first file and its turn, because
 //! the files are outside of SQLite: one message has one set of Attachments, and every file a record.
@@ -2481,6 +2483,8 @@ async fn a_message_with_an_image_survives_a_crash_at_every_point() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+#[path = "sim_turn_crash/model_waits.rs"]
+mod model_waits;
 #[path = "sim_turn_crash/side.rs"]
 mod side;
 #[path = "sim_turn_crash/waiting.rs"]

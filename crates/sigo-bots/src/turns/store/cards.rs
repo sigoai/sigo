@@ -1,9 +1,10 @@
 use super::machine::expire_card_tx;
 use super::{
-    AnswerCardOutcome, FailedTurnTuple, SettledTurnTuple, StoreError, TurnStore, Value,
-    activity_of_turn, append_conversation_item_tx, compute_intent_hash, create_or_dedupe_card_tx,
-    expire_stale_turn_error_cards_tx, query_bot_by_id, query_card_by_id, query_turn_by_id,
-    recompute_needs_you_count_tx, truncate_preview, validate_card_answer,
+    AnswerCardOutcome, BotConversationItem, DecisionCardView, FailedTurnTuple, SettledTurnTuple,
+    StoreError, TurnStore, Value, activity_of_turn, append_conversation_item_tx,
+    compute_intent_hash, create_or_dedupe_card_tx, expire_stale_turn_error_cards_tx,
+    query_bot_by_id, query_card_by_id, query_turn_by_id, recompute_needs_you_count_tx,
+    truncate_preview, validate_card_answer,
 };
 use rusqlite::{Connection, params};
 use sigo_types::id::{BotId, DecisionCardId, TurnId};
@@ -12,7 +13,7 @@ use sigo_types::id::{BotId, DecisionCardId, TurnId};
 /// that wins the card's version check can enqueue it, even if the Runtime stops before dispatch.
 fn queue_answer_tx(
     tx: &Connection,
-    card: &super::DecisionCardView,
+    card: &DecisionCardView,
     now_ms: i64,
 ) -> Result<Option<TurnId>, StoreError> {
     if card.kind != "question" {
@@ -51,6 +52,7 @@ fn queue_answer_tx(
         super::QuietPlace::Main
     };
     let input = super::InsertQuietTurnInput {
+        item: None,
         bot_id: card.bot_id.clone(),
         place,
         turn_id: super::new_turn_id()?,
@@ -93,6 +95,111 @@ fn others_wait_for_card(
         params![bot_id.as_str(), turn_id.as_str(), card_id.as_str()],
         |row| row.get(0),
     )?)
+}
+
+/// Ends a turn as stopped. It keeps what it wrote and did.
+pub(super) fn abort_turn_tx(
+    tx: &Connection,
+    bot_id: &BotId,
+    turn_id: &TurnId,
+    partial_text: &str,
+    activity_entries: &[Value],
+    duration_ms: i64,
+    finished_at: i64,
+) -> Result<(Vec<BotConversationItem>, Vec<DecisionCardView>), StoreError> {
+    if is_unseen_tx(tx, turn_id)? {
+        tx.execute(
+            "UPDATE bot_turns SET status = 'aborted', finished_at = ?1, updated_at = ?1
+             WHERE id = ?2",
+            params![finished_at, turn_id.as_str()],
+        )?;
+        return Ok((Vec::new(), Vec::new()));
+    }
+    // If this turn was parked on a pending card, supersede that card.
+    let mut superseded_cards = Vec::new();
+    if let Some(turn) = query_turn_by_id(tx, turn_id)?
+        && let Some(card_id) = turn.parked_card_id
+        && let Some(card) = query_card_by_id(tx, &card_id)?
+        && card.status == "pending"
+        && !others_wait_for_card(tx, bot_id, turn_id, &card_id)?
+    {
+        tx.execute(
+            "UPDATE bot_decision_cards
+         SET status = 'superseded', version = version + 1,
+             stale_reason = 'Turn stopped', updated_at = ?1, settled_at = ?1
+         WHERE id = ?2 AND status = 'pending'",
+            params![finished_at, card_id.as_str()],
+        )?;
+        if let Some(updated) = query_card_by_id(tx, &card_id)? {
+            superseded_cards.push(updated);
+        }
+    }
+
+    let mut appended = Vec::new();
+    let activity_payload = activity_of_turn(tx, bot_id, turn_id, activity_entries, duration_ms)?;
+    let (act_item, _) = append_conversation_item_tx(
+        tx,
+        bot_id,
+        "activity_summary",
+        Some(turn_id),
+        &activity_payload,
+        finished_at,
+        None,
+        false,
+    )?;
+    let owner_talks =
+        super::machine::kind_for(tx, bot_id, &act_item.conversation_id)?.owner_talks();
+    appended.push(act_item);
+
+    if !partial_text.is_empty() {
+        let assistant_payload = serde_json::json!({
+            "kind": "assistant_message",
+            "turnId": turn_id,
+            "parts": [{ "id": "reply", "kind": "text", "text": partial_text }],
+            "durationMs": duration_ms.max(0),
+        });
+        let preview = truncate_preview(partial_text, 160);
+        let (msg_item, _) = append_conversation_item_tx(
+            tx,
+            bot_id,
+            "assistant_message",
+            Some(turn_id),
+            &assistant_payload,
+            finished_at,
+            Some(&preview),
+            false,
+        )?;
+        appended.push(msg_item);
+    }
+
+    let notice_payload = serde_json::json!({
+        "kind": "system_notice",
+        "code": "stopped",
+        "text": "Stopped",
+    });
+    let (notice_item, _) = append_conversation_item_tx(
+        tx,
+        bot_id,
+        "system_notice",
+        Some(turn_id),
+        &notice_payload,
+        finished_at,
+        None,
+        false,
+    )?;
+    appended.push(notice_item);
+
+    tx.execute(
+        "UPDATE bot_turns
+     SET status = 'aborted', finished_at = ?1, parked_card_id = NULL,
+         parked_call_id = NULL, updated_at = ?1
+     WHERE id = ?2",
+        params![finished_at, turn_id.as_str()],
+    )?;
+    if owner_talks {
+        recompute_needs_you_count_tx(tx, bot_id, finished_at)?;
+    }
+    Ok((appended, superseded_cards))
 }
 
 impl TurnStore {
@@ -383,107 +490,19 @@ impl TurnStore {
                 }) {
                     return Ok(None);
                 }
-                if is_unseen_tx(&tx, &turn_id)? {
-                    tx.execute(
-                        "UPDATE bot_turns SET status = 'aborted', finished_at = ?1, updated_at = ?1
-                         WHERE id = ?2",
-                        params![finished_at, turn_id.as_str()],
-                    )?;
-                    let bot = query_bot_by_id(&tx, &bot_id)?
-                        .ok_or_else(|| StoreError::Io(std::io::Error::other("bot missing")))?;
-                    tx.commit()?;
-                    return Ok(Some((Vec::new(), Vec::new(), bot)));
-                }
-                // If this turn was parked on a pending card, supersede that card.
-                let mut superseded_cards = Vec::new();
-                if let Some(turn) = query_turn_by_id(&tx, &turn_id)?
-                    && let Some(card_id) = turn.parked_card_id
-                    && let Some(card) = query_card_by_id(&tx, &card_id)?
-                    && card.status == "pending"
-                    && !others_wait_for_card(&tx, &bot_id, &turn_id, &card_id)?
-                {
-                    tx.execute(
-                        "UPDATE bot_decision_cards
-                     SET status = 'superseded', version = version + 1,
-                         stale_reason = 'Turn stopped', updated_at = ?1, settled_at = ?1
-                     WHERE id = ?2 AND status = 'pending'",
-                        params![finished_at, card_id.as_str()],
-                    )?;
-                    if let Some(updated) = query_card_by_id(&tx, &card_id)? {
-                        superseded_cards.push(updated);
-                    }
-                }
-
-                let mut appended = Vec::new();
-                let activity_payload =
-                    activity_of_turn(&tx, &bot_id, &turn_id, &activity_entries, duration_ms)?;
-                let (act_item, _) = append_conversation_item_tx(
+                let (items, cards) = abort_turn_tx(
                     &tx,
                     &bot_id,
-                    "activity_summary",
-                    Some(&turn_id),
-                    &activity_payload,
+                    &turn_id,
+                    &partial_text,
+                    &activity_entries,
+                    duration_ms,
                     finished_at,
-                    None,
-                    false,
                 )?;
-                let owner_talks =
-                    super::machine::kind_for(&tx, &bot_id, &act_item.conversation_id)?
-                        .owner_talks();
-                appended.push(act_item);
-
-                if !partial_text.is_empty() {
-                    let assistant_payload = serde_json::json!({
-                        "kind": "assistant_message",
-                        "turnId": turn_id,
-                        "parts": [{ "id": "reply", "kind": "text", "text": partial_text }],
-                        "durationMs": duration_ms.max(0),
-                    });
-                    let preview = truncate_preview(&partial_text, 160);
-                    let (msg_item, _) = append_conversation_item_tx(
-                        &tx,
-                        &bot_id,
-                        "assistant_message",
-                        Some(&turn_id),
-                        &assistant_payload,
-                        finished_at,
-                        Some(&preview),
-                        false,
-                    )?;
-                    appended.push(msg_item);
-                }
-
-                let notice_payload = serde_json::json!({
-                    "kind": "system_notice",
-                    "code": "stopped",
-                    "text": "Stopped",
-                });
-                let (notice_item, _) = append_conversation_item_tx(
-                    &tx,
-                    &bot_id,
-                    "system_notice",
-                    Some(&turn_id),
-                    &notice_payload,
-                    finished_at,
-                    None,
-                    false,
-                )?;
-                appended.push(notice_item);
-
-                tx.execute(
-                    "UPDATE bot_turns
-                 SET status = 'aborted', finished_at = ?1, parked_card_id = NULL,
-                     parked_call_id = NULL, updated_at = ?1
-                 WHERE id = ?2",
-                    params![finished_at, turn_id.as_str()],
-                )?;
-                if owner_talks {
-                    recompute_needs_you_count_tx(&tx, &bot_id, finished_at)?;
-                }
                 let bot = query_bot_by_id(&tx, &bot_id)?
                     .ok_or_else(|| StoreError::Io(std::io::Error::other("bot missing")))?;
                 tx.commit()?;
-                Ok(Some((appended, superseded_cards, bot)))
+                Ok(Some((items, cards, bot)))
             })
             .await
     }

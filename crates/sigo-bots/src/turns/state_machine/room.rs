@@ -9,7 +9,7 @@ use sigo_types::sync::MutexExt;
 
 use super::background::{Outcome, Stage};
 use super::{
-    BrainMessage, ProviderFailure, TurnContextError, TurnEngine, TurnRecord,
+    BrainMessage, ProviderFailure, ResolvedBrainTarget, TurnContextError, TurnEngine, TurnRecord,
     compaction_trigger_tokens, estimate_tokens, request_images,
 };
 
@@ -109,9 +109,14 @@ impl TurnEngine {
         let Some(kind) = store.conversation_kind(bot, conversation).await? else {
             return Ok(None);
         };
-        let (system_prompt, messages, epoch) = self
+        let (system_prompt, mut messages, epoch) = self
             .build_completed_history_prompt(bot, conversation, kind, u32::MAX)
             .await?;
+        // The next request holds the pictures again.
+        if let Ok(target) = self.resolve_turn_target(bot, kind).await {
+            let images = &self.core.attachments;
+            request_images::choose(images, bot, &target, &mut messages).await;
+        }
         Ok(Some(
             self.room(conversation, (&system_prompt, &messages, epoch)),
         ))
@@ -123,6 +128,7 @@ impl TurnEngine {
     pub(super) async fn make_room(
         &self,
         turn: &TurnRecord,
+        target: &ResolvedBrainTarget,
         context: (&str, &[BrainMessage], u32),
         stop: impl Future<Output = ()> + Send,
     ) -> Result<bool, TurnContextError> {
@@ -148,7 +154,12 @@ impl TurnEngine {
         };
         match stage {
             Stage::Ended(Outcome::InPlace(_)) => Ok(true),
-            Stage::Ended(Outcome::Model(failure)) => Err(TurnContextError::Model(failure)),
+            // While the message fits, its own request tells what it waits for.
+            Stage::Ended(Outcome::Model(failure)) if room.is_full() => {
+                self.report_model_failure(&turn.bot_id, target, &failure)
+                    .await;
+                Err(TurnContextError::Model(failure))
+            }
             _ if room.is_full() => Err(TurnContextError::Full),
             _ => Ok(false),
         }

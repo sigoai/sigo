@@ -304,6 +304,8 @@ pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[12];
 ///   An item has `waits` while its turn has not started. Its turn and its `seq` are other ones once the
 ///   turn that runs takes it in or its own turn starts. The part `seen` of a running turn names the
 ///   messages that its model took in since it wrote last.
+///   A message that no model can answer waits: `waits` and `message_waits_updated` say for what,
+///   `ChangeWaitingMessages` changes it, and a `canceled_message` item is one that is no longer wanted.
 pub const BOT_CONVERSATION_PROTOCOL_VERSION: u32 = 14;
 
 /// Negotiates `Hello` protocol version and feature intersection between client and daemon.

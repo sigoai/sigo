@@ -773,7 +773,7 @@ async fn a_compaction_drops_the_images_and_lists_what_it_left_behind() {
     let runtime = setup.start();
     let bot = runtime.create_bot().await;
     // About 8,000 tokens. With 20 images they are more than the 64,000 that start a compaction.
-    let long = format!("Look{}", " word".repeat(6_400));
+    let long = format!("Look{}", " word".repeat(6_390));
     let mut ids = runtime.say_with_images(&bot, "op-1", "Look", 10).await;
     runtime.answered(&bot, 1).await;
     ids.extend(runtime.say_with_images(&bot, "op-2", "Look", 10).await);

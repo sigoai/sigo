@@ -633,10 +633,29 @@ impl TurnEngine {
         failure: &ProviderFailure,
     ) {
         match target {
-            ResolvedBrainTarget::SubscriptionCli { cli_kind, .. } if failure.is_quota_exhausted => {
+            ResolvedBrainTarget::SubscriptionCli {
+                cli_kind, model_id, ..
+            } if failure.is_quota_exhausted => {
                 if let Some(ref ma) = self.ports.model_access {
                     ma.report_cli_quota_exhausted(
                         cli_kind,
+                        failure.limit_is_of_model.then_some(model_id),
+                        &failure.summary,
+                        failure.resets_at.map(UnixMs),
+                        vec![bot_id.clone()],
+                    )
+                    .await;
+                }
+            }
+            ResolvedBrainTarget::SubscriptionCli { .. }
+                if failure.failure_code == "auth_failed" =>
+            {
+                self.report_signed_out(target).await;
+            }
+            ResolvedBrainTarget::HttpApi { credential_id, .. } if failure.is_quota_exhausted => {
+                if let Some(ref ma) = self.ports.model_access {
+                    ma.report_credential_limit(
+                        credential_id,
                         &failure.summary,
                         failure.resets_at.map(UnixMs),
                         vec![bot_id.clone()],
@@ -698,7 +717,7 @@ impl TurnEngine {
         // invalidated.
         if let Some(stop) = stop
             && self
-                .make_room(turn, (&system_prompt, &messages, epoch), stop)
+                .make_room(turn, target, (&system_prompt, &messages, epoch), stop)
                 .await?
         {
             (system_prompt, messages, epoch) = self
@@ -742,17 +761,14 @@ impl TurnEngine {
             () = turn_token.cancelled() => return ProviderStepOutcome::Aborted { partial_text: String::new(), cli_session_id: None },
             _ = cancelled.wait_for(|stop| *stop) => return ProviderStepOutcome::Aborted { partial_text: String::new(), cli_session_id: None },
         };
-        if turn.kind == "user"
-            && kind.owner_talks()
-            && let Err(error) = self
-                .core
-                .turn_store
-                .record_model_step(
-                    turn_id,
-                    matches!(target, ResolvedBrainTarget::HttpApi { .. }),
-                )
-                .await
-        {
+        let store = &self.core.turn_store;
+        let http = matches!(target, ResolvedBrainTarget::HttpApi { .. });
+        let recorded = match turn.kind.as_str() {
+            "user" if kind.owner_talks() => store.record_model_step(turn_id, http).await,
+            "user" => store.mark_asked(turn_id).await,
+            _ => Ok(()),
+        };
+        if let Err(error) = recorded {
             return ProviderStepOutcome::Failed(local_failure("model_error", error.to_string()));
         }
         let system_prompt = &request.system_prompt;
@@ -1037,6 +1053,7 @@ fn local_failure(code: &str, summary: String) -> ProviderFailure {
         agent_label: None,
         output_tail: Vec::new(),
         is_quota_exhausted: false,
+        limit_is_of_model: false,
         resets_at: None,
     }
 }

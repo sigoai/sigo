@@ -60,6 +60,7 @@ impl Office {
     async fn shows(&self, bench: &TestBench, attachments: &[&str]) {
         bench.brain_replies(&Reply::when("Look at this").say("Seen."));
         let request = SendBotMessageRequest {
+            wanted_at: None,
             conversation_id: self.bot.clone(),
             bot_id: self.bot.clone(),
             text: "Look at this".to_owned(),

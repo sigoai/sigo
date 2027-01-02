@@ -76,6 +76,7 @@ fn an_agent_starts_asks_is_answered_and_stops() {
                 .say("On it."),
         );
         let request = SendBotMessageRequest {
+            wanted_at: None,
             conversation_id: bot_id.clone(),
             bot_id: bot_id.clone(),
             text: "Resize the button".to_owned(),
@@ -194,6 +195,7 @@ async fn asks_for_a_task(bench: &TestBench, brain: PathBuf) -> (Value, usize, Op
             .say("On it."),
     );
     let request = SendBotMessageRequest {
+        wanted_at: None,
         conversation_id: bot_id.clone(),
         bot_id: bot_id.clone(),
         text: "Resize the button".to_owned(),
@@ -296,6 +298,7 @@ async fn shows_pictures(
     let say = async |text: &str, attachment_ids: Vec<String>| {
         let script = bench.brain_replies(&Reply::when(text).say(&format!("Re: {text}")));
         let request = SendBotMessageRequest {
+            wanted_at: None,
             conversation_id: bot.clone(),
             bot_id: bot.clone(),
             text: text.to_owned(),
@@ -556,6 +559,7 @@ echo '{{"type":"result","result":"discard this answer"}}'
                 let mut events = state.subscribe_events();
                 bots.send_bot_message(
                     &SendBotMessageRequest {
+                        wanted_at: None,
                         conversation_id: bot_id.clone(),
                         bot_id: bot_id.clone(),
                         text: "Check the fixture".to_owned(),
@@ -648,6 +652,7 @@ fn the_brain_replies_as_scripted() {
         for (text, reply) in [("Remember this", "Noted."), ("And now?", "Nothing more.")] {
             bots.send_bot_message(
                 &SendBotMessageRequest {
+                    wanted_at: None,
                     conversation_id: bot_id.clone(),
                     bot_id: bot_id.clone(),
                     text: text.to_owned(),
@@ -921,6 +926,7 @@ async fn a_removed_picture_leaves_no_session(
         }
         bench.brain_replies(&Reply::when(text).say(&format!("Re: {text}")));
         let request = SendBotMessageRequest {
+            wanted_at: None,
             conversation_id: bot.clone(),
             bot_id: bot.clone(),
             text: text.to_owned(),

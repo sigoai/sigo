@@ -713,7 +713,7 @@ fn validate_attachments(core: &BotCoreMigrationData) -> Result<(), MigrationErro
         }
         if matches!(
             item["kind"].as_str(),
-            Some("user_message" | "assistant_message")
+            Some("user_message" | "assistant_message" | crate::turns::store::CANCELED_MESSAGE)
         ) {
             messages.insert((item["conversationId"].as_str(), item["id"].as_str()));
         }

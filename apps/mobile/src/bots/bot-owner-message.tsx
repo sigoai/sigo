@@ -1,7 +1,7 @@
 // A message of the owner in a Bot's chat: what came with it, its words, and what became of it (decision 0272).
 import {
   messageLook,
-  type BotConversationItem,
+  type OwnerMessageItem,
   type BotMessageDelivery,
   type MessageAction,
   type OutgoingMessage,
@@ -29,7 +29,7 @@ export function BotOwnerMessage({
   sight,
 }: {
   /** The same message before and after the computer has it. */
-  readonly item: Extract<BotConversationItem, { kind: "user_message" }> | OutgoingMessage;
+  readonly item: OwnerMessageItem | OutgoingMessage;
   readonly delivery: BotMessageDelivery;
   /** What was pressed in the line under it (`messageAct`). */
   readonly onAction: (action: MessageAction) => void;

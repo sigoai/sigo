@@ -49,6 +49,7 @@ import {
   decodeSendBotMessageResponse,
   decodeStopBotTurnResponse,
   decodeUpdateBotResponse,
+  decodeBotMessageWait,
 } from "./bots-codec.ts";
 import { botConversationReadError } from "./bots-errors.ts";
 
@@ -129,6 +130,7 @@ export async function getBotConversation(
       ...reply,
       items: reply.items.map(decodeBotConversationItem),
       activeTurn: reply.activeTurnJson ? JSON.parse(reply.activeTurnJson) : null,
+      waits: reply.waits.map(decodeBotMessageWait),
     });
     if (
       transcript.items.some(
@@ -251,6 +253,7 @@ export async function sendBotMessage(
       untrustedSource: request.untrustedSource ?? "",
       opensConversation: request.opensConversation ?? false,
       attachmentIds: [...(request.attachmentIds ?? [])],
+      ...(request.wantedAt !== undefined && { wantedAt: request.wantedAt }),
     },
     signal && { signal },
   );

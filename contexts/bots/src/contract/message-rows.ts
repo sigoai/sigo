@@ -45,7 +45,8 @@ export function aroundAnswer<
 
 /** The same for what this device wrote and for what the computer has of it. */
 export function messageKey(item: BotConversationItem): string {
-  return (item.kind === "user_message" ? item.operationId : undefined) ?? item.id;
+  const said = item.kind === "user_message" || item.kind === "canceled_message";
+  return (said ? item.operationId : undefined) ?? item.id;
 }
 
 /** Puts each message where it was written: above everything that came later. */

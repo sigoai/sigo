@@ -124,7 +124,7 @@ impl TurnEngine {
                         "out_of_credit" | "invalid_key" | "auth_failed"
                     ) =>
             {
-                self.report_model_failure(bot, target, &failure).await;
+                // Nothing is said of it here. A turn that meets the same tells what its message waits for.
                 Err(TurnContextError::Model(Box::new(failure)))
             }
             Ok(ProviderStepOutcome::Failed(failure)) => Err(no_summary(&failure.summary)),

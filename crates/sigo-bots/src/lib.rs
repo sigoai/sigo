@@ -75,6 +75,7 @@ pub use live_preview::LivePreview;
 pub use local_tasks::LocalTaskWork;
 pub use records::{
     BotAvatar, BotConversationItem, BotDocument, BotGuardrailRule, BotReplyPart, BotSummary,
+    WaitReason,
 };
 pub use skills_sink::BotSkillsEventSink;
 pub use snapshots::crypto::{

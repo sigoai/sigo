@@ -109,6 +109,8 @@ pub(crate) struct ProviderFailure {
     pub agent_label: Option<String>,
     pub output_tail: Vec<String>,
     pub is_quota_exhausted: bool,
+    /// The quota is the one of the model, and the plan goes on with others.
+    pub limit_is_of_model: bool,
     pub resets_at: Option<i64>,
 }
 
@@ -348,6 +350,7 @@ async fn invoke_http_provider(
                 agent_label: None,
                 output_tail: Vec::new(),
                 is_quota_exhausted: false,
+                limit_is_of_model: false,
                 resets_at: None,
             });
         }
@@ -416,6 +419,7 @@ async fn invoke_http_provider(
     // The first refusal of a request with tools. It is the error to report when the request fails
     // without them too.
     let mut refused: Option<(reqwest::StatusCode, String)> = None;
+    let mut retry_after: Option<i64> = None;
     let (status, body_text) = loop {
         let mut request = client
             .post(&url)
@@ -448,6 +452,7 @@ async fn invoke_http_provider(
                         agent_label: None,
                         output_tail: Vec::new(),
                         is_quota_exhausted: false,
+                        limit_is_of_model: false,
                         resets_at: None,
                     });
                 }
@@ -466,6 +471,7 @@ async fn invoke_http_provider(
                 agent_label: None,
                 output_tail: Vec::new(),
                 is_quota_exhausted: false,
+                limit_is_of_model: false,
                 resets_at: None,
             });
         }
@@ -476,6 +482,11 @@ async fn invoke_http_provider(
             }
             return read_answer(response, api, provider, event_tx, cancel_rx).await;
         }
+        retry_after = response
+            .headers()
+            .get(reqwest::header::RETRY_AFTER)
+            .and_then(|value| value.to_str().ok()?.trim().parse::<i64>().ok())
+            .filter(|seconds| *seconds > 0);
         let body_text = tokio::select! {
             _ = cancel_rx.wait_for(|&v| v) => {
                 return ProviderStepOutcome::Aborted { partial_text: String::new(), cli_session_id: None };
@@ -526,7 +537,12 @@ async fn invoke_http_provider(
         agent_label: None,
         output_tail: Vec::new(),
         is_quota_exhausted: quota,
-        resets_at: None,
+        limit_is_of_model: false,
+        resets_at: retry_after.filter(|_| quota).map(|seconds| {
+            sigo_types::time::Clock::now(&sigo_types::time::SystemClock)
+                .0
+                .saturating_add(seconds.saturating_mul(1000))
+        }),
     })
 }
 
@@ -540,6 +556,7 @@ fn model_error(provider: &str, summary: &str) -> ProviderStepOutcome {
         agent_label: None,
         output_tail: Vec::new(),
         is_quota_exhausted: false,
+        limit_is_of_model: false,
         resets_at: None,
     })
 }
