@@ -1728,12 +1728,6 @@ export interface PaletteGroup {
   rows: (PaletteRow)[];
 }
 
-export interface PaletteHighlight {
-  pre: string;
-  hit: string;
-  post: string;
-}
-
 export interface PaletteInboxItemVm {
   target: InboxTargetVm;
   computerName: string;
@@ -1756,6 +1750,12 @@ export interface PaletteIndexSliceVm {
 }
 
 export type PaletteKind = "space" | "tab" | "terminal" | "computer" | "inbox" | "bot" | "bot-conversation" | "workspace" | "task" | "project" | "document" | "explainer" | "label" | "command" | "settings-page" | "search-all";
+
+export interface PaletteLabelTag {
+  name: string;
+  color: string;
+  text: (PaletteTextPiece)[];
+}
 
 export interface PaletteLead {
   kind: PaletteLeadKind;
@@ -1813,9 +1813,10 @@ export interface PaletteRow {
   itemKind: PaletteKind;
   kindLabel: string;
   lead: PaletteLead;
-  title: PaletteHighlight;
+  title: (PaletteTextPiece)[];
   fullTitle: string;
-  metaMatch?: PaletteHighlight | null;
+  labels: (PaletteLabelTag)[];
+  metaMatch?: (PaletteTextPiece)[] | null;
   meta: string;
   openCountLabel?: string | null;
   statusDot?: PaletteDot | null;
@@ -1887,6 +1888,11 @@ export interface PaletteTerminalItemVm {
   agentState?: AgentLabel | null;
   isRemoteMachine: boolean;
   machineName?: string | null;
+}
+
+export interface PaletteTextPiece {
+  text: string;
+  hit: boolean;
 }
 
 export interface PaletteVisibility {

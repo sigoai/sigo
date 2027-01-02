@@ -37,7 +37,7 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
     let web_cases = vectors["webToNative"]
         .as_array()
         .expect("webToNative array");
-    assert_eq!(web_cases.len(), 24);
+    assert_eq!(web_cases.len(), 25);
     for case in web_cases {
         let name = case["name"].as_str().expect("name");
         let wire = decode_hex(case["wireHex"].as_str().expect("wireHex"));
@@ -218,6 +218,15 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
                     );
                     assert_eq!(item.id, expected["itemId"].as_str().unwrap());
                     assert_eq!(item.route, expected["itemRoute"].as_str().unwrap());
+                    let labels: Vec<String> = item
+                        .labels
+                        .iter()
+                        .map(|label| format!("{} {}", label.name, label.color))
+                        .collect();
+                    assert_eq!(
+                        labels.join(", "),
+                        expected["itemLabels"].as_str().unwrap_or_default()
+                    );
                 }
                 other => panic!("unexpected payload for {name}: {other:?}"),
             },

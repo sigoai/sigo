@@ -152,8 +152,8 @@ export {
   type MatchableTaskLabel,
   type TaskMatch,
   type TaskQuery,
-  type TextRange,
 } from "./domain/task-match.ts";
+export type { TextRange } from "@sigo/commands";
 export { taskStatusFilterFrom, taskStatusFilterIds } from "./domain/task-status-filter.ts";
 export { compareTasksByOrdering, type TaskOrdering } from "./domain/task-ordering.ts";
 

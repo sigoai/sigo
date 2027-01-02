@@ -25,6 +25,7 @@ thiserror = { workspace = true }
 tokio = { workspace = true, features = ["macros", "sync", "time"] }
 tracing = { workspace = true }
 tokio-util = { workspace = true }
+unicode-normalization = { workspace = true }
 url = { workspace = true }
 uuid = { workspace = true, features = ["v4"] }
 

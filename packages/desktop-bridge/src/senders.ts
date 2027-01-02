@@ -195,6 +195,7 @@ export function createWebSurfaceSenders(
               workspaceId: item.workspaceId ?? "",
               workspaceName: item.workspaceName ?? "",
               unread: item.unread === true,
+              labels: (item.labels ?? []).map(({ name, color }) => ({ name, color })),
             })),
           },
         },

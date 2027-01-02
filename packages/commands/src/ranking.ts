@@ -1,7 +1,13 @@
 // Palette ranking (ADR-0065): match tier first; within a tier, the item chosen for the same query and Scope, then
 // decayed visit score plus status and caller context boosts, then match score, then stable item id.
 
-import { type ItemMatch, type MatchTier, matchItem, prepareQuery } from "./matching.ts";
+import {
+  type ItemMatch,
+  matchItem,
+  prepareQuery,
+  type TextMatchTier,
+  type WordMatch,
+} from "./matching.ts";
 import type { IsOwnerAuthorized, OwnerKey } from "./owner.ts";
 import { chosenItemId, type PaletteMemory, visitScores } from "./palette-memory.ts";
 import { compareIds } from "./stored-value.ts";
@@ -18,7 +24,8 @@ export interface RankableItem {
   readonly id: string;
   readonly title: string;
   readonly searchTerms?: readonly string[] | undefined;
-  readonly fallbackMatch?: { readonly tier: MatchTier; readonly score: number } | undefined;
+  readonly wordMatch?: WordMatch | undefined;
+  readonly fallbackMatch?: { readonly tier: TextMatchTier; readonly score: number } | undefined;
   readonly owner: OwnerKey;
   readonly status?: PaletteItemStatus | undefined;
 }
@@ -63,6 +70,7 @@ export function rankItems<T extends RankableItem>(
   const prefix: RankedItem<T>[] = [];
   const wordInitial: RankedItem<T>[] = [];
   const fuzzy: RankedItem<T>[] = [];
+  const label: RankedItem<T>[] = [];
   for (const item of items) {
     if (!isOwnerAuthorized(item.owner)) continue;
     const match =
@@ -82,13 +90,15 @@ export function rankItems<T extends RankableItem>(
     if (match.tier === "exact") exact.push(entry);
     else if (match.tier === "prefix") prefix.push(entry);
     else if (match.tier === "word-initial") wordInitial.push(entry);
-    else fuzzy.push(entry);
+    else if (match.tier === "fuzzy") fuzzy.push(entry);
+    else label.push(entry);
   }
   if (exact.length > 1) exact.sort(compareWithinTier);
   if (prefix.length > 1) prefix.sort(compareWithinTier);
   if (wordInitial.length > 1) wordInitial.sort(compareWithinTier);
   if (fuzzy.length > 1) fuzzy.sort(compareWithinTier);
-  return [...exact, ...prefix, ...wordInitial, ...fuzzy];
+  if (label.length > 1) label.sort(compareWithinTier);
+  return [...exact, ...prefix, ...wordInitial, ...fuzzy, ...label];
 }
 
 function statusBoost(status: PaletteItemStatus | undefined): number {

@@ -21,11 +21,13 @@ export type {
   PaletteFallbackMatch,
   PaletteItem,
   PaletteItemAccessories,
+  PaletteItemLabel,
   Scope,
 } from "./palette-item.ts";
 
 // SIGO-747: matching, ranking, Palette memory, and Favorites (pure, React-free).
 export {
+  compareMatches,
   compareMatchTiers,
   MATCH_TIERS,
   matchItem,
@@ -33,12 +35,23 @@ export {
   normalizeQuery,
   prepareQuery,
   type ItemMatch,
+  type LabelMatch,
   type MatchableItem,
   type MatchField,
   type MatchResult,
   type MatchTier,
   type PreparedQuery,
+  type TextMatchTier,
+  type WordMatch,
 } from "./matching.ts";
+export {
+  alignFolded,
+  foldText,
+  isPlainText,
+  locateWords,
+  splitWords,
+  type TextRange,
+} from "./words.ts";
 export {
   authorizeOwners,
   itemOwner,
@@ -98,8 +111,10 @@ export { compareIds } from "./stored-value.ts";
 export {
   FILTERED_COMPUTER_BOOST,
   itemKindLabel,
+  matchedLabels,
   PALETTE_ROWS_PER_KIND,
   rankPaletteItems,
+  type MatchedLabel,
   type PaletteResult,
   type PaletteResultsOptions,
 } from "./palette-results.ts";

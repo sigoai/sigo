@@ -256,6 +256,7 @@ struct ProjectionState {
     explainer_count: u32,
     explainer_has_unread: bool,
     web_palette_results: Vec<PaletteWebResultItem>,
+    web_palette_query: String,
     footer_attention_dot: bool,
 }
 
@@ -287,6 +288,7 @@ impl Default for ProjectionState {
             explainer_count: 0,
             explainer_has_unread: false,
             web_palette_results: Vec::new(),
+            web_palette_query: String::new(),
             footer_attention_dot: false,
         }
     }

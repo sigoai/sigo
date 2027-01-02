@@ -138,8 +138,9 @@ impl BridgePort for WebSurfaceController {
         Box::pin(self.updater.page_requests_update())
     }
 
-    fn palette_results(&self, items: Vec<BridgePaletteSearchResultItem>) {
+    fn palette_results(&self, query: String, items: Vec<BridgePaletteSearchResultItem>) {
         self.projection.set_web_palette_results(
+            query,
             items
                 .into_iter()
                 .map(|item| sigo_shell_client::PaletteWebResultItem {
@@ -151,6 +152,14 @@ impl BridgePort for WebSurfaceController {
                     workspace_id: item.workspace_id,
                     workspace_name: item.workspace_name,
                     unread: item.unread,
+                    labels: item
+                        .labels
+                        .into_iter()
+                        .map(|label| sigo_shell_client::PaletteWebResultLabel {
+                            name: label.name,
+                            color: label.color,
+                        })
+                        .collect(),
                 })
                 .collect(),
         );

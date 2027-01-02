@@ -26,6 +26,7 @@ export {
   type DesktopBridgeOpenLivePreviewInput,
   type DesktopBridgeOpenTerminalPaneInput,
   type DesktopBridgePaletteSearchItemKind,
+  type DesktopBridgePaletteSearchLabelInput,
   type DesktopBridgePaletteSearchRequestEvent,
   type DesktopBridgePaletteSearchResponseInput,
   type DesktopBridgePaletteSearchResultItemInput,

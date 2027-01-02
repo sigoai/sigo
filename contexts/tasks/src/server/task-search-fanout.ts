@@ -116,12 +116,7 @@ export async function searchAcrossWorkspaces(
   );
 
   const result: TaskSearchHit[] = [];
-  for (const { workspaceId, taskId, number, identifier, title, parent } of hits.slice(
-    0,
-    resultLimit,
-  )) {
-    result.push({ workspaceId, taskId, number, identifier, title, ...(parent && { parent }) });
-  }
+  for (const { tier: _tier, score: _score, ...hit } of hits.slice(0, resultLimit)) result.push(hit);
   return {
     hits: result,
     incomplete:

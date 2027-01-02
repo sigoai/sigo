@@ -202,6 +202,20 @@
       }
     },
     {
+      "name": "palette_search_response_task_label",
+      "wireHex": "0a1070616c657474652d7365617263682d3292015b0a08636865636b6f7574124f080112077461736b2d33391a125041592d333920526566756e6420666c6f772a162f7061796d656e74732f7461736b732f5041592d33394a160a08436865636b6f7574120a6c6162656c2d626c7565",
+      "wireBase64": "ChBwYWxldHRlLXNlYXJjaC0ykgFbCghjaGVja291dBJPCAESB3Rhc2stMzkaElBBWS0zOSBSZWZ1bmQgZmxvdyoWL3BheW1lbnRzL3Rhc2tzL1BBWS0zOUoWCghDaGVja291dBIKbGFiZWwtYmx1ZQ==",
+      "expected": {
+        "requestId": "palette-search-2",
+        "payloadCase": "paletteSearchResponse",
+        "query": "checkout",
+        "itemKind": "PALETTE_SEARCH_ITEM_KIND_TASK",
+        "itemId": "task-39",
+        "itemRoute": "/payments/tasks/PAY-39",
+        "itemLabels": "Checkout label-blue"
+      }
+    },
+    {
       "name": "carrier_open_stream",
       "wireHex": "62180801120b656e762d6c6f63616c2d312a070a1d2f7369676f",
       "wireBase64": "YhgIARILZW52LWxvY2FsLTEqBwodL3NpZ28=",

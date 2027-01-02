@@ -57,6 +57,11 @@ function Highlighted({ text, positions }: { text: string; positions: readonly nu
   );
 }
 
+function LabelDot({ token }: { token: string | undefined }) {
+  const color = TASK_LABEL_COLORS.find((known) => known === token);
+  return color && <TaskLabelDot color={color} />;
+}
+
 function GlyphTile({ children }: { children: ReactNode }) {
   return (
     <span
@@ -81,16 +86,12 @@ function Lead({ result, bot }: { result: PaletteResult; bot: BotSummary | undefi
       ) : (
         <InitialTile name={result.item.title} />
       );
-    case "label": {
-      const color = TASK_LABEL_COLORS.find(
-        (token) => token === result.item.accessories?.label?.color,
-      );
+    case "label":
       return (
         <span className="grid w-5.5 flex-none place-items-center">
-          {color && <TaskLabelDot color={color} />}
+          <LabelDot token={result.item.accessories?.label?.color} />
         </span>
       );
-    }
     case "task":
       return (
         <GlyphTile>
@@ -149,7 +150,7 @@ export function BrowserPaletteResultRow({
   readonly bot?: BotSummary | undefined;
   readonly onSelect: () => void;
 }) {
-  const { item, kind, highlight, subtitleMatch, id } = result;
+  const { item, kind, highlight, matchedLabels, subtitleMatch, id } = result;
   const unavailable = item.accessories?.unavailable !== undefined;
   const status = item.accessories?.agentState;
   const label = item.accessories?.label;
@@ -186,6 +187,21 @@ export function BrowserPaletteResultRow({
         >
           <Highlighted text={item.title} positions={highlight} />
         </span>
+        {matchedLabels?.map(({ name, color, positions }) => (
+          <span
+            key={name}
+            data-slot="palette-label"
+            title={name}
+            className="flex max-w-45 min-w-0 flex-none items-baseline gap-1.5 text-label text-fg-muted"
+          >
+            <span className="grid flex-none self-center">
+              <LabelDot token={color} />
+            </span>
+            <span className="min-w-0 truncate">
+              <Highlighted text={name} positions={positions} />
+            </span>
+          </span>
+        ))}
         {(subtitleMatch || subtitle) && (
           <span
             data-slot="palette-subtitle"

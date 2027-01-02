@@ -1,10 +1,16 @@
 import type { PaletteItem } from "@sigo/commands";
 import { useStore } from "@sigo/state/react";
-import { taskStatusesCollectionDescriptor, tasksCollectionDescriptor } from "@sigo/tasks/client";
 import {
+  taskLabelsCollectionDescriptor,
+  taskStatusesCollectionDescriptor,
+  tasksCollectionDescriptor,
+} from "@sigo/tasks/client";
+import {
+  buildTaskLabelIndex,
   DEFAULT_TASK_STATUSES,
   resolveTaskStatus,
   taskPaletteItems,
+  type TaskLabelRow,
   type TaskRow,
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
@@ -18,6 +24,7 @@ import { useActiveWorkspaceTasksBridge } from "./active-workspace-tasks-bridge.t
 
 const EMPTY_TASKS: readonly TaskRow[] = [];
 const EMPTY_STATUSES: readonly TaskStatusRow[] = [];
+const EMPTY_LABELS: readonly TaskLabelRow[] = [];
 const EMPTY_PALETTE_ITEMS: readonly PaletteItem[] = [];
 const noop = () => () => undefined;
 
@@ -65,6 +72,11 @@ export function useTaskPaletteSource(includeItems: boolean): TaskPaletteSource {
     (open) => open.getCollection(taskStatusesCollectionDescriptor),
     EMPTY_STATUSES,
   );
+  const labels = useCollectionRows(
+    includeItems ? session : null,
+    (open) => open.getCollection(taskLabelsCollectionDescriptor),
+    EMPTY_LABELS,
+  );
   const workspaceId = bridge?.workspace.id;
   const workspaceName = bridge?.workspace.name;
   const items = useMemo(() => {
@@ -79,8 +91,9 @@ export function useTaskPaletteSource(includeItems: boolean): TaskPaletteSource {
       workspaceName,
       tasks,
       statusName: (statusId) => resolveTaskStatus(statusId, statusById)?.name,
+      labels: buildTaskLabelIndex(labels),
     });
-  }, [includeItems, workspaceId, workspaceName, statuses, tasks]);
+  }, [includeItems, workspaceId, workspaceName, statuses, labels, tasks]);
   const collection = session?.getCollection(tasksCollectionDescriptor);
   return {
     workspaceId,

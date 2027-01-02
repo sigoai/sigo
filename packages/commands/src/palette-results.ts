@@ -3,9 +3,9 @@
 // knowledge of Spaces, terminals, Bots, Tasks, or Commands.
 
 import { itemRefKey, type ItemKind } from "./item-ref.ts";
-import { matchText, prepareQuery, type ItemMatch } from "./matching.ts";
+import { matchText, prepareQuery, type ItemMatch, type WordMatch } from "./matching.ts";
 import { itemOwner, type IsOwnerAuthorized } from "./owner.ts";
-import type { PaletteItem } from "./palette-item.ts";
+import type { PaletteItem, PaletteItemLabel } from "./palette-item.ts";
 import type { PaletteMemory } from "./palette-memory.ts";
 import { rankItems, type RankableItem } from "./ranking.ts";
 
@@ -47,6 +47,20 @@ export interface PaletteResultsOptions {
   readonly boostWorkspaceId?: string | undefined;
 }
 
+/** A label that an item was found by, with the UTF-16 indices of the matched characters of its name. */
+export type MatchedLabel<L = PaletteItemLabel> = L & { readonly positions: readonly number[] };
+
+/** The labels that a match needs, as the row shows them; empty when the title is enough. */
+export function matchedLabels<L extends PaletteItemLabel>(
+  { wordMatch }: { readonly wordMatch?: WordMatch<L> },
+  match: ItemMatch,
+): MatchedLabel<L>[] {
+  return (match.labels ?? []).flatMap(({ index, positions }) => {
+    const label = wordMatch?.labels[index];
+    return label ? [{ ...label, positions }] : [];
+  });
+}
+
 export interface PaletteResult {
   /** Serialized Item ref; use it as the row value and to retain selection. */
   readonly id: string;
@@ -57,6 +71,8 @@ export interface PaletteResult {
   /** UTF-16 indices of matched title characters; empty when the item matched a search term only. */
   readonly highlight: readonly number[];
   readonly subtitleMatch?: { readonly text: string; readonly positions: readonly number[] };
+  /** Set when the title alone does not explain the match. */
+  readonly matchedLabels?: readonly MatchedLabel[];
   /** The destination shown now (the current Space in the Spaces Scope); its row says `Current`. */
   readonly current?: true;
 }
@@ -87,6 +103,7 @@ export function rankPaletteItems(
     searchTerms: item.subtitleTerms?.length
       ? [...item.subtitleTerms, ...item.searchTerms]
       : item.searchTerms,
+    wordMatch: item.wordMatch,
     ...(item.fallbackMatch && { fallbackMatch: item.fallbackMatch }),
     owner: itemOwner(item.ref),
     status: item.accessories?.agentState,
@@ -130,6 +147,7 @@ export function rankPaletteItems(
       match,
       highlight: match.field === "title" ? match.positions : [],
       ...(subtitleTerm && { subtitleMatch: { text: subtitleTerm, positions: match.positions } }),
+      ...(match.labels && { matchedLabels: matchedLabels(source, match) }),
     });
   }
   return results;

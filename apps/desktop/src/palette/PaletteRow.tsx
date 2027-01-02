@@ -12,7 +12,7 @@ import {
   StateMark,
 } from "../ui/index.ts";
 import { paletteIcon } from "./palette-icons.ts";
-import type { PaletteResultRowVm } from "./palette-types.ts";
+import type { PaletteResultRowVm, PaletteTextVm } from "./palette-types.ts";
 
 export interface PaletteRowProps {
   readonly row: PaletteResultRowVm;
@@ -41,6 +41,19 @@ function resolveMark(statusDot: string | null): AgentMarkState | undefined {
   return undefined;
 }
 
+function LabelDot(props: { readonly color: string }) {
+  return (
+    <View
+      class={`w-2 h-2 shrink-0 rounded-(--radius-capsule) ${LABEL_DOT_CLASSES[props.color] ?? "bg-label-blue"}`}
+    />
+  );
+}
+
+/** A text with what the query found in it. `hitClass` styles those pieces. */
+function markedText(text: PaletteTextVm, hitClass: string) {
+  return text.map((piece) => (piece.hit ? <Text class={hitClass}>{piece.text}</Text> : piece.text));
+}
+
 /** What the row is, with the mark it has everywhere else in the window. */
 function PaletteLead(props: Pick<PaletteRowProps, "row" | "spaceIcon">) {
   return (
@@ -50,11 +63,7 @@ function PaletteLead(props: Pick<PaletteRowProps, "row" | "spaceIcon">) {
         const { kind, value, tone } = row.lead;
         switch (kind) {
           case "label-dot":
-            return (
-              <View
-                class={`w-2 h-2 rounded-(--radius-capsule) ${LABEL_DOT_CLASSES[value] ?? "bg-label-blue"}`}
-              />
-            );
+            return <LabelDot color={value} />;
           case "space": {
             const icon = props.spaceIcon(row);
             if (icon) return <SpaceMark icon={icon} />;
@@ -110,18 +119,27 @@ export function PaletteRow(props: PaletteRowProps) {
                 }`}
               >
                 <Text class={`text-(--text-body-lg) font-medium truncate ${titleColor}`}>
-                  {row.title.pre}
-                  <Text class="font-semibold">{row.title.hit}</Text>
-                  {row.title.post}
+                  {markedText(row.title, "font-semibold")}
                 </Text>
               </View>
+
+              {row.labels.map((label) => (
+                <View
+                  testID={`palette-label-${row.id}-${label.name}`}
+                  accessibilityLabel={label.name}
+                  class="max-w-[180px] shrink-0 flex-row items-center gap-1.5 overflow-hidden"
+                >
+                  <LabelDot color={label.color} />
+                  <Text class="min-w-0 text-(--text-label) text-fg-muted truncate">
+                    {markedText(label.text, "font-semibold text-fg")}
+                  </Text>
+                </View>
+              ))}
 
               {hasMeta ? (
                 <View class="flex-1 min-w-0 flex-row items-baseline overflow-hidden">
                   <Text class="text-(--text-label) text-fg-subtle truncate">
-                    {row.metaMatch?.pre}
-                    <Text class="font-semibold text-fg-muted">{row.metaMatch?.hit}</Text>
-                    {row.metaMatch?.post}
+                    {row.metaMatch && markedText(row.metaMatch, "font-semibold text-fg-muted")}
                     {row.metaMatch && row.meta ? ` · ${row.meta}` : row.meta}
                   </Text>
                 </View>

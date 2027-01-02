@@ -1,9 +1,21 @@
-import { buildPageAddress, normalizeQuery, type ItemRef, type PaletteItem } from "@sigo/commands";
+import {
+  buildPageAddress,
+  compareMatches,
+  matchedLabels,
+  matchItem,
+  type ItemMatch,
+  type ItemRef,
+  type MatchableItem,
+  type PaletteItem,
+  prepareQuery,
+  type PreparedQuery,
+} from "@sigo/commands";
 import type { DesktopBridgePaletteSearchResultItemInput } from "@sigo/desktop-bridge";
 
 // Native Desktop Command palette search over `sigo.desktop_bridge.v1` (`PaletteSearchRequest`):
 // projects already-loaded Web palette sources (open Workspace Tasks, Projects and Documents, Explainers) into
-// bridge result items. Nothing here fetches; kinds without loaded data are simply omitted.
+// bridge result items. Nothing here fetches; kinds without loaded data are simply omitted. They match as in the
+// palette of a browser, and the best come first, because native asks for a few only.
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 50;
@@ -31,22 +43,28 @@ export function clampPaletteSearchLimit(limit: number): number {
   return Math.max(1, Math.min(limit || DEFAULT_LIMIT, MAX_LIMIT));
 }
 
-function matchesNeedle(needle: string, item: PaletteItem): boolean {
-  if (!needle) return true;
-  if (normalizeQuery(item.title).includes(needle)) return true;
-  return item.searchTerms.some((term) => normalizeQuery(term).includes(needle));
+function findItems<T extends MatchableItem>(
+  query: PreparedQuery,
+  items: readonly T[],
+): { readonly item: T; readonly match: ItemMatch }[] {
+  const found = items.flatMap((item) => {
+    const match = matchItem(query, item);
+    return match ? [{ item, match }] : [];
+  });
+  return found.sort((a, b) => compareMatches(a.match, b.match));
 }
 
 function taskResults(
-  needle: string,
+  query: PreparedQuery,
   sources: DesktopPaletteSearchSources,
 ): DesktopBridgePaletteSearchResultItemInput[] {
   const results: DesktopBridgePaletteSearchResultItemInput[] = [];
   const { workspace } = sources;
   if (!workspace) return results;
-  for (const item of sources.taskItems) {
+  for (const { item, match } of findItems(query, sources.taskItems)) {
     const { ref } = item;
-    if (ref.kind !== "task" || !matchesNeedle(needle, item)) continue;
+    if (ref.kind !== "task") continue;
+    const labels = matchedLabels(item, match);
     const routeKey = sources.taskRouteKey?.(ref.taskId) ?? ref.taskId;
     results.push({
       kind: "task",
@@ -56,21 +74,22 @@ function taskResults(
       route: buildPageAddress({ kind: "task", address: workspace.address, taskId: routeKey }),
       workspaceId: ref.workspaceId,
       workspaceName: workspace.name,
+      ...(labels.length > 0 && { labels: labels.map(({ name, color }) => ({ name, color })) }),
     });
   }
   return results;
 }
 
 function projectResults(
-  needle: string,
+  query: PreparedQuery,
   sources: DesktopPaletteSearchSources,
 ): DesktopBridgePaletteSearchResultItemInput[] {
   const results: DesktopBridgePaletteSearchResultItemInput[] = [];
   const { workspace } = sources;
   if (!workspace) return results;
-  for (const item of sources.workspaceItems) {
+  for (const { item } of findItems(query, sources.workspaceItems)) {
     const { ref } = item;
-    if (ref.kind !== "project" || !matchesNeedle(needle, item)) continue;
+    if (ref.kind !== "project") continue;
     const reference = sources.linkReference?.(ref) ?? ref.projectId;
     results.push({
       kind: "project",
@@ -86,15 +105,15 @@ function projectResults(
 }
 
 function documentResults(
-  needle: string,
+  query: PreparedQuery,
   sources: DesktopPaletteSearchSources,
 ): DesktopBridgePaletteSearchResultItemInput[] {
   const results: DesktopBridgePaletteSearchResultItemInput[] = [];
   const { workspace } = sources;
   if (!workspace) return results;
-  for (const item of sources.workspaceItems) {
+  for (const { item } of findItems(query, sources.workspaceItems)) {
     const { ref } = item;
-    if (ref.kind !== "document" || !matchesNeedle(needle, item)) continue;
+    if (ref.kind !== "document") continue;
     const reference = sources.linkReference?.(ref) ?? ref.documentId;
     results.push({
       kind: "document",
@@ -114,12 +133,11 @@ function documentResults(
 }
 
 function explainerResults(
-  needle: string,
+  query: PreparedQuery,
   sources: DesktopPaletteSearchSources,
 ): DesktopBridgePaletteSearchResultItemInput[] {
   const results: DesktopBridgePaletteSearchResultItemInput[] = [];
-  for (const row of sources.explainers) {
-    if (needle && !normalizeQuery(row.title).includes(needle)) continue;
+  for (const { item: row } of findItems(query, sources.explainers)) {
     results.push({
       kind: "explainer",
       id: row.id,
@@ -136,17 +154,17 @@ function explainerResults(
  * round-robin so one large kind never starves the others within `limit`.
  */
 export function searchDesktopPaletteItems(
-  query: string,
+  text: string,
   limit: number,
   sources: DesktopPaletteSearchSources,
 ): DesktopBridgePaletteSearchResultItemInput[] {
-  const needle = normalizeQuery(query);
+  const query = prepareQuery(text);
   const max = clampPaletteSearchLimit(limit);
   const groups = [
-    taskResults(needle, sources),
-    projectResults(needle, sources),
-    documentResults(needle, sources),
-    explainerResults(needle, sources),
+    taskResults(query, sources),
+    projectResults(query, sources),
+    documentResults(query, sources),
+    explainerResults(query, sources),
   ];
   const merged: DesktopBridgePaletteSearchResultItemInput[] = [];
   for (let index = 0; merged.length < max; index += 1) {
