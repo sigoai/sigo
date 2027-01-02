@@ -404,6 +404,12 @@ async function verifyLabelSearch(browser: Browser, platform: ProjectPlatform) {
     const base = new URL(page.url());
     base.searchParams.delete("workspaces");
     base.searchParams.delete("tab");
+    // Start outside a Workspace. The fixture opens Projects, which the bare URL would restore.
+    await page.goto(new URL("/about.html", base).href);
+    await page.evaluate(() => {
+      for (const key of Object.keys(localStorage))
+        if (key.startsWith("sigo:last-location:")) localStorage.removeItem(key);
+    });
     await page.goto(base.href);
     await openPalette();
     const palette = page.locator("[data-command-palette]");
