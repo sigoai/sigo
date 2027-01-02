@@ -545,8 +545,10 @@ test.describe("Bot conversations", () => {
     // The list stands beside a conversation that a link opened, with that one marked.
     await expect(botHomeToggle(page)).toHaveAttribute("aria-expanded", "true");
     await expect(waiting).toHaveAttribute("aria-current", "page");
-    const shown = spoken(page).locator('[data-slot="bot-decision-card"][data-kind="error"]');
-    await expect(shown).toBeVisible();
+    // A message without an answer says so itself, and no card does (decision 0277).
+    const shown = spoken(page).locator('[data-slot="bot-message-line"]');
+    await expect(shown).toContainText("No answer.");
+    await expect(page.locator('[data-slot="bot-decision-card"]')).toHaveCount(0);
     // The decision of the link does not lead back to it.
     await back(page).click();
     await expect(heading(page)).toHaveText("Iris");
@@ -557,7 +559,7 @@ test.describe("Bot conversations", () => {
     await expect(shown).toBeVisible();
 
     // It is answered where it stands, and the Bot answers in that conversation.
-    await shown.getByRole("button", { name: "Retry" }).click();
+    await shown.getByRole("button", { name: "Try again" }).click();
     await answer("Weigh the brass scale", "It weighs two pounds.");
     await expect(said(page).last()).toHaveText("It weighs two pounds.");
     await expect(waiting).not.toHaveAttribute("data-mark");

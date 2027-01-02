@@ -36,7 +36,12 @@ function stays(card: WaitingResult, asked: boolean): boolean {
 export function useWaitingResult(
   cards: readonly LocalTaskCard[],
   asks: readonly BotAsk[],
-  goneTo: { readonly taskId: string | undefined; readonly linked: string | undefined },
+  goneTo: {
+    readonly taskId: string | undefined;
+    readonly linked: string | undefined;
+    /** Something else is asked first: whether old messages are still wanted. */
+    readonly asked: boolean;
+  },
 ): WaitingInChat {
   /** What the person sees there, until it is let go. */
   const [shown, setShown] = useState<string>();
@@ -45,7 +50,7 @@ export function useWaitingResult(
   const wanted = open.find(
     ({ key, task }) => key === goneTo.linked || (!goneTo.linked && task.id === goneTo.taskId),
   );
-  const asked = asks.length > 0;
+  const asked = goneTo.asked || asks.length > 0;
   const kept = results.find((card) => card.key === shown && !card.open && stays(card, asked));
   const result = kept ?? wanted ?? (asked ? undefined : open[0]);
   if (shown !== result?.key) setShown(result?.key);

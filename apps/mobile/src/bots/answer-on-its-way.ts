@@ -1,4 +1,11 @@
-import type { BotDecisionAnswer, BotDecisionCardView } from "@sigo/bots/contract";
+import {
+  messageKey,
+  type BotConversationItem,
+  type BotDecisionAnswer,
+  type BotDecisionCardView,
+  type OutgoingMessage,
+} from "@sigo/bots/contract";
+import type { OutgoingConversation } from "@sigo/bots/headless";
 
 export interface AnswerOnItsWay {
   readonly cardId: string;
@@ -38,4 +45,42 @@ export function withAnswerOnItsWay(
         }
       : card,
   );
+}
+
+/**
+ * Words that answer a card are a message from the press on, as any other (decision 0277). They are not kept: when they do
+ * not arrive they go back to the field, and the card waits again.
+ */
+export function withReplyOnItsWay(
+  outgoing: OutgoingConversation,
+  reply: { readonly operationId?: string; readonly text: string } | undefined,
+  {
+    conversationId,
+    items,
+    now,
+  }: {
+    readonly conversationId: string | undefined;
+    readonly items: readonly BotConversationItem[];
+    readonly now: number;
+  },
+): OutgoingConversation {
+  const operationId = reply?.operationId;
+  if (!reply || operationId === undefined || conversationId === undefined) return outgoing;
+  if (items.some((item) => messageKey(item) === operationId)) return outgoing;
+  const message: OutgoingMessage = {
+    operationId,
+    conversationId,
+    opensConversation: false,
+    text: reply.text,
+    attachments: [],
+    afterSeq: items.at(-1)?.seq ?? 0,
+    wantedAt: now,
+    progress: { state: "sending", since: now },
+  };
+  return {
+    ...outgoing,
+    messages: [...outgoing.messages, message],
+    deliveryOf: (each) =>
+      each.operationId === operationId ? { state: "delivered" } : outgoing.deliveryOf(each),
+  };
 }

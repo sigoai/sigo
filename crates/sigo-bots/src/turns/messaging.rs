@@ -4,6 +4,7 @@ use crate::attachments::{
     AttachmentError, MAX_MESSAGE_ATTACHMENTS, MessageAttachments, preview_of_names,
 };
 
+use super::store::{PreparedPrompt, Unanswerable};
 use super::{
     BotConversationItem, BotSummary, Duration, InsertUserTurnInput, OutsideMessage,
     TurnCommandError, TurnEngine, TurnReply, bot_item_to_json, bot_summary_to_json,
@@ -45,6 +46,18 @@ pub(super) struct Said<'a> {
     /// What the message passes on of somebody else's words. The model reads it as untrusted content,
     /// in whichever conversation the message is for.
     pub quote: Option<&'a str>,
+    /// When the owner last said that they want it, for a message that waited on their device.
+    pub wanted_at: Option<i64>,
+}
+
+/// The words of a message, before they are made into what a model reads.
+pub(super) struct Words<'a> {
+    pub text: &'a str,
+    pub source: &'a super::MessageSource,
+    /// Who said it in an Outside conversation.
+    pub speaker: Option<&'a str>,
+    pub quote: Option<&'a str>,
+    pub about_task: Option<&'a sigo_types::id::TaskId>,
 }
 
 impl TurnEngine {
@@ -62,6 +75,7 @@ impl TurnEngine {
                 source: super::MessageSource::TrustedDevice,
                 attachments: MessageAttachments::default(),
                 quote: None,
+                wanted_at: None,
             },
             MessageTarget::Routine(&turn),
         )
@@ -82,6 +96,7 @@ impl TurnEngine {
             source,
             attachments,
             quote,
+            wanted_at,
         } = said;
         if attachments.ids.len() > MAX_MESSAGE_ATTACHMENTS {
             return Err(AttachmentError::TooMany.into());
@@ -146,11 +161,23 @@ impl TurnEngine {
             });
         }
 
-        if bot.status == "paused" || bot.status == "quota_exhausted" {
+        // A device of the owner shows a message that waits, and can change it. The others are told at
+        // once: a chat app tells the sender, and a Routine asks again.
+        let may_wait = outside.is_none()
+            && routine.is_none()
+            && !matches!(source, super::MessageSource::ChatAccount { .. });
+        if !may_wait && bot.status != "active" {
             return Err(TurnCommandError::BotPaused(bot.name));
         }
-
-        self.require_ready_model(&bot_id, &bot).await?;
+        let not_ready = self.require_ready_model(&bot_id, &bot).await;
+        let unanswerable = match not_ready {
+            Ok(()) if may_wait => Unanswerable::Wait(None),
+            Ok(()) => Unanswerable::Refuse,
+            Err(error) if may_wait => {
+                Unanswerable::Wait(crate::records::WaitReason::of(&error.readiness))
+            }
+            Err(error) => return Err(error.into()),
+        };
 
         if outside.is_some()
             && !self
@@ -166,23 +193,22 @@ impl TurnEngine {
         } else {
             format!("turn_{}", short_hex_12()).parse()?
         };
-        let (raw_prompt_text, tainted, taint_source) =
-            if let super::MessageSource::Untrusted { label } = &source {
-                let content = outside.map(|said| format!("{}: {text}", said.speaker));
-                let wrapped =
-                    wrap_untrusted_content(content.as_deref().unwrap_or(text), Some(label));
-                (wrapped.wrapped, true, Some(wrapped.source))
-            } else if let Some(skills) = &self.ports.skills
-                && let Some(preprocessed) = skills.preprocess_user_message(&bot_id, text).await
-            {
-                (
-                    preprocessed.content,
-                    preprocessed.tainted,
-                    preprocessed.taint_source,
-                )
-            } else {
-                (text.to_owned(), false, None)
-            };
+        let (display_text, _) = scrub_webhook_tokens(text);
+        let quote = quote
+            .filter(|q| !q.is_empty())
+            .map(|q| scrub_webhook_tokens(q).0);
+        let words = Words {
+            text,
+            source: &source,
+            speaker: outside.map(|said| said.speaker),
+            quote: quote.as_deref(),
+            about_task: about_task.as_ref(),
+        };
+        let PreparedPrompt {
+            content: prompt_text,
+            tainted,
+            taint_source,
+        } = self.prepare_prompt(&bot_id, words).await?;
         let source = match source {
             super::MessageSource::Untrusted { .. } if outside.is_none() => {
                 super::MessageSource::Untrusted {
@@ -191,29 +217,6 @@ impl TurnEngine {
             }
             source => source,
         };
-        let (display_text, _) = scrub_webhook_tokens(text);
-        let (mut prompt_text, _) = scrub_webhook_tokens(&raw_prompt_text);
-        let quote = quote
-            .filter(|q| !q.is_empty())
-            .map(|q| scrub_webhook_tokens(q).0);
-        let (tainted, taint_source) = if let Some(quote) = &quote {
-            let wrapped = wrap_untrusted_content(quote, Some(super::taint::QUOTED_MESSAGE));
-            prompt_text.push('\n');
-            prompt_text.push_str(&wrapped.wrapped);
-            (true, Some(wrapped.source))
-        } else {
-            (tainted, taint_source)
-        };
-
-        // The Bot answers from the Task as it is now, and not from what the conversation says it was.
-        if let (Some(task), Ok(work)) = (&about_task, &self.ports.local_tasks) {
-            let described = crate::foreman::describe_for_owner(work, task).await;
-            let described = described.map_err(|error| {
-                sigo_store::StoreError::Io(std::io::Error::other(error.to_string()))
-            })?;
-            prompt_text.push_str("\n\n[Message from Sigo. The owner does not see it.]\n");
-            prompt_text.push_str(&described);
-        }
 
         let turn_store = &self.core.turn_store;
         let input = InsertUserTurnInput {
@@ -252,6 +255,8 @@ impl TurnEngine {
             reply_to_card_id: None,
             reply_to_title: None,
             reply: TurnReply::after_message(outside.is_none_or(|said| said.mentioned)),
+            unanswerable,
+            wanted_at,
             now_ms,
         };
         let _admission = self.admission(&input.conversation_id).lock_owned().await;
@@ -309,14 +314,7 @@ impl TurnEngine {
                 .await;
         }
 
-        if !outcome.steered {
-            if outcome.turn.status == "queued" {
-                self.start_waiting(&bot_id).await;
-            } else {
-                self.spawn_turn(outcome.turn.clone(), Some(outcome.user_item.id.clone()))
-                    .await;
-            }
-        }
+        self.start_sent(&outcome).await;
 
         Ok(SentMessage {
             bot: outcome.bot,
@@ -326,11 +324,78 @@ impl TurnEngine {
         })
     }
 
+    /// What a model reads of a message.
+    pub(super) async fn prepare_prompt(
+        &self,
+        bot_id: &BotId,
+        words: Words<'_>,
+    ) -> Result<PreparedPrompt, TurnCommandError> {
+        let text = words.text;
+        let (content, mut tainted, mut taint_source) =
+            if let super::MessageSource::Untrusted { label } = words.source {
+                let content = words.speaker.map(|speaker| format!("{speaker}: {text}"));
+                let wrapped =
+                    wrap_untrusted_content(content.as_deref().unwrap_or(text), Some(label));
+                (wrapped.wrapped, true, Some(wrapped.source))
+            } else if let Some(skills) = &self.ports.skills
+                && let Some(preprocessed) = skills.preprocess_user_message(bot_id, text).await
+            {
+                (
+                    preprocessed.content,
+                    preprocessed.tainted,
+                    preprocessed.taint_source,
+                )
+            } else {
+                (text.to_owned(), false, None)
+            };
+        let (mut content, _) = scrub_webhook_tokens(&content);
+        if let Some(quote) = words.quote {
+            let wrapped = wrap_untrusted_content(quote, Some(super::taint::QUOTED_MESSAGE));
+            content.push('\n');
+            content.push_str(&wrapped.wrapped);
+            (tainted, taint_source) = (true, Some(wrapped.source));
+        }
+
+        // The Bot answers from the Task as it is now, and not from what the conversation says it was.
+        if let (Some(task), Ok(work)) = (words.about_task, &self.ports.local_tasks) {
+            let described = crate::foreman::describe_for_owner(work, task).await;
+            let described = described.map_err(|error| {
+                sigo_store::StoreError::Io(std::io::Error::other(error.to_string()))
+            })?;
+            content.push_str("\n\n[Message from Sigo. The owner does not see it.]\n");
+            content.push_str(&described);
+        }
+        Ok(PreparedPrompt {
+            content,
+            tainted,
+            taint_source,
+        })
+    }
+
+    /// Starts the turn of a message that was stored, unless the message joined one that runs.
+    pub(super) async fn start_sent(&self, sent: &super::store::InsertUserTurnOutcome) {
+        if sent.steered {
+            return;
+        }
+        if sent.turn.status == "queued" {
+            self.message_waits(&sent.turn.conversation_id);
+            self.emit_waits(&sent.turn.bot_id, &sent.turn.conversation_id)
+                .await;
+            self.start_waiting(&sent.turn.bot_id).await;
+        } else {
+            self.spawn_turn(sent.turn.clone(), Some(sent.user_item.id.clone()))
+                .await;
+        }
+    }
+
     pub(super) async fn stop_bot_turn(
         &self,
         bot_id: BotId,
         turn_id: TurnId,
     ) -> Result<StopOutcome, TurnCommandError> {
+        // Its messages may be in another turn by now.
+        let store = &self.core.turn_store;
+        let turn_id = store.turn_that_answers(&bot_id, &turn_id).await?;
         let Some(turn) = self
             .core
             .turn_store

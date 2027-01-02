@@ -2,7 +2,12 @@
 
 use sigo_types::id::{BotId, ConversationId};
 
-use super::TurnEngine;
+use super::adapters::prepare_session;
+use super::adapters::session::Launch;
+use super::provider::ResolvedBrainTarget;
+use super::system_prompt::SystemPrompt;
+use super::{TurnContextError, TurnEngine};
+use crate::ConversationKind;
 
 impl TurnEngine {
     /// Tells the streams what the list of the owner's conversations now shows of one of them:
@@ -38,5 +43,102 @@ impl TurnEngine {
                 "conversation": summary,
             }),
         );
+    }
+
+    /// A message of the owner may follow: they opened the conversation, or a checkpoint ended its session.
+    /// A CLI takes seconds to get ready and asks no model for it, so that happens now. Nobody waits for it.
+    pub(crate) async fn prepare_conversation(&self, bot: &BotId, conversation: &ConversationId) {
+        let (engine, bot, conversation) = (self.clone(), bot.clone(), conversation.clone());
+        let preparing = async move {
+            let prepared = Box::pin(engine.prepare_next_session(&bot, &conversation));
+            let prepared = engine.active_turns_token.run_until_cancelled(prepared);
+            if let Some(Err(error)) = prepared.await {
+                tracing::debug!(%bot, %conversation, %error, "A conversation is not prepared");
+            }
+        };
+        let _ = self.supervisor.spawn_task(Box::pin(preparing)).await;
+    }
+
+    async fn prepare_next_session(
+        &self,
+        bot: &BotId,
+        conversation: &ConversationId,
+    ) -> Result<(), TurnContextError> {
+        // A turn that comes here waits for this one. One that runs leaves its own session behind.
+        let session = super::shared_lock(&self.sessions, conversation);
+        let Ok(_session) = session.try_lock() else {
+            return Ok(());
+        };
+        let store = &self.core.turn_store;
+        let Some(state) = store.load_conversation_state(conversation).await? else {
+            return Ok(());
+        };
+        // Nobody sits in front of the others. A turn that ends has let go of the session and has not saved
+        // its cursor yet.
+        let kind = state.conversation_kind;
+        let is_owners = kind.owner_talks() && !kind.is_routine();
+        if !state.bot_active || !is_owners || state.has_pending_durable_work() {
+            return Ok(());
+        }
+        let pictures = self.core.attachments.pictures_seen();
+        let Some((mut launch, system_prompt, epoch)) =
+            self.owner_launch(bot, conversation, kind).await?
+        else {
+            return Ok(());
+        };
+        // A thread of Codex is a part of the process that is there, and the others are one each.
+        if !launch.is_codex() && !self.core.kept_sessions.has_room() {
+            return Ok(());
+        }
+        let cursor = store
+            .get_cli_cursor(conversation, &launch.adapter, epoch)
+            .await?;
+        let resume = cursor.and_then(|cursor| {
+            // The session keeps the memory that it began with.
+            let going_on = system_prompt.going_on(&cursor.memory, conversation)?;
+            launch.system_prompt = Launch::instructions(&launch.adapter, going_on.prompt);
+            Some(cursor.cli_session_id)
+        });
+        let sessions = self.core.sessions_of_turn(conversation, &pictures, true);
+        Box::pin(prepare_session(
+            launch,
+            resume.as_ref(),
+            &sessions,
+            &self.core.codex,
+        ))
+        .await;
+        Ok(())
+    }
+
+    /// What the next message of the owner starts a CLI with, and the checkpoint that it stands on.
+    /// `None` without a CLI.
+    async fn owner_launch(
+        &self,
+        bot: &BotId,
+        conversation: &ConversationId,
+        kind: ConversationKind,
+    ) -> Result<Option<(Launch, SystemPrompt, u32)>, TurnContextError> {
+        let Ok(ResolvedBrainTarget::SubscriptionCli {
+            adapter,
+            executable_path,
+            model_id,
+            effort,
+            ..
+        }) = self.resolve_turn_target(bot, kind).await
+        else {
+            return Ok(None);
+        };
+        let (system_prompt, epoch, ..) = self.build_system_prompt(bot, conversation, kind).await?;
+        let launch = Launch {
+            system_prompt: Launch::instructions(&adapter, system_prompt.to_string()),
+            adapter,
+            executable_path,
+            model_id,
+            effort,
+            tools: self.owner_session_tools(kind),
+            persists: true,
+            state_dir: self.core.state_dir.clone(),
+        };
+        Ok(Some((launch, system_prompt, epoch)))
     }
 }

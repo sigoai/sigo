@@ -50,7 +50,12 @@ async function seedWorkspaceWithTask(
   const createdWsRes = await service.fetch("/v1/workspaces", {
     method: "POST",
     headers,
-    body: JSON.stringify({ name: workspaceName, key: "DSK", color: "tile-1" }),
+    body: JSON.stringify({
+      name: workspaceName,
+      key: "DSK",
+      address: "desktop-workspace",
+      color: "tile-1",
+    }),
   });
   expect(createdWsRes.status).toBe(201);
   const workspace = workspaceSchema.parse(await createdWsRes.json());
@@ -362,6 +367,24 @@ test("host: desktop loads Workspace list & Task data with bridged JWT and refres
     await expect(page.getByText("Verify proactive JWT renewal")).toBeVisible();
     expect(new URL(page.url()).pathname).toBe("/");
     expect(await bridge.readTokenStorageAudit()).toEqual([]);
+    await page.getByRole("button", { name: /Desktop Bridge WS/ }).click();
+    await page.getByRole("menuitem", { name: "Workspace settings" }).click();
+    const dialog = page.getByRole("dialog", { name: "Workspace settings: Desktop Bridge WS" });
+    await expect(dialog.getByRole("textbox", { name: "Workspace URL" })).toHaveValue(
+      "desktop-workspace",
+    );
+    const reviewOut = process.env["SIGO_DESIGN_REVIEW_OUT"];
+    if (reviewOut) await page.screenshot({ path: reviewOut + "/desktop-general.png" });
+    await dialog.getByRole("button", { name: "Close Workspace settings" }).click();
+    await page.getByRole("button", { name: /Desktop Bridge WS/ }).click();
+    await page.getByRole("menuitem", { name: "New Workspace…" }).click();
+    const create = page.getByRole("dialog", { name: "New Workspace" });
+    await create.getByRole("textbox", { name: "Workspace name" }).fill("Payments Team");
+    await expect(create.getByRole("textbox", { name: "Workspace URL" })).toHaveValue(
+      "payments-team",
+    );
+    await expect(create.getByText("Available", { exact: true })).toBeVisible();
+    if (reviewOut) await page.screenshot({ path: reviewOut + "/desktop-create.png" });
   } finally {
     await site.dispose();
   }

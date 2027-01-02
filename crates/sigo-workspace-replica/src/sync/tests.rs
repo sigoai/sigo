@@ -169,6 +169,7 @@ async fn seeded_store(scope: &WorkspaceReplicaScope) -> WorkspaceReplicaStore {
     let store = WorkspaceReplicaStore::open_in_memory(clock).unwrap();
     let workspace = Workspace {
         id: WORKSPACE_ID.parse().unwrap(),
+        address: None,
         name: "Payments".to_owned(),
         key: "PAY".to_owned(),
         color: "tile-1".to_owned(),

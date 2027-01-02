@@ -20,9 +20,9 @@ date: 2027-01-02
 
 ### In the chat of a Bot
 
-- **A message flies from the field to its place** the moment `Send` is pressed. If it could not be sent, it goes back into the field, as before.
+- **A message flies from the field to its place** the moment `Send` is pressed. What becomes of it is said there, under it ([0277](./0277-every-message-to-a-bot-has-an-outcome.md)). One that has to wait lands outlined. Words that answer a question fly too; only they go back into the field when they did not arrive.
 - **What the Bot does now stands under the newest message,** beside its mark, and here the mark moves. The mark in the bar stands still, with `Working` under the name. This changes [0269](./0269-bots-that-work-move-on-one-beat.md) for the chat of a Bot on the phone.
-- **The line is there from when the Bot begins,** so `Seen` ([0249](./0249-chat-on-the-phone-has-room-and-a-bot-talks-in-bubbles.md)) goes away. It leaves when the reply is being written, and the reply grows out of its place.
+- **The line is there from when the Bot begins,** so the `Seen` of [0249](./0249-chat-on-the-phone-has-room-and-a-bot-talks-in-bubbles.md) goes away. The `Seen` of [0277](./0277-every-message-to-a-bot-has-an-outcome.md), under a message that was sent while the Bot works, stays. It leaves when the reply is being written, and the reply grows out of its place.
 - **What is above slides up** when something is added or a reply gets another line.
 - **A question and its answer are two messages** afterwards: the question in the words of the Bot, the answer as a message of the owner. The pressed option flies to that place. A press on the question shows the rest of it again. Where it was answered stands under the answer, when that was not here. A guardrail, a setting, a failure and a question of an agent stay one line, because their answer is not something that one says.
 - **A failed answer brings the card back** with `Not sent` (rule A14). Nothing is sent again by itself.
@@ -32,9 +32,9 @@ date: 2027-01-02
 - **An open Review stands in the card at the bottom,** above the message field, as everything that waits for the owner does. So do the changes that are left after `Accept`.
 - **What is read scrolls inside the card; `Accept` and `Request changes…` stand side by side and stay.** `Accept` alone is filled.
 - **What is not met or not verified is whole, as before.** What is met is one line, `2 checked`, and so are the changed files. A press opens them.
-- **Words in the field ask for changes.** The field says `Or say what to change`.
+- **Words in the field ask for changes.** The field says `Or say what to change`. While the computer is away they are a message, which needs no computer ([0277](./0277-every-message-to-a-bot-has-an-outcome.md)).
 - **`Accept` shows a tick for 0.6 seconds** once the computer has it. Then the card folds into the field and leaves one line in the text.
-- **A question comes before a result** when both wait, because work stands still until it is answered.
+- **A question comes before a result** when both wait, because work stands still until it is answered. Whether an old message is still wanted is such a question too.
 
 ### Everywhere on the phone
 
@@ -51,7 +51,7 @@ P1 decides: a person who sends, answers or accepts sees at once that it happened
 
 ## Rejected alternatives
 
-- **Show the message with a clock until it is sent.** The mark would say what the movement already says, and a failed message goes back into the field anyway.
+- **Show the message with a clock until it is sent.** The mark would say what the movement already says, and a message that has to wait says so in words.
 - **Keep the moving mark in the bar too.** Two moving things on a page where one is read.
 - **Keep the Review in the text and repeat its buttons at the bottom.** The same two buttons would be on the screen twice.
 - **Springs that swing.** [ADR-0010](../../adr/0010-motion-system.md) has none, and in a list that is read they make the text restless.

@@ -1,17 +1,25 @@
 // Gallery: the bar title and the bottom card of a Bot's chat (IOSBotChat). Nothing here reaches a computer.
-import type { BotSummary } from "@sigo/bots/contract";
+import { stillWantedWords, type BotSummary } from "@sigo/bots/contract";
+import type { WaitingMessagesView } from "@sigo/bots/headless";
 import { useRef, useState } from "react";
 import { View, type TextInputInstance } from "react-native";
 
-import { ActivitySummaryBlock } from "../../../bots/bot-chat-activity.tsx";
+import { BotNowLine } from "../../../bots/bot-chat-activity.tsx";
 import { BotChatComposer, type BotChatComposerProps } from "../../../bots/bot-chat-composer.tsx";
-import { BotOwnerMessage, BotTimelineGap } from "../../../bots/bot-chat-timeline.tsx";
+import { BotTimelineGap } from "../../../bots/bot-chat-timeline.tsx";
+import { BotOwnerMessage } from "../../../bots/bot-owner-message.tsx";
 import { BotReplyBubble } from "../../../bots/bot-reply-bubble.tsx";
 import {
   useVoiceDictation,
   type VoiceDictationBackend,
 } from "../../../dictation/voice-dictation.ts";
-import { AgentMark, BotAvatar, LocalTaskRows, PageTitle } from "../../../ui/index.ts";
+import {
+  AgentMark,
+  BotAvatar,
+  BotDecisionCard,
+  LocalTaskRows,
+  PageTitle,
+} from "../../../ui/index.ts";
 import { AfterAnswer } from "../../../ui/patterns/chat-thread/ChatNextStep.tsx";
 import { FIXED_NOW, noop } from "../fixtures.ts";
 import type { GalleryEntry } from "../gallery-types.ts";
@@ -39,7 +47,6 @@ const TOP = {
   live: true,
   offline: false,
   environmentName: "Cloud computer",
-  queuedEvents: 0,
   resetTimeLabel: undefined,
   modelReadiness: undefined,
   signingIn: false,
@@ -50,6 +57,7 @@ const TOP = {
   onOpenTerminal: noop,
   onOpenSettings: noop,
   onOpenModel: noop,
+  onStartFresh: noop,
   onOpenOutside: noop,
   onOpenChanges: noop,
   onOpenPreview: noop,
@@ -59,20 +67,37 @@ const TOP = {
   onResume: noop,
   onViewPlans: undefined,
   onMoveBackToLocal: undefined,
-  onMoveToCloud: undefined,
 } satisfies BotChatComposerProps["top"];
 
 const ASKS = [
   { key: "ask", since: FIXED_NOW, from: "bot", card: GALLERY_BOT_GUARDRAIL },
 ] satisfies BotChatComposerProps["asks"];
 
-const STATES: Readonly<
-  Record<string, Partial<Pick<BotChatComposerProps, "asks" | "draft" | "onStop" | "after">>>
-> = {
+interface BottomState extends Partial<Pick<BotChatComposerProps, "asks" | "onStop" | "after">> {
+  readonly draft?: string;
+  /** What stands in the field or above it about messages that wait. */
+  readonly field?: Partial<WaitingMessagesView>;
+  readonly offline?: true;
+}
+
+const STATES: Readonly<Record<string, BottomState>> = {
   first: {},
   guardrail: { asks: ASKS },
   typing: { draft: "Keep the old page for tests" },
   working: { onStop: noop },
+  asleepBefore: { offline: true },
+  waitEdit: {
+    field: { editing: true, draft: "Write the release notes for 0.2.0, without the fixes." },
+  },
+  stillWanted: {
+    field: {
+      question: {
+        ...stillWantedWords(1, 7 * 3_600_000, "Mac mini, which is back now"),
+        onCancel: noop,
+        onAnswer: noop,
+      },
+    },
+  },
   next: {
     after: (
       <AfterAnswer
@@ -91,19 +116,14 @@ const STATES: Readonly<
 
 const NO_ASKS: BotChatComposerProps["asks"] = [];
 
-function Bottom({
-  asks = NO_ASKS,
-  draft: first = "",
-  onStop,
-  after,
-}: Partial<Pick<BotChatComposerProps, "asks" | "draft" | "onStop" | "after">>) {
+function Bottom({ asks = NO_ASKS, draft: first = "", onStop, after, field, offline }: BottomState) {
   const [draft, setDraft] = useState(first);
   const input = useRef<TextInputInstance>(null);
   const voice = useVoiceDictation({ backend: MICROPHONE, onTranscript: setDraft });
   return (
     <BotChatComposer
       botName="Iris"
-      top={TOP}
+      top={offline ? { ...TOP, block: "offline", live: false, environmentName: "Mac mini" } : TOP}
       target={TARGET}
       pictures={{
         items: [],
@@ -119,11 +139,23 @@ function Bottom({
       asks={asks}
       tasks={{ answer: () => undefined, outcomeOf: () => ({ state: "arrived" }) }}
       inputRef={input}
-      draft={draft}
-      onDraftChange={setDraft}
+      waiting={{
+        draft,
+        onDraftChange: setDraft,
+        editing: false,
+        stopEditing: noop,
+        find: () => undefined,
+        isCanceled: () => false,
+        shows: () => "line",
+        act: noop,
+        question: undefined,
+        take: () => false,
+        ...field,
+      }}
+      waits={false}
+      waitsFor={{ kind: "computer" }}
       onSend={noop}
       onReplyCard={noop}
-      sending={false}
       onStop={onStop}
       stopping={false}
       voice={voice}
@@ -155,9 +187,31 @@ export const botChatGalleryEntry: GalleryEntry = {
   })),
 };
 
-function Mine({ id, text }: { readonly id: string; readonly text: string }) {
+function Mine({
+  id,
+  text,
+  waits = false,
+}: {
+  readonly id: string;
+  readonly text: string;
+  readonly waits?: boolean;
+}) {
   return (
     <BotOwnerMessage
+      delivery={
+        waits
+          ? {
+              state: "waiting",
+              for: { kind: "room" },
+              kept: "computer",
+              changeable: false,
+            }
+          : { state: "delivered" }
+      }
+      onAction={noop}
+      botId="iris"
+      computerName="MacBook Pro"
+      online
       botName="Iris"
       item={{
         id,
@@ -178,6 +232,58 @@ function Mine({ id, text }: { readonly id: string; readonly text: string }) {
 export const botConversationGalleryEntry: GalleryEntry = {
   component: "BotReplyBubble",
   states: [
+    {
+      label: "state=full",
+      render: () => (
+        <GalleryAttachments>
+          <View className="gap-[24px] px-[20px] pt-4">
+            <Mine id="ask" text="Write the release notes for 0.2.0 from what was merged." waits />
+            <BotDecisionCard
+              botName="Iris"
+              currentDeviceLabel="iPhone"
+              when="now"
+              onAnswer={noop}
+              onStartFresh={noop}
+              card={{
+                id: "full",
+                botId: "iris",
+                conversationId: "iris",
+                kind: "error",
+                status: "pending",
+                version: 1,
+                payload: {
+                  title: "This conversation is full",
+                  summary:
+                    "Iris could not sum up the older messages, so there is no room for a new one. Nothing was deleted.",
+                  cause: "context_full",
+                  retryItemId: "ask",
+                },
+                createdAt: FIXED_NOW,
+                updatedAt: FIXED_NOW,
+              }}
+            />
+          </View>
+        </GalleryAttachments>
+      ),
+    },
+    {
+      label: "state=sent",
+      render: () => (
+        <GalleryAttachments>
+          <View className="px-[20px]">
+            <Mine id="first" text={"People can\u2019t pay in Safari. Can you look?"} />
+            <BotTimelineGap />
+            <BotReplyBubble
+              text={"- Safari holds the click back\n- The payment window opens too late"}
+            />
+            <BotTimelineGap />
+            <View className="gap-[6px]">
+              <Mine id="now" text="Now make the checkout page open faster." />
+            </View>
+          </View>
+        </GalleryAttachments>
+      ),
+    },
     {
       label: "state=working",
       render: () => (
@@ -211,16 +317,27 @@ export const botConversationGalleryEntry: GalleryEntry = {
               ]}
             />
             <BotTimelineGap />
-            <ActivitySummaryBlock
-              id="now"
-              label="Planning the next step"
-              entries={[]}
-              avatar={IRIS.avatar}
-              live
-            />
+            <BotNowLine words="Checking the result" since={undefined} avatar={IRIS.avatar} />
           </View>
         </GalleryAttachments>
       ),
     },
   ],
+};
+
+/** What a Bot does now (BotReply board). The seconds since it began, at the moment the state is shown. */
+const STEPS = { thinking: ["Thinking", 1], step: ["Reading what was merged", 8] } as const;
+
+export const botNowGalleryEntry: GalleryEntry = {
+  component: "BotNowLine",
+  states: [...Object.entries(STEPS), ["stepLong", ["Waiting for Linear", 80]] as const].map(
+    ([state, [words, seconds]]) => ({
+      label: `state=${state}`,
+      render: () => (
+        <View className="py-4">
+          <BotNowLine words={words} since={Date.now() - seconds * 1000} avatar={IRIS.avatar} />
+        </View>
+      ),
+    }),
+  ),
 };

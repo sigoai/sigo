@@ -26,7 +26,7 @@ export const workspaces: Table<
   {
     id: IsPrimaryKey<NotNull<Text<"id">>>;
     ownerAccountId: NotNull<Text<"owner_account_id">>;
-    address: Text<"address">;
+    address: NotNull<Text<"address">>;
     name: NotNull<Text<"name">>;
     key: NotNull<Text<"key">>;
     color: NotNull<Text<"color">>;
@@ -42,7 +42,7 @@ export const workspaces: Table<
   {
     id: text("id").primaryKey(),
     ownerAccountId: text("owner_account_id").notNull(),
-    address: text("address"),
+    address: text("address").notNull(),
     name: text("name").notNull(),
     key: text("key").notNull(),
     color: text("color").notNull(),
@@ -54,6 +54,7 @@ export const workspaces: Table<
     membersCanInvite: integer("members_can_invite", { mode: "boolean" }).notNull().default(true),
   },
   (table) => [
+    uniqueIndex("workspaces_address_idx").on(table.address),
     uniqueIndex("workspaces_owner_key_idx").on(table.ownerAccountId, table.key),
     index("workspaces_deleted_at_idx").on(table.deletedAt),
   ],

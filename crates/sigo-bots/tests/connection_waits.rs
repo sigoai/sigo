@@ -5,11 +5,15 @@
 
 mod common;
 
+use std::time::Duration;
+
 use common::connector_bot::{
     CONNECTION, Fixture, Linear, READ_TOOL, WRITE_TOOL, eventually, open_bots, request_issue,
 };
 use serde_json::{Value, json};
-use sigo_protocol::bots::v1::{DeleteBotRequest, StartCleanBotContextRequest, StopBotTurnRequest};
+use sigo_protocol::bots::v1::{
+    DeleteBotRequest, SendBotMessageRequest, StartCleanBotContextRequest, StopBotTurnRequest,
+};
 use sigo_types::id::{DecisionCardId, TurnId};
 
 const NOT_NOW: &str = r#"{"decision":"not_now"}"#;
@@ -28,6 +32,20 @@ impl Fixture {
     async fn linear_becomes(&self, linear: Linear) {
         self.connectors.set(linear);
         self.state.turns.settle_connection_waits().await;
+    }
+
+    /// The owner opens a Side conversation with the same request as [`Fixture::send`].
+    async fn open_side(&self, operation_id: &str) -> TurnId {
+        let first = SendBotMessageRequest {
+            conversation_id: format!("side_{operation_id}"),
+            bot_id: self.bot_id.to_string(),
+            text: "File the checkout bug".to_owned(),
+            operation_id: operation_id.to_owned(),
+            opens_conversation: true,
+            ..Default::default()
+        };
+        let sent = self.state.turns.send_message(first).await.unwrap();
+        sent.turn_id.parse().unwrap()
     }
 
     async fn needs_you(&self) -> u32 {
@@ -399,6 +417,13 @@ async fn two_messages_that_need_the_same_connection_wait_on_one_card() {
 /// The first turn calls Linear and the second asks for Notion, so each has a card of its own. What
 /// runs after a wait writes to `runs` and goes on once `gate` is there.
 async fn two_waits() -> (Fixture, TurnId, TurnId) {
+    let fixture = asks_for_two_services().await;
+    let first = fixture.send_as("op_first").await;
+    let second = second_wait(&fixture, &first).await;
+    (fixture, first, second)
+}
+
+async fn asks_for_two_services() -> Fixture {
     let fixture = signed_out(&format!(
         r#"asked="$(dirname "$0")/asked"
         if [ -e "$asked" ]; then
@@ -407,12 +432,16 @@ async fn two_waits() -> (Fixture, TurnId, TurnId) {
     ))
     .await;
     fixture.gate_resumptions();
-    let first = fixture.send_as("op_first").await;
-    fixture.turn_reaches(&first, "parked_decision").await;
+    fixture
+}
+
+/// The turn that Main begins once `first` waits. It waits for the other service.
+async fn second_wait(fixture: &Fixture, first: &TurnId) -> TurnId {
+    fixture.turn_reaches(first, "parked_decision").await;
     let second = fixture.send_as("op_second").await;
     fixture.turn_reaches(&second, "parked_decision").await;
     assert_eq!(fixture.cards("connector").await.len(), 2);
-    (fixture, first, second)
+    second
 }
 
 impl Fixture {
@@ -452,6 +481,55 @@ async fn turns_of_two_cards_that_settle_together_run_one_after_the_other() {
     fixture.turn_reaches(&second, "done").await;
     assert_eq!(fixture.turn_status(&first).await, "done");
     assert_eq!(fixture.runs(), "start\nend\nstart\nend\n");
+}
+
+/// A turn in another conversation is not waited for, whatever it waited on itself (SIGO-1584).
+#[tokio::test]
+async fn turns_of_two_conversations_go_on_at_the_same_time() {
+    let fixture = asks_for_two_services().await;
+    let side = fixture.open_side("op_side").await;
+    let main = second_wait(&fixture, &side).await;
+    fixture.connectors.connect_notion();
+    fixture.linear_becomes(Linear::Works).await;
+    eventually("both runs", async || {
+        (fixture.runs() == "start\nstart\n").then_some(())
+    })
+    .await;
+    fixture.open_gate();
+    for turn in [&side, &main] {
+        fixture.turn_reaches(turn, "done").await;
+    }
+}
+
+/// Each conversation asks where its work waits, also in the same millisecond, and one sign-in answers
+/// them all.
+#[tokio::test]
+async fn two_conversations_that_need_the_same_connection_go_on_with_one_sign_in() {
+    for apart in [Duration::ZERO, Duration::from_secs(1)] {
+        let fixture = signed_out(&list_issues()).await;
+        let side = fixture.open_side("op_side").await;
+        fixture.turn_reaches(&side, "parked_decision").await;
+        fixture.clock.advance(apart);
+        let main = fixture.send_as("op_main").await;
+        fixture.turn_reaches(&main, "parked_decision").await;
+        let mut asked: Vec<_> = fixture
+            .cards("connector")
+            .await
+            .iter()
+            .map(|card| card["conversationId"].as_str().unwrap().to_owned())
+            .collect();
+        asked.sort();
+        let mut both = [fixture.bot_id.to_string(), "side_op_side".to_owned()];
+        both.sort();
+        assert_eq!(asked, both);
+
+        fixture.linear_becomes(Linear::Works).await;
+        for turn in [&side, &main] {
+            fixture.turn_reaches(turn, "done").await;
+        }
+        assert_eq!(fixture.connectors.executed().len(), 2);
+        assert_eq!(fixture.needs_you().await, 0);
+    }
 }
 
 #[tokio::test]

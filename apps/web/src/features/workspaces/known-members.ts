@@ -5,7 +5,7 @@ import { z } from "zod";
 
 // The members of a Workspace as this device knew them last, so that a comment can name them and Tasks keep the
 // names of their people without a connection. It goes with the Workspace and with the account, like the list of
-// Workspaces (`sigo:workspaces-cache:v1:*`).
+// Workspaces (`sigo:workspaces-cache:v2:*`).
 
 const MEMBERS_CACHE_PREFIX = "sigo:workspace-members-cache:v1:";
 

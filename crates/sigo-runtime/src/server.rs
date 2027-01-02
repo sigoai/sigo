@@ -274,7 +274,7 @@ async fn open_bots_services(
     host: Arc<HostClient>,
 ) -> Result<BotsServices, RuntimeHostError> {
     let state_dir = config.state_dir.clone();
-    let state = Arc::new(BotsServiceState::open(config).await?);
+    let state = Arc::new(Box::pin(BotsServiceState::open(config)).await?);
     let revocations = Arc::new(AccessRevocationEpoch::new(&state_dir));
     let snapshots = BotSnapshotPublisher::open(
         state_dir,
@@ -304,7 +304,7 @@ fn publish_readiness_on_change(
             tokio::select! {
                 biased;
                 () = token.cancelled() => break,
-                () = changed.notified() => bots.publish_model_readiness(None).await,
+                () = changed.notified() => bots.model_access_changed().await,
             }
         }
     });
@@ -470,6 +470,7 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
             .with_attempt_terminals(Arc::<DaemonAttemptTerminals>::clone(&terminals))
             .with_attempt_work(terminals);
             bots_config.workspace_work = Some(Arc::<HostClient>::clone(&host));
+            bots_config.relay = Some(Arc::<HostClient>::clone(&host));
             if database.chat_apps.ready().is_some() {
                 bots_config.migration = Some(chat_apps::migration(&lifecycle, &opened_chat_apps));
             }
@@ -480,6 +481,7 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
             #[cfg(test)]
             {
                 bots_config = chat_tests::in_a_test(bots_config, lifecycle.model.as_ref());
+                bots_config.relay = lifecycle.relay.clone().or(bots_config.relay);
             }
             if let Some(state) = skills_state.ready() {
                 bots_config =

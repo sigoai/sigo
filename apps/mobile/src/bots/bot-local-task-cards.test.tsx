@@ -20,6 +20,10 @@ import { LocalTaskCard, LocalTaskChangesPage } from "./local-task-card.tsx";
 import { LocalTaskView } from "./local-task-view.tsx";
 import { useWaitingResult } from "./use-waiting-result.ts";
 
+vi.mock("../environment/device-label.ts", () => ({
+  mobileDeviceLabel: () => ({ name: "iPhone", kind: "phone" }),
+}));
+vi.mock("expo-clipboard", () => ({ setStringAsync: vi.fn(async () => true) }));
 vi.mock("react-native", async () => ({
   ...(await import("../test/bot-chat.tsx")).reactNativeMock(),
   FlatList: ({
@@ -121,6 +125,7 @@ function showCards(
     const { result, settled } = useWaitingResult(local.cards, [], {
       taskId: undefined,
       linked: undefined,
+      asked: false,
     });
     const [changes, setChanges] = useState<ReviewChangesRef>();
     const [first] = tasks;
@@ -137,6 +142,7 @@ function showCards(
             onCorrect: local.answer,
             computer: "Studio",
             offline,
+            waitsFor: { kind: "computer" },
             onTell: vi.fn(),
             onShowInChat: vi.fn(),
             openTerminal: () => undefined,

@@ -45,6 +45,9 @@ function Sample({ message }: { readonly message: (typeof SAMPLE_MESSAGES)[number
     <GalleryState title={title} code={`state=${state}`}>
       <Ground>
         <BotUserMessage
+          delivery={{ state: "delivered" }}
+          onAction={noop}
+          botId="iris"
           botName="Iris"
           reach={{ ...GALLERY_REACH, online: !away }}
           sight={cannotSee && <CannotSeeLine botName="Iris" onChangeModel={noop} />}

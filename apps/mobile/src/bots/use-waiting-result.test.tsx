@@ -53,7 +53,9 @@ function mount() {
     cards: readonly LocalTaskCard[],
     asks: readonly BotAsk[] = [],
     taskId?: string,
-  ): void => act(() => root.render(<Probe of={[cards, asks, { taskId, linked: undefined }]} />));
+    asked = false,
+  ): void =>
+    act(() => root.render(<Probe of={[cards, asks, { taskId, linked: undefined, asked }]} />));
   return {
     show,
     get state() {
@@ -112,6 +114,9 @@ it("lets a question go first, unless the person went to the result", () => {
   const chat = mount();
   chat.show([review("a", 1, open)], [ASK]);
   expect([chat.state.result, chat.state.asks]).toEqual([undefined, [ASK]]);
+  // Whether old messages are still wanted is such a question too.
+  chat.show([review("a", 1, open)], [], undefined, true);
+  expect(chat.state.result).toBeUndefined();
   chat.show([review("a", 1, open)], [ASK], "a");
   expect([chat.state.result?.key, chat.state.asks]).toEqual(["a:r1", []]);
 });

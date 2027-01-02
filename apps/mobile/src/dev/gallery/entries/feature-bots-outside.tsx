@@ -1,9 +1,9 @@
 import type { BotConversationTranscript, OutsideConversation } from "@sigo/bots/contract";
 import { View } from "react-native";
 
-import { BotOwnerMessage } from "../../../bots/bot-chat-timeline.tsx";
 import { BotOutsideConversation } from "../../../bots/bot-outside-conversation.tsx";
 import { BotOutsideList } from "../../../bots/bot-outside-list.tsx";
+import { BotOwnerMessage } from "../../../bots/bot-owner-message.tsx";
 import { FIXED_NOW, noop } from "../fixtures.ts";
 import type { GalleryEntry } from "../gallery-types.ts";
 import { EXPORT_FILE, EXPORT_PICTURE, GalleryAttachments } from "./feature-bots-attachments.tsx";
@@ -145,6 +145,11 @@ export const outsideGalleryEntries: readonly GalleryEntry[] = [
         label: "state=viaTelegram",
         render: () => (
           <BotOwnerMessage
+            delivery={{ state: "delivered" }}
+            onAction={noop}
+            botId="iris"
+            computerName="MacBook Pro"
+            online
             botName="Iris"
             item={{
               id: "owner",
@@ -202,7 +207,7 @@ export const outsideGalleryEntries: readonly GalleryEntry[] = [
                             kind: "status",
                             id: "status",
                             status: "tool",
-                            toolName: "Reading how the month report is made",
+                            step: "Reading how the month report is made",
                           },
                         ],
                       },

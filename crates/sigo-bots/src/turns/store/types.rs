@@ -4,6 +4,7 @@
 
 use crate::attachments::{Attachment, MessageAttachments, SkippedAttachment};
 use crate::records::{BotConversationItem, BotSummary};
+use crate::turns::provider::BrainMessage;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sigo_store::StoreError;
@@ -45,6 +46,8 @@ pub struct TurnRecord {
     pub prompt_text: Option<String>,
     pub updated_at: i64,
     pub reply: TurnReply,
+    /// The turn that ran when its message came.
+    pub during_turn_id: Option<TurnId>,
 }
 
 /// The kind of a turn that no message of the owner started. Its prompt is not in the conversation.
@@ -104,7 +107,9 @@ pub struct InsertQuietTurnInput {
     pub operation_id: OperationId,
     pub kind: String,
     pub prompt_text: String,
-    /// Of the message that this turn answers again.
+    /// The message that this turn answers again, with when its owner last said that they want it. What came
+    /// with it is in `attachments`.
+    pub item: Option<(sigo_types::id::ConversationItemId, i64)>,
     pub attachments: MessageAttachments,
     pub tainted: bool,
     /// Whether the owner gets a message from it. One that starts as `Undecided` shows nothing of itself,
@@ -286,6 +291,19 @@ pub struct TurnMessageRecord {
     pub created_at: i64,
 }
 
+impl TurnMessageRecord {
+    pub(crate) fn for_model(self, outside: bool) -> BrainMessage {
+        BrainMessage {
+            tool_name: self.tool_name,
+            tool_call_id: self.tool_call_id,
+            attachments: self.attachments,
+            skipped_attachments: self.skipped_attachments,
+            outside,
+            ..BrainMessage::new(&self.role, self.content)
+        }
+    }
+}
+
 /// Persistent Coding plan session cursor in `bot_cli_cursors`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CliCursorRecord {
@@ -297,11 +315,13 @@ pub struct CliCursorRecord {
     pub synced_message_count: u32,
     pub prefix_hash: String,
     pub updated_at: i64,
+    /// What the session was told of the memory.
+    pub(crate) memory: crate::memory::HeldMemory,
 }
 
 /// Resolution returned when checking whether a persisted Coding plan session cursor can resume.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CliCursorResolution {
+pub(crate) enum CliCursorResolution {
     /// Start a fresh Coding plan session sending `<system>` and the full epoch history.
     Seed,
     /// Resume an existing provider session sending only messages starting at `delta_start_index`.
@@ -320,6 +340,8 @@ pub enum UserTurnAdmission {
     Unavailable,
     /// The ID that a first message named belongs to another Bot or to another kind of conversation.
     WrongConversation,
+    /// The owner deleted the conversation that this message opened or names.
+    DeletedConversation,
     /// It names an Attachment that is not a staged one of its conversation.
     UnknownAttachment,
 }
@@ -331,6 +353,7 @@ pub struct InsertUserTurnOutcome {
     pub turn: TurnRecord,
     pub user_item: BotConversationItem,
     pub bot: BotSummary,
+    /// It joined a turn that runs or is next in line.
     pub steered: bool,
 }
 
@@ -359,6 +382,15 @@ impl OpenedConversation {
     }
 }
 
+/// What becomes of a message while the Bot is paused or has no model that is ready.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unanswerable {
+    /// The sender is told at once, and sends it again.
+    Refuse,
+    /// It waits. With a reason the model is not ready now.
+    Wait(Option<crate::records::WaitReason>),
+}
+
 /// Parameters for creating a user turn and appending its `user_message` atomically.
 #[derive(Debug, Clone)]
 pub struct InsertUserTurnInput {
@@ -382,6 +414,10 @@ pub struct InsertUserTurnInput {
     pub reply_to_title: Option<String>,
     /// Whether the message was for the Bot, or its turn has to find out.
     pub reply: TurnReply,
+    /// What to do with it while nothing can answer it.
+    pub unanswerable: Unanswerable,
+    /// When its owner last said that they want it, if it waited elsewhere before.
+    pub wanted_at: Option<i64>,
     pub now_ms: i64,
 }
 

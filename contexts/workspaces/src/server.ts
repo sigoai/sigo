@@ -133,12 +133,7 @@ export {
   queueLateWorkspacePurge,
 } from "./infrastructure/workspace-purge-store.ts";
 export { liveOwnedWorkspaceExists } from "./infrastructure/transfer-shared.ts";
-export {
-  claimWorkspaceAddress,
-  nameWorkspaceAddress,
-  larkAddressTarget,
-  workspaceAddress,
-} from "./infrastructure/workspace-address.ts";
+export { larkAddressTarget, workspaceAddress } from "./infrastructure/workspace-address.ts";
 export { larkTarget } from "./infrastructure/lark-target.ts";
 export type { LarkPort } from "./application/router-lark-routes.ts";
 export { hasActiveOutcome } from "./server/workspace-project-outcomes.ts";

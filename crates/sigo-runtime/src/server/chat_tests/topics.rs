@@ -150,6 +150,7 @@ impl Chat {
     /// The owner writes in Sigo: to a conversation, or to one that this message opens.
     async fn say_in_sigo(&self, conversation: &str, opens: bool, text: &str) {
         let request = SendBotMessageRequest {
+            wanted_at: None,
             bot_id: self.bot.clone(),
             text: text.to_owned(),
             operation_id: format!("op-{}", Uuid::new_v4()),

@@ -229,7 +229,7 @@ describe("BotChatScreen (IOSBotChat), who this is", () => {
     conversation.current = botConversation({
       state: { bot: sampleBot({ responsibility: "" }), items: CREATED },
     });
-    const { sendMessage } = conversation.current;
+    const { say: sendMessage } = conversation.current.outgoing;
     const root = render(chat());
     expect(textOf(byTestID(root, "bot-first-page"))).toContain("What should Iris do?");
     expect(shows(root, "bot-chat-timeline")).toBe(false);

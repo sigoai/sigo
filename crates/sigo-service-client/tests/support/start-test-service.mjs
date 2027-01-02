@@ -82,7 +82,12 @@ try {
       Authorization: `Bearer ${account.sessionToken}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ name: "Contract Space", key: "CTR", color: "tile-1" }),
+    body: JSON.stringify({
+      name: "Contract Space",
+      key: "CTR",
+      address: "contract",
+      color: "tile-1",
+    }),
   });
   if (wsRes.status !== 200 && wsRes.status !== 201) {
     throw new Error(`Failed to create Workspace: HTTP ${wsRes.status} ${await wsRes.text()}`);

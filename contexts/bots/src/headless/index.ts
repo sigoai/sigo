@@ -24,6 +24,7 @@ export {
   type AccountLocalTask,
   type BotListStatus,
 } from "./use-account-bots.ts";
+export { useTurnProgress } from "./use-turn-progress.ts";
 export {
   useBotConversationSubscription,
   type BotConversationSubscription,
@@ -38,7 +39,8 @@ export {
 } from "./bot-actions.ts";
 export { useBotMutations, type BotMutations } from "./use-bot-mutations.ts";
 export { botCleanup, resetBotClientState } from "./bot-cache.ts";
-export { useBotLiveActivity } from "./bot-live-activity.ts";
+export { useBotNow } from "./bot-live-activity.ts";
+export { useLiveReplyKept } from "./use-live-reply-kept.ts";
 export { type BotConversationFailure } from "./bot-conversation-failure.ts";
 export {
   freshStartCopy,
@@ -73,6 +75,7 @@ export {
 } from "./local-task-cards.ts";
 export {
   askReply,
+  asksInCard,
   isTaskAsk,
   waitingAsks,
   type AskReply,
@@ -102,7 +105,7 @@ export {
   type TaskDraft,
   type TaskWords,
 } from "./use-task-actions.ts";
-export { useTaskConversation } from "./use-task-conversation.ts";
+export { splitTaskMessages, useTaskConversation } from "./use-task-conversation.ts";
 export { useApprovalReview, type CardApprovalReview } from "./use-approval-review.ts";
 export {
   formatLinesBelow,
@@ -128,6 +131,7 @@ export {
   type OwnerConversationPlace,
   type OwnerConversationSource,
 } from "./use-owner-conversation.ts";
+export { messageAct, useMessageLate, type OutgoingConversation } from "./use-outgoing-messages.ts";
 export {
   botConversationChangeProblem,
   useBotConversationChanges,
@@ -145,3 +149,10 @@ export {
   type ShownPicture,
 } from "./bot-attachments.ts";
 export { useNewBotProposal } from "./use-new-bot-proposal.ts";
+export { useMessageWait } from "./use-message-wait.ts";
+export { deliverKept, useKeptDelivery, type KeptComputer } from "./kept-delivery.ts";
+export {
+  useWaitingMessages,
+  type WaitingMessagesView,
+  type WaitingQuestion,
+} from "./use-waiting-messages.ts";

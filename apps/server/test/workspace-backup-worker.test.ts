@@ -99,7 +99,10 @@ it("establishes an independent baseline before admission and refreshes an idle W
     const manifest = z
       .object({ payload: z.string() })
       .parse(await (await bucket.get(prefix + status.pointId + "/manifest"))?.json());
-    expect(JSON.parse(manifest.payload)).toMatchObject({ rooms: [{ roomId, tailSeq: 2 }] });
+    expect(JSON.parse(manifest.payload)).toMatchObject({
+      registry: { address: "pay" },
+      rooms: [{ roomId, tailSeq: 2 }],
+    });
     await bucket.put(
       "v1/local/missing/status",
       JSON.stringify({ pointId: crypto.randomUUID(), capturedAt: Date.now() - 910000, cursor: "" }),

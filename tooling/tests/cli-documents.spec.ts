@@ -36,7 +36,7 @@ async function documentFixture(root: string) {
     const created = await service.fetch("/v1/workspaces", {
       method: "POST",
       headers,
-      body: JSON.stringify({ name: "Handbook", key: "HAN", color: "tile-1" }),
+      body: JSON.stringify({ name: "Handbook", key: "HAN", address: "handbook", color: "tile-1" }),
     });
     expect(created.status).toBe(201);
     const workspace = workspaceSchema.parse(await created.json());

@@ -7,15 +7,16 @@ use sigo_types::{
 };
 
 use super::{
-    OwnerMessages, TurnCommandError, attachment_text::READ_ATTACHMENT,
-    connection_waits::REQUEST_CONNECTION, proposals::PROPOSE_TASK,
+    FailureCode, OwnerMessages, TurnCommandError,
+    progress::{THINKING, words_for},
+    store::said_before_joined,
 };
 use crate::turn_machine::TurnStatus;
 
 /// How far the reply to the owner is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DirectReply {
-    /// At work. The step is in words for the owner, and can name what the Bot reads or changes.
+    /// At work. The step is in words for the owner: what the last tool that the turn called does.
     Working {
         step: &'static str,
     },
@@ -44,44 +45,10 @@ pub enum FailureCause {
     Interrupted,
 }
 
-/// What a turn does, by the last tool that it called.
-fn step(tool: Option<&str>) -> &'static str {
-    let Some(tool) = tool else { return "Thinking" };
-    match tool {
-        "bot_read_tasks" => "Reading the Tasks",
-        "bot_read_result" => "Reading the result of a Task",
-        "bot_read_terminals" => "Looking at the terminals",
-        "bot_read_materials" => "Reading my notes",
-        READ_ATTACHMENT => "Reading a file",
-        "bot_update_memory" => "Writing a note",
-        "bot_create_task" => "Creating a Task",
-        PROPOSE_TASK => "Proposing a Task",
-        super::new_bot::PROPOSE_BOT => "Proposing a Bot",
-        super::questions::ASK_OWNER => "Asking you a question",
-        "bot_dispatch_task" => "Starting a Task",
-        "bot_restart_task" => "Starting a Task again",
-        "bot_stop_task" => "Stopping a Task",
-        "bot_write_task" => "Updating a Task",
-        "bot_present_result" => "Preparing a result for you",
-        "bot_send_back" => "Sending a result back",
-        "bot_answer_request" => "Answering an agent",
-        "bot_propose_terminals" => "Choosing terminals",
-        "bot_external_send" => "Sending data to a service",
-        "read_skill" => "Reading a Skill",
-        "save_skill" => "Saving a Skill",
-        "routine_read_reports" => "Reading Routine reports",
-        "list_routines" => "Reading the Routines",
-        "propose_routine_create" => "Preparing a Routine",
-        "propose_routine_update" | "propose_routine_delete" => "Preparing a change to a Routine",
-        super::connector_calls::SEARCH_TOOLS => "Looking for a tool",
-        REQUEST_CONNECTION => "Asking for a connection",
-        // Only a connected service has tools that are not Sigo's own.
-        _ => "Using a connected service",
-    }
-}
-
 struct Row {
     status: TurnStatus,
+    /// The state of its wait, when it waits for a model.
+    wait: Option<String>,
     tool: Option<String>,
     text: String,
     card: Option<(DecisionCardId, Option<String>)>,
@@ -91,13 +58,17 @@ impl From<Row> for DirectReply {
     fn from(row: Row) -> Self {
         match row.status {
             TurnStatus::Queued => Self::Working {
-                step: "Waiting to start",
+                step: match row.wait.as_deref() {
+                    Some("blocked") => "Waiting until the model is back",
+                    Some("asks") => "Waiting for you in Sigo",
+                    _ => "Waiting to start",
+                },
             },
             TurnStatus::ParkedDecision => Self::Working {
                 step: "Waiting for you in Sigo",
             },
             TurnStatus::Running | TurnStatus::Compacting => Self::Working {
-                step: step(row.tool.as_deref()),
+                step: row.tool.as_deref().map_or(THINKING, words_for),
             },
             // A model that called no tool and wrote nothing did not answer.
             TurnStatus::Done if row.text.is_empty() && row.tool.is_none() => {
@@ -110,13 +81,16 @@ impl From<Row> for DirectReply {
             TurnStatus::Aborted => Self::Stopped,
             TurnStatus::Failed | TurnStatus::Interrupted => {
                 let (card, code) = row.card.unzip();
-                let cause = match (row.status, code.flatten().as_deref()) {
+                let code = code.flatten();
+                let cause = match (row.status, code.as_deref()) {
                     (TurnStatus::Interrupted, _) | (_, Some("interrupted")) => {
                         FailureCause::Interrupted
                     }
-                    // Without a card, the notice about the model is what tells the owner.
-                    (_, Some("model_access") | None) => FailureCause::ModelUnavailable,
-                    _ => FailureCause::NoAnswer,
+                    (_, None) => FailureCause::ModelUnavailable,
+                    (_, Some(code)) => match FailureCode::parse(code) {
+                        Some(code) if code.is_about_access() => FailureCause::ModelUnavailable,
+                        _ => FailureCause::NoAnswer,
+                    },
                 };
                 Self::Failed(TurnFailure { cause, card })
             }
@@ -131,13 +105,24 @@ impl OwnerMessages {
         bot: &BotId,
         turn: &TurnId,
     ) -> Result<Option<DirectReply>, DomainError> {
-        let (bot, turn) = (bot.clone(), turn.clone());
-        let row = self
-            .0
-            .turn_store()
+        let store = self.0.turn_store();
+        let answers = store
+            .turn_that_answers(bot, turn)
+            .await
+            .map_err(TurnCommandError::from)
+            .map_err(IntoDomainError::into_domain_error)?;
+        // One reply answers all that they said in the same chat app.
+        let told = answers != *turn
+            && store
+                .reply_goes_to_earlier_message(turn)
+                .await
+                .map_err(TurnCommandError::from)
+                .map_err(IntoDomainError::into_domain_error)?;
+        let (bot, turn) = (bot.clone(), answers);
+        let row = store
             .sqlite()
             .read_async(move |db| {
-                Ok(db
+                let row = db
                     .query_row(
                         "SELECT t.status,
                             (SELECT c.tool_name FROM bot_tool_idempotency c
@@ -146,8 +131,10 @@ impl OwnerMessages {
                             (SELECT json_extract(i.payload_json, '$.parts[0].text')
                                FROM bot_conversation_items i
                               WHERE i.turn_id = t.id AND i.kind = 'assistant_message'
+                                AND json_extract(i.payload_json, '$.parts[0].kind') = 'text'
                               ORDER BY i.seq DESC LIMIT 1),
-                            c.id, json_extract(c.payload_json, '$.failureCode')
+                            c.id, json_extract(c.payload_json, '$.failureCode'),
+                            (SELECT state FROM bot_turn_waits w WHERE w.turn_id = t.id)
                          FROM bot_turns t LEFT JOIN bot_decision_cards c
                            ON c.conversation_id = t.conversation_id AND c.kind = 'error'
                           AND json_extract(c.payload_json, '$.turnId') = t.id
@@ -160,20 +147,37 @@ impl OwnerMessages {
                         |row| {
                             let card = sigo_store::row_optional_id(row, 3)?;
                             let code = row.get(4)?;
+                            let wait = row.get(5)?;
                             Ok(Row {
                                 status: TurnStatus::from_str_lossy(&row.get::<_, String>(0)?),
+                                wait,
                                 tool: row.get(1)?,
                                 text: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
                                 card: card.map(|card| (card, code)),
                             })
                         },
                     )
-                    .optional()?)
+                    .optional()?;
+                let Some(mut row) = row else {
+                    return Ok(None);
+                };
+                // A chat app gets one reply, with what stands above a message that joined.
+                let mut said = said_before_joined(db, &turn)?;
+                if said.last() != Some(&row.text) {
+                    said.push(std::mem::take(&mut row.text));
+                }
+                said.retain(|text| !text.is_empty());
+                row.text = said.join("\n\n");
+                Ok(Some(row))
             })
             .await
             .map_err(TurnCommandError::from)
             .map_err(IntoDomainError::into_domain_error)?;
-        Ok(row.map(DirectReply::from))
+        Ok(row.map(DirectReply::from).map(|reply| match reply {
+            DirectReply::Working { .. } => reply,
+            _ if told => DirectReply::Replied(String::new()),
+            _ => reply,
+        }))
     }
 
     /// The conversation with the owner that a turn is in. `None` for a turn that this computer
@@ -235,7 +239,6 @@ impl OwnerMessages {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{foreman, turns::tools::builtin_tool_specs};
 
     #[test]
     fn a_failure_has_its_cause_and_the_card_that_tells_of_it() {
@@ -245,6 +248,7 @@ mod tests {
         let ended = |status, code: Option<&str>| {
             let row = Row {
                 status,
+                wait: None,
                 tool: Some("bot_read_tasks".to_owned()),
                 text: String::new(),
                 card: code.map(|code| (card.clone(), Some(code.to_owned()))),
@@ -261,6 +265,11 @@ mod tests {
                 Some("model_access"),
                 (ModelUnavailable, true),
             ),
+            (
+                TurnStatus::Failed,
+                Some("auth_failed"),
+                (ModelUnavailable, true),
+            ),
             // Such as a key that no longer works, which has no card.
             (TurnStatus::Failed, None, (ModelUnavailable, false)),
             (
@@ -271,18 +280,5 @@ mod tests {
         ] {
             assert_eq!(ended(status, code), expected, "{status:?} {code:?}");
         }
-    }
-
-    #[test]
-    fn every_tool_of_sigo_has_a_step_of_its_own() {
-        let mut names: Vec<_> = builtin_tool_specs().into_iter().map(|t| t.name).collect();
-        names.extend(foreman::tool_specs().into_iter().map(|t| t.name));
-        names.push(super::super::proposals::tool().name);
-        names.push(super::super::questions::tool().name);
-        names.push(super::super::new_bot::tool().name);
-        for name in names {
-            assert_ne!(step(Some(&name)), "Using a connected service", "{name}");
-        }
-        assert_eq!(step(Some("create_issue")), "Using a connected service");
     }
 }

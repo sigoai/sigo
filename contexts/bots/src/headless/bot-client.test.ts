@@ -674,7 +674,7 @@ test("reads the Bot and its Main conversation together once the list names that 
   await expect(together.read).resolves.toEqual({
     source: "live",
     conversation: expect.objectContaining({ bot: snapshot.bot, decisionCards: [card] }),
-    main,
+    main: { ...main, waits: [] },
   });
   expect(together.target.conversation.mock.calls[0]?.[0].input).toEqual({
     botId,

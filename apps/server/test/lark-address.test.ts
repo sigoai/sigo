@@ -40,15 +40,19 @@ function request(endpoint: string, account?: TestAccount, method = "GET", body?:
   });
 }
 
-function claim(endpoint: string, account: TestAccount, address: string) {
-  return request(endpoint + "/address", account, "PUT", { address });
+async function claim(endpoint: string, account: TestAccount, address: string) {
+  const path = endpoint.replace(/\/lark$/, "");
+  const { version } = z
+    .object({ version: z.int() })
+    .parse(await (await request(path, account)).json());
+  return request(path, account, "PUT", { address, version });
 }
 
 test("Only the Owner can claim a valid address, and a former one stays reserved", async () => {
   const { owner, another } = await setup();
   const member = await createTestAccount(await service.d1());
   await addWorkspaceMember(await service.d1(), id, member);
-  expect((await claim(first, member, "acme")).status).toBe(404);
+  expect((await claim(first, member, "acme")).status).toBe(403);
   for (const invalid of [
     "a",
     "a".repeat(64),
@@ -97,26 +101,6 @@ async function connect(endpoint: string, owner: TestAccount, company = "Acme") {
   expect((await service.fetch(callback, { headers: { cookie } })).status).toBe(200);
   expect((await request(endpoint, owner, "PUT", { attempt, company })).status).toBe(200);
 }
-
-test("Connecting names the sign-in link after the Workspace, then after the company", async () => {
-  const { owner, another } = await setup();
-  const third = crypto.randomUUID();
-  const fourth = crypto.randomUUID();
-  const db = await service.d1();
-  await seedWorkspaces(db, another, [
-    { id: third, name: "Payments", key: "PAB" },
-    { id: fourth, name: "\u652f\u4ed8", key: "PAC" },
-  ]);
-  const endpoint = (workspace: string) => "/v1/workspaces/" + workspace + "/lark";
-  await connect(first, owner);
-  expect(await (await request(first, owner)).json()).toMatchObject({ address: "payments" });
-  // One person in Lark belongs to one Account.
-  lark.setUser("ou_second_owner");
-  await connect(endpoint(third), another);
-  expect(await (await request(endpoint(third), another)).json()).toMatchObject({ address: "acme" });
-  await connect(endpoint(fourth), another);
-  expect(await (await request(endpoint(fourth), another)).json()).not.toHaveProperty("address");
-});
 
 test("Connecting keeps the address the Owner chose", async () => {
   const { owner } = await setup();
@@ -184,7 +168,7 @@ test("Only live connected Workspaces resolve, including former addresses", async
     expect(await (await lookup(address)).json()).toEqual({ available: true, name: "Payments" });
     expect((await lookup(address, "a".repeat(43))).status).toBe(200);
   }
-  expect((await request("/v1/workspaces/" + id, owner, "DELETE", { version: 1 })).status).toBe(200);
+  expect((await request("/v1/workspaces/" + id, owner, "DELETE", { version: 3 })).status).toBe(200);
   for (const address of ["absent", "books", "acme", "acme-pay"]) {
     expect(await (await lookup(address)).json()).toEqual({ available: false });
     expect((await lookup(address, "a".repeat(43))).status).toBe(404);

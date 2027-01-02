@@ -13,6 +13,7 @@ import {
   mainConversationSummary,
   openBotConversation,
   type BotConversationSummary,
+  type MessageWait,
   type OpenBotConversation,
 } from "../contract.ts";
 import type { BotActionTarget } from "./bot-actions.ts";
@@ -61,19 +62,25 @@ export function useOpenConversation(
   requested: string | undefined,
   {
     online,
+    waitsFor,
     reading,
     newOperationId,
     newUuid,
     moveDraft,
+    giveBack,
     onOpened,
   }: {
     readonly online: boolean;
+    /** What keeps a message on this device while the computer is not online. */
+    readonly waitsFor?: MessageWait | undefined;
     /** Whether the owner looks at the conversation now. */
     readonly reading: boolean;
     readonly newOperationId: () => string;
     readonly newUuid: () => string;
     /** What was typed since the first message left belongs to the conversation that it opened. */
     readonly moveDraft: (from: string, to: string) => void;
+    /** Another device deleted a conversation that these words never reached. They belong in the field of Main. */
+    readonly giveBack: (words: string) => void;
     /** The new conversation has this ID now. Not called when the owner went elsewhere meanwhile. */
     readonly onOpened: (conversationId: string) => void;
   },
@@ -86,7 +93,15 @@ export function useOpenConversation(
   // a computer that is known to be away says that there is none.
   if (open?.kind === "gone" && !streaming && !target.avoidWake)
     open = { kind: "unknown", id: open.id };
-  const [newId, setNewId] = useState(() => `side_${newUuid()}`);
+  // A first message that did not go stands on the page of the new conversation again.
+  const [newId, setNewId] = useState(
+    () =>
+      target
+        .outgoing(botId)
+        .store.getState()
+        .messages.find(({ opensConversation }) => opensConversation)?.conversationId ??
+      `side_${newUuid()}`,
+  );
 
   // An answer can come after the owner went to another conversation, or left the page.
   const stands = useRef<string>(undefined);
@@ -102,13 +117,17 @@ export function useOpenConversation(
   else if (open.kind === "side") place = { id: open.id, source: "own" };
   else if (open.kind === "new") place = { id: newId, source: "new" };
   // What this device keeps of the conversation, for when the computer is away.
-  const kept =
+  const savedSide =
     open?.kind === "side" && read?.source === "snapshot"
       ? read.snapshot.sideConversations.find(({ id }) => id === place.id)
       : undefined;
-  const saved: BotConversationContent | undefined = kept && { items: kept.items, activeTurn: null };
+  const saved: BotConversationContent | undefined = savedSide && {
+    items: savedSide.items,
+    activeTurn: null,
+  };
   const owner = useOwnerConversation(target, botId, conversation, place, {
     online,
+    waitsFor,
     newOperationId,
     reading: reading && (open?.kind === "main" || open?.kind === "side"),
     main: read?.main,
@@ -119,16 +138,44 @@ export function useOpenConversation(
       if (stands.current === NEW_BOT_CONVERSATION) onOpened(id);
     },
   });
+  const kept =
+    streaming && conversationList.length
+      ? [...conversationList.map(({ id }) => id), ...(requested === undefined ? [] : [requested])]
+      : undefined;
+  useForgetOutgoing(target, botId, kept, giveBack);
   return {
     open,
     owner,
     list: conversationList.length || !bot ? conversationList : [mainConversationSummary(bot)],
     working,
-    kept:
-      streaming && conversationList.length
-        ? [...conversationList.map(({ id }) => id), ...(requested === undefined ? [] : [requested])]
-        : undefined,
+    kept,
   };
+}
+
+/** What never reached a Side conversation that was deleted goes back to its owner, who may still want to say it. */
+function useForgetOutgoing(
+  target: BotActionTarget,
+  botId: string,
+  kept: readonly string[] | undefined,
+  giveBack: (words: string) => void,
+): void {
+  const ids = kept?.join("\n");
+  const forget = useEffectEvent((there: ReadonlySet<string>) => {
+    const outgoing = target.outgoing(botId);
+    const lost = outgoing.store.getState().messages.filter(
+      ({ conversationId, opensConversation }) =>
+        // The conversation of a Task or of a Routine is in no list.
+        conversationId.startsWith("side_") && !opensConversation && !there.has(conversationId),
+    );
+    for (const { operationId } of lost) outgoing.remove(operationId);
+    const words = lost.flatMap(({ text, progress }) =>
+      text && progress.state !== "canceled" ? [text] : [],
+    );
+    if (words.length > 0) giveBack(words.join("\n"));
+  });
+  useEffect(() => {
+    if (ids !== undefined) forget(new Set(ids.split("\n")));
+  }, [ids]);
 }
 
 /** Leaves a conversation that the Bot does not have, or no longer has. */

@@ -217,6 +217,7 @@ impl House {
             ("SIGO_CORE_SOCKETS", "[]".into()),
             ("SIGO_STATE_DIR", at("state")),
             ("SIGO_PORT", "0".into()),
+            ("SIGO_CLI_UNREACHABLE_TIMEOUT_MS", "4000".into()),
         ]);
         // What the test binary itself needs to run and to report.
         for name in [
@@ -256,6 +257,11 @@ impl House {
         ] {
             sigo_store::ensure_private_dir(&self.root.join(folder)).unwrap();
         }
+        fs::write(
+            bin.join("codex_app_server.py"),
+            include_str!("codex_app_server.py"),
+        )
+        .unwrap();
         for agent in AGENTS {
             write_program(&bin.join(agent), include_str!("fakes.py"));
         }
@@ -481,11 +487,24 @@ impl Step {
     }
 }
 
+/// When a CLI takes up the messages that came while a tool ran.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Takes {
+    /// With the result of the tool.
+    Now,
+    /// The model was asked already. Claude Code takes them after the answer. Codex cuts off the answer
+    /// after the next [`Reply::write`], and writes another one.
+    Later,
+    /// It ends after the answer.
+    Never,
+}
+
 /// What one call of the fake Bot brain does: the tools it calls, then what it says.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Reply {
     when: String,
     steps: Vec<Value>,
+    offers: Vec<String>,
 }
 
 impl Reply {
@@ -495,6 +514,7 @@ impl Reply {
         Self {
             when: words.to_owned(),
             steps: Vec::new(),
+            offers: Vec::new(),
         }
     }
 
@@ -516,9 +536,91 @@ impl Reply {
         self
     }
 
-    /// Does nothing until [`Script::wake`], as a model that hangs.
+    /// Ends with the words and the kind of a used up plan, written down from Codex.
+    pub(crate) fn meet_a_limit(mut self) -> Self {
+        self.steps.push(json!({
+            "do": "fail", "why": "You've hit your usage limit.", "info": "usageLimitExceeded",
+        }));
+        self
+    }
+
+    /// Calls a tool that is not one of Sigo. `ends` is how the program says that the call ended, see `calls_foreign` in
+    /// `fakes.py`. Codex calls its own tools by the type of their items, and knows only `ran` and `refused`.
+    pub(crate) fn call_foreign(mut self, tool: &str, ends: &str) -> Self {
+        self.steps
+            .push(json!({ "do": "foreign", "tool": tool, "ends": ends }));
+        self
+    }
+
+    /// The program itself offers this tool to the model. Only for Claude Code.
+    pub(crate) fn offer(mut self, tool: &str) -> Self {
+        self.offers.push(tool.to_owned());
+        self
+    }
+
+    /// More of an answer, as a model streams it.
+    pub(crate) fn write(mut self, text: &str) -> Self {
+        self.steps.push(json!({ "do": "write", "text": text }));
+        self
+    }
+
+    /// The connection to the model breaks, and the answer begins again. Only for Codex.
+    pub(crate) fn reconnect(mut self) -> Self {
+        self.steps.push(json!({ "do": "reconnect" }));
+        self
+    }
+
+    /// Two tries to reach the model fail, and the program goes on trying.
+    pub(crate) fn lose_network(mut self) -> Self {
+        self.steps.push(json!({ "do": "lose_network" }));
+        self
+    }
+
+    /// Ends the program without a word, as a crash.
+    pub(crate) fn die(mut self) -> Self {
+        self.steps.push(json!({ "do": "die" }));
+        self
+    }
+
+    /// How many tokens the last request of this turn had, and the window of the model.
+    pub(crate) fn fill(mut self, input: u32, window: u32) -> Self {
+        self.steps
+            .push(json!({ "do": "fill", "input": input, "window": window }));
+        self
+    }
+
+    /// Calls a tool that runs until this many messages came for the turn.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "callers write the arguments with json!"
+    )]
+    pub(crate) fn work(
+        mut self,
+        tool: &str,
+        arguments: Value,
+        messages: u32,
+        takes: Takes,
+    ) -> Self {
+        let takes = match takes {
+            Takes::Now => "now",
+            Takes::Later => "later",
+            Takes::Never => "never",
+        };
+        self.steps.push(json!({
+            "do": "work", "tool": tool, "arguments": arguments, "messages": messages, "takes": takes,
+        }));
+        self
+    }
+
+    /// Does nothing until [`Script::wake`] or a stop of the turn, as a model that hangs.
     pub(crate) fn hang(mut self) -> Self {
         self.steps.push(json!({ "do": "hang" }));
+        self
+    }
+
+    /// Runs a command of its own, which no Bot may. Only for Codex.
+    pub(crate) fn run_command(mut self) -> Self {
+        self.steps.push(json!({ "do": "run_command" }));
         self
     }
 
@@ -552,6 +654,12 @@ impl TestBench {
         self.root.join("bin/claude")
     }
 
+    /// The process IDs of `claude --print`, in the order they started.
+    pub(crate) fn started_brains(&self) -> Vec<u32> {
+        let started = fs::read_to_string(self.root.join("started")).unwrap_or_default();
+        started.lines().map(|pid| pid.parse().unwrap()).collect()
+    }
+
     /// Scripts the next `claude` that starts and has no script yet. Several take their scripts in this order.
     pub(crate) fn next_agent(&self, steps: impl IntoIterator<Item = Step>) -> Script {
         let steps: Vec<Value> = steps.into_iter().map(|step| step.to_json()).collect();
@@ -562,7 +670,7 @@ impl TestBench {
     pub(crate) fn brain_replies(&self, reply: &Reply) -> Script {
         self.script(
             "brain",
-            &json!({ "when": reply.when, "steps": reply.steps }),
+            &json!({ "when": reply.when, "steps": reply.steps, "offers": reply.offers }),
         )
     }
 
@@ -766,6 +874,21 @@ pub(crate) fn token_in(message: &str) -> String {
     assert_eq!(outcomes, [ReportOutcome::Done, ReportOutcome::GaveUp]);
     assert_eq!(lines[0].command, lines[1].command);
     lines[0].command.token.clone()
+}
+
+/// Kills a program, and returns once it is gone or waits as a zombie until its parent looks. On a busy
+/// computer that takes longer than any short sleep.
+pub(crate) async fn kill(pid: u32) {
+    signal_process(pid, Signal::Kill).unwrap();
+    eventually("the end of a killed program", async || {
+        let status = Command::new("/bin/ps")
+            .args(["-o", "stat=", "-p", &pid.to_string()])
+            .output()
+            .unwrap();
+        let status = String::from_utf8_lossy(&status.stdout).trim().to_owned();
+        (status.is_empty() || status.starts_with('Z')).then_some(())
+    })
+    .await;
 }
 
 /// Asks again and again until there is an answer.

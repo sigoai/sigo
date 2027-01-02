@@ -1,12 +1,17 @@
 // "Start fresh with <Bot>?" (IOSBotChat fresh, decision 0205), over Bot settings.
-import { freshStartCopy, freshStartNotice, type FreshStart } from "@sigo/bots/headless";
+import {
+  freshStartCopy,
+  freshStartNotice,
+  type FreshStart,
+  type FreshStartPlace,
+} from "@sigo/bots/headless";
 import { Text, View } from "react-native";
 
 import { Button, Callout, Sheet, SheetHeader, type SheetController } from "../ui/index.ts";
 
 interface BotFreshStartContentProps {
   readonly botName: string;
-  readonly outside?: boolean;
+  readonly place?: FreshStartPlace;
   readonly freshStart: FreshStart;
   readonly onDone: () => void;
 }
@@ -14,12 +19,12 @@ interface BotFreshStartContentProps {
 /** The question itself. What the Bot has to finish first goes away by itself, and the button works then. */
 export function BotFreshStartContent({
   botName,
-  outside,
+  place,
   freshStart,
   onDone,
 }: BotFreshStartContentProps) {
   const { pending, problem, waiting } = freshStart;
-  const copy = freshStartCopy(botName, outside ? "outside" : "main");
+  const copy = freshStartCopy(botName, place);
   const failed = problem !== null && !waiting;
   return (
     <>

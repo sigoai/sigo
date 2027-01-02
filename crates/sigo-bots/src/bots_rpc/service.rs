@@ -5,7 +5,8 @@ use sigo_protocol::bots::v1::{
     GetBotConversationRequest, GetBotConversationResponse, GetBotDocumentRequest,
     GetBotDocumentResponse, GetBotRequest, GetBotResponse, ListBotConversationsRequest,
     ListBotConversationsResponse, ListBotsResponse, SaveBotDocumentRequest,
-    SaveBotDocumentResponse, UpdateBotRequest, UpdateBotResponse,
+    SaveBotDocumentResponse, UndoBotMemoryChangeRequest, UndoBotMemoryChangeResponse,
+    UpdateBotRequest, UpdateBotResponse,
 };
 use sigo_rpc::Trailer;
 use sigo_types::error::IntoDomainError;
@@ -121,7 +122,18 @@ impl BotsServiceState {
             .map_err(BotError::from)
             .map_err(trailer)?
             .ok_or_else(|| trailer(BotError::ConversationNotFound))?;
+        let waits = self
+            .core
+            .turn_store
+            .message_waits(&conversation_id)
+            .await
+            .map_err(BotError::from)
+            .map_err(trailer)?;
+        self.turns
+            .prepare_conversation(&bot_id, &conversation_id)
+            .await;
         Ok(GetBotConversationResponse {
+            waits: waits.into_iter().map(Into::into).collect(),
             items: items.into_iter().map(Into::into).collect(),
             compacted_through_seq,
             active_turn_json: self
@@ -206,6 +218,20 @@ impl BotsServiceState {
             .await
             .map_err(trailer)?;
         Ok(SaveBotDocumentResponse {
+            document: Some(document.into()),
+            bot: Some(bot.into()),
+        })
+    }
+    pub async fn undo_memory(
+        &self,
+        request: UndoBotMemoryChangeRequest,
+    ) -> Result<UndoBotMemoryChangeResponse, Trailer> {
+        let bot_id = parse_bot_id(&request.bot_id, "Invalid botId.")?;
+        let (document, bot) = self
+            .undo_memory_change(&bot_id, &request.change_id)
+            .await
+            .map_err(trailer)?;
+        Ok(UndoBotMemoryChangeResponse {
             document: Some(document.into()),
             bot: Some(bot.into()),
         })

@@ -182,7 +182,7 @@ export function WorkspaceSettingsDialog({
                     transport={transport}
                     id={workspace.id}
                     name={workspace.name}
-                    settings={lark.data}
+                    settings={{ ...lark.data, address: workspace.address }}
                     refresh={() => void lark.refetch()}
                   />
                 ) : lark.isError ? (

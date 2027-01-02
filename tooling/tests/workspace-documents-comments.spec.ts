@@ -63,7 +63,12 @@ test("Select words or a block, keep drafts local and see a live Document discuss
         Authorization: `Bearer ${owner.sessionToken}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ name: "Engineering", key: "ENG", color: "tile-2" }),
+      body: JSON.stringify({
+        name: "Engineering",
+        key: "ENG",
+        address: "engineering",
+        color: "tile-2",
+      }),
     });
     expect(createdWs.status).toBe(201);
     const workspace = workspaceSchema.parse(await createdWs.json());

@@ -601,7 +601,7 @@ async fn a_quoted_message_that_cannot_be_read_does_not_hold_back_the_words() {
 }
 
 #[tokio::test]
-async fn a_picture_that_arrives_while_the_bot_works_joins_the_turn() {
+async fn a_picture_that_arrives_while_the_bot_writes_is_answered_next() {
     let (release, mut released) = tokio::sync::watch::channel(false);
     let hold = async move { released.wait_for(|released| *released).await.is_ok() };
     let (paired, mut asked, began) = seeing(Hold::Until(Box::pin(hold))).await;
@@ -618,7 +618,7 @@ async fn a_picture_that_arrives_while_the_bot_works_joins_the_turn() {
     let (_, pictures) = given(&mut asked).await;
     assert_eq!(pictures, 1);
     paired.settled().await;
-    assert_eq!(paired.turns(), (1, 0));
+    assert_eq!(paired.turns(), (2, 0));
     let messages = paired.owner_messages().await;
     assert_eq!(messages.len(), 2);
     assert_eq!(messages[1].attachments.len(), 1);

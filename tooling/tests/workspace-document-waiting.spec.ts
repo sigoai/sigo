@@ -88,7 +88,12 @@ test("a Document mention in another Workspace says where and leads to the commen
         Authorization: `Bearer ${member.sessionToken}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ name: "Design Crit", key: "CRIT", color: "tile-2" }),
+      body: JSON.stringify({
+        name: "Design Crit",
+        key: "CRIT",
+        address: "design-crit",
+        color: "tile-2",
+      }),
     });
     const crit = workspaceSchema.parse(await response.json());
     await addWorkspaceMember(await service.d1(), crit.id, owner, { invitedBy: member });

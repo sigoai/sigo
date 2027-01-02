@@ -1,9 +1,10 @@
+import type { BotDecisionCardView, BotSummary, LocalTask } from "@sigo/bots/contract";
+import type { FreshStart } from "@sigo/bots/headless";
 /**
  * What the tests of a Bot's pages share: the Bot and its conversation, and the module mocks. `vi.mock` is per file, so
  * each file calls it with a factory from here; this module imports no app code at the top for that reason.
  */
-import type { BotDecisionCardView, BotSummary, LocalTask } from "@sigo/bots/contract";
-import type { FreshStart } from "@sigo/bots/headless";
+import { noOutgoing } from "@sigo/bots/testing";
 import { act, createElement, Fragment, useImperativeHandle, type ReactNode, type Ref } from "react";
 import { vi } from "vitest";
 
@@ -14,6 +15,7 @@ import { noLocalTasks } from "./no-local-tasks.ts";
 /** What the native list, the message field and the system's question were told to do. */
 export const native = {
   scrollToOffset: vi.fn(),
+  scrollToIndex: vi.fn(),
   scrollToEnd: vi.fn(),
   /** Of a row that moves sideways. */
   scrollTo: vi.fn(),
@@ -62,6 +64,7 @@ export function reactNativeMock() {
     }) => {
       useImperativeHandle(ref, () => ({
         scrollToOffset: native.scrollToOffset,
+        scrollToIndex: native.scrollToIndex,
         scrollToEnd: native.scrollToEnd,
       }));
       const rows = data ?? [];
@@ -117,6 +120,8 @@ export async function uiMock() {
     import("../ui/infra/confirm-destructive/useConfirmDestructive.ts"),
     import("../ui/infra/sheet/useSheet.ts"),
     import("../ui/patterns/bot-decision-card/BotDecisionCard.tsx"),
+    import("../ui/patterns/bot-message/BotMessage.tsx"),
+    import("../ui/patterns/bot-reply/BotReplyNote.tsx"),
     import("../ui/patterns/callout/Callout.tsx"),
     import("../ui/patterns/local-task-rows/LocalTaskRows.tsx"),
     import("../ui/patterns/page-title/PageTitle.tsx"),
@@ -301,6 +306,7 @@ export function botRoutes(): BotConversationRoutes {
     openList: vi.fn(),
     opened: vi.fn(),
     moveTo: vi.fn(),
+    goTo: vi.fn(),
     gone: vi.fn(),
     showTask: vi.fn(),
     leave: vi.fn(),
@@ -332,20 +338,22 @@ export function botConversation({
     loading: false,
     failure: null,
     retry: vi.fn(),
-    sending: false,
+    outgoing: { ...noOutgoing, say: vi.fn(noOutgoing.say) },
+    waitsFor: { kind: "computer" },
     stopping: false,
     stopTurn: vi.fn(async () => undefined),
     localTasks: noLocalTasks(),
     target: noLocalTasks().target,
     answeringCardId: null,
     previewBusy: false,
-    sendMessage: vi.fn(async () => undefined),
     answerCard: vi.fn<FakeConversation["answerCard"]>(async () => ({ ok: true }) as never),
     replyCard: vi.fn(async () => undefined),
     freshStart,
+    freshStartIn: () => freshStart,
     updateBotAction: vi.fn(async () => undefined),
     updatePolicy: vi.fn(async () => undefined),
     saveDocument: vi.fn(async () => undefined),
+    undoMemory: vi.fn(async () => undefined),
     removeBot: vi.fn(async () => undefined),
     openPreview: vi.fn(),
     ...overrides,

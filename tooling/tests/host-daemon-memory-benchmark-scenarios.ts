@@ -151,7 +151,7 @@ export async function ensureBenchmarkWorkspace(
   const created = await environment.site.service.fetch("/v1/workspaces", {
     method: "POST",
     headers,
-    body: JSON.stringify({ name: "Benchmark", key: "BMK", color: "tile-1" }),
+    body: JSON.stringify({ name: "Benchmark", key: "BMK", address: "benchmark", color: "tile-1" }),
   });
   expect(created.status).toBe(201);
   const { id: workspaceId } = workspaceSchema.parse(await created.json());

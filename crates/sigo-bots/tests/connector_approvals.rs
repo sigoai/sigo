@@ -66,6 +66,29 @@ async fn approving_a_connector_action_runs_it_exactly_once() {
     assert_eq!(fixture.connectors.executed().len(), 1);
 }
 
+/// The owner who pressed Approve sees that it runs, and can still stop the turn.
+#[tokio::test]
+async fn an_approved_action_says_what_it_does_while_it_runs() {
+    let fixture = Fixture::new(&request_issue()).await;
+    let turn_id = fixture.send().await;
+    let card_id = fixture.pending_guardrail().await;
+    fixture.turn_reaches(&turn_id, "parked_decision").await;
+    fixture.connectors.be_slow(true);
+    fixture.answer(&card_id, r#"{"decision":"approve"}"#).await;
+    let says = eventually("the line of the action", async || {
+        let live = fixture.main().await.active_turn_json;
+        let live: Value = serde_json::from_str(&live).ok()?;
+        let parts = live["parts"].as_array()?;
+        let status = parts.iter().find(|part| part["kind"] == "status")?;
+        (status["status"] == "tool").then(|| status["step"].clone())
+    })
+    .await;
+    assert!(says.as_str().unwrap().contains("Linear"), "{says}");
+    fixture.connectors.be_slow(false);
+    fixture.turn_reaches(&turn_id, "done").await;
+    assert_eq!(fixture.connectors.executed().len(), 1);
+}
+
 #[tokio::test]
 async fn declining_a_connector_action_never_runs_it() {
     let fixture = Fixture::new(&request_issue()).await;
@@ -139,8 +162,11 @@ async fn approving_while_the_cli_is_still_finishing_runs_the_action_once() {
         .filter(|item| item.kind == "assistant_message" && item.turn_id == turn_id.as_str())
         .map(|item| item.payload_json.clone())
         .collect();
-    assert_eq!(replies.len(), 1, "one turn gives one answer: {replies:?}");
-    assert!(replies[0].contains("Resumed after the decision."));
+    let [shown, answer] = replies.as_slice() else {
+        panic!("what the owner read before the decision, and one answer: {replies:?}");
+    };
+    assert!(shown.contains("Waiting for approval."));
+    assert!(answer.contains("Resumed after the decision."));
 }
 
 #[tokio::test]

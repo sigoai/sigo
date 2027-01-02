@@ -1,4 +1,5 @@
 import { createBotConversationStore } from "@sigo/bots/client";
+import { createOutgoingMessages } from "@sigo/bots/client";
 import type { BotConversationItem, BotModelReadiness, NewBotCard } from "@sigo/bots/contract";
 import { newBotCard } from "@sigo/bots/testing";
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
@@ -42,7 +43,9 @@ vi.mock("../ui/index.ts", async () => ({
   Sheet: () => null,
 }));
 const computer = vi.hoisted(() => ({ plans: [] as CodingPlanReadiness[] }));
+const messages = createOutgoingMessages();
 const target = {
+  outgoing: () => messages,
   snapshots: { readPresence: vi.fn(), readConversation: vi.fn(), readArchivePage: vi.fn() },
   environmentKey: "env-key",
   environmentId: "env-mac",
@@ -159,7 +162,7 @@ const noModel: BotModelReadiness = {
 const TOPS = [
   "bot-decision-card-card-a",
   "bot-chat-quota",
-  "bot-chat-offline",
+  "bot-chat-ahead",
   "bot-chat-paused",
   "bot-chat-model-fix",
 ];
@@ -201,7 +204,7 @@ describe("BotChatScreen (IOSBotChat), when the Bot cannot work", () => {
     const noAsk = { ...everything, decisionCards: [] };
     expect(await tops({ state: everything }, { quotaExhausted: true })).toEqual(["bot-chat-quota"]);
     expect(await tops({ state: everything })).toEqual(["bot-decision-card-card-a"]);
-    expect(await tops({ state: noAsk }, { online: false })).toEqual(["bot-chat-offline"]);
+    expect(await tops({ state: noAsk }, { online: false })).toEqual(["bot-chat-ahead"]);
     expect(await tops({ state: noAsk })).toEqual(["bot-chat-paused"]);
     expect(await tops({ state: { ...noAsk, bot: sampleBot() } })).toEqual(["bot-chat-model-fix"]);
     expect(await tops({ state: { items: [reply] } })).toEqual([]);
@@ -236,9 +239,10 @@ describe("BotChatScreen (IOSBotChat), when the Bot cannot work", () => {
     expect(textOf(byTestID(root, "bot-chat-quota"))).toContain(
       "Iris goes on at 8:00 by itself, or right now on your own computer.",
     );
-    // What is written stays, and is not sent.
+    // What is written waits on the phone.
     type(root, "Later");
-    expect(canSend(root)).toBe(false);
+    expect(canSend(root)).toBe(true);
+    expect(shows(root, "bot-chat-ahead")).toBe(false);
 
     await press(root, "Load earlier messages");
     expect(loadEarlierMessages).toHaveBeenCalledOnce();
@@ -255,25 +259,23 @@ describe("BotChatScreen (IOSBotChat), when the Bot cannot work", () => {
     act(() => root.unmount());
   });
 
-  it("counts what waits for an offline computer", async () => {
-    const text = async (queuedEvents: number) => {
-      const { root } = await open({ state: { items: [reply] }, queuedEvents }, { online: false });
-      const said = textOf(byTestID(root, "bot-chat-offline"));
-      act(() => root.unmount());
-      return said;
-    };
-    expect(await text(0)).toBe("MacBook Pro is offlineIris goes on by itself when it is back.");
-    expect(await text(1)).toContain("1 event waits for it.");
-    expect(await text(3)).toContain("3 events wait for it.");
+  it("takes words while the computer is offline, and says where they wait", async () => {
+    const { root } = await open({ state: { items: [reply] } }, { online: false });
+    expect(textOf(byTestID(root, "bot-chat-ahead"))).toBe(
+      "MacBook Pro is offline. What you send waits on this iPhone.",
+    );
+    type(root, "Hello");
+    expect(canSend(root)).toBe(true);
+    act(() => root.unmount());
   });
 
-  it("resumes a paused Bot, which takes no message but still an answer", async () => {
+  it("resumes a paused Bot, which keeps a message until then and still takes an answer", async () => {
     const paused = { bot: sampleBot({ status: "paused" }), items: [reply] };
     const { root } = await open({ state: paused });
     await press(root, "Resume");
     expect(conversation.current.updateBotAction).toHaveBeenCalledExactlyOnceWith("resume");
     type(root, "Go on");
-    expect(canSend(root)).toBe(false);
+    expect(canSend(root)).toBe(true);
     act(() => root.unmount());
 
     const asks = await open({ state: { ...paused, decisionCards: [approvalCard("card-a")] } });
@@ -286,17 +288,37 @@ describe("BotChatScreen (IOSBotChat), when the Bot cannot work", () => {
     act(() => asks.root.unmount());
   });
 
-  it("holds a message for a Bot without a model, and still takes an answer in words", async () => {
+  it("takes a message for a Bot without a model, which waits, and an answer in words", async () => {
     const state = { items: [reply], modelReadiness: noModel };
     const { root } = await open({ state });
     type(root, "Hello");
-    expect(canSend(root)).toBe(false);
+    expect(canSend(root)).toBe(true);
     act(() => root.unmount());
 
     const asks = await open({ state: { ...state, decisionCards: [approvalCard("card-a")] } });
     type(asks.root, "Not today");
     expect(canSend(asks.root)).toBe(true);
     act(() => asks.root.unmount());
+  });
+});
+
+describe("BotChatScreen (IOSBotChat), at a limit that ends by itself", () => {
+  it("says it in one line with the way around it, and has no card", async () => {
+    const limited = {
+      state: "limit_reached",
+      codingPlan: "codex",
+      fix: { kind: "wait_for_reset", resetsAt: null },
+      checkedAt: null,
+    } as const;
+    const { root } = await open({ state: { items: [reply], modelReadiness: limited } });
+    expect(textOf(byTestID(root, "bot-chat-limit"))).toBe(
+      "Your Codex plan is used up. What you send waits.",
+    );
+    expect(shows(root, "bot-chat-other-model")).toBe(true);
+    expect(shows(root, "bot-chat-model-fix")).toBe(false);
+    type(root, "Hello");
+    expect(canSend(root)).toBe(true);
+    act(() => root.unmount());
   });
 });
 
@@ -399,7 +421,11 @@ describe("BotChatScreen (IOSBotChat), what the Bot asks", () => {
     });
     type(root, "Only on the Mac");
     await press(root, "Send");
-    expect(replyCard).toHaveBeenCalledExactlyOnceWith("card-q", "Only on the Mac");
+    expect(replyCard).toHaveBeenCalledExactlyOnceWith(
+      "card-q",
+      "Only on the Mac",
+      expect.any(String),
+    );
     expect(textOf(byTestID(root, "bot-decision-card-card-q"))).toContain(REPLY_NOT_SENT);
     expect(byTestID(root, "chat-field-input").props.value).toBe("Only on the Mac");
     act(() => root.unmount());
@@ -448,7 +474,10 @@ describe("BotChatScreen (IOSBotChat), a Bot proposal", () => {
     expect(byTestID(root, "chat-field-input").props.placeholder).toBe("Or say what to change");
     type(root, "Only on Mondays");
     await press(root, "Send");
-    expect(conversation.current.sendMessage).toHaveBeenCalledWith({ text: "Only on Mondays" });
+    expect(conversation.current.outgoing.say).toHaveBeenCalledWith(
+      { text: "Only on Mondays" },
+      expect.any(String),
+    );
     expect(conversation.current.answerCard).not.toHaveBeenCalled();
     await press(root, "Show full text");
     expect(textOf(root.container)).toContain(responsibility);

@@ -101,7 +101,12 @@ test.describe("Workspace Tasks: detail view, links, Deleted Task page, Guest, an
           Authorization: `Bearer ${owner.sessionToken}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
+        body: JSON.stringify({
+          name: "Payments",
+          key: "PAY",
+          address: "payments",
+          color: "tile-1",
+        }),
       });
       expect(createdWs.status).toBe(201);
       const workspace = (await createdWs.json()) as { id: string };
@@ -389,7 +394,12 @@ test.describe("Workspace Tasks: detail view, links, Deleted Task page, Guest, an
           Authorization: `Bearer ${owner.sessionToken}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ name: "Payments", key: "OLD", color: "tile-1" }),
+        body: JSON.stringify({
+          name: "Payments",
+          key: "OLD",
+          address: "payments",
+          color: "tile-1",
+        }),
       });
       expect(createdWs.status).toBe(201);
       const workspace = (await createdWs.json()) as { id: string; version: number };

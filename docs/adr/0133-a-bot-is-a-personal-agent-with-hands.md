@@ -4,7 +4,7 @@ status: accepted
 
 # A Bot Is Its Owner's Personal Agent, and It Has Hands
 
-Date: 2027-01-01. The owner decided the position, the three tiers of reach, what a Task is, when a Bot makes contact and the order of work, in four rounds of questions, under the brief "the best possible user experience, no regard for history, no technical debt, large changes are fine, sound architecture, no over-design". The points under "How it is built" were decided by the agent on delegation. Nothing here is implemented yet.
+Date: 2027-01-01. The owner decided the position, the three tiers of reach, what a Task is, when a Bot makes contact and the order of work, in four rounds of questions, under the brief "the best possible user experience, no regard for history, no technical debt, large changes are fine, sound architecture, no over-design". The points under "How it is built" were decided by the agent on delegation. Step 1 of the [order](#order) is built (SIGO-1569), and nothing of the later steps.
 
 Amends [ADR-0055](./0055-ai-workbench-positioning.md) (the Bot is the main way into Sigo; the name AI workbench stays), [ADR-0104](./0104-bot-as-foreman-attempts-on-the-computer.md) (a Bot that runs no command and writes no file), [ADR-0114](./0114-attempts-are-their-own-context.md) and [ADR-0116](./0116-work-on-a-task-is-answered-on-the-task.md) (all work is a Task), ADR-0116 (what a person sees of the conversations of a Bot) and [ADR-0061](./0061-bot-turn-streaming.md) (the text of a subscription CLI stays hidden until its run ends). [ADR-0118](./0118-a-bot-from-the-first-use-and-trust-in-steps.md) is taken up again with step 4.
 
@@ -55,7 +55,7 @@ Each Bot has a **Bot folder** where its commands start. The folder says where it
 
 - **All models use one set of tools, Sigo's own.** The native tools of Claude Code and Codex stay off. So there is one place for permissions, records and taint, and a change of model changes no right.
 - **A command runs in the same write-ahead journal as every tool call.** A command that a crash cut off is `uncertain` and is not repeated.
-- **Each conversation keeps a CLI process for a while:** Claude with streamed input, Codex through `app-server`. It closes after 10 minutes without use, or earlier when memory is short. A process is a cache. `bots.sqlite` stays the record, and a lost process or session is built again from it.
+- **Each conversation keeps a CLI process for a while:** Claude with streamed input, Codex as a thread in one shared `app-server`. It closes after 10 minutes without use, or earlier when memory is short. A process is a cache. `bots.sqlite` stays the record, and a lost process or session is built again from it.
 - **A call of a tool that is not offered is refused and the turn goes on,** when it is proven that nothing ran. Only a call that ran ends the turn and withdraws its text. The built-in `exec` of Codex runs no command, but `apply_patch` inside it can test guesses about any file. Codex text is shown once that is switched off.
 - **Compaction runs after a turn, not before one.** It keeps today's form of summary, because a structured one was slower and showed no gain. A failure is visible and keeps the summary before it; the last lines of the conversation never take its place. The full history can be searched by its text.
 - **One policy type describes reach,** and each operating system compiles it: Seatbelt with a custom profile on macOS, bubblewrap with seccomp on Linux. The compiler returns what it cannot keep, and Sigo asks in that case. Coding agents start outside of it, from the Runtime.
@@ -81,6 +81,25 @@ Measured on one busy computer with synthetic text: 8 runs for each way of starti
 - **The model summary kept 20 of 20 facts after five compactions and invented none. The fallback kept 1 of 20 after the first.** The test was easy, so it does not show that real conversations are as safe.
 - **Half of the summaries by Codex took longer than the limit of 30 s** that leads to the fallback, with several processes at once.
 - **One token for four characters is about three to four times too low for Chinese.**
+
+## How the search through the history works (2027-01-01)
+
+Decided by the agent on delegation with SIGO-1574 (P1, P3).
+
+- **A search reads the stored messages. There is no index.** SQLite keeps its full-text module switched off ([ADR-0072](./0072-rust-host-daemon-and-sigo-cli.md)). FTS5 with its `trigram` tokenizer finds no word of one or two characters, and most Chinese words have two, so it would need the same scan beside it. For 100,000 synthetic messages (98 MB of text, mostly Chinese) it took 583 MB more on the disk, next to 181 MB of messages. Reading all of them took 0.6 to 1.0 s on a busy computer, which is years of daily use and less than one model request. An index becomes worth it when real histories are ten times as large.
+- **What a tool gave back is kept in at most 2,000 characters,** its beginning and its end, and is found like a message. Results that repeat something with a place of its own are not kept: conversations, `SOUL.md`, `MEMORY.md`, skills, Routine reports, and the text of an Attachment, which belongs to one conversation ([ADR-0124](./0124-a-bot-conversation-takes-images-and-files.md)). They move with a Bot, the newest 2 MiB of them, and count as text from outside there, because the turns that read them stay behind.
+- **The link leads to the message.** It is an address of the Web app that names the conversation, or the Task that it is about, and the `seq` of the message. In the chat of the same Bot, every client opens it in place. The message is scrolled to and lit for a moment. When it is gone, the page says so.
+
+## What a message does while a turn runs (2027-01-02)
+
+Decided by the agent on delegation with SIGO-1580 (P1, P4), and measured with Claude Code 2.1.358. The rules are in the [state machine](../bot-durable-turn-state-machine.md#35-messages-while-a-turn-runs).
+
+- **It waits in a turn of its own, and the running turn takes it in when it can.** So a crash, Stop or a failure of that turn never takes the message with it, and two answers are two turns.
+- **Claude Code takes it between the result of a tool and its next request.** Sent later than that, it is answered right after the answer, in the same process.
+- **The model is told that what it wrote stays.** Without that line Claude Code wrote the whole answer again; with it, it answered only the new message, in the two cases tried.
+- **Stop does not stop what waits.** It ends the answer, and the message that waits is answered next.
+- **Codex and API models work the same way.** Codex gets the message through `turn/steer`, and an API model is asked again after each round of tools. A CLI that takes no message in a turn answers it next.
+- **Outside conversations keep one answer for all that was said meanwhile.** Nobody there has read the answer that is thrown away.
 
 ## Order
 

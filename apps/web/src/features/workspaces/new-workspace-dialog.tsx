@@ -2,6 +2,7 @@ import {
   defaultWorkspaceColor,
   WORKSPACE_ERROR_CODES,
   suggestWorkspaceKey,
+  workspaceAddressFrom,
   type Workspace,
   type WorkspaceColor,
 } from "@sigo/workspaces/contract";
@@ -27,6 +28,7 @@ import {
   Spinner,
 } from "../../ui/index.ts";
 import { settingsLink } from "../settings/settings-links.ts";
+import { useWorkspaceAddress, WorkspaceAddressField } from "./workspace-address-field.tsx";
 import { WorkspaceColorRadios } from "./workspace-color-radios.tsx";
 import {
   ownedWorkspaceKeys,
@@ -90,11 +92,12 @@ function NewWorkspaceForm({
   const [limitReached, setLimitReached] = useState(false);
   const [failure, setFailure] = useState<string | undefined>(undefined);
   const key = typedKey ?? suggestWorkspaceKey(name, ownedKeys);
+  const address = useWorkspaceAddress(api, workspaceAddressFrom(name, key) ?? "");
   const submitting = create.isPending;
   const keyProblem = workspaceKeyProblem(key, ownedKeys, serverTaken);
   // An empty key is not an error yet; it only keeps Create disabled.
   const keyError = key !== "" && keyProblem !== undefined;
-  const canCreate = name.trim() !== "" && !keyProblem && !submitting;
+  const canCreate = name.trim() !== "" && !keyProblem && !submitting && address.ready;
   const keyHelp =
     keyError && keyProblem
       ? workspaceKeyProblemMessage(keyProblem, key)
@@ -106,10 +109,11 @@ function NewWorkspaceForm({
     setFailure(undefined);
     setLimitReached(false);
     try {
-      onCreated(await create.mutateAsync({ name, key, color }));
+      onCreated(await create.mutateAsync({ name, key, color, address: address.value }));
     } catch (error) {
       const code = workspaceErrorCode(error);
-      if (code === WORKSPACE_ERROR_CODES.keyTaken) setServerTaken(key);
+      if (code === WORKSPACE_ERROR_CODES.addressTaken) address.reportConflict(error);
+      else if (code === WORKSPACE_ERROR_CODES.keyTaken) setServerTaken(key);
       else if (code === WORKSPACE_ERROR_CODES.limitReached) setLimitReached(true);
       else setFailure(workspaceFailureMessage(error, "create"));
     }
@@ -147,8 +151,8 @@ function NewWorkspaceForm({
             New Workspace
           </DialogTitle>
           <DialogDescription className="sr-only">
-            Create a Workspace with a name, a Workspace key, and a color. Only you can see it until
-            you invite people.
+            Create a Workspace with a name, a Workspace key, a URL, and a color. Only you can see it
+            until you invite people.
           </DialogDescription>
           <DialogClose asChild>
             <Button
@@ -222,6 +226,7 @@ function NewWorkspaceForm({
             </span>
           </div>
 
+          <WorkspaceAddressField api={api} address={address} disabled={submitting} />
           <ColorField value={color} used={usedColors} disabled={submitting} onChange={setColor} />
           {limitReached && (
             <LimitNotice kind="workspaces" onComparePlans={openPlan} onUpgrade={openPlan} />

@@ -33,6 +33,7 @@ message WebToNative {
     ReportWaitingMentions report_waiting_mentions = 21;
     ReportUnsyncedChanges report_unsynced_changes = 22;
     RequestDesktopUpdate request_desktop_update = 23;
+    ReportKeptMessages report_kept_messages = 24;
   }
 }
 
@@ -62,6 +63,7 @@ message NativeToWeb {
     ToggleRightPanel toggle_right_panel = 18;
     ConnectorSignInReturned connector_sign_in_returned = 19;
     SyncDesktopUpdate sync_desktop_update = 20;
+    SendKeptMessages send_kept_messages = 21;
   }
 }
 
@@ -456,6 +458,16 @@ message ReportUnsyncedChanges {
   // This version can no longer sync (ADR-0090), so waiting would never end.
   bool sync_stopped = 2;
 }
+
+// Pushed by the Web SPA when the number of messages to Bots that only this device has changes. Signing
+// out deletes them, so native asks first.
+message ReportKeptMessages {
+  uint32 count = 1;
+}
+
+// Asks the page to try the messages to Bots again that only this device has. WebKit runs the timers of a page
+// that nobody sees about once a minute, so native keeps the time while something waits.
+message SendKeptMessages {}
 
 // The person wants the version this page needs. Native does the next step of its own updater: it
 // checks, downloads, or installs and restarts.

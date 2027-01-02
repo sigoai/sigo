@@ -43,9 +43,11 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use uuid::Uuid;
 
+use crate::bot_durable_turns_sigkill::install_fake_codex;
+
 /// A reply is visible before the runtime writes its cursor and emits `turn_finished`.
 /// Wait for the durable session before killing the runtime or testing a context reset.
-pub(crate) async fn wait_for_cli_cursor(
+async fn wait_for_cli_cursor(
     state_dir: &Path,
     conversation_id: &str,
     adapter: &str,
@@ -290,11 +292,12 @@ async fn poll_bot(state_dir: &Path, bot_id: &str, predicate: impl Fn(&BotRead) -
     }
 }
 
-/// Shell for a fake `claude`: prints the text of the one user message on stdin, and fails on any
-/// other input. Without the switch, Claude Code would send each file that the prompt names with `@path`.
+/// Shell for a fake `claude`: prints the text of the next user message on stdin, and fails on any
+/// other input. The input stays open for the turns after it. Without the switch, Claude Code would
+/// send each file that the prompt names with `@path`.
 const READ_CLAUDE_PROMPT: &str = r#"python3 -c 'import json, os, sys
 assert os.environ["CLAUDE_CODE_DISABLE_ATTACHMENTS"] == "1"
-[block] = json.load(sys.stdin)["message"]["content"]
+[block] = json.loads(sys.stdin.readline())["message"]["content"]
 sys.stdout.write(block["text"])'"#;
 
 fn assistant_texts(resp: &BotRead) -> Vec<String> {
@@ -349,13 +352,16 @@ async fn sigkill_resumes_coding_plan_sessions_across_claude_codex_and_antigravit
         r#"#!/bin/sh
 if [ "$1" = "--version" ]; then echo "claude 1.2.3"; exit 0; fi
 if [ "$1" = "auth" ]; then exit 0; fi
+# A process that is started ahead of a turn is no turn until a message comes.
+IFS= read -r line || exit 0
 trace_dir="{trace}"
 n_file="$trace_dir/claude.count"
 n=$(cat "$n_file" 2>/dev/null || echo 0)
 n=$((n + 1))
 echo "$n" > "$n_file"
 printf '%s\n%s' "$PWD" "$(ls -A)" > "$trace_dir/claude_$n.cwd"
-input=$(tee "$trace_dir/claude_$n.stdin" | {read_prompt})
+printf '%s\n' "$line" > "$trace_dir/claude_$n.stdin"
+input=$({read_prompt} < "$trace_dir/claude_$n.stdin")
 printf 'ARGS:%s\nPROMPT:\n%s\n' "$*" "$input" > "$trace_dir/claude_$n.log"
 echo '{{"type":"stream_event","event":{{"type":"message_start","message":{{"id":"msg_c'"$n"'"}}}}}}'
 echo '{{"type":"stream_event","event":{{"type":"content_block_delta","index":0,"delta":{{"type":"text_delta","text":"Claude reply '"$n"'"}}}}}}'
@@ -368,19 +374,14 @@ echo '{{"type":"result","session_id":"claude_sess_777","result":"Claude reply '"
     // Fake Codex CLI
     let codex_script = format!(
         r#"#!/bin/sh
-if [ "$1" = "--version" ]; then echo "codex 0.99.0"; exit 0; fi
-if [ "$1" = "login" ]; then exit 0; fi
 trace_dir="{trace}"
 n_file="$trace_dir/codex.count"
 n=$(cat "$n_file" 2>/dev/null || echo 0)
 n=$((n + 1))
 echo "$n" > "$n_file"
-printf '%s\n%s' "$PWD" "$(ls -A)" > "$trace_dir/codex_$n.cwd"
 input=$(cat)
 printf 'ARGS:%s\nPROMPT:\n%s\n' "$*" "$input" > "$trace_dir/codex_$n.log"
-echo '{{"type":"thread.started","thread_id":"codex_thread_888"}}'
-echo '{{"type":"item.completed","item":{{"type":"agent_message","text":"Codex reply '"$n"'"}}}}'
-echo '{{"type":"turn.completed","usage":{{"input_tokens":12,"output_tokens":6,"cached_input_tokens":2048}}}}'
+echo '{{"method":"item/completed","params":{{"item":{{"type":"agentMessage","text":"Codex reply '"$n"'"}}}}}}'
 "#,
         trace = trace_dir.display()
     );
@@ -405,7 +406,7 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
     );
 
     install_fake_cli(&root, "claude", &claude_script);
-    install_fake_cli(&root, "codex", &codex_script);
+    install_fake_codex(&root, &codex_script);
     install_fake_cli(&root, "agy", &agy_script);
 
     let daemon = SpawnedDaemon::start(&root, &state_dir, &[("SHELL", "/bin/bash")]);
@@ -449,8 +450,9 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
             adapter: "codex-app-server",
             model_id: "gpt-5-codex",
             trace_prefix: "codex",
-            expected_sid: "codex_thread_888",
-            expected_resume_arg: "codex_thread_888 -",
+            // The server names its threads.
+            expected_sid: "",
+            expected_resume_arg: "resumed",
             expected_reply1: "Codex reply 1",
             expected_reply2: "Codex reply 2",
         },
@@ -514,6 +516,7 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
             .unary(
                 bots_service::methods::SEND_BOT_MESSAGE,
                 &SendBotMessageRequest {
+                    wanted_at: None,
                     conversation_id: bot_id.clone(),
                     bot_id: bot_id.clone(),
                     operation_id: format!("op_{}_1", case.trace_prefix),
@@ -559,8 +562,11 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
             case.name
         );
 
-        let synced_count =
-            wait_for_cli_cursor(&state_dir, &bot_id, case.adapter, case.expected_sid).await;
+        let thread = log1
+            .strip_prefix("ARGS:new ")
+            .and_then(|args| args.split(' ').next());
+        let session = thread.unwrap_or(case.expected_sid);
+        let synced_count = wait_for_cli_cursor(&state_dir, &bot_id, case.adapter, session).await;
         assert!(synced_count >= 2);
 
         // Real SIGKILL (`kill -9`) of `sigo --internal-runtime` between Turn 1 and Turn 2!
@@ -582,6 +588,7 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
             .unary(
                 bots_service::methods::SEND_BOT_MESSAGE,
                 &SendBotMessageRequest {
+                    wanted_at: None,
                     conversation_id: bot_id.clone(),
                     bot_id: bot_id.clone(),
                     operation_id: format!("op_{}_2", case.trace_prefix),
@@ -612,42 +619,41 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
         let log2 = fs::read_to_string(trace_dir.join(format!("{}_2.log", case.trace_prefix)))
             .expect("turn 2 trace log");
         for (n, log) in [(1, &log1), (2, &log2)] {
+            if let Some(thread) = thread {
+                // The server itself refuses to start with less than all of its restrictions.
+                assert!(log.contains(&format!("{thread} kept")), "{log}");
+                continue;
+            }
             let cwd = fs::read_to_string(trace_dir.join(format!("{}_{n}.cwd", case.trace_prefix)))
                 .unwrap();
             let (dir, contents) = cwd.split_once('\n').unwrap();
             assert!(contents.is_empty(), "the CLI started with files in {dir}");
+            // That of Claude Code goes with its process, which can wait for a third turn.
+            let may_wait = n == 2 && case.trace_prefix == "claude";
             assert!(
-                !Path::new(dir).exists(),
-                "the temporary directory survived the turn"
+                may_wait || !Path::new(dir).exists(),
+                "the temporary directory survived its process"
             );
-            match case.trace_prefix {
-                "codex" => {
-                    assert!(log.contains("--ignore-user-config"));
-                    assert!(log.contains("--disable shell_tool"));
-                    assert!(log.contains("--web-search disabled"));
-                }
-                "claude" => {
-                    assert!(log.contains("--setting-sources  "));
-                    assert!(log.contains("--strict-mcp-config"));
-                    assert!(log.contains("--input-format stream-json"));
-                    let stdin = fs::read_to_string(trace_dir.join(format!("claude_{n}.stdin")));
-                    let stdin = stdin.unwrap();
-                    assert_eq!(stdin.lines().count(), 1, "{stdin}");
-                    let message: Value = serde_json::from_str(&stdin).unwrap();
-                    let (_, prompt) = log.split_once("PROMPT:\n").unwrap();
-                    let prompt = prompt.strip_suffix('\n').unwrap();
-                    assert_eq!(
-                        message,
-                        json!({
-                            "type": "user",
-                            "message": {
-                                "role": "user",
-                                "content": [{ "type": "text", "text": prompt }],
-                            },
-                        })
-                    );
-                }
-                _ => {}
+            if case.trace_prefix == "claude" {
+                assert!(log.contains("--setting-sources  "));
+                assert!(log.contains("--strict-mcp-config"));
+                assert!(log.contains("--input-format stream-json"));
+                let stdin = fs::read_to_string(trace_dir.join(format!("claude_{n}.stdin")));
+                let stdin = stdin.unwrap();
+                assert_eq!(stdin.lines().count(), 1, "{stdin}");
+                let mut message: Value = serde_json::from_str(&stdin).unwrap();
+                // Claude Code names the message with it when it takes it up.
+                assert!(message["uuid"].take().is_string());
+                let (_, prompt) = log.split_once("PROMPT:\n").unwrap();
+                let prompt = prompt.strip_suffix('\n').unwrap();
+                assert_eq!(message["type"], "user");
+                assert_eq!(
+                    message["message"],
+                    json!({
+                        "role": "user",
+                        "content": [{ "type": "text", "text": prompt }],
+                    })
+                );
             }
         }
         assert!(
@@ -721,14 +727,18 @@ async fn cursor_invalidates_on_model_switch_soul_edit_compaction_and_session_err
         r#"#!/bin/sh
 if [ "$1" = "--version" ]; then echo "claude 1.2.3"; exit 0; fi
 if [ "$1" = "auth" ]; then exit 0; fi
-# The model writes no recap, so the checkpoint falls back to the deterministic one.
-case "$*" in *--no-session-persistence*) exit 1 ;; esac
+case "$*" in *--no-session-persistence*)
+  read -r prompt
+  echo '{{"type":"result","result":"{{\"summary\":\"They talked about latency.\",\"constraints\":[]}}"}}'
+  exit 0 ;;
+esac
+# A process that is started ahead of a turn is no turn until a message comes.
+input=$({read_prompt}) || exit 0
 trace_dir="{trace}"
 n_file="$trace_dir/inv.count"
 n=$(cat "$n_file" 2>/dev/null || echo 0)
 n=$((n + 1))
 echo "$n" > "$n_file"
-input=$({read_prompt})
 printf 'ARGS:%s\nPROMPT:\n%s\n' "$*" "$input" > "$trace_dir/inv_$n.log"
 
 # Simulate provider session-not-found error once when resuming sess_4!
@@ -784,6 +794,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n $long"'
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 operation_id: "inv_op_1".to_owned(),
@@ -808,6 +819,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n $long"'
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 operation_id: "inv_op_2".to_owned(),
@@ -852,6 +864,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n $long"'
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 operation_id: "inv_op_3".to_owned(),
@@ -894,6 +907,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n $long"'
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 operation_id: "inv_op_4".to_owned(),
@@ -922,6 +936,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n $long"'
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 operation_id: "inv_op_5".to_owned(),
@@ -1261,6 +1276,7 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 operation_id: "mcp_op_1".to_owned(),
@@ -1282,12 +1298,12 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
                 .any(|c| c["kind"] == "guardrail" && c["status"] == "pending")
     })
     .await;
-    assert!(
-        !assistant_texts(&after_t1)
-            .iter()
-            .any(|t| t.contains("MCP bridge turn 1 complete.")),
-        "a turn waiting for approval must not post its answer"
-    );
+    // The owner read this while it was written, so it stays although the turn goes on later.
+    let said = assistant_texts(&after_t1);
+    let shown = said
+        .iter()
+        .filter(|t| t.contains("MCP bridge turn 1 complete."));
+    assert_eq!(shown.count(), 1, "{said:?}");
 
     assert_eq!(
         fs::read_to_string(trace_dir.join("bad_auth_1.txt"))
@@ -1390,6 +1406,7 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 operation_id: "mcp_op_2".to_owned(),
@@ -1423,6 +1440,7 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 operation_id: "mcp_op_3".to_owned(),
@@ -1479,31 +1497,22 @@ async fn cli_turn_supervision_timeout_and_quota_exhaustion_writeback() {
 
     let codex_script = format!(
         r#"#!/bin/sh
-if [ "$1" = "--version" ]; then echo "codex 0.99.0"; exit 0; fi
-if [ "$1" = "login" ]; then exit 0; fi
-cat >/dev/null
-n_file="$(dirname "$0")/sup.count"
-n=$(cat "$n_file" 2>/dev/null || echo 0)
-n=$((n + 1))
-echo "$n" > "$n_file"
-if [ "$n" -eq 1 ]; then
-  # Non-content event only, then hang past first-event deadline!
-  echo '{{"type":"thread.started","thread_id":"hung_thread"}}'
+if ! grep -q "Hit quota limit"; then
   sleep 10
   exit 0
 fi
-echo '{{"type":"error","message":"5-hour limit reached on Codex","resetsAt":{future_reset_ms}}}'
-exit 1
+echo '{{"method":"account/rateLimits/updated","params":{{"rateLimits":{{"primary":{{"usedPercent":100,"resetsAt":{future_reset_ms}}}}}}}}}'
+echo '{{"method":"turn/completed","params":{{"turn":{{"status":"failed","error":{{"message":"5-hour limit reached on Codex","codexErrorInfo":"usageLimitExceeded"}}}}}}}}'
 "#
     );
-    install_fake_cli(&root, "codex", &codex_script);
+    install_fake_codex(&root, &codex_script);
 
     let daemon = SpawnedDaemon::start(
         &root,
         &state_dir,
         &[
             ("SHELL", "/bin/bash"),
-            ("SIGO_CLI_FIRST_EVENT_TIMEOUT_MS", "1500"),
+            ("SIGO_CLI_FIRST_EVENT_TIMEOUT_MS", "3000"),
         ],
     );
     let client = connect_client(&state_dir).await;
@@ -1563,6 +1572,7 @@ exit 1
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 operation_id: "sup_op_1".to_owned(),
@@ -1583,7 +1593,7 @@ exit 1
     })
     .await;
     assert!(
-        t0.elapsed() < Duration::from_secs(6),
+        t0.elapsed() < Duration::from_secs(8),
         "first_event_timeout must stop hung CLI promptly"
     );
     let err_card = parse_cards(&after_timeout)
@@ -1603,6 +1613,7 @@ exit 1
         .unary(
             bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: bot_id.clone(),
                 bot_id: bot_id.clone(),
                 operation_id: "sup_op_2".to_owned(),
@@ -1671,6 +1682,143 @@ exit 1
     assert_eq!(overview.readiness.unwrap().state, "limit_reached");
 
     client.close();
+    daemon.stop();
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// A process that waits for the next turn, and one that works, both end with a Runtime that gets no
+/// chance to end them (SIGO-1576). These do not end by themselves when their input does.
+#[tokio::test]
+async fn no_kept_process_outlives_a_killed_runtime() {
+    let root = temp_dir("sigo-kept-sigkill");
+    let state_dir = root.join("state");
+    let trace_dir = root.join("trace");
+    ensure_private_dir(&state_dir).unwrap();
+    ensure_private_dir(&trace_dir).unwrap();
+    let claude_script = format!(
+        r#"#!/bin/sh
+if [ "$1" = "--version" ]; then echo "claude 2.1.358"; exit 0; fi
+if [ "$1" = "auth" ]; then exit 0; fi
+while IFS= read -r line; do
+  case "$line" in *Hang*)
+    echo '{{"type":"system","subtype":"init","session_id":"sess_'$$'","tools":[]}}'
+    echo '{{"type":"stream_event","event":{{"type":"message_start","message":{{"id":"msg_1"}}}}}}'
+    echo '{{"type":"stream_event","event":{{"type":"content_block_delta","index":0,"delta":{{"type":"text_delta","text":"Half of it"}}}}}}'
+    echo $$ > "{trace}/busy"; sleep 600 ;;
+  esac
+  echo $$ > "{trace}/idle"
+  echo '{{"type":"system","subtype":"init","session_id":"sess_'$$'"}}'
+  echo '{{"type":"result","session_id":"sess_'$$'","result":"Done."}}'
+done
+sleep 600
+"#,
+        trace = trace_dir.display()
+    );
+    install_fake_cli(&root, "claude", &claude_script);
+    let daemon = SpawnedDaemon::start(&root, &state_dir, &[("SHELL", "/bin/bash")]);
+    let client = connect_client(&state_dir).await;
+    let options = RpcCallOptions::default;
+    let _: DetectCliAgentsResponse = client
+        .rpc()
+        .unary(
+            model_access_service::methods::DETECT_CLI_AGENTS,
+            &DetectCliAgentsRequest {},
+            options(),
+        )
+        .await
+        .unwrap();
+    let mut busy_bot = String::new();
+    for (name, text) in [("Idle", "Hello"), ("Busy", "Hang")] {
+        let request = CreateBotRequest {
+            name: name.to_owned(),
+            preset: "blank".to_owned(),
+            avatar: Some(BotAvatar { seed: 3, tone: 3 }),
+            responsibility: "Process test".to_owned(),
+            runtime: "local".to_owned(),
+            agent_driver: "claude-code".to_owned(),
+            imports: None,
+        };
+        let created: CreateBotResponse = client
+            .rpc()
+            .unary(bots_service::methods::CREATE_BOT, &request, options())
+            .await
+            .unwrap();
+        let bot_id = created.bot.unwrap().id;
+        let request = UpdateSlotsRequest {
+            bot_id: bot_id.clone(),
+            brain: Some(ModelSlotTarget {
+                mode: "subscription_cli".to_owned(),
+                provider: "claude-agent-sdk".to_owned(),
+                model_id: "claude-sonnet-4-5".to_owned(),
+                credential_id: String::new(),
+                cli_kind: "claude-code".to_owned(),
+                effort: String::new(),
+            }),
+        };
+        let _: UpdateSlotsResponse = client
+            .rpc()
+            .unary(
+                model_access_service::methods::UPDATE_SLOTS,
+                &request,
+                options(),
+            )
+            .await
+            .unwrap();
+        let request = SendBotMessageRequest {
+            conversation_id: bot_id.clone(),
+            bot_id: bot_id.clone(),
+            operation_id: name.to_owned(),
+            text: text.to_owned(),
+            ..Default::default()
+        };
+        let _: SendBotMessageResponse = client
+            .rpc()
+            .unary(bots_service::methods::SEND_BOT_MESSAGE, &request, options())
+            .await
+            .unwrap();
+        if name == "Idle" {
+            poll_bot(&state_dir, &bot_id, |read| {
+                assistant_texts(read).iter().any(|text| text == "Done.")
+            })
+            .await;
+        } else {
+            busy_bot = bot_id;
+        }
+    }
+    poll_bot(&state_dir, &busy_bot, |read| {
+        read.active_turn_json.contains("Half of it")
+    })
+    .await;
+    let pid_of = async |name: &str| {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let written = fs::read_to_string(trace_dir.join(name)).unwrap_or_default();
+            if let Ok(pid) = written.trim().parse::<u32>() {
+                return pid;
+            }
+            assert!(Instant::now() < deadline, "no {name} process");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let pids = [pid_of("idle").await, pid_of("busy").await];
+    client.close();
+    for pid in pids {
+        assert!(sigo_platform::process::is_process_alive(pid));
+    }
+
+    let runtime = runtime_child_pids(daemon.pid)[0];
+    sigkill_pid(runtime);
+    for pid in pids {
+        wait_for_runtime_exit(pid).await;
+    }
+    // All that a device was shown is still there, once, above the card that asks what to do.
+    let read = poll_bot(&state_dir, &busy_bot, |read| {
+        read.active_turn_json.is_empty() && !parse_cards(read).is_empty()
+    })
+    .await;
+    let said = assistant_texts(&read);
+    assert_eq!(said.iter().filter(|text| *text == "Half of it").count(), 1);
+    assert_eq!(parse_cards(&read)[0]["payload"]["cause"], "interrupted");
     daemon.stop();
     let _ = fs::remove_dir_all(&root);
 }

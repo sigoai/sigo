@@ -57,8 +57,8 @@ pub(crate) fn sync_bot_task_counts_tx(conn: &Connection, bot_id: &BotId) -> Resu
     Ok(())
 }
 
-/// The turns of active Bots whose decision is settled. They run one after the other, and a
-/// Runtime that ends before has to start again for them.
+/// The turns of active Bots whose decision is settled. Those of one conversation run one after the
+/// other, and a Runtime that ends before has to start again for them.
 pub(crate) const CAN_GO_ON_SQL: &str = "FROM bot_turns t
     JOIN bot_decision_cards c ON c.id = t.parked_card_id AND c.conversation_id = t.conversation_id
     JOIN bot_bots b ON b.id = t.bot_id
@@ -338,13 +338,23 @@ impl BotStore {
             .await
     }
 
-    pub(crate) async fn list_conversation_items(
+    /// What was said after the item `seq`. What a checkpoint covers is not read for each turn again.
+    pub(crate) async fn items_after(
         &self,
         conversation: &ConversationId,
+        seq: u32,
     ) -> Result<Vec<BotConversationItem>, StoreError> {
         let conversation = conversation.clone();
         self.sqlite
-            .read_async(move |conn| query_items_by_conversation(conn, &conversation))
+            .read_async(move |conn| {
+                let mut stmt = conn.prepare_cached(&format!(
+                    "SELECT {} FROM bot_conversation_items
+                     WHERE conversation_id = ?1 AND seq > ?2 ORDER BY seq",
+                    item_columns()
+                ))?;
+                let rows = stmt.query_map(params![conversation.as_str(), seq], map_item_row)?;
+                Ok(rows.collect::<rusqlite::Result<_>>()?)
+            })
             .await
     }
 
@@ -558,40 +568,20 @@ impl BotStore {
             .await
     }
 
-    pub async fn record_document_saved(
+    pub(crate) async fn record_soul_saved(
         &self,
         bot_id: &BotId,
-        kind: &str,
-        updated_by: &str,
         now_ms: i64,
-        memory_note_count: Option<u32>,
     ) -> Result<Option<BotSummary>, StoreError> {
         let bot_id = bot_id.to_owned();
-        let kind = kind.to_owned();
-        let updated_by = updated_by.to_owned();
         self.sqlite
             .write_async(move |conn| {
-                let changed = if kind == "soul" {
-                    conn.execute(
-                        "UPDATE bot_bots
-                     SET soul_updated_at = ?1, soul_updated_by = ?2, updated_at = ?1
-                     WHERE id = ?3",
-                        params![now_ms, updated_by, bot_id.as_str()],
-                    )?
-                } else {
-                    conn.execute(
-                        "UPDATE bot_bots
-                     SET memory_updated_at = ?1,
-                         memory_updated_by = ?2,
-                         memory_note_count = COALESCE(?3, memory_note_count),
-                         updated_at = ?1
-                     WHERE id = ?4",
-                        params![now_ms, updated_by, memory_note_count, bot_id.as_str()],
-                    )?
-                };
-                if changed == 0 {
-                    return Ok(None);
-                }
+                conn.execute(
+                    "UPDATE bot_bots
+                     SET soul_updated_at = ?1, soul_updated_by = 'user', updated_at = ?1
+                     WHERE id = ?2",
+                    params![now_ms, bot_id.as_str()],
+                )?;
                 query_bot_by_id(conn, &bot_id)
             })
             .await
@@ -616,7 +606,15 @@ impl BotStore {
                     &format!(
                         "SELECT EXISTS (
                             SELECT 1 FROM bot_turns WHERE status IN ('running', 'compacting')
-                         ) OR EXISTS (SELECT 1 {CAN_GO_ON_SQL})"
+                         ) OR EXISTS (SELECT 1 {CAN_GO_ON_SQL})
+                         OR EXISTS (
+                            SELECT 1 FROM bot_turn_messages WHERE editing_until IS NOT NULL
+                         ) OR EXISTS (
+                            SELECT 1 FROM bot_turn_waits w JOIN bot_turns t ON t.id = w.turn_id
+                            WHERE t.status = 'queued' AND (w.state = 'released'
+                                OR (w.state = 'blocked' AND json_extract(w.reason, '$.kind')
+                                    IN ('limit', 'sign_in', 'not_installed')))
+                         )"
                     ),
                     [],
                     |row| row.get(0),
@@ -836,7 +834,14 @@ fn map_bot_row(row: &Row<'_>) -> rusqlite::Result<BotSummary> {
 /// The columns of `bot_conversation_items` that [`map_item_row`] reads.
 pub(crate) fn item_columns() -> String {
     format!(
-        "id, bot_id, seq, kind, turn_id, payload_json, created_at, conversation_id, {}",
+        "id, bot_id, seq, kind, turn_id, payload_json, created_at, conversation_id, {},
+         kind = 'user_message' AND EXISTS (
+             SELECT 1 FROM bot_turns w WHERE w.id = turn_id AND w.status = 'queued'
+               AND NOT EXISTS (SELECT 1 FROM bot_turn_messages b
+                   WHERE b.turn_id = w.id AND b.role <> 'user')),
+         kind = 'user_message' AND EXISTS (
+             SELECT 1 FROM bot_turns w
+             WHERE w.id = turn_id AND w.status = 'queued' AND w.joined = 'sent')",
         crate::attachments::item_attachments_column()
     )
 }
@@ -885,6 +890,8 @@ pub(crate) fn map_item_row(row: &Row<'_>) -> rusqlite::Result<BotConversationIte
         },
         skipped_attachments,
         created_at,
+        waits: row.get(9)?,
+        joining: row.get(10)?,
         payload_json,
     })
 }

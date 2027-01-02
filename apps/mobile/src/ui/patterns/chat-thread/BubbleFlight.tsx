@@ -29,7 +29,6 @@ import Animated, {
 import { motionDurations, motionWorkletEasings } from "../../foundation/motionTokens.ts";
 import { useChatLook } from "./useChatLook.ts";
 
-const OWNER_BUBBLE = "max-w-[80%] rounded-[22px] bg-fill-primary px-[16px] py-[10px]";
 /** From the corner of the message field to the corner of a bubble around the same words. */
 const FIELD_TO_BUBBLE = { x: -16, y: -3 };
 /** A bubble whose place does not appear by then is not waited for. */
@@ -44,6 +43,12 @@ interface Box {
   readonly height: number;
 }
 
+/** The bubble in the conversation. */
+interface Place extends Box {
+  /** With the Bot, or on its way to it. An outlined one waits (decision 0277). */
+  readonly filled: boolean;
+}
+
 /** Where a bubble comes from: its own corner, or the finger, which is then in its middle. In the window. */
 interface TakeOff {
   readonly x: number;
@@ -56,7 +61,7 @@ interface Flight {
   readonly id: string;
   readonly text: string;
   readonly from: TakeOff;
-  readonly to?: Box;
+  readonly to?: Place;
 }
 
 export interface BubbleAir {
@@ -74,7 +79,7 @@ export interface BubbleAir {
   readonly onTouch: (at: { readonly x: number; readonly y: number }) => void;
   /** The list has another height: the place moves while the card below the conversation folds. */
   readonly follow: () => void;
-  readonly land: (from: TakeOff, to: Box) => void;
+  readonly land: (from: TakeOff, to: Place) => void;
   readonly end: () => void;
 }
 
@@ -130,7 +135,7 @@ export function useBubbleAir(list: EndOfList): BubbleAir {
 
 const InTheAir = createContext<{
   readonly id: string | undefined;
-  readonly land: (to: Box) => void;
+  readonly land: (to: Place) => void;
 }>({ id: undefined, land: () => undefined });
 
 /** Around the whole chat: the bubble flies over everything in it. */
@@ -150,7 +155,7 @@ export function BubbleSky({
   }, [waits, end]);
 
   /** Both places are told in the window, and the bubble is drawn in this view. */
-  function landInSky(to: Box) {
+  function landInSky(to: Place) {
     const origin = sky.current?.getBoundingClientRect();
     if (!flight || !origin) return end();
     const { from } = flight;
@@ -193,7 +198,7 @@ function FlyingBubble({
 }: {
   readonly text: string;
   readonly from: TakeOff;
-  readonly to: Box;
+  readonly to: Place;
   readonly moved: SharedValue<number>;
   readonly onLanded: () => void;
 }) {
@@ -224,55 +229,34 @@ function FlyingBubble({
       testID="flying-bubble"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      className={OWNER_BUBBLE}
-      style={[
-        styles.flying,
-        { left: to.x, top: to.y, width: to.width, height: to.height, maxWidth: to.width },
-        flying,
-      ]}
+      className={`rounded-[22px] border px-[15px] py-[9px] ${
+        to.filled ? "border-transparent bg-fill-primary" : "border-line-control bg-surface-canvas"
+      }`}
+      style={[styles.flying, { left: to.x, top: to.y, width: to.width, height: to.height }, flying]}
     >
-      <Text className={`text-fg-on-primary ${reading}`}>{text}</Text>
+      <Text className={`${to.filled ? "text-fg-on-primary" : "text-fg"} ${reading}`}>{text}</Text>
     </Animated.View>
   );
 }
 
-/** What the owner said, in the conversation. */
-export function OwnerBubble({
-  id,
-  text,
-  testID,
-}: {
-  /** The flight that ends here. */
-  readonly id: string;
-  readonly text: string;
-  readonly testID?: string | undefined;
-}) {
-  const { reading } = useChatLook();
+/** For the bubble of a message in the conversation: where the flight with this ID ends, and whether it is still in the air. */
+export function useLanding(
+  id: string | undefined,
+  filled: boolean,
+): { readonly place: RefObject<ViewInstance | null>; readonly inTheAir: boolean } {
   const air = use(InTheAir);
   const place = useRef<ViewInstance>(null);
-  const hidden = air.id === id;
+  const inTheAir = id !== undefined && air.id === id;
   const { land } = air;
   // Measured before the list scrolls to it, so this is where it comes to rest.
   useLayoutEffect(() => {
-    const box = hidden && place.current?.getBoundingClientRect();
-    if (box) land({ x: box.x, y: box.y, width: box.width, height: box.height });
+    const box = inTheAir && place.current?.getBoundingClientRect();
+    if (box) land({ x: box.x, y: box.y, width: box.width, height: box.height, filled });
     // oxlint-disable-next-line react/exhaustive-deps -- Once for each flight.
-  }, [hidden]);
-  return (
-    <View
-      ref={place}
-      testID={testID}
-      className={`self-end ${OWNER_BUBBLE}`}
-      style={hidden && styles.hidden}
-    >
-      <Text selectable className={`text-fg-on-primary ${reading}`}>
-        {text}
-      </Text>
-    </View>
-  );
+  }, [inTheAir]);
+  return { place, inTheAir };
 }
 
 const styles = StyleSheet.create({
   flying: { position: "absolute" },
-  hidden: { opacity: 0 },
 });

@@ -9,9 +9,7 @@ import { requireAccount, type WorkspacesContext } from "./router-context.ts";
 
 type Inputs = InferContractRouterInputs<WorkspacesContract["lark"]>;
 type Outputs = InferContractRouterOutputs<WorkspacesContract["lark"]>;
-type Failure =
-  | { error: LarkFailure; status: 400 | 403 | 409 }
-  | { code: "LARK_REVIEW_CHANGED" | "LARK_ADDRESS_TAKEN" };
+type Failure = { error: LarkFailure; status: 400 | 403 | 409 } | { code: "LARK_REVIEW_CHANGED" };
 
 function failed(result: object): result is Failure {
   return "code" in result || ("status" in result && typeof result.status === "number");
@@ -65,7 +63,6 @@ export const larkRoutes: Router<WorkspacesContract["lark"], WorkspacesContext> =
   rotate: owner.lark.rotate.handler(operation("rotate")),
   confirm: owner.lark.confirm.handler(operation("confirm")),
   cancel: owner.lark.cancel.handler(operation("cancel")),
-  address: owner.lark.address.handler(operation("address")),
   review: owner.lark.review.handler(operation("review")),
   enable: owner.lark.enable.handler(operation("enable")),
   automatic: owner.lark.automatic.handler(operation("automatic")),

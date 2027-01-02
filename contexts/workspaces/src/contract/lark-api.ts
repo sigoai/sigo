@@ -12,7 +12,7 @@ import { z } from "zod";
 import { workspaceErrors, type WorkspaceErrorMap } from "./errors.ts";
 import { accountIdSchema, workspaceIdSchema } from "./foundation.ts";
 import { larkChangeSchema, larkChangesSchema } from "./lark-changes.ts";
-import { workspaceAddressSchema } from "./workspace-address.ts";
+import { workspaceAddressValueSchema } from "./workspace-address.ts";
 
 const id: z.ZodObject<{ id: z.ZodString }> = z.strictObject({ id: workspaceIdSchema });
 const read: z.ZodObject<typeof id.shape & { attempt: z.ZodOptional<z.ZodUUID> }> = id.extend({
@@ -53,19 +53,12 @@ const confirmed: z.ZodObject<{
 const cancelled: z.ZodObject<{ cancelled: z.ZodLiteral<true> }> = z.object({
   cancelled: z.literal(true),
 });
-const settings: z.ZodObject<
-  typeof larkSettingsSchema.shape & { address: z.ZodOptional<z.ZodString> }
-> = larkSettingsSchema.extend({ address: workspaceAddressSchema.optional() });
+const settings: z.ZodObject<typeof larkSettingsSchema.shape & { address: z.ZodString }> =
+  larkSettingsSchema.extend({ address: workspaceAddressValueSchema });
 const result: z.ZodUnion<[typeof settings, typeof larkStatusSchema]> = z.union([
   settings,
   larkStatusSchema,
 ]);
-const address: z.ZodObject<typeof id.shape & { address: z.ZodString }> = id.extend({
-  address: workspaceAddressSchema,
-});
-const claimed: z.ZodObject<{ address: z.ZodString }> = z.object({
-  address: workspaceAddressSchema,
-});
 const change: z.ZodDiscriminatedUnion<
   [
     z.ZodObject<(typeof larkChangeSchema.options)[0]["shape"] & typeof id.shape>,
@@ -119,13 +112,11 @@ const errors: {
   LARK_CONFLICT: { status: 409; data: typeof larkFailureSchema };
   LARK_SIGN_IN_AGAIN: { status: 403; data: typeof larkFailureSchema };
   LARK_REVIEW_CHANGED: { status: 409 };
-  LARK_ADDRESS_TAKEN: { status: 409 };
 } = {
   LARK_INVALID: { status: 400, data: larkFailureSchema },
   LARK_CONFLICT: { status: 409, data: larkFailureSchema },
   LARK_SIGN_IN_AGAIN: { status: 403, data: larkFailureSchema },
   LARK_REVIEW_CHANGED: { status: 409 },
-  LARK_ADDRESS_TAKEN: { status: 409 },
 };
 export type LarkErrors = WorkspaceErrorMap & typeof errors;
 type Procedure<
@@ -138,7 +129,6 @@ export type LarkContract = {
   rotate: Procedure<typeof rotate, typeof saved>;
   confirm: Procedure<typeof confirm, typeof confirmed>;
   cancel: Procedure<typeof cancel, typeof cancelled>;
-  address: Procedure<typeof address, typeof claimed>;
   review: Procedure<typeof id, typeof review>;
   enable: Procedure<typeof enable, typeof review>;
   automatic: Procedure<typeof automatic, typeof review>;
@@ -154,10 +144,6 @@ export const larkContract: LarkContract = {
   rotate: base.route({ method: "PATCH", path }).input(rotate).output(saved),
   confirm: base.route({ method: "PUT", path }).input(confirm).output(confirmed),
   cancel: base.route({ method: "DELETE", path }).input(cancel).output(cancelled),
-  address: base
-    .route({ method: "PUT", path: `${path}/address` })
-    .input(address)
-    .output(claimed),
   review: base
     .route({ method: "GET", path: `${path}/verification` })
     .input(id)

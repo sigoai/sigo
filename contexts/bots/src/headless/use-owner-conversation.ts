@@ -10,20 +10,13 @@ import { useEffect, useRef } from "react";
 import {
   getBotConversation,
   markBotRead,
-  sendBotMessage,
   stopBotTurn,
   type BotConversationContent,
   type BotConversationStore,
 } from "../client.ts";
-import type {
-  BotConversationTranscript,
-  BotMessageInput,
-  SendBotMessageResponse,
-  StopBotTurnResponse,
-} from "../contract.ts";
+import type { MessageWait, StopBotTurnResponse } from "../contract.ts";
 import { mainConversationSummary } from "../contract/conversation-list-schemas.ts";
 import {
-  addBotMessage,
   applyBotWrite,
   botMutationPolicy,
   newerBot,
@@ -33,6 +26,8 @@ import {
 import { botMutationScope, patchBotCatalog } from "./bot-cache.ts";
 import { botQueryKeys } from "./bot-query-options.ts";
 import { useBotConversationContent } from "./use-bot-conversation.ts";
+import { joinWaiting, useHeldMessages } from "./use-held-messages.ts";
+import { useOutgoingMessages, type OutgoingConversation } from "./use-outgoing-messages.ts";
 
 /** Where the messages of a conversation with the owner come from. */
 export type OwnerConversationSource =
@@ -56,8 +51,8 @@ export interface OwnerConversation {
   /** Nothing could be read. A read that fails behind what is shown is tried again by itself. */
   readonly failed: boolean;
   readonly retry: () => void;
-  /** The answer names the conversation of the message: a first message may land in one that it opened before. */
-  readonly send: UseMutationResult<SendBotMessageResponse, Error, BotMessageInput>;
+  /** What the owner wrote here and the computer has not confirmed. */
+  readonly outgoing: OutgoingConversation;
   readonly stop: UseMutationResult<StopBotTurnResponse, Error, string>;
 }
 
@@ -80,16 +75,22 @@ export function useOwnerConversation(
   { id, source }: OwnerConversationPlace,
   {
     online,
+    waitsFor,
     newOperationId,
-    reading = true,
+    reading,
     main,
     saved,
     onOpened,
   }: {
     readonly online: boolean;
+    /** What keeps a message on this device while the computer is not online. The computer, when left out. */
+    readonly waitsFor?: MessageWait | undefined;
     readonly newOperationId: () => string;
-    /** Whether the owner looks at this conversation now. */
-    readonly reading?: boolean;
+    /**
+     * Whether a person looks at this conversation now. An answer that no device marks read becomes a
+     * notification (docs/domain-model.md), so a page that is open and not looked at must say `false`.
+     */
+    readonly reading: boolean;
     /** The Main conversation, from the read of the Bot that its page makes. */
     readonly main?: BotConversationContent | undefined;
     /** What this device keeps of the conversation, for when the computer is away. */
@@ -122,53 +123,17 @@ export function useOwnerConversation(
   const refresh = () => {
     if (source === "own") void cache.invalidateQueries({ queryKey: key });
   };
-  /** A first message that is sent again is the same message, so the conversation opens once. */
-  const opening = useRef<{ readonly said: string; readonly operationId: string }>(undefined);
-  const send = useMutation({
-    ...policy,
-    async mutationFn(message: BotMessageInput) {
-      requireLiveBot(target, conversation);
-      const opens = source === "new";
-      const said = JSON.stringify([message.text, message.attachmentIds ?? []]);
-      const again = opens && opening.current?.said === said ? opening.current : undefined;
-      const operationId = again?.operationId ?? message.operationId ?? newOperationId();
-      if (opens) opening.current = { said, operationId };
-      const response = await sendBotMessage(
-        rpc,
-        {
-          ...message,
-          botId,
-          conversationId: conversationId(),
-          operationId,
-          opensConversation: opens,
-        },
-        mutationSignal?.(25_000),
-      );
-      opening.current = undefined;
-      return response;
-    },
-    onSuccess(response) {
-      if (!current()) return;
-      applyBotWrite(
-        cache,
-        environmentKey,
-        botId,
-        (state) => addBotMessage(state, response),
-        conversation,
-      );
-      patchBotCatalog(cache, environmentKey, response.bot);
-      // The conversation that this message opened shows it at once, and is read behind it.
-      if (source === "new") {
-        cache.setQueryData<BotConversationTranscript>(
-          botQueryKeys.conversation(environmentKey, botId, response.conversationId),
-          (read) =>
-            read ?? { items: [response.userItem], activeTurn: null, compactedThroughSeq: 0 },
-        );
-        onOpened?.(response.conversationId);
-      }
-    },
-    onSettled: refresh,
+  const held = useHeldMessages(target, botId, conversation, { id, content });
+  const kept = useOutgoingMessages(target, botId, {
+    id,
+    opens: source === "new",
+    online,
+    waitsFor,
+    content,
+    newOperationId,
+    onOpened,
   });
+  const outgoing = { ...kept, waiting: joinWaiting(held, kept.waiting) };
   const stop = useMutation({
     ...policy,
     async mutationFn(turnId: string) {
@@ -244,7 +209,7 @@ export function useOwnerConversation(
     loading: online && source === "own" && own.isPending,
     failed: online && source === "own" && own.isError && !content,
     retry: () => void own.refetch(),
-    send,
+    outgoing,
     stop,
   };
 }

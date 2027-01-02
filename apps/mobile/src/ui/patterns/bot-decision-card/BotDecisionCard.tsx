@@ -14,7 +14,7 @@ import { useApprovalReview } from "@sigo/bots/headless";
 import { useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 
-import { OwnerBubble } from "../chat-thread/BubbleFlight.tsx";
+import { BotMessage } from "../bot-message/BotMessage.tsx";
 import { ChatQuote } from "../chat-thread/ChatNote.tsx";
 import { useAfter } from "../chat-thread/useAfter.ts";
 import { useChatLook } from "../chat-thread/useChatLook.ts";
@@ -57,6 +57,8 @@ export interface BotDecisionCardProps {
   /** The parts of a card that sets something up. */
   readonly settingContent?: ReactNode | undefined;
   readonly onUseAnotherModel?: (() => void) | undefined;
+  /** Opens the question `Start fresh?` about this conversation. */
+  readonly onStartFresh?: (() => void) | undefined;
   /** To where a fresh start ends the approvals that text from outside causes (decision 0205). */
   readonly onOpenBotSettings?: (() => void) | undefined;
   /** To the Outside conversation in which somebody asked for this (decision 0219). */
@@ -87,6 +89,7 @@ function OpenDecision({
   onAnswer,
   settingContent,
   onUseAnotherModel,
+  onStartFresh,
   onOpenBotSettings,
   onOpenOutside,
   testID = `bot-decision-card-${card.id}`,
@@ -233,14 +236,18 @@ function OpenDecision({
       )}
       {words && (
         <CardActions row={words.steps.every(({ label }) => label.length < 15)}>
-          {words.steps.map(({ label, answer: value }, index) => (
+          {words.steps.map((step, index) => (
             <CardButton
-              key={label}
+              key={step.label}
               tone={index === 0 ? "primary" : "secondary"}
               disabled={off}
-              onPress={() => (value ? answer(value) : onUseAnotherModel?.())}
+              onPress={() => {
+                if ("answer" in step) answer(step.answer);
+                else if (step.opens === "models") onUseAnotherModel?.();
+                else onStartFresh?.();
+              }}
             >
-              {label}
+              {step.label}
             </CardButton>
           ))}
         </CardActions>
@@ -258,6 +265,8 @@ function OpenDecision({
     </CardSurface>
   );
 }
+
+const SAID = { filled: true } as const;
 
 /** What the Bot asked and what the owner said. A press on the question shows the rest of it. */
 function SaidQuestion({
@@ -290,7 +299,11 @@ function SaidQuestion({
       </Pressable>
       <DecisionOrigin origin={card.origin} onOpenOutside={onOpenOutside} />
       {/* Own words are a message, which stands in the conversation by itself. */}
-      {card.answer?.kind !== "text" && <OwnerBubble id={card.id} text={answer} />}
+      {card.answer?.kind !== "text" && (
+        <BotMessage id={card.id} look={SAID}>
+          {answer}
+        </BotMessage>
+      )}
       {where !== undefined && (
         <Text className="mr-[4px] self-end text-label text-fg-muted">{where}</Text>
       )}

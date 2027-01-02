@@ -1,11 +1,12 @@
 //! Overview, CLI discovery, model slots, quota, and coding plan sign-in handlers.
-use sigo_types::id::BotId;
+use sigo_types::id::{BotId, CredentialId, ModelId};
 
 use super::{
     Arc, BASE_PROBE_INTERVAL_MS, MAX_PROBE_INTERVAL_MS, ModelAccessServiceState,
-    NormalizedModelError, RequestError, UnixMs, UpsertQuotaWindowInput, bot_model_readiness,
-    coding_plan_readiness, get_coding_plan_setup, invalid_request, pick_recommended_coding_cli,
-    read_coding_plan_choices, start_coding_plan_sign_in, subscription_key_for_cli,
+    NormalizedModelError, PROBE_FOLLOWS_MS, RequestError, UnixMs, UpsertQuotaWindowInput,
+    bot_model_readiness, coding_plan_readiness, get_coding_plan_setup, invalid_request,
+    pick_recommended_coding_cli, read_coding_plan_choices, start_coding_plan_sign_in,
+    subscription_key_for_cli, subscription_key_for_credential, subscription_key_for_model,
     undiscovered_host_runtimes,
 };
 use crate::choices::CodingPlanChoices;
@@ -79,7 +80,7 @@ impl ModelAccessServiceState {
         bot_id: Option<&BotId>,
     ) -> Result<Overview, RequestError> {
         let now = self.clock.now().0;
-        let _ = self.store.flush_due_quota_windows(now).await;
+        self.end_due_windows(now).await;
         let raw_discovery = self.store.list_cli_detections().await?;
         let detected_clis = if raw_discovery.is_empty() {
             undiscovered_host_runtimes(now)
@@ -89,7 +90,7 @@ impl ModelAccessServiceState {
         let credentials = self.store.list_credentials().await?;
         let quota_windows = self.store.list_quota_windows().await?;
         let bot_models = self.store.list_bot_models().await?;
-        let coding_plans = coding_plan_readiness(&raw_discovery, &credentials, &quota_windows);
+        let coding_plans = coding_plan_readiness(&raw_discovery, &credentials, &quota_windows, now);
 
         let bot_sees_images = match bot_id {
             Some(bot_id) => self.resolve_model_target(bot_id).await.ok(),
@@ -103,6 +104,7 @@ impl ModelAccessServiceState {
                 &raw_discovery,
                 &credentials,
                 &quota_windows,
+                now,
             );
             (selection, Some(r))
         } else {
@@ -189,12 +191,13 @@ impl ModelAccessServiceState {
             &discovery,
             &credentials,
             &quota_windows,
+            self.clock.now().0,
         ))
     }
 
     pub(super) async fn get_quota(&self) -> Result<Quota, RequestError> {
         let now = self.clock.now().0;
-        let _ = self.store.flush_due_quota_windows(now).await;
+        self.end_due_windows(now).await;
         let windows = self.store.list_quota_windows().await?;
         let queued_events = self.store.list_queued_events().await?;
         let earliest = self.store.earliest_quota_wake_at().await?;
@@ -210,11 +213,15 @@ impl ModelAccessServiceState {
     pub async fn report_cli_quota_exhausted(
         &self,
         cli_kind: &str,
+        model: Option<&ModelId>,
         reason: &str,
         resets_at: Option<UnixMs>,
         affected_bot_ids: Vec<BotId>,
     ) {
-        let subscription_key = subscription_key_for_cli(cli_kind);
+        let subscription_key = model.map_or_else(
+            || subscription_key_for_cli(cli_kind),
+            |model| subscription_key_for_model(cli_kind, model),
+        );
         let trimmed_reason: String = reason.trim().chars().take(600).collect();
         let reason = if trimmed_reason.is_empty() {
             "Coding coding_plan usage limit reached."
@@ -230,6 +237,43 @@ impl ModelAccessServiceState {
         if let Ok(report) = report {
             let _ = self.report_quota(report).await;
         }
+    }
+
+    /// The provider of an API key refuses more requests for now. It keeps the key like a used up plan.
+    pub async fn report_credential_limit(
+        &self,
+        credential_id: &CredentialId,
+        reason: &str,
+        resets_at: Option<UnixMs>,
+        affected_bot_ids: Vec<BotId>,
+    ) {
+        let key = subscription_key_for_credential(credential_id);
+        let reason: String = reason.trim().chars().take(600).collect();
+        let report = QuotaReport::new(
+            &key,
+            if reason.is_empty() {
+                "The provider limits requests for now."
+            } else {
+                &reason
+            },
+            resets_at.map(|time| time.0),
+            affected_bot_ids.into_iter().map(Ok),
+        );
+        if let Ok(report) = report {
+            let _ = self.report_quota(report).await;
+        }
+    }
+
+    /// A turn found the CLI signed out. What the CLI says about itself can be older than that.
+    pub async fn report_cli_signed_out(&self, cli_kind: &str) {
+        let marked = self
+            .store
+            .mark_cli_signed_out(cli_kind, self.clock.now().0)
+            .await;
+        if let Err(error) = marked {
+            tracing::error!(%error, "A coding plan that is signed out was not recorded");
+        }
+        self.notify_readiness_changed();
     }
 
     pub(super) async fn report_quota(
@@ -252,19 +296,24 @@ impl ModelAccessServiceState {
             merged_bots.extend(ex.affected_bot_ids.iter().cloned());
         }
         merged_bots.extend(affected_bot_ids);
-        let (resets_at, probe_count) = if let Some(resets_at) = resets_at.filter(|time| *time > now)
-        {
-            (resets_at, 0u32)
-        } else {
-            let prior_probes = existing
-                .as_ref()
-                .filter(|w| w.status == "exhausted")
-                .map_or(0, |w| w.probe_count);
-            let next_probes = prior_probes.saturating_add(1);
-            let exp = next_probes.saturating_sub(1).min(10);
-            let backoff =
-                (BASE_PROBE_INTERVAL_MS.saturating_mul(1i64 << exp)).min(MAX_PROBE_INTERVAL_MS);
-            (now.saturating_add(backoff), next_probes)
+        let (resets_at, probe_count) = match (resets_at.filter(|time| *time > now), &existing) {
+            (Some(resets_at), _) => (resets_at, 0u32),
+            // Another turn met the same limit, and what is known of its end still holds.
+            (None, Some(window)) if window.is_exhausted(now) => {
+                (window.resets_at.unwrap_or(now), window.probe_count)
+            }
+            (None, existing) => {
+                // The turn that came after the last guess was the probe, and it met the limit again.
+                let prior_probes = existing
+                    .as_ref()
+                    .filter(|w| now.saturating_sub(w.updated_at) < PROBE_FOLLOWS_MS)
+                    .map_or(0, |w| w.probe_count);
+                let next_probes = prior_probes.saturating_add(1);
+                let exp = next_probes.saturating_sub(1).min(10);
+                let backoff =
+                    (BASE_PROBE_INTERVAL_MS.saturating_mul(1i64 << exp)).min(MAX_PROBE_INTERVAL_MS);
+                (now.saturating_add(backoff), next_probes)
+            }
         };
 
         let exhausted_at = existing

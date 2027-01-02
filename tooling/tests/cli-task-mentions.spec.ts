@@ -36,7 +36,7 @@ test("the CLI mentions a member, and names the candidates when several share the
     const created = await service.fetch("/v1/workspaces", {
       method: "POST",
       headers: headersOf(mei),
-      body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
+      body: JSON.stringify({ name: "Payments", key: "PAY", address: "payments", color: "tile-1" }),
     });
     const { id } = workspaceSchema.parse(await created.json());
     const invite = await service.fetch(`/v1/workspaces/${id}/invite-link`, {

@@ -1,7 +1,14 @@
 // Bot chat activity blocks: collapsed work summaries (Decisions 0050, 0051).
 import type { BotConversationStore } from "@sigo/bots/client";
-import type { BotActivityEntry, BotSummary } from "@sigo/bots/contract";
-import { useBotLiveActivity } from "@sigo/bots/headless";
+import {
+  botStepTime,
+  memoryReceiptText,
+  type BotActivityEntry,
+  type BotNow,
+  type BotSummary,
+} from "@sigo/bots/contract";
+import { useBotNow } from "@sigo/bots/headless";
+import { useElapsed } from "@sigo/conversations/headless";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import Animated, { FadeIn } from "react-native-reanimated";
@@ -17,7 +24,7 @@ function formatActivityEntryLabel(entry: BotActivityEntry): string {
   if (entry.kind === "delegated_answer") {
     return `Answered automatically: ${entry.answer}`;
   }
-  return entry.summary;
+  return entry.kind === "memory_receipt" ? memoryReceiptText(entry) : entry.summary;
 }
 
 function formatActivityEntryDetail(entry: BotActivityEntry): string | undefined {
@@ -26,49 +33,73 @@ function formatActivityEntryDetail(entry: BotActivityEntry): string | undefined 
       ? `Corrected: ${entry.correctionText ?? ""}`
       : `Question: ${entry.question}`;
   }
-  if (entry.kind === "memory_receipt") {
-    return entry.addedLine;
-  }
   return undefined;
 }
 
-/** What the Bot does now, the last line of its chat. It leaves while the reply is being written (decision 0279). */
+/**
+ * What the Bot does now (BotReply `state=thinking|step|stepLong`), the last line of its chat. Nothing of it is left behind,
+ * and it leaves while the reply is being written (decisions 0277 and 0279).
+ */
 export function BotLiveActivity({
   avatar,
   conversation,
   turnId,
 }: {
-  readonly avatar: BotSummary["avatar"] | undefined;
+  readonly avatar: BotSummary["avatar"];
   readonly conversation: BotConversationStore;
   readonly turnId: string;
 }) {
-  const { visible, writing, label, entries } = useBotLiveActivity(conversation, turnId);
-  return visible && !writing ? (
-    <ActivitySummaryBlock id={turnId} label={label} entries={entries} avatar={avatar} live />
-  ) : null;
+  const now = useBotNow(conversation, turnId);
+  return now ? <BotNowLine {...now} avatar={avatar} /> : null;
+}
+
+export function BotNowLine({
+  words,
+  since,
+  avatar,
+}: BotNow & {
+  /** The mark of the Bot, which moves while it works. */
+  readonly avatar: BotSummary["avatar"];
+}) {
+  return (
+    <View
+      testID="bot-now"
+      accessible
+      accessibilityLabel={words}
+      accessibilityLiveRegion="polite"
+      className="min-h-[32px] flex-row items-center gap-[8px] px-[4px]"
+    >
+      <View className="mr-[2px]">
+        <BotAvatar seed={avatar.seed} tone={avatar.tone} size="sm" working />
+      </View>
+      <Animated.View key={words} entering={WORDS_IN} className="shrink">
+        <WorkingText>{words}</WorkingText>
+      </Animated.View>
+      {since !== undefined && <BotStepTime since={since} />}
+    </View>
+  );
+}
+
+function BotStepTime({ since }: { readonly since: number }) {
+  const time = botStepTime(useElapsed(since, 0));
+  return time && <Text className="text-body tabular-nums text-fg-muted">{time}</Text>;
 }
 
 export function ActivitySummaryBlock({
   id,
   label,
   entries,
-  avatar,
-  live = false,
 }: {
   readonly id: string;
   readonly label: string;
   readonly entries: readonly BotActivityEntry[];
-  /** The mark of the Bot that works, which moves. */
-  readonly avatar?: BotSummary["avatar"] | undefined;
-  readonly live?: boolean;
 }) {
   const colors = useThemeColors();
   const [expanded, setExpanded] = useState(false);
-  // Work in progress can gain steps while it is open; finished work without any has nothing to open.
-  const expandable = live || entries.length > 0;
+  const expandable = entries.length > 0;
 
   return (
-    <View testID={`bot-activity-${id}`} className={`gap-2 ${avatar ? "px-[4px]" : "px-[16px]"}`}>
+    <View testID={`bot-activity-${id}`} className="gap-2 px-[16px]">
       <Pressable
         testID={`bot-activity-toggle-${id}`}
         accessibilityRole={expandable ? "button" : undefined}
@@ -78,23 +109,8 @@ export function ActivitySummaryBlock({
         onPress={() => setExpanded((current) => !current)}
         className="min-h-[32px] flex-row items-center gap-1.5 self-start"
       >
-        {live ? (
-          <>
-            {avatar && (
-              <View className="mr-[4px]">
-                <BotAvatar seed={avatar.seed} tone={avatar.tone} size="sm" working />
-              </View>
-            )}
-            <Animated.View key={label} entering={WORDS_IN} className="shrink">
-              <WorkingText>{label}</WorkingText>
-            </Animated.View>
-          </>
-        ) : (
-          <>
-            <Icon accessible={false} name="time-outline" size={14} color={colors.fgSubtle} />
-            <Text className="text-body text-fg-subtle">{label}</Text>
-          </>
-        )}
+        <Icon accessible={false} name="time-outline" size={14} color={colors.fgSubtle} />
+        <Text className="text-body text-fg-subtle">{label}</Text>
         {expandable && (
           <Icon
             accessible={false}
@@ -105,11 +121,6 @@ export function ActivitySummaryBlock({
         )}
       </Pressable>
 
-      {expanded && entries.length === 0 && live && (
-        <Text testID={`bot-activity-empty-${id}`} className="text-label text-fg-subtle">
-          No steps to show yet.
-        </Text>
-      )}
       {expanded && entries.length > 0 && (
         <View
           testID={`bot-activity-entries-${id}`}

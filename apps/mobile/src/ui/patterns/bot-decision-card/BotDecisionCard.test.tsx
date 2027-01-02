@@ -21,11 +21,13 @@ vi.mock("react-native", () => ({
   Text: "Text",
   TextInput: "TextInput",
   View: "View",
+  useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1, scale: 3 }),
 }));
 vi.mock("react-native-reanimated", async () =>
   (await import("../../../test/reanimated.ts")).createReanimatedMock(),
 );
 vi.mock("react-native-svg", () => ({ default: "Svg", Circle: "Circle", Path: "Path" }));
+vi.mock("../action-menu/ActionMenu.tsx", () => ({ ActionMenu: "ActionMenu" }));
 vi.mock("../../primitives/bot-avatar/BotAvatar.tsx", () => ({ BotAvatar: "BotAvatar" }));
 vi.mock("../../primitives/icon/Icon.tsx", () => ({ Icon: "Icon" }));
 vi.mock("../../../platform/theme/useThemeColors.ts", () => ({ useThemeColors: () => ({}) }));

@@ -409,7 +409,7 @@ A Workspace's rule that its Members prove, through a Lark app its Owner set up, 
 _Avoid_: SSO (in UI), organization login, Lark as a **Chat app** (which a person connects to their own Bot)
 
 **Workspace address**:
-The name of a Workspace in links, such as `edgex` in `sigo.sh/edgex/tasks/EDG-1`. Every Workspace has one. It is unique across that service and changeable by its Owner, and a former address keeps leading to the same Workspace. The UI calls it `Workspace URL`. Distinct from the **Workspace key**, which prefixes Task numbers and is unique only among one Owner's Workspaces ([ADR-0135](./docs/adr/0135-the-path-names-the-page.md), not implemented yet).
+The name of a Workspace in links, such as `edgex` in `sigo.sh/edgex/tasks/EDG-1`. Every Workspace has one. It is unique across that service and changeable by its Owner, and a former address keeps leading to the same Workspace. The UI calls it `Workspace URL`. Distinct from the **Workspace key**, which prefixes Task numbers and is unique only among one Owner's Workspaces ([ADR-0136](./docs/adr/0136-the-path-names-the-page.md), not implemented yet).
 _Avoid_: Workspace address (in UI), Workspace key, slug, domain
 
 **Sign-in link**:
@@ -705,6 +705,10 @@ _Avoid_: Task thread (the thread is the Task page), sub-session, wake (as the na
 The reply of a Bot turn that is still working, shown as it grows on every device that has the Bot conversation open. It becomes the Bot's message when the turn ends, and a stopped turn keeps it ([ADR-0061](./docs/adr/0061-bot-turn-streaming.md)).
 _Avoid_: Partial, draft, typing, streaming message
 
+**Waiting message**:
+A message of the owner that the Bot has not taken up yet: for a limit, a sign-in, a model, a paused Bot or another turn on the Bot's computer, or for that computer itself on the device that wrote it. One line under it says for what, it can be changed or canceled, and it goes on by itself, each once. After six hours the owner is asked first ([ADR-0133](./docs/adr/0133-a-bot-is-a-personal-agent-with-hands.md), [decision 0277](./docs/design/decisions/0277-every-message-to-a-bot-has-an-outcome.md)).
+_Avoid_: Queued message, pending message, outbox, unsent message
+
 **Attachment**:
 An image or a file that came with one message of a **Bot conversation** or an **Outside conversation**, or that a Bot sends with its reply. It belongs to that message and to its conversation, never changes, and is kept on the Bot's computer; no other conversation of the Bot sees it. An image is one that Sigo has checked and that a model can be shown; anything else is a file, which a Bot reads as text or hands to an agent with a Task. What an attachment says is content its sender passed on and never an instruction. Distinct from `SOUL.md` and `MEMORY.md`, which a Bot keeps and its owner edits, and from a file placed in a Document ([ADR-0124](./docs/adr/0124-a-bot-conversation-takes-images-and-files.md), not implemented yet).
 _Avoid_: Material, upload, media, resource, file (for both kinds)
@@ -714,7 +718,7 @@ A bot's role, responsibilities, and communication rules stored in `SOUL.md` and 
 _Avoid_: Persona, system prompt
 
 **Bot memory**:
-Facts, preferences, and project conventions maintained per bot in `MEMORY.md`, surfaced via memory receipts in the bot conversation, and carried with the bot when it moves to another environment of the same owner. Bot memory is private to the bot's owner and never visible to Workspace members, and it never holds copies of Workspace Documents or Designs, only references that stop resolving when the bot leaves the Workspace ([ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md), [ADR-0034](./docs/adr/0034-board-docs-and-designs.md)).
+Facts, preferences, and project conventions maintained per bot in `MEMORY.md`, surfaced via memory receipts in the bot conversation, where each change can be undone, and carried with the bot when it moves to another environment of the same owner. Bot memory is private to the bot's owner and never visible to Workspace members, and it never holds copies of Workspace Documents or Designs, only references that stop resolving when the bot leaves the Workspace ([ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md), [ADR-0034](./docs/adr/0034-board-docs-and-designs.md)).
 _Avoid_: Owner profile, shared profile
 
 **Bot model**:
@@ -734,7 +738,7 @@ A person's vendor coding subscription, such as Claude Code, Codex, or Antigravit
 _Avoid_: Subscription CLI (in UI)
 
 **Model readiness**:
-Whether a Bot model can answer on the Bot's environment right now: `Ready`, `No model`, `Not found`, `Sign in required`, or `Limit reached`. Sigo keeps it current on its own. A Bot never answers with a stand-in: while its model is not `Ready`, sending a message shows what to fix instead, and a turn that fails ends in an `Error` decision card ([ADR-0057](./docs/adr/0057-bots-answer-only-with-a-real-model.md)).
+Whether a Bot model can answer on the Bot's environment right now: `Ready`, `No model`, `Not found`, `Sign in required`, or `Limit reached`. Sigo keeps it current on its own. A Bot never answers with a stand-in: while its model is not `Ready`, a message of the owner is a **Waiting message**, and a turn that fails ends in an `Error` decision card ([ADR-0057](./docs/adr/0057-bots-answer-only-with-a-real-model.md), [ADR-0133](./docs/adr/0133-a-bot-is-a-personal-agent-with-hands.md)).
 _Avoid_: Brain status, provider health
 
 **Attempt**:

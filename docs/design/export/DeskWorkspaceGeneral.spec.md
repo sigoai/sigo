@@ -3,7 +3,7 @@
 # Desktop · Workspace settings · General (DeskWorkspaceGeneral)
 
 - Source: [DeskWorkspaceGeneral.dc.html](../DeskWorkspaceGeneral.dc.html)
-- Source hash: `sha256:62c3de15532021eb`
+- Source hash: `sha256:74048f7b686a1680`
 - Page title: Desktop · Workspace settings · General
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,14 +17,14 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | owner / member / keyTaken / waiting / delete / leave / offline | "owner" |
+| `state` | enum | owner / member / keyTaken / urlEdit / waiting / delete / leave / offline | "owner" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=owner / member / keyTaken / delete, platform=desktop | desktop | partial | 0 |
-| state=owner / member / keyTaken / delete, platform=web | web | partial | 0 |
+| state=owner / member / keyTaken / urlEdit / delete, platform=desktop | desktop | partial | 0 |
+| state=owner / member / keyTaken / urlEdit / delete, platform=web | web | partial | 0 |
 | platform=desktop, state=waiting / leave / offline | desktop | not-started | 0 |
 | platform=web, state=waiting / leave / offline | web | not-started | 0 |
 
@@ -38,6 +38,8 @@ State screenshots (run `pnpm design:render DeskWorkspaceGeneral` into `docs/desi
 | platform=desktop, state=member | light | `DeskWorkspaceGeneral/platform-desktop__state-member.light.png` |
 | platform=desktop, state=keyTaken | dark | `DeskWorkspaceGeneral/platform-desktop__state-keyTaken.dark.png` |
 | platform=desktop, state=keyTaken | light | `DeskWorkspaceGeneral/platform-desktop__state-keyTaken.light.png` |
+| platform=desktop, state=urlEdit | dark | `DeskWorkspaceGeneral/platform-desktop__state-urlEdit.dark.png` |
+| platform=desktop, state=urlEdit | light | `DeskWorkspaceGeneral/platform-desktop__state-urlEdit.light.png` |
 | platform=desktop, state=delete | dark | `DeskWorkspaceGeneral/platform-desktop__state-delete.dark.png` |
 | platform=desktop, state=delete | light | `DeskWorkspaceGeneral/platform-desktop__state-delete.light.png` |
 | platform=web, state=owner | dark | `DeskWorkspaceGeneral/platform-web__state-owner.dark.png` |
@@ -46,6 +48,8 @@ State screenshots (run `pnpm design:render DeskWorkspaceGeneral` into `docs/desi
 | platform=web, state=member | light | `DeskWorkspaceGeneral/platform-web__state-member.light.png` |
 | platform=web, state=keyTaken | dark | `DeskWorkspaceGeneral/platform-web__state-keyTaken.dark.png` |
 | platform=web, state=keyTaken | light | `DeskWorkspaceGeneral/platform-web__state-keyTaken.light.png` |
+| platform=web, state=urlEdit | dark | `DeskWorkspaceGeneral/platform-web__state-urlEdit.dark.png` |
+| platform=web, state=urlEdit | light | `DeskWorkspaceGeneral/platform-web__state-urlEdit.light.png` |
 | platform=web, state=delete | dark | `DeskWorkspaceGeneral/platform-web__state-delete.dark.png` |
 | platform=web, state=delete | light | `DeskWorkspaceGeneral/platform-web__state-delete.light.png` |
 | platform=desktop, state=waiting | dark | `DeskWorkspaceGeneral/platform-desktop__state-waiting.dark.png` |
@@ -119,6 +123,16 @@ Only semantic elements, control flow (if / each) and component references are ke
         - input aria-label=“Key”
       - if `{{keyTaken}}`
         - p role=“alert” “Design Crit has this key. Use 2 to 5 other letters.”
+      - if `{{canEdit}}`
+        - label “Workspace URL”
+        - “https://sigo.sh/”
+        - input
+        - if `{{editingUrl}}`
+          - button type=“button” “Save”
+        - p “{{urlHelp}}”
+      - if `{{locked}}`
+        - “Workspace URL”
+        - “https://sigo.sh/payments”
       - “Color”
       - if `{{canEdit}}`
         - div role=“radiogroup”
@@ -176,6 +190,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Key: PAY. Change”
 - “PAY”
 - “Design Crit has this key. Use 2 to 5 other letters.”
+- “Workspace URL”
+- “https://sigo.sh/”
+- “Save”
+- “https://sigo.sh/payments”
 - “Color”
 - “Owner”
 - “Mei was asked to take over. Nothing changes until then”
@@ -190,6 +208,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Script (default data and state-switched copy)
 
+- “Available”
+- “Earlier links keep working.”
 - “PAY”
 - “Only Leen, the Owner, can change these.”
 - “You are offline. You can change these when you are back.”

@@ -150,7 +150,7 @@ function LiveOutside({
       />
       <BotFreshStartSheet
         controller={fresh}
-        outside
+        place="outside"
         botName={bot.name}
         freshStart={freshStart}
         onDone={fresh.cancel}

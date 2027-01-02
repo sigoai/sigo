@@ -1,6 +1,5 @@
 import type { LayoutCommand } from "sigo-native";
 import {
-  SigoAccount,
   SigoComputers,
   SigoInbox,
   SigoLayout,
@@ -14,6 +13,7 @@ import {
   type WorktreeStateVm,
 } from "sigo-native";
 
+import { signOut } from "../account/index.ts";
 import { openInFinder } from "../files/local-file-actions.ts";
 import { decideApproval, type OperationApprovalDecision } from "../inbox/index.ts";
 import { type LendActions, nativeLendActions } from "../lending/index.ts";
@@ -206,7 +206,7 @@ export const nativeSidebarActions: SidebarActions = {
   showHiddenBots: () => SigoSidebarChrome.showHiddenBots(),
   deleteBot: (environmentId, botId) => SigoInbox.deleteBot(environmentId, botId),
   openSettings,
-  signOut: () => void SigoAccount.signOut().catch(toastFailure("Could not sign out. Try again.")),
+  signOut: () => void signOut().catch(toastFailure("Could not sign out. Try again.")),
   runUpdate: (action) => void runUpdateAction(action),
   openInFinder,
   copyPath: (path) => void copyText(path, "the path", "Path copied"),

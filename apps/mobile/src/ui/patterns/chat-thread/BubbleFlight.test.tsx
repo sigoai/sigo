@@ -29,7 +29,8 @@ describe("useBubbleAir", () => {
     }
     const root = createRoot();
     act(() => root.render(<Probe />));
-    act(() => air?.land({ x: 0, y: 0, of: "middle" }, { x: 100, y: 600, width: 80, height: 40 }));
+    const place = { x: 100, y: 600, width: 80, height: 40, filled: true };
+    act(() => air?.land({ x: 0, y: 0, of: "middle" }, place));
 
     // The layout event of the 14 points that the place was measured with already.
     act(() => air?.follow());

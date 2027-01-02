@@ -31,7 +31,7 @@ test("the CLI names labels in JSON, and comments from a file, from stdin, and wi
     const created = await service.fetch("/v1/workspaces", {
       method: "POST",
       headers,
-      body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
+      body: JSON.stringify({ name: "Payments", key: "PAY", address: "payments", color: "tile-1" }),
     });
     const { id } = workspaceSchema.parse(await created.json());
     const client = createWorkspaceHttpClient({

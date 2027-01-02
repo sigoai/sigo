@@ -50,7 +50,7 @@ impl ApprovalText {
         args: &Value,
     ) -> Result<Self, ApprovalTextTooLong> {
         let first = connection.map(|name| field("Connection", name));
-        Self::of_arguments(tool_name, known_arguments(tool_name), first, args).fitting()
+        Self::of_arguments(tool_name, known_arguments(tool_name, args), first, args).fitting()
     }
 
     fn of_arguments(
@@ -191,14 +191,21 @@ fn field(label: &str, value: &str) -> Field {
 }
 
 /// Arguments of the built-in tools that a card can hold, with their labels.
-fn known_arguments(tool_name: &str) -> &'static [(&'static str, &'static str)] {
+fn known_arguments(tool_name: &str, args: &Value) -> &'static [(&'static str, &'static str)] {
     match tool_name {
         "bot_external_send" => &[
             ("url", "Destination URL"),
             ("payload", "Content to send"),
             ("idempotencyKey", "Request key"),
         ],
-        "bot_update_memory" => &[("entry", "New MEMORY.md entry"), ("summary", "Summary")],
+        // What happens to the note depends on whether something takes its place.
+        "bot_update_memory" if args.get("entry").is_none() => {
+            &[("note", "Forget this MEMORY.md entry")]
+        }
+        "bot_update_memory" => &[
+            ("note", "Replace this MEMORY.md entry"),
+            ("entry", "New MEMORY.md entry"),
+        ],
         "save_skill" => &[
             ("slug", "Skill"),
             ("name", "Name"),

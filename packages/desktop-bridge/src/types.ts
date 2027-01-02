@@ -242,6 +242,8 @@ export interface DesktopBridgeClient {
   reportExplainerSummary(input: DesktopBridgeExplainerSummaryInput): void;
   /** Whether somebody who mentioned the person waits, in any Workspace. */
   reportWaitingMentions(waiting: boolean): void;
+  /** How many messages to Bots only this device has. Signing out deletes them. */
+  reportKeptMessages(count: number): void;
   /** What an update of Desktop would leave behind. */
   reportUnsyncedChanges(input: DesktopBridgeUnsyncedChanges): void;
   /** Has native do the next step of its updater: check, download, or install and restart. */
@@ -253,6 +255,8 @@ export interface DesktopBridgeClient {
   onDesktopUpdate(listener: (update: DesktopBridgeUpdate) => void): () => void;
   /** The system browser came back from the sign-in to a connector. */
   onConnectorSignInReturned(listener: (answer: string) => void): () => void;
+  /** The messages that only this page keeps shall be tried again. Comes also while nobody sees the page. */
+  readonly onSendKeptMessages: (listener: () => void) => () => void;
   onSyncPreferences(listener: (prefs: DesktopBridgePreferences) => void): () => void;
   onSyncShortcuts(listener: (event: DesktopBridgeShortcutsSyncEvent) => void): () => void;
   onFocusSurface(listener: (event: DesktopBridgeFocusEvent) => void): () => void;

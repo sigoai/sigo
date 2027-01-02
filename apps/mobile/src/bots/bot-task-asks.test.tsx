@@ -274,7 +274,7 @@ it("takes the words of the field as the answer to the question that is shown, no
   expect(computer.sent).toMatchObject([
     { method: "AnswerAgentRequest", answers: [{ options: [], text: "Green" }] },
   ]);
-  expect(conversation.sendMessage).not.toHaveBeenCalled();
+  expect(conversation.outgoing.say).not.toHaveBeenCalled();
 });
 
 it("shows what a Guardrail stopped and approves it for this one time", async () => {
@@ -321,7 +321,20 @@ it("takes the words of the field as what should change while a result waits", as
   expect(computer.sent).toMatchObject([
     { method: "RequestDeliveryChanges", feedback: "Add a test." },
   ]);
-  expect(conversation.sendMessage).not.toHaveBeenCalled();
+  expect(conversation.outgoing.say).not.toHaveBeenCalled();
+});
+
+it("takes words as a message while the computer is away, which needs no computer", async () => {
+  const chat = await open([delivered], { online: false });
+  expect(shows(chat.root, "review-card")).toBe(true);
+  expect(chat.field().placeholder).toBe("Message Iris");
+  chat.write("Add a test.");
+  await chat.press("Send");
+  expect(computer.sent).toEqual([]);
+  expect(conversation.outgoing.say).toHaveBeenCalledExactlyOnceWith(
+    { text: "Add a test." },
+    expect.any(String),
+  );
 });
 
 it("gives words back that did not arrive, for the same result", async () => {

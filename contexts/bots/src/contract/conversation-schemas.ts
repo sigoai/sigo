@@ -29,6 +29,8 @@ export type BotConversationItem =
       readonly conversationId: string;
       readonly seq: number;
       readonly turnId: string;
+      /** The operation that sent it, for a message that a device of the owner sent since protocol 14. */
+      readonly operationId?: string | undefined;
       readonly text: string;
       readonly source: MessageSource;
       readonly speaker?: string | undefined;
@@ -36,8 +38,34 @@ export type BotConversationItem =
       readonly attachments?: readonly BotAttachment[] | undefined;
       readonly skippedAttachments?: readonly SkippedAttachment[] | undefined;
       readonly steered?: boolean | undefined;
+      /** Its turn has not started. When it does, or when the turn that runs takes it in, it gets another `seq`. */
+      readonly waits?: boolean | undefined;
+      /** It was sent to the model of the turn that runs, so its words are fixed. */
+      readonly joining?: boolean | undefined;
       readonly replyToCardId?: string | undefined;
       readonly replyToTitle?: string | undefined;
+      /** When the owner last changed it while it waited. The newer one of two copies counts. */
+      readonly changedAt?: number | undefined;
+      readonly createdAt: number;
+    }
+  | {
+      /** A message that the owner took back while it waited. No model reads it, and it can come back. */
+      readonly kind: "canceled_message";
+      readonly id: string;
+      readonly botId: string;
+      readonly conversationId: string;
+      readonly seq: number;
+      readonly turnId: string;
+      readonly operationId?: string | undefined;
+      readonly text: string;
+      readonly source: MessageSource;
+      readonly quote?: string | undefined;
+      readonly attachments?: readonly BotAttachment[] | undefined;
+      readonly skippedAttachments?: readonly SkippedAttachment[] | undefined;
+      readonly steered?: boolean | undefined;
+      readonly replyToCardId?: string | undefined;
+      readonly replyToTitle?: string | undefined;
+      readonly changedAt?: number | undefined;
       readonly createdAt: number;
     }
   | {
@@ -98,6 +126,12 @@ export type BotConversationItem =
       readonly createdAt: number;
     };
 
+/** What the owner said, also when they took it back while it waited. */
+export type OwnerMessageItem = Extract<
+  BotConversationItem,
+  { readonly kind: "user_message" | "canceled_message" }
+>;
+
 export const botConversationItemSchema: z.ZodType<BotConversationItem> = z.discriminatedUnion(
   "kind",
   [
@@ -108,6 +142,7 @@ export const botConversationItemSchema: z.ZodType<BotConversationItem> = z.discr
       conversationId: conversationIdSchema,
       seq: z.number().int().positive(),
       turnId: z.string().min(1).max(128),
+      operationId: z.string().min(1).max(128).optional(),
       text: z.string(),
       source: messageSourceSchema,
       speaker: z.string().min(1).optional(),
@@ -115,8 +150,30 @@ export const botConversationItemSchema: z.ZodType<BotConversationItem> = z.discr
       attachments: z.array(botAttachmentSchema).optional(),
       skippedAttachments: z.array(skippedAttachmentSchema).optional(),
       steered: z.boolean().optional(),
+      waits: z.boolean().optional(),
+      joining: z.boolean().optional(),
       replyToCardId: z.string().min(1).max(128).optional(),
       replyToTitle: z.string().max(200).optional(),
+      changedAt: z.number().int().optional(),
+      createdAt: z.number().int(),
+    }),
+    z.object({
+      kind: z.literal("canceled_message"),
+      id: z.string().min(1).max(128),
+      botId: botIdSchema,
+      conversationId: conversationIdSchema,
+      seq: z.number().int().positive(),
+      turnId: z.string().min(1).max(128),
+      operationId: z.string().min(1).max(128).optional(),
+      text: z.string(),
+      source: messageSourceSchema,
+      quote: z.string().optional(),
+      attachments: z.array(botAttachmentSchema).optional(),
+      skippedAttachments: z.array(skippedAttachmentSchema).optional(),
+      steered: z.boolean().optional(),
+      replyToCardId: z.string().min(1).max(128).optional(),
+      replyToTitle: z.string().max(200).optional(),
+      changedAt: z.number().int().optional(),
       createdAt: z.number().int(),
     }),
     z.object({
@@ -202,6 +259,9 @@ export interface BotDocument {
   readonly content: string;
   readonly updatedAt: number;
   readonly updatedBy: "user" | "bot";
+  /** Changes of the Bot, by the id of their receipt, that can be undone now. Only Memory has any. */
+  readonly undoableChanges: readonly string[];
+  readonly undoneChanges: readonly string[];
 }
 
 export const botDocumentSchema: z.ZodType<BotDocument> = z.object({
@@ -210,6 +270,8 @@ export const botDocumentSchema: z.ZodType<BotDocument> = z.object({
   content: z.string().max(MAX_BOT_DOCUMENT_CHARS),
   updatedAt: z.number().int(),
   updatedBy: z.enum(["user", "bot"]),
+  undoableChanges: z.array(z.string()).readonly(),
+  undoneChanges: z.array(z.string()).readonly(),
 });
 
 /** Snapshot of an in-flight BotTurn while streaming. */

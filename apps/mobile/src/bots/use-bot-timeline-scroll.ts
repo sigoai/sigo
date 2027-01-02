@@ -4,8 +4,8 @@ import { useReducedMotion } from "react-native-reanimated";
 
 /**
  * At the newest row. The row before it is held where it is when something is added or the newest grows by a line, and then
- * the system scrolls to the end, so what is above slides up (decision 0279). The next one may come while it still slides,
- * so the distance from the end does not matter.
+ * the system scrolls to the end, so what is above slides up (decision 0279). A second row may come while it still slides,
+ * and then the list is further from its end than any small distance: with one, the system stops there for good.
  */
 const SLIDING_MVCP = { minIndexForVisible: 1, autoscrollToTopThreshold: 100_000 };
 /**
@@ -64,6 +64,28 @@ export function useBotTimelineScroll<Item>(list: RefObject<FlatList<Item> | null
     list.current?.scrollToOffset({ offset: 0, animated: false });
   }
 
+  /** To the row at `index` of the list, which counts from the newest one. */
+  function scrollToRow(index: number) {
+    dragOffset.current = null;
+    follow(false);
+    list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: false });
+  }
+
+  /** Rows that were never drawn have no height yet: go near, and try again once they are there. */
+  function onScrollToIndexFailed({
+    index,
+    averageItemLength,
+  }: {
+    readonly index: number;
+    readonly averageItemLength: number;
+  }) {
+    list.current?.scrollToOffset({ offset: averageItemLength * index, animated: false });
+    setTimeout(() => {
+      if (!following.current)
+        list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: false });
+    }, 100);
+  }
+
   return {
     atLatest,
     topScrolled,
@@ -74,5 +96,7 @@ export function useBotTimelineScroll<Item>(list: RefObject<FlatList<Item> | null
     onUserMomentumBegin,
     onUserScrollEnd,
     jumpToLatest,
+    scrollToRow,
+    onScrollToIndexFailed,
   };
 }

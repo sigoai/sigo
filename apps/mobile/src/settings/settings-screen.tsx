@@ -1,3 +1,4 @@
+import { signOutDeletes } from "@sigo/bots/contract";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { Alert, Platform } from "react-native";
@@ -6,6 +7,8 @@ import { AccountsSheet, type AccountsActions } from "../account/accounts-sheet.t
 import { DeviceConfirmScreen } from "../account/device-confirm.tsx";
 import { SpacesScrollContext } from "../account/spaces-scroll.tsx";
 import type { Computer } from "../account/use-computers.ts";
+import { botOutgoing } from "../bots/bot-outgoing.ts";
+import { keepingDevice } from "../bots/keeping-device.ts";
 import { systemDictationAvailable } from "../dictation/voice-dictation.ts";
 import type { ComputerInbox } from "../inbox/account-inbox-feed.ts";
 import { useMobilePlatform } from "../platform/theme/themeState.ts";
@@ -156,13 +159,28 @@ function SettingsContent({
   const accountsSheet = useSheet<() => void>();
   async function switchAccount() {
     const outcome = await accountsSheet.present();
-    if (outcome.status === "confirmed") onLeave(outcome.value);
+    if (outcome.status !== "confirmed") return;
+    const deletes = keptMessagesLine();
+    if (deletes === undefined) return onLeave(outcome.value);
+    // Another account of the same Service takes the place of this one and of what this phone keeps for it.
+    Alert.alert("Switch account?", deletes, [
+      { text: "Cancel", style: "cancel" },
+      { text: "Switch", style: "destructive", onPress: () => onLeave(outcome.value) },
+    ]);
+  }
+  /** What leaving the account does to the messages that wait on this phone. */
+  function keptMessagesLine() {
+    return signOutDeletes(botOutgoing.countKept(service.origin), keepingDevice());
   }
   function askSignOut(signOut: () => void) {
     const next = accounts.others[0];
+    const goesOn = next
+      ? `You go on as ${next.name}.`
+      : "Your agents keep running on your computers.";
+    const deletes = keptMessagesLine();
     Alert.alert(
       `Sign out of ${account.name}?`,
-      next ? `You go on as ${next.name}.` : "Your agents keep running on your computers.",
+      deletes === undefined ? goesOn : `${goesOn} ${deletes}`,
       [
         { text: "Cancel", style: "cancel" },
         { text: "Sign out", style: "destructive", onPress: () => onLeave(signOut) },

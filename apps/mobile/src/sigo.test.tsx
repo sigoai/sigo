@@ -386,7 +386,12 @@ it("opens only a decision on the selected Service's Web origin after sign-in", a
   });
   const ref = { environmentId: "01234567-89ab-cdef-0123-456789abcdef", botId: "iris" };
   const { renderer } = renderShell({
-    destination: { kind: "decision", origin: "https://bots.example", ref, decision: "first" },
+    destination: {
+      kind: "bot",
+      origin: "https://bots.example",
+      ref,
+      place: { decision: "first" },
+    },
     fromLink: true,
   });
   expect(botChat(renderer)).toBeUndefined();

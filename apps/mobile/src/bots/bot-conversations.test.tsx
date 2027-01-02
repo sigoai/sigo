@@ -2,7 +2,7 @@
 // real client, against a computer that keeps the conversations.
 import { NEW_BOT_CONVERSATION } from "@sigo/bots/contract";
 import { createBotComputer, sideConversation } from "@sigo/bots/testing";
-import { DaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
+import { DaemonRpcError, DOMAIN_CODES, StatusCode } from "@sigo/daemon-protocol";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, Fragment, useLayoutEffect, useState, type ReactNode } from "react";
@@ -24,6 +24,7 @@ import { approvalCard, questionCard, sampleBot } from "../test/bot-chat.tsx";
 import { byTestID, press, render, shows, textOf } from "../test/chat-harness.ts";
 import { SheetPresenceProvider } from "../ui/infra/sheet-presence/SheetPresenceProvider.tsx";
 
+vi.mock("../ui/patterns/action-menu/ActionMenu.tsx", () => ({ ActionMenu: "ActionMenu" }));
 vi.mock("react-native", async () => (await import("../test/bot-chat.tsx")).reactNativeMock());
 vi.mock("react-native-reanimated", async () =>
   (await import("../test/reanimated.ts")).createReanimatedMock(),
@@ -133,10 +134,12 @@ function Phone({
           conversationGone={entry.kind === "bot" ? entry.conversationGone : undefined}
           task={entry.kind === "bot" ? entry.task : undefined}
           decision={entry.decision}
+          link={entry.link}
           routes={{
             openList: botPages.openList,
             opened: (id) => botPages.opened(key, id),
             moveTo: (id) => botPages.moveTo(key, id),
+            goTo: (place) => botPages.goTo(entry.ref, place),
             gone: () => botPages.gone(key),
             showTask: (id) => botPages.showTask(key, id),
             leave: () => botPages.leave(key),
@@ -319,35 +322,133 @@ it("opens a conversation with its first message, and leaves none behind when not
     operationId: expect.any(String),
     opensConversation: false,
     attachmentIds: [],
+    wantedAt: expect.any(Number),
   });
   await app.back();
   expect(app.rows()).toHaveLength(2);
 });
 
-it("keeps what is typed while the first message is on its way, and gives the words back when it did not leave", async () => {
+/** The line under a message. */
+const line = (app: { readonly top: () => Root }) =>
+  shows(app.top(), "bot-message-line") ? textOf(byTestID(app.top(), "bot-message-line")) : "";
+const times = (app: { readonly top: () => Root }, words: string) =>
+  textOf(app.top().container).split(words).length - 1;
+const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+
+const WAITS = "Waits for MacBook. Kept on this iPhone and sent while Sigo is open.";
+
+it("shows a first message at once, and finds it again when its answer was lost", async () => {
   const computer = createBotComputer(bot);
   const start = openBotConversation(openBotFromHome(onBots, { ref }), {
     ref,
     conversation: NEW_BOT_CONVERSATION,
   });
   const app = await phone(computer, start);
-  computer.failing.set("SendBotMessage", new Error("Away"));
+  computer.losing.add("SendBotMessage");
+  computer.failing.set("GetBotConversation", new Error("Away"));
   await app.write("退款怎么算?");
   await app.pressLabel("Send");
-  expect(app.field().value).toBe("退款怎么算?");
-  expect(textOf(app.top().container)).toContain("Not sent.");
+  expect(app.field().value).toBe("");
+  expect(times(app, "退款怎么算?")).toBe(1);
+  expect(line(app)).toBe(WAITS);
+  computer.losing.clear();
   computer.failing.clear();
 
-  const release = computer.hold();
-  await app.pressLabel("Send");
   await app.write("And two cards?");
+  // Nobody presses anything: the conversation tells that the message arrived, and it is not sent again.
+  await pass(5_000);
+  await settle();
+  expect(computer.asked("SendBotMessage")).toHaveLength(1);
+  expect(app.title()).toBe("退款怎么算?");
+  expect(times(app, "退款怎么算?")).toBe(1);
+  expect(app.field().value).toBe("And two cards?");
+});
+
+it("says what a message waits for from the third second on, and nothing once it arrived", async () => {
+  const computer = createBotComputer(bot, [refunds]);
+  const app = await phone(computer);
+  const release = computer.hold("SendBotMessage");
+  await app.write("When is it paid back?");
+  // No time passes: the field waits for no picture.
+  await act(async () => void byTestID(app.top(), "chat-field-send").props.onPress());
+  expect(times(app, "When is it paid back?")).toBe(1);
+  expect(line(app)).toBe("");
+  await pass(2900);
+  expect(line(app)).toBe("");
+  await pass(200);
+  expect(line(app)).toBe(WAITS);
   release();
   await settle();
-  // The same message, sent again, opens one conversation.
-  const [first, again] = computer.asked("SendBotMessage");
-  expect(again).toEqual(first);
-  expect(app.title()).toBe("退款怎么算?");
-  expect(app.field().value).toBe("And two cards?");
+  expect(line(app)).toBe("");
+  expect(times(app, "When is it paid back?")).toBe(1);
+});
+
+it("keeps a refused message with its reason, and gives its words back to change them", async () => {
+  const computer = createBotComputer(bot, [refunds]);
+  const app = await phone(computer);
+  computer.failing.set(
+    "SendBotMessage",
+    new DaemonRpcError(StatusCode.FAILED_PRECONDITION, DOMAIN_CODES.BOT_PAUSED, "paused"),
+  );
+  await app.write("When is it paid back?");
+  await app.pressLabel("Send");
+  expect(line(app)).toBe("Not sent. Iris is paused.");
+  await app.tap("bot-message-edit");
+  expect(line(app)).toBe("");
+  expect(app.field().value).toBe("When is it paid back?");
+});
+
+it("changes, copies and cancels a message that waits from its menu, and sends the rest in order", async () => {
+  const computer = createBotComputer(bot, [refunds]);
+  const app = await phone(computer);
+  computer.failing.set("SendBotMessage", new Error("Away"));
+  computer.failing.set("GetBotConversation", new Error("Away"));
+  for (const words of ["One", "Two", "Three"]) {
+    await app.write(words);
+    await app.pressLabel("Send");
+  }
+  await pass(3_100);
+  // Only the newest says what all of them wait for.
+  expect(
+    app
+      .top()
+      .container.queryAll((node) => node.type === "Text")
+      .filter((node) => textOf(node).startsWith("Waits for")),
+  ).toHaveLength(1);
+  const menu = (words: string) => {
+    const found = app
+      .top()
+      .container.queryAll((node) => node.type === "ActionMenu")
+      .find(({ props }) => props.title === words);
+    if (!found) throw new Error(`No menu for ${words}.`);
+    return found.props;
+  };
+  const choose = (words: string, key: string) => act(async () => void menu(words).onAction(key));
+  // The first may have arrived, so nothing can be changed about it.
+  expect(() => menu("One")).toThrow("No menu for One.");
+  expect(menu("Two").actions.map(({ label }: { readonly label: string }) => label)).toEqual([
+    "Edit",
+    "Copy",
+    "Cancel message",
+  ]);
+  await choose("Two", "edit");
+  expect(app.field().value).toBe("Two");
+  await app.write("Two, but shorter");
+  await app.pressLabel("Send");
+  await choose("Three", "cancel");
+  expect(line(app)).toBe("Canceled");
+  computer.failing.clear();
+  await pass(5_200);
+  await settle();
+  expect(
+    computer
+      .asked("SendBotMessage")
+      .map(({ text }) => text)
+      .slice(-2),
+  ).toEqual(["One", "Two, but shorter"]);
+  await app.tap("bot-message-undo");
+  await settle();
+  expect(computer.asked("SendBotMessage").at(-1)).toMatchObject({ text: "Three" });
 });
 
 it("keeps a draft in each conversation", async () => {
@@ -462,6 +563,22 @@ it("shows Main with a word about it when the open conversation is deleted on ano
   expect(textOf(app.top().container)).toContain("The conversation in this link no longer exists.");
 });
 
+it("puts what never reached a deleted conversation into the field of Main", async () => {
+  const computer = createBotComputer(bot, [refunds]);
+  const app = await phone(computer);
+  await app.pressBar(app.item("Conversations"));
+  await app.tap("bot-conversation-row-side_refunds");
+  computer.failing.set("SendBotMessage", new Error("Away"));
+  const input = () => byTestID(app.top(), "chat-field-input");
+  act(() => input().props.onChangeText("Refund the second order"));
+  await app.tap("chat-field-send");
+  act(() => computer.remove("side_refunds"));
+  await settle();
+  expect(app.kinds()).toEqual(["bot"]);
+  expect(textOf(app.top().container)).toContain("Your words are in the field below.");
+  expect(input().props.value).toBe("Refund the second order");
+});
+
 it("shows a card in its own conversation, and a link to it opens that conversation without reading Main", async () => {
   const unreadMain = { ...bot, lastMessageSeq: 5, readSeq: 4, unread: true };
   const computer = createBotComputer(
@@ -504,22 +621,81 @@ it("waits for the computer before it says that a pushed conversation does not ex
   expect(gone.kinds()).toEqual(["bot"]);
 });
 
-it("says under a message what it waits for, until its turn runs", async () => {
+it("says under a message that other conversations hold up, until its turn runs", async () => {
   const computer = createBotComputer(bot, [refunds]);
-  computer.wrote("side_refunds", "Write that down as a rule.", "turn-9");
   computer.update("side_refunds", {
     waitingTurn: { turnId: "turn-9", busyOwnerConversations: 3, busyOutsideConversations: 0 },
   });
+  computer.wrote("side_refunds", "Write that down as a rule.", "turn-9");
   const app = await phone(
     computer,
     openBotConversation(onBots, { ref, conversation: "side_refunds" }),
   );
-  expect(textOf(byTestID(app.top(), "bot-turn-waits"))).toBe(
-    "Iris is busy in three other conversations. It answers here when one of them is done.",
+  expect(textOf(byTestID(app.top(), "bot-message-line"))).toBe(
+    "Waits for its turn. Iris is busy in three other conversations.",
   );
+  expect(shows(app.top(), "bot-message-edit") && shows(app.top(), "bot-message-cancel")).toBe(true);
   act(() => void computer.update("side_refunds", { waitingTurn: undefined }));
   await settle();
-  expect(shows(app.top(), "bot-turn-waits")).toBe(false);
+  expect(shows(app.top(), "bot-message-line")).toBe(false);
+});
+
+it("says that the older messages could not be summed up, tries again, and is quiet when it works", async () => {
+  const computer = createBotComputer(bot, [refunds]);
+  computer.wrote("side_refunds", "Write that down as a rule.", "turn-9");
+  computer.update("side_refunds", { summaryFailed: true });
+  const app = await phone(
+    computer,
+    openBotConversation(onBots, { ref, conversation: "side_refunds" }),
+  );
+  expect(textOf(byTestID(app.top(), "bot-summary-failed"))).toContain(
+    "Iris could not sum up the older messages. Nothing is lost, but its answers are slower until it can.",
+  );
+  await app.pressLabel("Try again");
+  expect(computer.asked("CompactBotContext")).toMatchObject([{ conversationId: "side_refunds" }]);
+  act(() => void computer.update("side_refunds", { summaryFailed: undefined }));
+  await settle();
+  expect(shows(app.top(), "bot-summary-failed")).toBe(false);
+});
+
+it("says which message has no room, and starts the conversation fresh that it is in", async () => {
+  const computer = createBotComputer(
+    bot,
+    [refunds],
+    [
+      {
+        id: "card-full",
+        botId: bot.id,
+        conversationId: "side_refunds",
+        kind: "error",
+        status: "pending",
+        version: 1,
+        payload: {
+          title: "This conversation is full",
+          summary: "Iris could not sum up the older messages.",
+          cause: "context_full",
+          retryItemId: "side_refunds-1",
+        },
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ],
+  );
+  computer.wrote("side_refunds", "Write that down as a rule.", "turn-9");
+  computer.update("side_refunds", { summaryFailed: true });
+  const app = await phone(
+    computer,
+    openBotConversation(onBots, { ref, conversation: "side_refunds" }),
+  );
+  expect(textOf(byTestID(app.top(), "bot-message-line"))).toBe("Waits until there is room");
+  expect(textOf(app.top().container)).toContain("This conversation is full");
+  expect(shows(app.top(), "bot-summary-failed")).toBe(false);
+  await act(() => vi.advanceTimersByTimeAsync(1000));
+  await app.pressLabel("Start fresh\u2026");
+  await app.tap("bot-fresh-start-confirm");
+  expect(computer.asked("StartCleanBotContext")).toMatchObject([
+    { conversationId: "side_refunds" },
+  ]);
 });
 
 it("shows nothing of Main and takes no message while a pushed conversation is not known yet", async () => {

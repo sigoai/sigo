@@ -1,5 +1,5 @@
 import { completeStreamingMarkdown } from "@sigo/streaming-render";
-import { useEffect, useState, type ReactNode } from "react";
+import { createContext, use, useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import {
   Streamdown,
   defaultRehypePlugins,
@@ -78,13 +78,21 @@ function safeLink(url: string, key: string, node: Readonly<{ tagName: string }>)
   return safeUrl(url)?.href ?? null;
 }
 
+/** Opens a link of a reply where the person is. Answers false when it leads elsewhere, and a new tab opens. */
+export const ReplyLinkContext = createContext<(href: string) => boolean>(() => false);
+
 function ReplyLink({
   href,
   children,
 }: ExtraProps & { href?: string | undefined; children?: ReactNode }) {
+  const open = use(ReplyLinkContext);
   return href ? (
     <a
       href={href}
+      onClick={(event: MouseEvent) => {
+        const asNewTab = event.metaKey || event.ctrlKey || event.shiftKey;
+        if (!asNewTab && open(href)) event.preventDefault();
+      }}
       target="_blank"
       rel="noopener noreferrer"
       className="text-inherit underline decoration-fg-subtle underline-offset-3 [unicode-bidi:isolate]"

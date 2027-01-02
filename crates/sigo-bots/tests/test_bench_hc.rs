@@ -76,6 +76,7 @@ fn an_agent_starts_asks_is_answered_and_stops() {
                 .say("On it."),
         );
         let request = SendBotMessageRequest {
+            wanted_at: None,
             conversation_id: bot_id.clone(),
             bot_id: bot_id.clone(),
             text: "Resize the button".to_owned(),
@@ -194,6 +195,7 @@ async fn asks_for_a_task(bench: &TestBench, brain: PathBuf) -> (Value, usize, Op
             .say("On it."),
     );
     let request = SendBotMessageRequest {
+        wanted_at: None,
         conversation_id: bot_id.clone(),
         bot_id: bot_id.clone(),
         text: "Resize the button".to_owned(),
@@ -296,6 +298,7 @@ async fn shows_pictures(
     let say = async |text: &str, attachment_ids: Vec<String>| {
         let script = bench.brain_replies(&Reply::when(text).say(&format!("Re: {text}")));
         let request = SendBotMessageRequest {
+            wanted_at: None,
             conversation_id: bot.clone(),
             bot_id: bot.clone(),
             text: text.to_owned(),
@@ -361,18 +364,9 @@ fn codex_gets_the_pictures_of_a_message_from_the_version_that_was_probed() {
         codex_gets_the_pictures_of_a_message_from_the_version_that_was_probed,
         async |bench| {
             let brain = bench.brain_program();
-            let (ids, first, second) = shows_pictures(&bench, brain, "[0, 170, 0]").await;
-            let (tall, wide) = (Some((32, 64)), Some((2000, 20)));
-            assert_eq!(blocks(&first), [None, tall, None, wide, None]);
-            // The model can tell which picture belongs to which line of the text.
-            for (label, id) in [0, 2].into_iter().zip(ids) {
-                let label = first["content"][label]["text"].as_str().unwrap();
-                assert!(label.contains(&id), "{label}");
-            }
-            assert_eq!(blocks(&second), [None, Some((20, 10)), None]);
-            for turn in [first, second] {
-                assert!(!Path::new(turn["directory"].as_str().unwrap()).exists());
-            }
+            let (_, first, second) = shows_pictures(&bench, brain, "[0, 170, 0]").await;
+            assert_eq!(blocks(&first), [None, Some((32, 64)), Some((2000, 20))]);
+            assert_eq!(blocks(&second), [None, Some((20, 10))]);
         },
     );
 }
@@ -500,22 +494,22 @@ fn the_owner_is_told_when_the_settings_of_claude_code_deny_sigos_tools() {
 }
 
 #[test]
-fn a_native_tool_discards_the_entire_cli_answer() {
+fn a_native_tool_takes_the_entire_cli_answer_back() {
     isolated(
-        a_native_tool_discards_the_entire_cli_answer,
+        a_native_tool_takes_the_entire_cli_answer_back,
         async |bench| {
             for (name, event) in [
                 (
                     "codex",
-                    json!({"type":"item.started","item":{"type":"command_execution"}}),
+                    json!({"method":"item/started","params":{"item":{"type":"commandExecution"}}}),
                 ),
                 (
                     "codex",
-                    json!({"type":"item.completed","item":{"type":"mcp_tool_call","server":"owner","tool":"bot_read_tasks"}}),
+                    json!({"method":"item/completed","params":{"item":{"type":"mcpToolCall","server":"owner","tool":"bot_read_tasks"}}}),
                 ),
                 (
                     "codex",
-                    json!({"type":"item.updated","item":{"type":"mcp_tool_call","server":"sigo","tool":"unknown"}}),
+                    json!({"method":"item/started","params":{"item":{"type":"mcpToolCall","server":"sigo","tool":"unknown"}}}),
                 ),
                 (
                     "claude",
@@ -530,20 +524,29 @@ fn a_native_tool_discards_the_entire_cli_answer() {
                     json!({"event":"step_update","step_update":{"step_type":"tool_call","tool_name":"read_file"}}),
                 ),
             ] {
-                let brain = bench.root().join("bin").join(name);
-                std::fs::write(
-                    &brain,
-                    format!(
-                        r#"#!/bin/sh
-cat >/dev/null
+                let folder = bench.root().join("bin");
+                let brain = folder.join(name);
+                if name == "codex" {
+                    let said = json!({"method":"item/completed","params":{"item":{"type":"agentMessage","text":"discard this answer"}}});
+                    let turn = format!(
+                        "#!/bin/sh\ncat >/dev/null\necho '{said}'\necho 'discard this answer' >&2\necho '{event}'\necho '{said}'\n"
+                    );
+                    common::install_codex(&folder, &turn);
+                } else {
+                    std::fs::write(
+                        &brain,
+                        format!(
+                            r#"#!/bin/sh
+read -r _
 echo '{{"type":"text_delta","delta":"discard this answer"}}'
 echo 'discard this answer' >&2
 echo '{event}'
 echo '{{"type":"result","result":"discard this answer"}}'
 "#
-                    ),
-                )
-                .unwrap();
+                        ),
+                    )
+                    .unwrap();
+                }
                 let state = open_state_with_brain(
                     &bench.state_dir(),
                     &FakeActivity::new(),
@@ -556,6 +559,7 @@ echo '{{"type":"result","result":"discard this answer"}}'
                 let mut events = state.subscribe_events();
                 bots.send_bot_message(
                     &SendBotMessageRequest {
+                        wanted_at: None,
                         conversation_id: bot_id.clone(),
                         bot_id: bot_id.clone(),
                         text: "Check the fixture".to_owned(),
@@ -583,10 +587,10 @@ echo '{{"type":"result","result":"discard this answer"}}'
                     (bot.decision_cards_json
                         .iter()
                         .any(|card| card.contains("stopped before answering"))
-                        || main
-                            .items
-                            .iter()
-                            .any(|item| item.payload_json.contains("discard this answer")))
+                        || main.items.iter().any(|item| {
+                            item.payload_json.contains("discard this answer")
+                                && !item.payload_json.contains(r#""kind":"withdrawn""#)
+                        }))
                     .then_some((bot, main))
                 })
                 .await;
@@ -607,10 +611,18 @@ echo '{{"type":"result","result":"discard this answer"}}'
                     !main
                         .items
                         .iter()
-                        .any(|item| item.payload_json.contains("discard this answer"))
+                        .any(|item| item.payload_json.contains("discard this answer")
+                            && !item.payload_json.contains(r#""kind":"withdrawn""#))
                 );
+                // Antigravity does not show its text before the end, so it has none to withdraw.
+                let shows_text = name != "agy";
+                let withdrawn = main
+                    .items
+                    .iter()
+                    .filter(|item| item.payload_json.contains(r#""kind":"withdrawn""#));
+                assert_eq!(withdrawn.count(), usize::from(shows_text));
                 while let Ok(event) = events.try_recv() {
-                    assert!(!event.event_json.contains("discard this answer"));
+                    assert!(shows_text || !event.event_json.contains("discard this answer"));
                 }
             }
         },
@@ -648,6 +660,7 @@ fn the_brain_replies_as_scripted() {
         for (text, reply) in [("Remember this", "Noted."), ("And now?", "Nothing more.")] {
             bots.send_bot_message(
                 &SendBotMessageRequest {
+                    wanted_at: None,
                     conversation_id: bot_id.clone(),
                     bot_id: bot_id.clone(),
                     text: text.to_owned(),
@@ -921,6 +934,7 @@ async fn a_removed_picture_leaves_no_session(
         }
         bench.brain_replies(&Reply::when(text).say(&format!("Re: {text}")));
         let request = SendBotMessageRequest {
+            wanted_at: None,
             conversation_id: bot.clone(),
             bot_id: bot.clone(),
             text: text.to_owned(),

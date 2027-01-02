@@ -154,7 +154,12 @@ test("The sidebar finds pins from each Workspace without opening the other Works
         Authorization: `Bearer ${member.sessionToken}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ name: "Billing", key: "BIL", color: "tile-1" }),
+      body: JSON.stringify({
+        name: "Billing",
+        key: "BIL",
+        address: "billing-team",
+        color: "tile-1",
+      }),
     });
     expect(created.status).toBe(201);
     const other = workspaceSchema.parse(await created.json());

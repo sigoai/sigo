@@ -1,16 +1,17 @@
 import { createBotConversationStore } from "@sigo/bots/client";
 import type { BotAttachment, BotConversationItem } from "@sigo/bots/contract";
+import { noOutgoing } from "@sigo/bots/testing";
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { ComponentProps } from "react";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import { downloadFile } from "../../ui/lib/download-file.ts";
 import { BotChatTimeline } from "./bot-chat-timeline.tsx";
 import { BotReplyBody } from "./bot-reply-body.tsx";
 import { BotUserMessage } from "./bot-user-message.tsx";
+import { fieldWith } from "./testing/chat-bottom.ts";
 import { iris } from "./testing/iris.ts";
 
 vi.mock(import("../../ui/lib/download-file.ts"), () => ({ downloadFile: vi.fn() }));
@@ -53,7 +54,7 @@ const file = (id: string, name: string, mediaType: string): BotAttachment => ({
   kind: { type: "file" },
 });
 
-type Item = ComponentProps<typeof BotUserMessage>["item"];
+type Item = Extract<BotConversationItem, { kind: "user_message" }>;
 const said = (extra: Partial<Item>): Item => ({
   kind: "user_message",
   id: "item_1",
@@ -83,6 +84,9 @@ function show(
   const message = (now: boolean, change: Partial<Item> = {}) => (
     <QueryClientProvider client={queries}>
       <BotUserMessage
+        delivery={{ state: "delivered" }}
+        onAction={vi.fn()}
+        botId="iris"
         item={said({ ...extra, ...change })}
         botName="Iris"
         reach={{ ...reach, online: now }}
@@ -372,12 +376,15 @@ test("a model that cannot see is said once, under the last picture, until the Bo
   const timeline = (items: readonly BotConversationItem[]) => (
     <QueryClientProvider client={queries}>
       <BotChatTimeline
+        outgoing={noOutgoing}
+        waiting={fieldWith("")}
+        onRetryCard={vi.fn()}
         onOpenTask={() => undefined}
         timelineRef={{ current: null }}
         items={items}
         bot={iris}
         cardsById={new Map()}
-        memory={{ documents: [], onOpen: vi.fn(), onForget: undefined }}
+        memory={{ documents: [], onOpen: vi.fn(), onUndo: undefined }}
         activeTurn={null}
         taskCards={null}
         conversation={conversation}

@@ -470,6 +470,13 @@ describe("createDesktopBridgeClient", () => {
     deliver({ requestId: "", payload: returned });
     expect(answers).toEqual(["code=c&state=s"]);
 
+    const asked = vi.fn();
+    const stopAsking = client.onSendKeptMessages(asked);
+    deliver({ requestId: "", payload: { case: "sendKeptMessages", value: {} } });
+    stopAsking();
+    deliver({ requestId: "", payload: { case: "sendKeptMessages", value: {} } });
+    expect(asked).toHaveBeenCalledOnce();
+
     client.dispose();
   });
 
@@ -509,6 +516,7 @@ describe("createDesktopBridgeClient", () => {
     client.reportExplainerSummary({ available: false, count: 0, hasUnread: true });
     client.reportWaitingMentions(true);
     client.reportUnsyncedChanges({ changes: 3, syncStopped: true });
+    client.reportKeptMessages(2);
     client.requestDesktopUpdate();
 
     deliver({
@@ -525,6 +533,7 @@ describe("createDesktopBridgeClient", () => {
       "reportExplainerSummary",
       "reportWaitingMentions",
       "reportUnsyncedChanges",
+      "reportKeptMessages",
       "requestDesktopUpdate",
       "paletteSearchResponse",
     ]);
@@ -539,7 +548,8 @@ describe("createDesktopBridgeClient", () => {
     });
     expect(sent[2]?.payload).toMatchObject({ value: { waiting: true } });
     expect(sent[3]?.payload).toMatchObject({ value: { changes: 3, syncStopped: true } });
-    expect(sent[5]).toMatchObject({
+    expect(sent[4]?.payload).toMatchObject({ value: { count: 2 } });
+    expect(sent[6]).toMatchObject({
       requestId: "ps-42",
       payload: {
         case: "paletteSearchResponse",

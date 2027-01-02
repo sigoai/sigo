@@ -1,6 +1,5 @@
 import { createBotConversationStore } from "@sigo/bots/client";
 import type { BotConversationItem } from "@sigo/bots/contract";
-import { DOMAIN_CODES, DaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
@@ -149,17 +148,6 @@ const history: BotConversationItem = {
   createdAt: 1100,
 };
 
-const mine: BotConversationItem = {
-  kind: "user_message",
-  id: "ask",
-  seq: 9,
-  botId: "iris",
-  conversationId: "iris",
-  turnId: "t1",
-  text: "Look at the payout",
-  createdAt: 2000,
-  source: { kind: "trusted_device" },
-};
 const answering = { conversationId: "iris", turnId: "t1", startedAt: 2000, parts: [] };
 
 /** The live store says that the Bot writes an answer. */
@@ -263,6 +251,23 @@ describe("BotChatScreen (IOSBotChat), the conversation", () => {
     act(() => root.unmount());
   });
 
+  it("goes to the message that a link names, and says so when it is gone", () => {
+    const later: BotConversationItem = { ...history, id: "assistant-later", turnId: "t-2", seq: 5 };
+    const { root } = open({ state: { items: [history, later] } }, { link: { message: 2 } });
+    // The list counts from the newest row.
+    expect(native.scrollToIndex).toHaveBeenCalledWith({
+      index: 1,
+      viewPosition: 0.5,
+      animated: false,
+    });
+    expect(shows(root, "chat-jump")).toBe(true);
+    native.scrollToIndex.mockClear();
+    act(() => root.render(chat({ link: { message: 9 } })));
+    expect(native.scrollToIndex).not.toHaveBeenCalled();
+    expect(textOf(root.container)).toContain("The message in this link no longer exists.");
+    act(() => root.unmount());
+  });
+
   it("detaches on a fast upward flick and re-attaches when momentum returns to the bottom", () => {
     const { root } = open({ state: { items: [history] } });
     const scrollTo = (y: number) => ({
@@ -297,87 +302,32 @@ describe("BotChatScreen (IOSBotChat), the conversation", () => {
     act(() => root.unmount());
   });
 
-  it("says under the newest message what the Bot does, until its reply is being written", () => {
-    startLiveTurn();
-    const { root } = open({ state: { items: [history, mine], activeTurn: answering } });
-    expect(byTestID(root, "bot-activity-toggle-t1").props.accessibilityLabel).toBe(
-      "Thinking\u2026",
-    );
-    act(() =>
-      live.apply({
-        kind: "part_started",
-        revision: 2,
-        botId: "iris",
-        conversationId: "iris",
-        turnId: "t1",
-        startedAt: 2000,
-        part: { kind: "status", id: "status", status: "writing" },
-      }),
-    );
-    expect(shows(root, "bot-activity-toggle-t1")).toBe(false);
-    expect(shows(root, "bot-chat-streaming")).toBe(true);
-    act(() => root.unmount());
-  });
-
-  it("shows a message from the moment it leaves, once, and takes it back when it was not sent", async () => {
-    const sent = Promise.withResolvers<undefined>();
-    const sendMessage = vi.fn(() => sent.promise);
-    const { root, show } = open({ state: { items: [history] }, sendMessage });
-    const said = () =>
-      root.container
-        .queryAll((node) => String(node.props.testID).startsWith("bot-msg-user-"))
-        .map(textOf);
-    type(root, "Look at the payout");
-    await press(root, "Send");
-    expect(said()).toEqual(["Look at the payout"]);
-    expect(field(root).value).toBe("");
-
-    // The computer has it before it said so.
-    show({ state: { items: [history, mine] }, sendMessage });
-    expect(said()).toEqual(["Look at the payout"]);
-    show({ state: { items: [history] }, sendMessage });
-    await act(async () => sent.reject(new Error("offline")));
-    expect(said()).toEqual([]);
-    expect(field(root).value).toBe("Look at the payout");
-    act(() => root.unmount());
-  });
-
   it("shows an answer while it is written, with what the Bot does", () => {
     startLiveTurn();
     const { root } = open({ state: { items: [history], activeTurn: answering } });
     const said = () => textOf(byTestID(root, "bot-chat-streaming"));
     expect(said()).toContain("Streaming reply");
 
-    const toggle = () => byTestID(root, "bot-activity-toggle-t1");
-    expect(toggle().props.accessibilityLabel).toBe("Thinking\u2026");
-    expect(toggle().props.accessibilityState).toEqual({ expanded: false });
-    act(() => toggle().props.onPress());
-    expect(toggle().props.accessibilityState).toEqual({ expanded: true });
-    expect(shows(root, "bot-activity-entries-t1")).toBe(false);
+    const line = () => byTestID(root, "bot-now");
+    expect(line().props.accessibilityLabel).toBe("Thinking");
     act(() =>
       live.apply({
-        kind: "part_started",
+        kind: "part_completed",
         revision: 2,
         botId: "iris",
         conversationId: "iris",
         turnId: "t1",
-        startedAt: 2000,
         part: {
-          kind: "activity",
-          id: "receipt",
-          entries: [
-            {
-              kind: "memory_receipt",
-              id: "receipt",
-              summary: "Updated MEMORY.md",
-              addedLine: "Review the source.",
-              createdAt: 1,
-            },
-          ],
+          kind: "status",
+          id: "status",
+          status: "tool",
+          step: "Waiting for Linear",
+          since: Date.now() - 80_500,
         },
       }),
     );
-    expect(textOf(byTestID(root, "bot-activity-entries-t1"))).toContain("Review the source.");
+    expect(line().props.accessibilityLabel).toBe("Waiting for Linear");
+    expect(textOf(line())).toContain("1m 20s");
 
     const reply = { botId: "iris", conversationId: "iris", turnId: "t1", partId: "reply" } as const;
     act(() => {
@@ -402,6 +352,42 @@ describe("BotChatScreen (IOSBotChat), the conversation", () => {
       }),
     );
     expect(said()).toContain("Final");
+    act(() => root.unmount());
+  });
+
+  it("keeps a withdrawn answer, says why it does not count and asks again", () => {
+    const withdrawn = {
+      kind: "assistant_message",
+      id: "reply-w",
+      botId: "iris",
+      conversationId: "iris",
+      seq: 4,
+      turnId: "t4",
+      parts: [{ kind: "withdrawn", id: "reply", text: "I posted it in #eng." }],
+      createdAt: 3000,
+    } as const;
+    const card = {
+      id: "card-w",
+      botId: "iris",
+      conversationId: "iris",
+      kind: "error",
+      status: "pending",
+      version: 1,
+      createdAt: 3000,
+      updatedAt: 3000,
+      payload: {
+        title: "Claude Code stopped before answering",
+        summary: "The agent used a tool outside this turn.",
+        cause: "model",
+        turnId: "t4",
+        retryItemId: "ask",
+      },
+    } as const;
+    const { root } = open({ state: { items: [history, withdrawn], decisionCards: [card] } });
+    const said = textOf(byTestID(root, "bot-reply-withdrawn"));
+    expect(said).toContain("I posted it in #eng.");
+    expect(said).toContain("Withdrawn. Iris used something it is not allowed to use");
+    expect(said).toContain("Try again");
     act(() => root.unmount());
   });
 
@@ -570,90 +556,47 @@ describe("BotChatScreen (IOSBotChat), the message field", () => {
     expect(hint()).toBe("Let go to drop it");
     act(() => mic().onResponderMove({ nativeEvent: { pageY: 500 } }));
     await act(async () => mic().onPressOut());
-    expect(conv.sendMessage).not.toHaveBeenCalled();
+    expect(conv.outgoing.say).not.toHaveBeenCalled();
     expect(field(root).value).toBe("Also open a task for Chrome");
     expect(shows(root, "bot-voice-transcribed-hint")).toBe(true);
     expect(shows(root, "bot-chat-mic")).toBe(true);
     expect(shows(root, "chat-field-send")).toBe(true);
 
     await press(root, "Send");
-    expect(conv.sendMessage).toHaveBeenCalledExactlyOnceWith({
-      text: "Also open a task for Chrome",
-    });
+    expect(conv.outgoing.say).toHaveBeenCalledExactlyOnceWith(
+      {
+        text: "Also open a task for Chrome",
+      },
+      expect.any(String),
+    );
     expect(shows(root, "bot-voice-transcribed-hint")).toBe(false);
     act(() => root.unmount());
   });
 
-  it("says that a computer is offline only when it is, and sends once it is connected", async () => {
+  it("says that a computer is offline only when it is, and takes a message while it connects", async () => {
     const saved = { state: { items: [history] }, readOnlySource: "snapshot" } as const;
     const { root, show } = open(saved, { online: false, decision: "task:t1:r2" });
     const cannotCheck = "Computer offline. Reconnect to check this decision.";
-    expect(shows(root, "bot-chat-offline")).toBe(true);
+    expect(shows(root, "bot-chat-ahead")).toBe(true);
     expect(textOf(root.container)).toContain(cannotCheck);
     expect(shows(root, "bot-chat-connecting")).toBe(false);
 
     show(saved, { online: true });
-    expect(shows(root, "bot-chat-offline")).toBe(false);
+    expect(shows(root, "bot-chat-ahead")).toBe(false);
     expect(textOf(root.container)).not.toContain(cannotCheck);
     expect(textOf(byTestID(root, "bot-chat-connecting"))).toBe("Connecting to MacBook\u2026");
     type(root, "Hello");
-    expect(byTestID(root, "chat-field-send").props.disabled).toBe(true);
+    await press(root, "Send");
+    expect(conversation.current.outgoing.say).toHaveBeenCalledExactlyOnceWith(
+      {
+        text: "Hello",
+      },
+      expect.any(String),
+    );
+    expect(field(root).value).toBe("");
 
     show({ ...saved, readOnlySource: "live" }, { online: true });
     expect(shows(root, "bot-chat-connecting")).toBe(false);
-    await press(root, "Send");
-    expect(conversation.current.sendMessage).toHaveBeenCalledExactlyOnceWith({
-      text: "Hello",
-    });
-    expect(field(root).value).toBe("");
-    act(() => root.unmount());
-  });
-
-  it("returns a failed message ahead of the newer draft", async () => {
-    const failed = Promise.withResolvers<void>();
-    const sendMessage = vi.fn(() => failed.promise);
-    const { root } = open({ state: { items: [history] }, sendMessage });
-    try {
-      type(root, "First question");
-      await press(root, "Send");
-      expect(sendMessage).toHaveBeenCalledOnce();
-      type(root, "Second question");
-      await act(async () => failed.reject(new Error("Offline")));
-      expect(field(root).value).toBe("First question\nSecond question");
-    } finally {
-      act(() => root.unmount());
-    }
-  });
-
-  it("gives a message back with the reason when it was not sent", async () => {
-    const sendMessage = vi.fn(async () => {
-      throw new Error("Offline");
-    });
-    const { root } = open({ state: { items: [history] }, sendMessage });
-    type(root, "Hello");
-    await press(root, "Send");
-    expect(field(root).value).toBe("Hello");
-    expect(textOf(byTestID(root, "chat-problem"))).toBe(
-      "Not sent. Check your connection and try again.",
-    );
-    act(() => root.unmount());
-  });
-
-  it("gives a message back without a word of its own when the model is not ready: the card says why", async () => {
-    const { root } = open({
-      state: { items: [history] },
-      sendMessage: vi.fn(async () => {
-        throw new DaemonRpcError(
-          StatusCode.FAILED_PRECONDITION,
-          DOMAIN_CODES.MODEL_NOT_READY,
-          "Model is not ready",
-        );
-      }),
-    });
-    type(root, "Hello");
-    await press(root, "Send");
-    expect(field(root).value).toBe("Hello");
-    expect(shows(root, "chat-problem")).toBe(false);
     act(() => root.unmount());
   });
 });
@@ -680,7 +623,7 @@ describe("BotChatScreen (IOSBotChat), Tasks, About and Settings behind the bar b
     act(() => root.unmount());
   });
 
-  it("opens Memory from a remembered line and undoes only that line", async () => {
+  it("says what a turn changed in Memory, opens it and undoes one change", async () => {
     const { root, conversation: conv } = open({
       state: {
         items: [
@@ -698,10 +641,17 @@ describe("BotChatScreen (IOSBotChat), Tasks, About and Settings behind the bar b
               {
                 kind: "memory_receipt",
                 id: "receipt",
-                summary: "Updated MEMORY.md",
-                addedLine: "- Use pnpm",
+                after: "Use pnpm",
                 createdAt: 1,
               },
+              {
+                kind: "memory_receipt",
+                id: "corrected",
+                before: "Release on Fridays",
+                after: "Release on Thursdays",
+                createdAt: 1,
+              },
+              { kind: "memory_receipt", id: "undone", before: "Ken is away", createdAt: 1 },
             ],
           },
         ],
@@ -712,6 +662,8 @@ describe("BotChatScreen (IOSBotChat), Tasks, About and Settings behind the bar b
             content: "# Memory\n- Keep this\n- Use pnpm\n",
             updatedAt: 1,
             updatedBy: "bot",
+            undoableChanges: ["receipt"],
+            undoneChanges: ["undone"],
           },
         ],
       },
@@ -719,8 +671,16 @@ describe("BotChatScreen (IOSBotChat), Tasks, About and Settings behind the bar b
     await press(root, "Remembered: Use pnpm");
     expect(shows(root, "bot-doc-memory")).toBe(true);
     await act(async () => nativeSheetFake.sheet("bot-home-sheet").userDismiss());
-    await press(root, "Undo: forget Use pnpm");
-    expect(conv.saveDocument).toHaveBeenCalledExactlyOnceWith("memory", "# Memory\n- Keep this\n");
+    const lines = root.container
+      .queryAll((node) => node.props.testID === "bot-memory-change")
+      .map(textOf);
+    expect(lines).toEqual([
+      "Remembered: Use pnpm\u00a0\u00a0 Undo",
+      "Corrected: Release on Fridays Release on Thursdays",
+      "Undone: Ken is away",
+    ]);
+    await press(root, "Undo: Use pnpm");
+    expect(conv.undoMemory).toHaveBeenCalledExactlyOnceWith("receipt");
     act(() => root.unmount());
   });
 

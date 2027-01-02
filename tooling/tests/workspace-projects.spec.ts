@@ -87,7 +87,7 @@ test("Projects list, creation, detail, search, clipboard, live replica, and Gues
     const response = await service.fetch("/v1/workspaces", {
       method: "POST",
       headers: ownerHeaders,
-      body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
+      body: JSON.stringify({ name: "Payments", key: "PAY", address: "payments", color: "tile-1" }),
     });
     expect(response.status).toBe(201);
     const workspace = workspaceSchema.parse(await response.json());

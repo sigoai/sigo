@@ -276,6 +276,9 @@ impl WebPort for CompositionRoot {
     fn dialog_visible(&self) -> bool {
         self.web_surface.snapshot().dialog
     }
+    fn mounted(&self) {
+        self.web_surface.send_kept_messages();
+    }
     fn unmounted(&self) {
         self.web_surface.on_host_unmounted();
     }

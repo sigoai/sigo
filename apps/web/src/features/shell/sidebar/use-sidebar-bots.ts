@@ -1,6 +1,7 @@
 import type { AccountEnvironments } from "@sigo/relay/contract";
 
 import { useAccountBotsFrom } from "../../bots/bots-api.ts";
+import { useKeptMessages } from "../../bots/use-kept-messages.ts";
 import type { EnvironmentSession } from "../../environment/environment-context.ts";
 
 /** Bots of every computer of the account, cloud ones included. */
@@ -17,6 +18,7 @@ export function useSidebarBots(
   },
 ) {
   const computers = directory.computers ?? [];
+  useKeptMessages(scope, computers);
   const ids = new Set(computers.map(({ id }) => id));
   // The open computer has Bots to show before the account's list arrives.
   if (openEnvironmentId) ids.add(openEnvironmentId);

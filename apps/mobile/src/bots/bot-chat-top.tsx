@@ -1,5 +1,6 @@
 // What stands above the message field of a Bot (IOSBotChat board, decision 0225), one thing at a time: what the Bot or
-// one of its agents asks, then which terminal to lend, else what keeps the Bot from working, else the model it needs.
+// one of its agents asks, then a result, then which terminal to lend, then whether old messages are still wanted, else what
+// keeps the Bot from working, else the model it needs. An offline computer comes back by itself, so it is a line and no card (0277).
 import {
   agentOf,
   failureWords,
@@ -19,21 +20,19 @@ import type {
   LivePreviewTarget,
   LocalTaskAnswer,
   ReviewChangesRef,
+  WaitingQuestion,
 } from "@sigo/bots/headless";
 import type { CliSubscriptionKind } from "@sigo/model-access/contract";
 import { modelAccessOverviewQueryOptions } from "@sigo/model-access/headless";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { Pressable, Text, View } from "react-native";
 import { KeyboardController } from "react-native-keyboard-controller";
 
 import { mobileDeviceLabel } from "../environment/device-label.ts";
-import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import {
   AgentRequestCard,
   BotDecisionCard,
   FailedQuestionCard,
-  Icon,
   LendProposalCard,
   type LendProposalCardProps,
 } from "../ui/index.ts";
@@ -44,6 +43,7 @@ import { NEW_CARD_MS } from "../ui/patterns/request-card/useChatAnswer.ts";
 import { previewOf } from "./bot-local-task-cards.tsx";
 import { BotModelFixCard } from "./bot-model-fix-card.tsx";
 import { BotProposalCard } from "./bot-proposal-card.tsx";
+import { FieldAbout, StillWantedNote } from "./bot-waiting-field.tsx";
 import type { ConnectorCards } from "./connectors/use-connector-cards.tsx";
 import { LocalTaskCard } from "./local-task-card.tsx";
 import type { WaitingResult } from "./use-waiting-result.ts";
@@ -69,6 +69,8 @@ export interface BotChatTopProps {
   readonly ask: BotAsk | undefined;
   /** A result to look at, when nothing is asked before it (decision 0279). */
   readonly result: WaitingResult | undefined;
+  /** Whether messages that waited for hours are still wanted. */
+  readonly question: WaitingQuestion | undefined;
   /** Terminals that the Bot offers to look after. */
   readonly proposal: LendProposalCardProps | undefined;
   /** Why the last answer to the ask did not leave. */
@@ -79,7 +81,6 @@ export interface BotChatTopProps {
   /** The computer cannot be reached at all. */
   readonly offline: boolean;
   readonly environmentName: string;
-  readonly queuedEvents: number;
   readonly resetTimeLabel: string | undefined;
   readonly modelReadiness: BotModelReadiness | undefined;
   readonly signingIn: boolean;
@@ -90,6 +91,8 @@ export interface BotChatTopProps {
   readonly onOpenTerminal: (terminal: CoreTerminalRef, title: string) => void;
   readonly onOpenSettings: () => void;
   readonly onOpenModel: () => void;
+  /** Opens the question `Start fresh?` about the conversation that a card came from. */
+  readonly onStartFresh: (card: BotDecisionCardView) => void;
   readonly onOpenOutside: (id: string) => void;
   readonly onOpenChanges: (changes: ReviewChangesRef) => void;
   readonly onOpenPreview: (preview: LivePreviewTarget) => void;
@@ -101,11 +104,17 @@ export interface BotChatTopProps {
   readonly onResume: () => void;
   readonly onViewPlans: (() => void) | undefined;
   readonly onMoveBackToLocal: (() => void) | undefined;
-  readonly onMoveToCloud: (() => void) | undefined;
 }
 
-/** `typing`: the keyboard is up, so an ask is one line until it is down again. */
-export function botChatTop(props: BotChatTopProps, reply: BotReply, typing: boolean): ReactNode {
+/**
+ * `typing`: the keyboard is up, so an ask is one line until it is down again. `changing`: the words in the field say what
+ * should change about the result.
+ */
+export function botChatTop(
+  props: BotChatTopProps,
+  reply: BotReply,
+  { typing, changing }: { readonly typing: boolean; readonly changing: boolean },
+): ReactNode {
   const { ask, block, bot, modelReadiness, proposal, result } = props;
   if (block === "quota") {
     const { resetTimeLabel, onMoveBackToLocal, onViewPlans } = props;
@@ -127,7 +136,7 @@ export function botChatTop(props: BotChatTopProps, reply: BotReply, typing: bool
   }
   if (result)
     return typing ? (
-      <WrittenResult result={result} />
+      <WrittenResult title={result.task.title} changing={changing} />
     ) : (
       <Result {...props} result={result} reply={reply} />
     );
@@ -137,17 +146,8 @@ export function botChatTop(props: BotChatTopProps, reply: BotReply, typing: bool
     ) : (
       <LendProposalCard {...proposal} />
     );
-  if (block === "offline") {
-    const waits = props.queuedEvents;
-    return (
-      <ChatNote
-        testID="bot-chat-offline"
-        title={`${props.environmentName} is offline`}
-        text={`${bot.name} goes on by itself when it is back.${waits > 0 ? ` ${waits} ${waits === 1 ? "event waits" : "events wait"} for it.` : ""}`}
-        buttons={button("Move to the cloud\u2026", "bot-chat-move-cloud", props.onMoveToCloud)}
-      />
-    );
-  }
+  if (props.question) return <StillWantedNote question={props.question} typing={typing} />;
+  if (block === "offline") return null;
   if (block === "paused")
     return (
       <ChatNote
@@ -207,6 +207,7 @@ function Ask({
         offlineComputer={props.offline ? props.environmentName : undefined}
         onAnswer={(answer) => props.onAnswer(card, answer)}
         onUseAnotherModel={props.onOpenModel}
+        onStartFresh={() => props.onStartFresh(card)}
         onOpenBotSettings={props.onOpenSettings}
         onOpenOutside={props.onOpenOutside}
       />
@@ -265,25 +266,22 @@ function Result({
   );
 }
 
-/** While the person writes, a result is one line. For a Review it says that the words ask for changes. */
-function WrittenResult({ result: { kind, task } }: { readonly result: WaitingResult }) {
-  const colors = useThemeColors();
-  if (kind === "leftover") return <FoldedQuestion text={task.title} />;
+/** While the person writes, a result is one line. It says so when the words ask for changes. */
+function WrittenResult({
+  title,
+  changing,
+}: {
+  readonly title: string;
+  readonly changing: boolean;
+}) {
+  if (!changing) return <FoldedQuestion text={title} />;
   return (
-    <View testID="bot-chat-changes-to" className="min-h-[50px] flex-row items-center pl-[18px]">
-      <Text numberOfLines={1} className="min-w-0 flex-1 text-body text-fg-muted">
-        {`Changes to ${task.title}`}
-      </Text>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Do not request changes"
-        testID="bot-chat-changes-clear"
-        onPress={() => void KeyboardController.dismiss()}
-        className="size-[50px] items-center justify-center active:opacity-70"
-      >
-        <Icon accessible={false} name="close" size={16} color={colors.fgMuted} />
-      </Pressable>
-    </View>
+    <FieldAbout
+      text={`Changes to ${title}`}
+      clear="Do not request changes"
+      testID="bot-chat-changes-to"
+      onClear={() => void KeyboardController.dismiss()}
+    />
   );
 }
 

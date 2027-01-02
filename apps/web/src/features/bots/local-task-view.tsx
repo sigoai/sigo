@@ -8,11 +8,13 @@ import {
   type CoreTerminalRef,
   type LocalTask,
   type LocalTaskResultRow,
+  type MessageWait,
   type TaskWorkRef,
 } from "@sigo/bots/contract";
 import {
   resultChanges,
   useTaskActions,
+  splitTaskMessages,
   useTaskConversation,
   type LocalTaskCard,
   type LocalTaskCards,
@@ -20,7 +22,7 @@ import {
   type ReviewChangesRef,
 } from "@sigo/bots/headless";
 import { Check, Circle, Ellipsis } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import {
   cn,
@@ -34,6 +36,7 @@ import {
   toast,
 } from "../../ui/index.ts";
 import { useNow } from "../../ui/lib/clock.tsx";
+import { usePersonLooks } from "../../ui/lib/person-looks.ts";
 import { BOT_HOME_BAR_TITLE_CLASS, BotHomeCardBar, BotHomeCardBody } from "./bot-home-card.tsx";
 import { BOT_HOME_TITLES } from "./bot-home-view.ts";
 import { AttachmentRow } from "./bot-message-attachments.tsx";
@@ -42,8 +45,10 @@ import {
   BotSettingsPageRow,
   BotSettingsSection,
 } from "./bot-settings-section.tsx";
+import { showMessage } from "./linked-message.ts";
 import { Moment } from "./task-moment.tsx";
 import { TellAboutTask } from "./tell-about-task.tsx";
+import type { FindLinkedMessage } from "./use-bot-page-links.ts";
 import type { useLivePreview } from "./use-live-preview.ts";
 
 const newOperationId = () => `web_${crypto.randomUUID()}`;
@@ -60,6 +65,7 @@ export function LocalTaskView({
   task,
   computerName,
   offline,
+  waitsFor,
   livePreview,
   onBack,
   onTell,
@@ -68,6 +74,7 @@ export function LocalTaskView({
   onOpenWork,
   onOpenChanges,
   conversation,
+  message,
   answers,
   onCorrect,
 }: {
@@ -76,11 +83,15 @@ export function LocalTaskView({
   readonly task: LocalTask;
   /** The state of the Bot's page. What is said about the Task shows through it. */
   readonly conversation: BotConversationStore;
+  /** The message about the Task that a link leads to. */
+  readonly message?: FindLinkedMessage | undefined;
   /** What the Bot answered its agents, one card for each Attempt that asked. */
   readonly answers: readonly LocalTaskCard[];
   readonly onCorrect: LocalTaskCards["answer"];
   readonly computerName: string;
   readonly offline: boolean;
+  /** What keeps a message on this device while it is offline. */
+  readonly waitsFor: MessageWait;
   readonly livePreview: Pick<ReturnType<typeof useLivePreview>, "busyAttemptId" | "open">;
   readonly onBack: () => void;
   /** Leads to the message field, with the first words of a message about the Task. */
@@ -97,7 +108,9 @@ export function LocalTaskView({
   const actions = useTaskActions(target, bot.id, newOperationId);
   const said = useTaskConversation(target, bot.id, conversation, task, {
     online: !offline,
+    waitsFor,
     newOperationId,
+    reading: usePersonLooks(),
   });
   const page = localTaskPage(
     task,
@@ -107,7 +120,7 @@ export function LocalTaskView({
       offline: offline ? computerName : undefined,
       botName: bot.name,
     },
-    said.content?.items,
+    splitTaskMessages(said.content?.items, said.outgoing.waiting).past,
   );
   // Undefined once the Task is over: then there is nothing left to change.
   const details = taskDetailsView(task, {
@@ -117,6 +130,16 @@ export function LocalTaskView({
     offline,
   });
   const [latest] = page.moments;
+  const moments = useRef<HTMLOListElement>(null);
+  const linked = said.content && message?.(said.content.items, !offline);
+  const showLinked = useEffectEvent(() => {
+    if (linked?.found) showMessage(moments.current, linked.seq);
+    linked?.onShown();
+  });
+  const linkedSeq = linked?.seq;
+  useLayoutEffect(() => {
+    if (linkedSeq) showLinked();
+  }, [linkedSeq]);
   const { terminal, work } = page;
 
   async function cancel() {
@@ -263,9 +286,13 @@ export function LocalTaskView({
               <section aria-label="What happened">
                 <h4 className={cn(HEADING, "mb-2")}>What happened</h4>
                 {task.conversationId && (
-                  <TellAboutTask botName={bot.name} offline={offline} said={said} />
+                  <TellAboutTask
+                    bot={bot}
+                    reach={{ target, online: !offline, computerName }}
+                    said={said}
+                  />
                 )}
-                <ol className="m-0 list-none p-0">
+                <ol ref={moments} className="m-0 list-none p-0">
                   {page.moments.map((moment, place) => (
                     <Moment
                       key={moment.key}

@@ -39,6 +39,21 @@ pub(super) fn opened_by(
         .optional()?)
 }
 
+/// Whether the owner deleted the conversation that `operation` opened or that it names.
+pub(super) fn was_deleted(
+    conn: &Connection,
+    bot: &BotId,
+    named: &ConversationId,
+    operation: &OperationId,
+) -> Result<bool, StoreError> {
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM bot_deleted_sides
+             WHERE bot_id = ?1 AND (conversation_id = ?2 OR opened_by_operation = ?3))",
+        [bot.as_str(), named.as_str(), operation.as_str()],
+        |row| row.get(0),
+    )?)
+}
+
 /// Finds the Side conversation that a first message names, or creates it. `None` when the ID
 /// belongs to another Bot or to a conversation of another kind. Every turn of the Bot can read the
 /// title, so `message` is `None` for one with text from outside, which names nothing.
@@ -80,7 +95,7 @@ pub(super) fn open_tx(
 }
 
 const SUMMARY_COLUMNS: &str = "id, scope, title, title_source, last_message_preview, \
-     last_message_seq, read_seq, last_activity_at, archived_at";
+     last_message_seq, read_seq, last_activity_at, archived_at, summary_failed_at IS NOT NULL";
 
 fn map_summary(row: &Row<'_>) -> rusqlite::Result<BotConversationSummary> {
     let invalid = || rusqlite::Error::InvalidQuery;
@@ -103,6 +118,7 @@ fn map_summary(row: &Row<'_>) -> rusqlite::Result<BotConversationSummary> {
         last_activity_at: row.get(7)?,
         archived_at: row.get(8)?,
         waiting_turn: None,
+        summary_failed: row.get(9)?,
     })
 }
 

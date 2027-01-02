@@ -293,6 +293,7 @@ test("switching accounts, from Desktop sign-in, a Workspace without access or an
   const workspace = (await post("/v1/workspaces", {
     name: "Payments",
     key: "PAY",
+    address: "payments",
     color: "tile-1",
   })) as { id: string };
   await post(`/v1/workspaces/${workspace.id}/invitations`, {

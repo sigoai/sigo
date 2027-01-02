@@ -1,9 +1,11 @@
 import { createBotConversationStore } from "@sigo/bots/client";
+import { noOutgoing } from "@sigo/bots/testing";
 import type { RoutineHit } from "@sigo/routines/contract";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 
 import { BotChatTimeline } from "../bots/bot-chat-timeline.tsx";
+import { fieldWith } from "../bots/testing/chat-bottom.ts";
 import { homeTasks } from "../bots/testing/home-tasks.ts";
 import { iris } from "../bots/testing/iris.ts";
 
@@ -34,6 +36,9 @@ test("Main links just the report first line in time order, skipping quiet hits",
   };
   render(
     <BotChatTimeline
+      outgoing={noOutgoing}
+      waiting={fieldWith("")}
+      onRetryCard={vi.fn()}
       onOpenTask={() => undefined}
       timelineRef={{ current: null }}
       items={[
@@ -50,7 +55,7 @@ test("Main links just the report first line in time order, skipping quiet hits",
       }}
       bot={iris}
       cardsById={new Map()}
-      memory={{ documents: [], onOpen: vi.fn(), onForget: undefined }}
+      memory={{ documents: [], onOpen: vi.fn(), onUndo: undefined }}
       activeTurn={null}
       taskCards={null}
       conversation={createBotConversationStore(iris.id)}

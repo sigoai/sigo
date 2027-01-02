@@ -151,6 +151,7 @@ async fn bots_facade_crud_materials_protocol_and_fake_clock_work_without_runtime
         let error = state
             .turns
             .send_message(SendBotMessageRequest {
+                wanted_at: None,
                 bot_id: bot_id.clone(),
                 conversation_id,
                 text: "Wrong conversation".to_owned(),
@@ -284,6 +285,7 @@ async fn turn_error_without_model_access_opens_error_decision_card() {
     state
         .turns
         .send_message(SendBotMessageRequest {
+            wanted_at: None,
             conversation_id: bot_id.clone(),
             bot_id: bot_id.clone(),
             text: "Hello".to_owned(),
@@ -332,6 +334,66 @@ async fn turn_error_without_model_access_opens_error_decision_card() {
 }
 
 #[tokio::test]
+async fn a_message_names_the_operation_that_sent_it_and_a_repeat_adds_nothing() {
+    let root = std::env::temp_dir().join(format!("sigo-bots-operation-{}", Uuid::new_v4()));
+    let state_dir = root.join("state");
+    sigo_store::ensure_private_dir(&state_dir).unwrap();
+    let activity = FakeActivity::new();
+    let state = open_state(
+        &state_dir,
+        "env-operation",
+        Some("Op Mac"),
+        &activity,
+        Some(clock()),
+        common::SavedSocket(None),
+    )
+    .await;
+    let bot_id = create_blank_bot(&state, "OperationBot").await;
+    let message = |operation: &str| SendBotMessageRequest {
+        wanted_at: None,
+        conversation_id: bot_id.clone(),
+        bot_id: bot_id.clone(),
+        text: "Hello".to_owned(),
+        operation_id: operation.to_owned(),
+        untrusted_source: String::new(),
+        opens_conversation: false,
+        attachment_ids: Vec::new(),
+    };
+
+    let first = state.turns.send_message(message("op_first")).await.unwrap();
+    let again = state.turns.send_message(message("op_first")).await.unwrap();
+    assert_eq!(again.user_item, first.user_item);
+    assert_eq!(again.turn_id, first.turn_id);
+    state
+        .turns
+        .send_message(message("op_second"))
+        .await
+        .unwrap();
+
+    let read = state
+        .get_bot_conversation(&GetBotConversationRequest {
+            bot_id: bot_id.clone(),
+            conversation_id: bot_id.clone(),
+        })
+        .await
+        .unwrap();
+    let operations: Vec<serde_json::Value> = read
+        .items
+        .iter()
+        .filter(|item| item.kind == "user_message")
+        .map(|item| {
+            serde_json::from_str::<serde_json::Value>(&item.payload_json).unwrap()["operationId"]
+                .clone()
+        })
+        .collect();
+    assert_eq!(operations, ["op_first", "op_second"]);
+
+    state.shutdown();
+    state.close().await;
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
 async fn active_turns_token_cancels_in_flight_turn_at_durable_checkpoint() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -373,6 +435,7 @@ async fn active_turns_token_cancels_in_flight_turn_at_durable_checkpoint() {
     state
         .turns
         .send_message(SendBotMessageRequest {
+            wanted_at: None,
             conversation_id: bot_id.clone(),
             bot_id: bot_id.clone(),
             text: "Start a slow turn".to_owned(),

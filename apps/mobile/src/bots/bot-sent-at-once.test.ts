@@ -1,36 +1,33 @@
 import type { BotConversationItem } from "@sigo/bots/contract";
+import { noOutgoing } from "@sigo/bots/testing";
 import { expect, it } from "vitest";
 
 import { approvalCard, questionCard } from "../test/bot-chat.tsx";
-import { withAnswerOnItsWay } from "./answer-on-its-way.ts";
-import { withGoingMessage } from "./use-going-message.ts";
+import { withAnswerOnItsWay, withReplyOnItsWay } from "./answer-on-its-way.ts";
 
-const said = (id: string, seq: number, text: string): BotConversationItem => ({
+const said = (seq: number, operationId: string): BotConversationItem => ({
   kind: "user_message",
-  id,
+  id: `m${seq}`,
   seq,
   botId: "iris",
   conversationId: "iris",
-  turnId: id,
-  text,
+  turnId: `t${seq}`,
+  operationId,
+  text: "Yes",
   createdAt: seq * 1000,
   source: { kind: "trusted_device" },
 });
-const going = { id: "going:1", text: "Yes", after: 1, createdAt: 1_500, arrived: false };
-const ids = (items: readonly BotConversationItem[]) => items.map(({ id }) => id);
 
-it("adds a message that is on its way, and gives its row to the real one", () => {
-  // The same words were said before; only what came after them is this message.
-  const before = [said("m1", 1, "Yes")];
-  expect(ids(withGoingMessage("iris", before, going))).toEqual(["m1", "going:1"]);
-  const after = withGoingMessage("iris", [...before, said("m2", 2, "Yes")], going);
-  expect(ids(after)).toEqual(["m1", "going:1"]);
-  expect(after[1]).toMatchObject({ seq: 2, turnId: "m2" });
-});
-
-it("does not show a message twice when the computer wrote it in other words", () => {
-  const items = [said("m1", 1, "Yes"), said("m2", 2, "Yes.")];
-  expect(withGoingMessage("iris", items, { ...going, arrived: true })).toBe(items);
+it("shows words that answer a card as a message with the Bot, until the computer has them", () => {
+  const reply = { operationId: "op", text: "Yes" };
+  const shown = (items: readonly BotConversationItem[]) =>
+    withReplyOnItsWay(noOutgoing, reply, { conversationId: "iris", items, now: 5000 });
+  const [message, ...more] = shown([said(1, "before")]).messages;
+  expect(message).toMatchObject({ operationId: "op", text: "Yes", afterSeq: 1 });
+  expect(more).toEqual([]);
+  expect(message && shown([said(1, "before")]).deliveryOf(message)).toEqual({ state: "delivered" });
+  // It stands there once when the computer shows it before it has answered.
+  expect(shown([said(1, "before"), said(2, "op")]).messages).toEqual([]);
 });
 
 it("counts a question as answered from the press on, and nothing that starts or allows work", () => {

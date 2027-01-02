@@ -122,7 +122,7 @@ async function createWorkspace(
   const response = await svc.fetch("/v1/workspaces", {
     method: "POST",
     headers: headers(owner.sessionToken),
-    body: JSON.stringify({ name, key, color: "tile-1" }),
+    body: JSON.stringify({ name, key, address: key.toLowerCase(), color: "tile-1" }),
   });
   assert.equal(response.status, 201);
   return (await response.json()) as { id: string; name: string };
