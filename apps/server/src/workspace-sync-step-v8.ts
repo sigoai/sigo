@@ -147,6 +147,7 @@ export const PROJECT_OUTCOMES_STEP: SyncContractStep = {
       toOlder: (raw) => {
         const row = projectEventSchema.parse(raw);
         if (
+          row.kind === "goal" ||
           row.kind.startsWith("outcome_") ||
           row.kind.startsWith("evidence_") ||
           row.kind.startsWith("decision_")
@@ -157,6 +158,7 @@ export const PROJECT_OUTCOMES_STEP: SyncContractStep = {
       },
       examples: [
         { ...event, kind: "name", toValue: "Payments", ordinal: 2 },
+        { ...event, kind: "goal", toValue: "No duplicate charges" },
         { ...event, kind: "outcome_added", toValue: "Receipt" },
         { ...event, kind: "evidence_added", toValue: "Receipt" },
         { ...event, kind: "evidence_removed", fromValue: "Receipt", toValue: null },

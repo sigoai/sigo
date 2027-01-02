@@ -139,7 +139,10 @@ it("syncs Project property history exactly once per mutation", async () => {
       modules: [createProjectsWorkspaceModule()],
       now: () => now,
     });
-    await kernel.applyRosterSnapshot({ ...roster, members: [owner, lead] });
+    await kernel.applyRosterSnapshot({
+      ...roster,
+      members: [owner, lead, { accountId: "guest", role: "guest" }],
+    });
     const createInput = {
       accountId: owner.accountId,
       mutationId: "create",
@@ -147,6 +150,7 @@ it("syncs Project property history exactly once per mutation", async () => {
       payload: {
         id: projectId,
         name: "Payments",
+        summary: "Pay by card",
         status: "planned",
         color: "tile-3",
         leadAccountId: lead.accountId,
@@ -168,7 +172,7 @@ it("syncs Project property history exactly once per mutation", async () => {
     });
     expect(
       created.changes.filter(({ collection }) => collection === "project_events"),
-    ).toHaveLength(5);
+    ).toHaveLength(6);
     expect(await kernel.executeMutation(createInput)).toMatchObject({
       deduplicated: true,
       result: created.result,
@@ -183,6 +187,7 @@ it("syncs Project property history exactly once per mutation", async () => {
       payload: {
         id: projectId,
         name: "Payments v2",
+        summary: "Pay by bank transfer",
         status: "in_progress",
         leadAccountId: null,
         targetDate: null,
@@ -203,6 +208,7 @@ it("syncs Project property history exactly once per mutation", async () => {
       { kind: "lead", fromValue: lead.accountId, toValue: null },
       { kind: "target_date", fromValue: "2027-01-15", toValue: null },
       { kind: "name", fromValue: "Payments", toValue: "Payments v2" },
+      { kind: "goal", fromValue: "Pay by card", toValue: "Pay by bank transfer" },
     ]);
     for (const change of changes) {
       expect(change).toMatchObject({
@@ -211,7 +217,20 @@ it("syncs Project property history exactly once per mutation", async () => {
       });
     }
     const snapshot = await kernel.pull({ accountId: owner.accountId, sinceSeq: 0 });
-    expect(projectEvents(snapshot)).toHaveLength(9);
+    expect(projectEvents(snapshot)).toHaveLength(11);
+    for (const accountId of ["owner", "lead", "guest"]) {
+      const snapshot = await kernel.pull({ accountId, sinceSeq: 0 });
+      expect(projectEvents(snapshot)).toEqual(
+        projectEvents(await kernel.pull({ accountId: owner.accountId, sinceSeq: 0 })),
+      );
+      expect(projectEvents(snapshot)?.[0]).toMatchObject({
+        kind: "goal",
+        fromValue: "Pay by card",
+        toValue: "Pay by bank transfer",
+        actorName: "Mei",
+        createdAt: 200,
+      });
+    }
 
     now = 300;
     const closed = await kernel.executeMutation({

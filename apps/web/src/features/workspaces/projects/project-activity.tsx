@@ -1,131 +1,143 @@
-import { useWorkspaceDocuments } from "@sigo/documents/headless";
-import { taskCompletionsCollectionDescriptor, tasksCollectionDescriptor } from "@sigo/tasks/client";
-import { formatTaskIdentifier } from "@sigo/tasks/contract";
 import { projectEventsCollectionDescriptor } from "@sigo/workspaces/client";
 import {
   PROJECT_STATUS_LABELS,
-  projectEvidenceSchema,
   projectDecisionSchema,
+  projectEvidenceEventSchema,
+  projectEvidenceSchema,
   projectOutcomeSchema,
   projectStatusSchema,
   type ProjectEvent,
 } from "@sigo/workspaces/contract";
 import { useWorkspaceSyncCollection } from "@sigo/workspaces/headless";
-import { useEffect, useState } from "react";
 import { z } from "zod";
 
-import { cn, statusTone } from "../../../ui/index.ts";
-import { formatShortDueDate } from "../../tasks/task-glyphs.tsx";
 import { WorkspaceActivityRow } from "../../tasks/workspace-activity-row.tsx";
 import type { WorkspaceTasksContextValue } from "../../tasks/workspace-tasks-sync-context.tsx";
-import { evidenceLabel } from "./project-evidence.tsx";
 
 const repositoryListSchema = z.array(z.string());
 
-function readRepositories(value: string | null): string[] {
-  if (!value) return [];
+function parseValue<T>(schema: z.ZodType<T>, value: string | null): T | undefined {
+  if (!value) return undefined;
   try {
-    const parsed = repositoryListSchema.safeParse(JSON.parse(value));
-    return parsed.success ? parsed.data : [];
+    return schema.parse(JSON.parse(value));
   } catch {
-    return [];
+    return undefined;
   }
 }
 
-function outcomeSentence(value: string | null): string {
-  if (!value) return "";
-  try {
-    return projectOutcomeSchema.parse(JSON.parse(value)).sentence;
-  } catch {
-    return "";
-  }
+function evidenceText(value: string | null) {
+  const event = parseValue(projectEvidenceEventSchema, value);
+  // Earlier records contain only the evidence row. A live title could describe a later edit.
+  const evidence = event?.evidence ?? parseValue(projectEvidenceSchema, value);
+  if (!evidence) return "";
+  const label =
+    evidence.kind === "document"
+      ? (event?.documentTitle ?? `Document ${evidence.documentId}`)
+      : evidence.kind === "link"
+        ? evidence.url
+        : `${evidence.command} (${evidence.summary})`;
+  const outcome = event?.outcomeSentence ?? `outcome ${evidence.outcomeId}`;
+  return ` for ${outcome} - ${label}`;
 }
 
-function decisionText(value: string | null): string {
-  if (!value) return "";
-  try {
-    return projectDecisionSchema.parse(JSON.parse(value)).text;
-  } catch {
-    return "";
-  }
+function outcomeText(value: string | null) {
+  const outcome = parseValue(projectOutcomeSchema, value);
+  return outcome?.sentence ?? "";
 }
 
-function formatProjectEvent(
-  event: ProjectEvent,
-  memberNames: ReadonlyMap<string, string>,
-  documents: ReadonlyMap<string, string>,
-): string {
-  const actor = event.actorAccountId
-    ? (memberNames.get(event.actorAccountId) ?? event.actorName ?? "Former member")
-    : "Sigo";
+function outcomeChange(fromValue: string | null, toValue: string | null) {
+  const before = parseValue(projectOutcomeSchema, fromValue);
+  const after = parseValue(projectOutcomeSchema, toValue);
+  if (!before || !after) return "Changed an outcome";
+  const changes = [];
+  if (before.sentence !== after.sentence) {
+    changes.push(`Changed the outcome from ${before.sentence} to ${after.sentence}`);
+  }
+  if (before.note !== after.note) {
+    changes.push(
+      `Changed the note for ${after.sentence} from ${before.note || "none"} to ${after.note || "none"}`,
+    );
+  }
+  return changes.join(". ");
+}
+
+function repositoryChange(fromValue: string | null, toValue: string | null) {
+  const previous = parseValue(repositoryListSchema, fromValue) ?? [];
+  const current = parseValue(repositoryListSchema, toValue) ?? [];
+  const added = current.filter((repository) => !previous.includes(repository));
+  const removed = previous.filter((repository) => !current.includes(repository));
+  const changes = [
+    ...(added.length > 0 ? [`Added ${added.join(", ")}`] : []),
+    ...(removed.length > 0 ? [`Removed ${removed.join(", ")}`] : []),
+  ];
+  return (
+    changes.join(" and ") ||
+    `Reordered repositories from ${previous.join(", ")} to ${current.join(", ")}`
+  );
+}
+
+function formatProjectEvent(event: ProjectEvent, memberNames: ReadonlyMap<string, string>) {
   const { fromValue, toValue } = event;
   switch (event.kind) {
     case "evidence_added":
-    case "evidence_removed": {
-      const verb = event.kind === "evidence_added" ? "added" : "removed";
-      try {
-        const evidence = projectEvidenceSchema.parse(JSON.parse(toValue ?? fromValue ?? ""));
-        const name = evidence.kind === "document" ? documents.get(evidence.documentId) : undefined;
-        const result = evidence.kind === "check" ? ` (${evidence.summary})` : "";
-        return `${actor} ${verb} evidence - ${evidenceLabel(evidence, name)}${result}`;
-      } catch {
-        return `${actor} ${verb} evidence`;
-      }
-    }
+      return `Added evidence${evidenceText(toValue)}`;
+    case "evidence_removed":
+      return `Removed evidence${evidenceText(fromValue)}`;
     case "decision_added":
-      return `${actor} added the decision ${decisionText(toValue)}`;
+      return `Decided: ${parseValue(projectDecisionSchema, toValue)?.text ?? ""}`;
     case "decision_updated":
-      return `${actor} changed the decision ${decisionText(fromValue)} to ${decisionText(toValue)}`;
+      return `Changed the decision from ${parseValue(projectDecisionSchema, fromValue)?.text ?? ""} to ${parseValue(projectDecisionSchema, toValue)?.text ?? ""}`;
     case "decision_taken_back":
-      return `${actor} took back the decision ${decisionText(fromValue)}`;
+      return `Took back the decision ${parseValue(projectDecisionSchema, fromValue)?.text ?? ""}`;
     case "decision_restored":
-      return `${actor} restored the decision ${decisionText(toValue)}`;
+      return `Restored the decision ${parseValue(projectDecisionSchema, toValue)?.text ?? ""}`;
     case "outcome_added":
-      return `${actor} added ${outcomeSentence(toValue)}`;
+      return `Added the outcome ${outcomeText(toValue)}`;
     case "outcome_updated":
-      return `${actor} changed ${outcomeSentence(fromValue)} to ${outcomeSentence(toValue)}`;
+      return outcomeChange(fromValue, toValue);
     case "outcome_moved":
-      return `${actor} moved ${outcomeSentence(fromValue)}`;
+      return `Moved the outcome ${outcomeText(fromValue)}`;
     case "outcome_deleted":
-      return `${actor} deleted ${outcomeSentence(fromValue)}`;
+      return `Deleted the outcome ${outcomeText(fromValue)}`;
     case "outcome_met":
-      return `${actor} marked ${outcomeSentence(fromValue)} as met`;
+      return `Marked ${outcomeText(fromValue)} as met`;
     case "outcome_reopened":
-      return `${actor} reopened ${outcomeSentence(fromValue)}`;
+      return `Reopened ${outcomeText(fromValue)}`;
     case "status": {
       const status = projectStatusSchema.safeParse(toValue);
-      if (!status.success) return `${actor} changed the status`;
-      const verb = fromValue === null ? "set the status to" : "moved to";
-      return `${actor} ${verb} ${PROJECT_STATUS_LABELS[status.data]}`;
+      if (!status.success) return "Changed the status";
+      const verb = fromValue === null ? "Set the status to" : "Moved to";
+      return `${verb} ${PROJECT_STATUS_LABELS[status.data]}`;
     }
-    case "lead":
-      if (toValue) return `${actor} set the lead to ${memberNames.get(toValue) ?? "Former member"}`;
-      return event.actorAccountId === null
-        ? `Lead cleared: ${fromValue ?? "Former member"} left the Workspace`
-        : `${actor} cleared the lead`;
+    case "lead": {
+      if (event.actorAccountId === null)
+        return `Cleared the lead when ${fromValue ?? "a former member"} left the Workspace`;
+      const name = (id: string) => memberNames.get(id) ?? "Former member";
+      if (!toValue) return `Cleared the lead (${fromValue && name(fromValue)})`;
+      return fromValue
+        ? `Changed the lead from ${name(fromValue)} to ${name(toValue)}`
+        : `Gave the lead to ${name(toValue)}`;
+    }
     case "target_date":
-      return toValue
-        ? `${actor} set the target date to ${formatShortDueDate(toValue)}`
-        : `${actor} cleared the target date`;
+      if (!toValue) return `Cleared the target date (${fromValue})`;
+      return fromValue
+        ? `Moved the target from ${fromValue} to ${toValue}`
+        : `Set the target to ${toValue}`;
+    case "goal":
+      if (!toValue) return `Cleared the goal (${fromValue})`;
+      return fromValue
+        ? `Changed the goal from ${fromValue} to ${toValue}`
+        : `Set the goal to ${toValue}`;
     case "name":
       return fromValue === null
-        ? `${actor} created the Project`
-        : `${actor} renamed the Project to ${toValue ?? ""}`;
-    case "repositories": {
-      const previous = readRepositories(fromValue);
-      const current = readRepositories(toValue);
-      const added = current.filter((repository) => !previous.includes(repository));
-      const removed = previous.filter((repository) => !current.includes(repository));
-      const changes = [
-        ...(added.length > 0 ? [`added ${added.join(", ")}`] : []),
-        ...(removed.length > 0 ? [`removed ${removed.join(", ")}`] : []),
-      ];
-      return `${actor} ${changes.join(" and ") || "reordered the repositories"}`;
-    }
+        ? `Created the Project ${toValue ?? ""}`
+        : `Changed the name from ${fromValue} to ${toValue ?? ""}`;
+    case "repositories":
+      return repositoryChange(fromValue, toValue);
     case "deleted":
-      return `${actor} deleted the Project`;
+      return "Deleted the Project";
     case "restored":
-      return `${actor} restored the Project`;
+      return "Restored the Project";
   }
 }
 
@@ -136,91 +148,35 @@ export function ProjectActivity({
   readonly projectId: string;
   readonly workspaceContext: WorkspaceTasksContextValue;
 }) {
-  const { members, session, workspaceKey } = workspaceContext;
-  const { items: documents } = useWorkspaceDocuments(session);
-  const documentNames = new Map(documents.map(({ id, title }) => [id, title]));
-  const { items: projectEvents } = useWorkspaceSyncCollection(
-    session,
-    projectEventsCollectionDescriptor,
-  );
-  const { items: completions } = useWorkspaceSyncCollection(
-    session,
-    taskCompletionsCollectionDescriptor,
-  );
-  const tasks = session.getCollection(tasksCollectionDescriptor);
-  const { items: taskRows } = useWorkspaceSyncCollection(session, tasksCollectionDescriptor);
-  const projectTaskIds = new Set(
-    taskRows
-      .filter((task) => task.projectId === projectId && task.deletedAt === null)
-      .map((task) => task.id),
-  );
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 60_000);
-    return () => clearInterval(timer);
-  }, []);
-
+  const { members, session } = workspaceContext;
+  const { items } = useWorkspaceSyncCollection(session, projectEventsCollectionDescriptor);
   const names = new Map(members.map(({ accountId, name }) => [accountId, name]));
-  const lines = [
-    ...projectEvents
-      .filter((event) => event.projectId === projectId)
-      .map((event) => ({
-        id: `project:${event.id}`,
-        kind: event.kind,
-        createdAt: event.createdAt,
-        ordinal: event.ordinal ?? 0,
-        text: formatProjectEvent(event, names, documentNames),
-        marker:
-          event.kind === "status" && event.toValue === "in_progress"
-            ? statusTone("active")
-            : "text-fg-subtle",
-      })),
-    ...completions.flatMap((event) => {
-      if (!projectTaskIds.has(event.taskId)) return [];
-      const number = tasks.get(event.taskId)?.number;
-      if (typeof number !== "number") return [];
-      const actor = event.actorAccountId
-        ? (names.get(event.actorAccountId) ?? event.actorName ?? "Former member")
-        : "Sigo";
-      return {
-        id: `task:${event.id}`,
-        kind: "task_completed",
-        createdAt: event.createdAt,
-        ordinal: 0,
-        text: `${actor} completed ${formatTaskIdentifier(workspaceKey, number)}`,
-        marker: statusTone("done"),
-      };
-    }),
-  ].sort(
-    (left, right) =>
-      right.createdAt - left.createdAt ||
-      right.ordinal - left.ordinal ||
-      right.id.localeCompare(left.id),
-  );
+  const events = items
+    .filter((event) => event.projectId === projectId)
+    .sort(
+      (left, right) =>
+        right.createdAt - left.createdAt ||
+        (right.ordinal ?? 0) - (left.ordinal ?? 0) ||
+        right.id.localeCompare(left.id),
+    );
 
   return (
-    <div className="flex min-w-0 flex-col gap-3.5">
-      {lines.length > 0 && (
-        <ol className="m-0 flex list-none flex-col gap-3.5 p-0">
-          {lines.map((line) => (
-            <WorkspaceActivityRow
-              key={line.id}
-              slot="project-activity-row"
-              eventKind={line.kind}
-              createdAt={line.createdAt}
-              now={now}
-              marker={
-                <span
-                  aria-hidden="true"
-                  className={cn("mt-1.25 size-2 shrink-0 rounded-capsule bg-current", line.marker)}
-                />
-              }
-            >
-              {line.text}
-            </WorkspaceActivityRow>
-          ))}
-        </ol>
-      )}
-    </div>
+    <ol className="m-0 list-none p-0">
+      {events.map((event) => (
+        <WorkspaceActivityRow
+          key={event.id}
+          slot="project-activity-row"
+          eventKind={event.kind}
+          createdAt={event.createdAt}
+          actor={
+            event.actorAccountId
+              ? (event.actorName ?? names.get(event.actorAccountId) ?? "Former member")
+              : "Sigo"
+          }
+        >
+          {formatProjectEvent(event, names)}
+        </WorkspaceActivityRow>
+      ))}
+    </ol>
   );
 }

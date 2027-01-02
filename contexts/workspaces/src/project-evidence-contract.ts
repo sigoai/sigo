@@ -56,5 +56,15 @@ export const projectEvidenceSchema: EvidenceSchema<Row> = z.discriminatedUnion("
   z.strictObject({ ...row, ...check }),
 ]);
 export type ProjectEvidence = z.infer<typeof projectEvidenceSchema>;
+/** Activity captures the labels at the time of each change, independently of the live evidence. */
+export const projectEvidenceEventSchema: z.ZodObject<{
+  evidence: typeof projectEvidenceSchema;
+  outcomeSentence: z.ZodString;
+  documentTitle: z.ZodOptional<z.ZodString>;
+}> = z.object({
+  evidence: projectEvidenceSchema,
+  outcomeSentence: z.string(),
+  documentTitle: z.string().optional(),
+});
 export const evidenceResultSchema: z.ZodObject<{ evidence: typeof projectEvidenceSchema }> =
   z.object({ evidence: projectEvidenceSchema });

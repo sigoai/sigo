@@ -253,12 +253,17 @@ describe("Workspace sync contract version", () => {
       id: decisionId,
       text: "Pay daily",
     });
+    const changedGoal = await mutate(CURRENT, "projects.update", {
+      id: projectId,
+      summary: "No duplicate charges",
+    });
     const snapshot = await pull(target, workspaceId, token, "8");
     const olderSnapshot = await snapshot.json();
     expect(JSON.stringify(olderSnapshot)).not.toContain("evidence_added");
     // v8 ignores collections it does not subscribe to. Its Activity must contain only v8 kinds.
     expect(JSON.stringify(olderSnapshot)).not.toContain("evidence_removed");
     expect(JSON.stringify(olderSnapshot)).not.toContain("decision_added");
+    expect(JSON.stringify(olderSnapshot)).not.toContain('"kind":"goal"');
     expect(olderSnapshot).toMatchObject({
       json: {
         collections: expect.arrayContaining([
@@ -285,6 +290,13 @@ describe("Workspace sync contract version", () => {
           { collection: "project_events", op: "delete", payload: null, seq: updated.seq + 4 },
           { collection: "project_decisions", seq: decision.seq - 1 },
           { collection: "project_events", op: "delete", payload: null, seq: decision.seq },
+          {
+            collection: "projects",
+            op: "upsert",
+            payload: { summary: "No duplicate charges" },
+            seq: changedGoal.seq - 1,
+          },
+          { collection: "project_events", op: "delete", payload: null, seq: changedGoal.seq },
         ],
       },
     });

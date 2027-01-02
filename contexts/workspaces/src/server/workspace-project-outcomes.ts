@@ -22,14 +22,20 @@ export function hasActiveOutcome(
   projectId: string | null,
   id: string,
 ): boolean {
-  return (
-    projectId !== null &&
-    !!tx.get(
-      "SELECT 1 FROM project_outcomes WHERE project_id = ? AND id = ? AND deleted_at IS NULL",
-      projectId,
-      id,
-    )
+  return projectId !== null && readActiveOutcome(tx, projectId, id) !== null;
+}
+
+export function readActiveOutcome(
+  tx: SqliteExecutor,
+  projectId: string,
+  id: string,
+): ProjectOutcome | null {
+  const row = tx.get(
+    `SELECT ${columns} FROM project_outcomes WHERE project_id = ? AND id = ? AND deleted_at IS NULL`,
+    projectId,
+    id,
   );
+  return row ? projectOutcomeSchema.parse(row) : null;
 }
 
 export function readProjectOutcomes(tx: SqliteExecutor): ProjectOutcome[] {
@@ -135,15 +141,10 @@ export function changeOutcome(
   const input = schema.safeParse(raw);
   if (!input.success) throw new WorkspaceStoreError("INVALID_MUTATION", "Choose an outcome.");
   const { id, projectId } = input.data;
-  const row = ctx.tx.get(
-    `SELECT ${columns} FROM project_outcomes WHERE project_id = ? AND id = ? AND deleted_at IS NULL`,
-    projectId,
-    id,
-  );
-  if (!row || !readActiveProject(ctx.tx, projectId)) {
+  const previous = readActiveOutcome(ctx.tx, projectId, id);
+  if (!previous || !readActiveProject(ctx.tx, projectId)) {
     throw new WorkspaceStoreError("NOT_FOUND", "Choose an active outcome in this Project.");
   }
-  const previous = projectOutcomeSchema.parse(row);
   if (kind === "outcome_updated") {
     const patch = updateOutcomeInputSchema.parse(input.data);
     const sentence = patch.sentence ?? previous.sentence;

@@ -1,3 +1,4 @@
+import "fake-indexeddb/auto";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { tasksCollectionDescriptor } from "@sigo/tasks/client";
 import {
@@ -8,14 +9,20 @@ import {
 import {
   createWorkspaceProject,
   PROJECTS_COLLECTION,
+  PROJECT_EVENTS_COLLECTION,
   PROJECT_OUTCOMES_COLLECTION,
   projectLinkReference,
   type ProjectOutcome,
+  type ProjectEvent,
 } from "@sigo/workspaces/contract";
-import { openWorkspaceSyncSession } from "@sigo/workspaces/headless";
+import {
+  createIndexedDbWorkspaceStorage,
+  openWorkspaceSyncSession,
+} from "@sigo/workspaces/headless";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, cleanup, within, waitFor } from "@testing-library/react";
+import { render, screen, cleanup, within, waitFor, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import { expect, it, vi, afterEach } from "vitest";
 
 import { MEMBERS, NOW, WORKSPACE, makeTask } from "../../tasks/task-list-test-fixture.tsx";
@@ -65,34 +72,46 @@ afterEach(() => {
   session?.close();
   navigate.mockClear();
 });
-async function page(tasks = [first], outcomes = [a, b]) {
+async function page(
+  tasks = [first],
+  outcomes = [a, b],
+  indexedDB?: IDBFactory,
+  events: ProjectEvent[] = [],
+) {
   const user = userEvent.setup();
+  const options = { workspaceId: WORKSPACE.id, serviceOrigin: "https://api.sigo.sh" };
+  const snapshot = {
+    seq: 1,
+    workspaceKey: WORKSPACE.key,
+    role: "owner" as const,
+    collections: {
+      [TASK_STATUSES_COLLECTION]: DEFAULT_TASK_STATUSES,
+      [TASKS_COLLECTION]: tasks,
+      [PROJECTS_COLLECTION]: [project, other],
+      [PROJECT_EVENTS_COLLECTION]: events,
+      [PROJECT_OUTCOMES_COLLECTION]: outcomes,
+    },
+  };
+  if (indexedDB) {
+    await createIndexedDbWorkspaceStorage({ ...options, indexedDB }).saveSnapshot(snapshot);
+  }
   session = openWorkspaceSyncSession({
-    workspaceId: WORKSPACE.id,
-    serviceOrigin: "https://api.sigo.sh",
+    ...options,
     getToken: () => "test-token",
     collections: WORKSPACE_SYNC_COLLECTIONS,
-    indexedDB: null,
+    indexedDB: indexedDB ?? null,
     broadcastChannel: null,
     autoReconnect: false,
     connectWebSocket: () => new Promise(() => undefined),
-    storage: {
-      loadInitialState: async () => ({
-        seq: 1,
-        workspaceKey: WORKSPACE.key,
-        role: "owner",
-        collections: {
-          [TASK_STATUSES_COLLECTION]: DEFAULT_TASK_STATUSES,
-          [TASKS_COLLECTION]: tasks,
-          [PROJECTS_COLLECTION]: [project, other],
-          [PROJECT_OUTCOMES_COLLECTION]: outcomes,
-        },
-      }),
-      saveSnapshot: async () => undefined,
-      saveDelta: async () => undefined,
-      clear: async () => undefined,
-    },
-    outbox: { enqueue: () => new Promise(() => undefined), pendingCount: () => 0 },
+    ...(!indexedDB && {
+      storage: {
+        loadInitialState: async () => snapshot,
+        saveSnapshot: async () => undefined,
+        saveDelta: async () => undefined,
+        clear: async () => undefined,
+      },
+      outbox: { enqueue: () => new Promise(() => undefined), pendingCount: () => 0 },
+    }),
   });
   await session.localReady;
   const client = createTestQueryClient();
@@ -116,6 +135,81 @@ async function page(tasks = [first], outcomes = [a, b]) {
   await screen.findByRole("heading", { name: "First" });
   return user;
 }
+
+async function openEvidence(user: ReturnType<typeof userEvent.setup>, kind: string) {
+  await user.click(button("Outcome actions: A"));
+  await user.click(screen.getByRole("menuitem", { name: "Add evidence..." }));
+  await user.selectOptions(screen.getByLabelText("Evidence type"), kind);
+}
+
+it("keeps the short PR label while distinguishing link targets and removal controls", async () => {
+  const base = "https://github.com/acme/pay/pull/412";
+  const suffixes = ["", "#issuecomment-1", "#issuecomment-2", "?diff=split#files"];
+  const events: ProjectEvent[] = suffixes.map((suffix) => ({
+    id: crypto.randomUUID(),
+    projectId: project.id,
+    kind: "evidence_added",
+    actorAccountId: "acc-zio",
+    actorName: "Zio",
+    fromValue: null,
+    toValue: JSON.stringify({
+      id: crypto.randomUUID(),
+      projectId: project.id,
+      outcomeId: a.id,
+      kind: "link",
+      url: base + suffix,
+      createdAt: NOW,
+      createdBy: "acc-zio",
+    }),
+    createdAt: NOW,
+  }));
+  const user = await page([first], [a, b], undefined, events);
+  for (const suffix of suffixes) {
+    const url = base + suffix;
+    await openEvidence(user, "link");
+    await user.type(screen.getByLabelText("Link"), url);
+    await user.click(button("Add evidence"));
+    const label = "acme/pay · PR 412" + suffix;
+    expect(screen.getByRole("link", { name: label })).toHaveAttribute("href", url);
+    expect(button("Remove evidence: " + label)).toBeInTheDocument();
+  }
+  await user.click(button("Project actions"));
+  await user.click(screen.getByRole("menuitem", { name: "Activity" }));
+  const activity = screen.getByRole("complementary", { name: "Activity" });
+  for (const suffix of suffixes.slice(1)) expect(activity).toHaveTextContent(suffix);
+});
+
+it("keeps a check editable after a failed offline write and queues one retry", async () => {
+  const user = await page([first], [a, b], new IDBFactory());
+  await openEvidence(user, "check");
+  const command = screen.getByLabelText("Command");
+  const summary = screen.getByLabelText("Result summary");
+  await user.type(command, "pnpm test");
+  await user.type(summary, "All passed");
+  const put = vi.spyOn(IDBObjectStore.prototype, "put");
+  try {
+    put.mockImplementationOnce(() => {
+      throw new DOMException("Storage full", "QuotaExceededError");
+    });
+    await user.click(button("Add evidence"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Try again");
+    expect(command).toHaveValue("pnpm test");
+    expect(summary).toHaveValue("All passed");
+    expect(summary).toBeEnabled();
+    expect(session.getPendingCount()).toBe(0);
+    expect(screen.queryByRole("list", { name: "Evidence" })).toBeNull();
+    const form = command.closest("form");
+    if (!form) throw new Error("Expected an evidence form.");
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await expect.poll(() => session.getPendingCount()).toBe(1);
+    expect(screen.getByRole("list", { name: "Evidence" })).toHaveTextContent("All passed");
+    expect(screen.getAllByRole("button", { name: "Remove evidence: pnpm test" })).toHaveLength(1);
+  } finally {
+    put.mockRestore();
+  }
+});
 
 it("undoes a move to Not sorted yet after removing the original outcome offline", async () => {
   const child = { ...task("Child", a.id, 2), parentTaskId: first.id, subTaskOrderKey: "aV" };

@@ -1,4 +1,5 @@
 import type { WorkspaceDocumentListItem } from "@sigo/documents/contract";
+import { SyncUpgradeRequiredError } from "@sigo/sync-client";
 import type { TaskRow } from "@sigo/tasks/contract";
 import {
   ADD_EVIDENCE_MUTATION,
@@ -10,7 +11,7 @@ import {
 } from "@sigo/workspaces/contract";
 import { Link } from "@tanstack/react-router";
 import { Check, FileText, Link2, X } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import {
   Button,
@@ -32,7 +33,9 @@ export function evidenceLabel(row: ProjectEvidence, title?: string): string {
   if (row.kind === "check") return row.command;
   const url = new URL(row.url);
   const pull = /^\/([^/]+\/[^/]+)\/pull\/(\d+)\/?$/.exec(url.pathname);
-  return url.hostname === "github.com" && pull ? `${pull[1]} · PR ${pull[2]}` : row.url;
+  if (url.hostname !== "github.com" || !pull) return row.url;
+  const suffix = row.url.match(/[?#].*$/u)?.[0] ?? "";
+  return `${pull[1]} · PR ${pull[2]}${suffix}`;
 }
 
 export function EvidenceRows({
@@ -144,11 +147,13 @@ export function EvidenceDialog({
   const { session, currentAccountId, canMutate } = useWorkspaceTasksSession();
   const [kind, setKind] = useState("document");
   const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const submitted = useRef(false);
   return (
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open) close();
+        if (!open && !submitted.current) close();
       }}
     >
       <DialogContent size="sm">
@@ -158,7 +163,7 @@ export function EvidenceDialog({
           className="flex flex-col gap-4"
           onSubmit={(event) => {
             event.preventDefault();
-            if (!canMutate || !currentAccountId) return;
+            if (!canMutate || !currentAccountId || submitted.current) return;
             const fields = Object.fromEntries(new FormData(event.currentTarget));
             const input = addEvidenceInputSchema.safeParse({
               ...fields,
@@ -180,10 +185,18 @@ export function EvidenceDialog({
               );
               return;
             }
+            submitted.current = true;
+            setSubmitting(true);
+            setError("");
+            let queued = false;
             void session
               .mutate({
                 mutationId: crypto.randomUUID(),
                 type: ADD_EVIDENCE_MUTATION,
+                onQueued: () => {
+                  queued = true;
+                  close();
+                },
                 payload: input.data,
                 optimistic: [
                   {
@@ -193,52 +206,62 @@ export function EvidenceDialog({
                   },
                 ],
               })
-              .catch(() => undefined);
-            close();
+              .catch((reason: unknown) => {
+                if (queued) return;
+                submitted.current = false;
+                setSubmitting(false);
+                setError(
+                  reason instanceof SyncUpgradeRequiredError
+                    ? "Update Sigo before adding evidence."
+                    : "Sigo could not save this evidence on this device. Try again.",
+                );
+              });
           }}
         >
-          <NativeSelect
-            aria-label="Evidence type"
-            value={kind}
-            onChange={(event) => {
-              setKind(event.target.value);
-              setError("");
-            }}
-          >
-            <NativeSelectOption value="document">Document</NativeSelectOption>
-            <NativeSelectOption value="link">Link</NativeSelectOption>
-            <NativeSelectOption value="check">Check</NativeSelectOption>
-          </NativeSelect>
-          {kind === "document" ? (
+          <fieldset disabled={submitting} className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
             <NativeSelect
-              name="documentId"
-              aria-label="Document"
-              className="max-w-full"
-              defaultValue=""
+              aria-label="Evidence type"
+              value={kind}
+              onChange={(event) => {
+                setKind(event.target.value);
+                setError("");
+              }}
             >
-              <NativeSelectOption disabled value="">
-                Choose a Document
-              </NativeSelectOption>
-              {Array.from(documents.values()).map((doc) => (
-                <NativeSelectOption key={doc.id} value={doc.id}>
-                  {doc.title}
-                </NativeSelectOption>
-              ))}
+              <NativeSelectOption value="document">Document</NativeSelectOption>
+              <NativeSelectOption value="link">Link</NativeSelectOption>
+              <NativeSelectOption value="check">Check</NativeSelectOption>
             </NativeSelect>
-          ) : kind === "link" ? (
-            <Input name="url" label="Link" maxLength={2048} />
-          ) : (
-            <>
-              <Input name="command" label="Command" maxLength={1024} />
-              <Input name="summary" label="Result summary" maxLength={1024} />
-            </>
-          )}
+            {kind === "document" ? (
+              <NativeSelect
+                name="documentId"
+                aria-label="Document"
+                className="max-w-full"
+                defaultValue=""
+              >
+                <NativeSelectOption disabled value="">
+                  Choose a Document
+                </NativeSelectOption>
+                {Array.from(documents.values()).map((doc) => (
+                  <NativeSelectOption key={doc.id} value={doc.id}>
+                    {doc.title}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+            ) : kind === "link" ? (
+              <Input name="url" label="Link" maxLength={2048} />
+            ) : (
+              <>
+                <Input name="command" label="Command" maxLength={1024} />
+                <Input name="summary" label="Result summary" maxLength={1024} />
+              </>
+            )}
+          </fieldset>
           {error && (
             <p role="alert" className="m-0 text-body text-danger">
               {error}
             </p>
           )}
-          <Button type="submit" variant="primary" className="self-end">
+          <Button type="submit" variant="primary" className="self-end" disabled={submitting}>
             Add evidence
           </Button>
         </form>
