@@ -127,6 +127,29 @@ it("publishes only with complete independent files and withdraws a point after l
   await env.CLOUD_STORAGE.put(key, "abc");
   const saved = await publishWorkspacePoint(env, point, read);
   await env.CLOUD_STORAGE.delete(key);
+  let failed = false;
+  const files = new Proxy(env.FILES, {
+    get(target, method) {
+      if (method === "get") {
+        return async (name: string) => {
+          if (!failed && name.includes("/refs/")) {
+            failed = true;
+            throw new Error("get: We encountered an internal error. Please try again. (10001)");
+          }
+          return target.get(name);
+        };
+      }
+      const value: unknown = Reflect.get(target, method, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  const next = await publishWorkspacePoint(
+    { ...env, FILES: files },
+    { ...point, pointId: crypto.randomUUID() },
+    read,
+  );
+  expect(failed).toBe(true);
+  expect(next.files).toEqual(saved.files);
   expect((await verifiedWorkspacePoint(env, id, point.pointId)).files).toMatchObject([
     { logicalId: "a", byteLength: 3 },
   ]);

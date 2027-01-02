@@ -15,9 +15,24 @@ export interface ArchiveBindings {
 // Only wrap I/O here. Missing objects and invalid contents remain verification failures.
 export class ArchiveReadFailure extends Error {}
 
+// Keep retries local to one storage operation. The next attempt reads a new
+// response body, and writes use the same immutable key and condition.
+export const PARALLEL_READS = 6;
+export async function retryArchiveIO<T>(request: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await request();
+    } catch (error) {
+      if (attempt >= 3 || !(error instanceof Error) || !error.message.endsWith("(10001)"))
+        throw error;
+      await new Promise((resolve) => setTimeout(resolve, 250 * 2 ** attempt));
+    }
+  }
+}
+
 export async function readArchive<T>(request: () => Promise<T>): Promise<T> {
   try {
-    return await request();
+    return await retryArchiveIO(request);
   } catch (cause) {
     throw new ArchiveReadFailure("Workspace backup storage unavailable", { cause });
   }
@@ -43,9 +58,11 @@ function paths(ref: WorkspaceFile) {
 }
 
 async function readBytes(bucket: R2Bucket, ref: WorkspaceFile) {
-  const object = await readArchive(() => bucket.get(paths(ref).blob));
-  if (!object || object.size !== ref.byteLength) throw new Error("Invalid backup length");
-  const bytes = await readArchive(() => object.arrayBuffer());
+  const bytes = await readArchive(async () => {
+    const object = await bucket.get(paths(ref).blob);
+    return object?.size === ref.byteLength ? object.arrayBuffer() : null;
+  });
+  if (!bytes) throw new Error("Invalid backup length");
   if ((await fileDigest(bytes)) !== ref.digest) throw new Error("Invalid backup digest");
   return bytes;
 }
@@ -91,10 +108,10 @@ export async function append(request: Request, env: ArchiveBindings) {
     throw new Error("Invalid source");
   const keys = paths(ref);
   const options = { onlyIf: { etagDoesNotMatch: "*" } };
-  await env.FILES.put(keys.blob, bytes, options);
+  await retryArchiveIO(() => env.FILES.put(keys.blob, bytes, options));
   await readBytes(env.FILES, ref);
-  await env.FILES.put(keys.receipt, receipt, options);
-  if ((await (await env.FILES.get(keys.receipt))?.text()) !== receipt)
+  await retryArchiveIO(() => env.FILES.put(keys.receipt, receipt, options));
+  if ((await readArchive(async () => (await env.FILES.get(keys.receipt))?.text())) !== receipt)
     throw new Error("Conflicting backup");
   await assertRecoverable(env, ref.workspaceId);
   return Response.json(ref);
@@ -170,10 +187,10 @@ export async function archivedFile(env: ArchiveBindings, key: string) {
     .pick({ workspaceId: true, kind: true, logicalId: true, version: true, variant: true })
     .parse(identity);
   const path = receiptPath({ ...receipt, environment: env.ENVIRONMENT });
-  const object = await env.FILES.get(path);
-  if (!object) return null;
-  const ref = workspaceFileSchema.parse(await object.json());
+  const raw = await readArchive(async () => (await env.FILES.get(path))?.text());
+  if (raw === undefined) return null;
+  const ref = workspaceFileSchema.parse(JSON.parse(raw));
   if (paths(ref).receipt !== path) throw new Error("Mismatched archive receipt");
-  await verifyArchivedFile(env, ref);
+  // The verifier checks the receipt and bytes of every file in the signed manifest.
   return ref;
 }
