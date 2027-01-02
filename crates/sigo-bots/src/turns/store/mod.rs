@@ -26,7 +26,6 @@ mod waits;
 
 pub(crate) use connections::ConnectionWaitStarted;
 pub(crate) use helpers::*;
-pub(crate) use machine::load_conversation_state_conn;
 pub(super) use outside::{open_outside_tx, outside_reply};
 pub(crate) use reading::ConversationPart;
 pub(crate) use searching::{FoundPlace, FoundText, SearchWords, Speaker};
@@ -36,8 +35,9 @@ pub use side_changes::{DeletedSide, NotSide, OwnerChange};
 pub(crate) use task_conversations::{
     asked_in_tx, of_task as task_conversation, open_missing_tx, open_task_tx, task_of,
 };
+pub use turns::context_tainted_conn;
 pub(super) use turns::insert_quiet_turn_tx;
-pub(crate) use turns::{UnansweredMessage, context_tainted_conn, wake_turn};
+pub(crate) use turns::{UnansweredMessage, wake_turn};
 pub use types::*;
 pub use unread_replies::UnreadReply;
 pub(crate) use waits::CANCELED_MESSAGE;

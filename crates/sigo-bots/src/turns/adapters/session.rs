@@ -61,6 +61,16 @@ pub(crate) struct Launch {
 }
 
 impl Launch {
+    /// What a CLI is started with of the system prompt. The others than Codex read it in the prompt. Their
+    /// process goes on when it changes, as it does with each note in Memory.
+    pub(crate) fn instructions(adapter: &str, system_prompt: String) -> String {
+        if adapter == "codex-app-server" {
+            system_prompt
+        } else {
+            String::new()
+        }
+    }
+
     fn is_claude(&self) -> bool {
         self.adapter == "claude-agent-sdk"
     }
@@ -195,9 +205,12 @@ impl CliSession {
         self.running.as_mut().is_some_and(Running::is_ready)
     }
 
-    /// Gets ready for a turn that may come, without a model. Only for Codex.
+    /// Gets ready for a turn that may come, without a model. Nothing happens for a CLI that has a
+    /// process for each turn.
     pub(crate) async fn prepare(&mut self, resume: Option<&CliSessionId>) -> std::io::Result<()> {
-        debug_assert!(self.launch.is_codex());
+        if !self.launch.is_codex() && !self.launch.streams_input() {
+            return Ok(());
+        }
         let nothing = Prompt::nothing();
         let running = Running::start(&self.launch, &self.servers, resume, &nothing).await?;
         self.running = Some(running);

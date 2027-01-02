@@ -1,5 +1,4 @@
 use super::helpers::{append_item_with_id_tx, name_attachments_tx};
-use super::machine::load_main_state;
 use super::slots::{SlotGroup, StartedBy, must_wait};
 use super::waits::{held, mark_asked_tx, name_item_tx, wait_tx};
 use super::{
@@ -20,8 +19,44 @@ use sigo_types::id::{
 };
 
 /// [`crate::turn_machine::BotDurableState::context_tainted`] of the stored conversation.
-pub(crate) fn context_tainted_conn(conn: &Connection, bot_id: &BotId) -> Result<bool, StoreError> {
-    Ok(load_main_state(conn, bot_id)?.is_some_and(|state| state.context_tainted()))
+/// [`BotDurableState::context_tainted`](crate::BotDurableState::context_tainted) without reading the
+/// conversation, because every message asks for it. `sim_turn_crash` compares both after each step.
+pub fn context_tainted_conn(
+    conn: &Connection,
+    conversation: &ConversationId,
+) -> Result<bool, StoreError> {
+    let kind = conn
+        .query_row(
+            "SELECT kind, access_level, scope, webhook_verified FROM bot_conversations WHERE id = ?1",
+            [conversation.as_str()],
+            |row| super::machine::conversation_kind(row, 0),
+        )
+        .optional()?;
+    let Some(kind) = kind else {
+        return Ok(false);
+    };
+    if kind.always_tainted() {
+        return Ok(true);
+    }
+    let (through, tainted) = conn
+        .query_row(
+            "SELECT compacted_through_seq, tainted FROM bot_compaction_mirror WHERE conversation_id = ?1",
+            [conversation.as_str()],
+            |row| Ok((row.get::<_, u32>(0)?, row.get::<_, bool>(1)?)),
+        )
+        .optional()?
+        .unwrap_or_default();
+    if tainted {
+        return Ok(true);
+    }
+    Ok(conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM bot_turns t WHERE t.conversation_id = ?1 AND t.tainted = 1
+           AND (t.status NOT IN ('done', 'aborted', 'failed', 'interrupted', 'unanswered')
+             OR EXISTS (SELECT 1 FROM bot_conversation_items i
+                WHERE i.conversation_id = ?1 AND i.turn_id = t.id AND i.seq > ?2)))",
+        params![conversation.as_str(), through],
+        |row| row.get(0),
+    )?)
 }
 
 /// A steered operation owns an item but no second turn. Keep operation IDs private and
@@ -135,9 +170,7 @@ pub(in crate::turns) fn insert_quiet_turn_tx(
         ..
     } = input;
     let conversation = conversation_at(tx, &bot_id, &place, now_ms)?;
-    let effective_tainted = tainted
-        || super::machine::load_conversation_state_conn(tx, &conversation, "")?
-            .is_some_and(|state| state.context_tainted());
+    let effective_tainted = tainted || context_tainted_conn(tx, &conversation)?;
     tx.execute(
         "INSERT INTO bot_turns (
             id, bot_id, conversation_id, operation_id, kind, status, tainted, taint_source,
@@ -566,8 +599,7 @@ impl TurnStore {
                     .taint_source
                     .or_else(|| quotes_one.then(|| QUOTED_MESSAGE.to_owned()));
                 let effective_tainted = kind.always_tainted() || input.tainted || quotes_one ||
-                    super::machine::load_conversation_state_conn(&tx, &conversation, "")?
-                        .is_some_and(|state| state.context_tainted());
+                    context_tainted_conn(&tx, &conversation)?;
 
                 if joined {
                     let now: TurnReply = tx.query_row(

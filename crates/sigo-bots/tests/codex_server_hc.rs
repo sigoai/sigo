@@ -15,9 +15,10 @@ use sigo_platform::memory::MemoryPressure;
 use sigo_platform::process::is_process_alive;
 use sigo_protocol::bots::v1::{
     BotAvatar, CreateBotRequest, GetBotConversationRequest, SaveBotDocumentRequest,
-    SendBotMessageRequest, StopBotTurnRequest,
+    SendBotMessageRequest, StartCleanBotContextRequest, StopBotTurnRequest,
 };
 use test_bench::{Reply, Script, Takes, TestBench, eventually, isolated, kill};
+use tokio::sync::broadcast::error::TryRecvError;
 
 struct Chat {
     bench: TestBench,
@@ -60,7 +61,7 @@ impl Chat {
             conversation_id: bot.to_owned(),
             bot_id: bot.to_owned(),
             text: text.to_owned(),
-            operation_id: text.to_owned(),
+            operation_id: text.chars().take(64).collect(),
             ..Default::default()
         };
         self.state
@@ -190,6 +191,119 @@ fn conversations_share_the_server_and_not_the_thread() {
                 (!is_process_alive(pid(&first))).then_some(())
             })
             .await;
+        },
+    );
+}
+
+/// Two turns, the second of which leaves the context more than half full. Each is too long to stay as it
+/// is once it is summed up.
+async fn fill(chat: &Chat, bot: &str, [one, two]: [&str; 2]) -> Value {
+    let long = |text: &str| format!("{text}{}", " and".repeat(600));
+    chat.say(bot, &long(one)).await;
+    let fills = Reply::when(two).fill(2_500, 4_000).say("Noted.");
+    let script = chat.bench.brain_replies(&fills);
+    let mut finished = chat.state.turns.owner_messages().subscribe();
+    chat.send(bot, &long(two)).await;
+    chat.answered(&mut finished).await;
+    working(&script).await
+}
+
+/// It has a thread of its own, which is closed without the server when nothing comes of it.
+#[test]
+fn a_summary_holds_up_no_conversation_on_the_server() {
+    isolated(
+        a_summary_holds_up_no_conversation_on_the_server,
+        async |bench| {
+            let chat = Chat::open(bench).await;
+            let (one, other) = (chat.bot().await, chat.bot().await);
+            let mut events = chat.state.subscribe_events();
+            let writes = Reply::when("Summarize conversation history").write("{\"summary\":");
+            let writes = writes
+                .hang()
+                .write("\"They said First.\",\"constraints\":[]}");
+            let summary = chat.bench.brain_replies(&writes);
+            let second = fill(&chat, &one, ["First", "Second"]).await;
+            let making = working(&summary).await;
+            assert_eq!(pid(&making), pid(&second));
+            assert_ne!(making["thread"], second["thread"]);
+
+            let third = chat.say(&one, "Third").await;
+            assert_eq!(third["thread"], second["thread"]);
+            let beside = chat.say(&other, "Beside").await;
+            assert_eq!(pid(&beside), pid(&second));
+
+            // The next session has its thread before the next message.
+            let opened = chat.threads().len();
+            summary.wake();
+            let ahead = eventually("the thread of the next session", async || {
+                chat.threads().get(opened).cloned()
+            })
+            .await;
+            let fourth = chat.say(&one, "Fourth").await;
+            assert_eq!(
+                ("new".to_owned(), fourth["thread"].as_str().unwrap()),
+                (ahead.0, &*ahead.1)
+            );
+            let prompt = fourth["prompt"].as_str().unwrap();
+            assert!(is_rebuilt(&fourth) && prompt.contains("They said First."));
+            assert!(prompt.contains("Third") && !prompt.contains("First and"));
+
+            // The owner never sees it being written.
+            loop {
+                match events.try_recv() {
+                    Ok(event) => assert!(!event.event_json.contains("constraints")),
+                    Err(error) => {
+                        assert_eq!(error, TryRecvError::Empty, "no event was missed");
+                        break;
+                    }
+                }
+            }
+
+            // A thread keeps the memory that it was opened with, so a later change needs another one.
+            let opened = chat.threads().len();
+            let again = json!({ "summary": "They went on.", "constraints": [] });
+            let summary = Reply::when("Summarize conversation history").hang();
+            let summary = chat.bench.brain_replies(&summary.say(&again.to_string()));
+            let fills = Reply::when("Full").fill(2_500, 4_000).say("Noted.");
+            chat.bench.brain_replies(&fills);
+            let mut finished = chat.state.turns.owner_messages().subscribe();
+            let full = format!("Full{}", " and".repeat(600));
+            chat.send(&one, &full).await;
+            chat.answered(&mut finished).await;
+            working(&summary).await;
+            summary.wake();
+            eventually("the thread of the next session", async || {
+                (chat.threads().len() == opened + 2).then_some(())
+            })
+            .await;
+            let request = SaveBotDocumentRequest {
+                bot_id: one.clone(),
+                kind: "memory".to_owned(),
+                content: "# Memory\n\n- Ken is away\n".to_owned(),
+            };
+            chat.state.save_document(request).await.unwrap();
+            let next = chat.say(&one, "After it").await;
+            let prompt = next["prompt"].as_str().unwrap();
+            assert!(is_rebuilt(&next) && prompt.contains("They went on."));
+            assert_eq!(prompt.matches("Ken is away").count(), 1, "{prompt}");
+            assert!(!prompt.contains("memory_update"));
+
+            // The model hangs, and the owner starts fresh.
+            let hanging = chat
+                .bench
+                .brain_replies(&Reply::when("Summarize conversation history").hang());
+            fill(&chat, &other, ["Fifth", "Sixth"]).await;
+            working(&hanging).await;
+            let request = StartCleanBotContextRequest {
+                bot_id: other.clone(),
+                conversation_id: other.clone(),
+            };
+            chat.state.turns.start_clean_context(request).await.unwrap();
+            for bot in [&one, &other] {
+                let next = chat.say(bot, &format!("Seventh of {bot}")).await;
+                assert_eq!(pid(&next), pid(&second));
+            }
+            chat.close().await;
         },
     );
 }

@@ -25,7 +25,7 @@ use sigo_protocol::bots::v1::change_waiting_messages_request::{
 use sigo_protocol::bots::v1::{
     BotAvatar, BotConversationItem, BotMessageWait, ChangeWaitingMessagesRequest,
     ChangeWaitingMessagesResponse, CreateBotRequest, GetBotConversationRequest, GetBotRequest,
-    SaveBotDocumentRequest, SendBotMessageRequest, UpdateBotRequest,
+    ListBotConversationsRequest, SaveBotDocumentRequest, SendBotMessageRequest, UpdateBotRequest,
 };
 use sigo_types::BoxFuture;
 use sigo_types::id::{BotId, CredentialId, ModelId};
@@ -70,8 +70,11 @@ for line in sys.stdin:
         with open(os.path.join(here, name)) as file:
             steps = json.load(file)
         break
-    said = ""
+    said, used = "", {}
     for step in steps:
+        if "fill" in step:
+            emit(type="assistant", message={"id": "msg_0", "content": [], "usage": {"input_tokens": step["fill"]}})
+            used = {"modelUsage": {"claude": {"contextWindow": 4000}}}
         if "call" in step:
             post("tools/call", {"name": step["call"], "arguments": step["with"]})
         if "say" in step:
@@ -86,7 +89,7 @@ for line in sys.stdin:
             emit(type="result", subtype="error", is_error=True, result=step["fail"], resetsAt=step.get("resetsAt"))
             break
     else:
-        emit(type="result", subtype="success", is_error=False, result=said)
+        emit(type="result", subtype="success", is_error=False, result=said, **used)
 "#;
 
 /// The turns of Codex, whose one process holds every conversation. Steps are like those of Claude Code.
@@ -1241,4 +1244,81 @@ async fn what_holds_for_the_codex_account_holds_each_conversation_back() {
         assert_eq!(asked, 1, "a message that waited went to the model once");
         assert_eq!(talk.cards().await, Vec::<Value>::new());
     }
+}
+
+impl Talk {
+    /// Two turns. After the second one the last request had `tokens` of 4,000, so a summary follows, which
+    /// ends with `fail`.
+    async fn summary_ends(&self, tokens: u32, fail: &str) {
+        let long = |text: &str| format!("{text}{}", " and".repeat(600));
+        self.say_long("First", &long("First")).await;
+        eventually("the first answer", async || {
+            (self.reads().await.len() == 2).then_some(())
+        })
+        .await;
+        self.next_run(&json!([{ "fill": tokens }, { "say": "Noted." }]));
+        self.next_run(&json!([{ "fail": fail }]));
+        self.say_long("Second", &long("Second")).await;
+        let asked = self.prompted(3).await;
+        assert!(asked.contains("Summarize conversation history"), "{asked}");
+        a_moment().await;
+    }
+
+    async fn say_long(&self, operation: &str, text: &str) {
+        let sent = self.state.turns.send_message(SendBotMessageRequest {
+            conversation_id: self.bot.clone(),
+            bot_id: self.bot.clone(),
+            text: text.to_owned(),
+            operation_id: operation.to_owned(),
+            ..Default::default()
+        });
+        sent.await.unwrap();
+    }
+}
+
+/// Nobody waits for it, so there is nothing to tell. A message that meets the same waits by itself.
+#[tokio::test]
+async fn a_summary_that_meets_a_limit_or_a_sign_out_says_nothing() {
+    for fail in [
+        "You've hit your usage limit",
+        "Not logged in. Please run /login",
+    ] {
+        let talk = Talk::new().await;
+        talk.summary_ends(2_500, fail).await;
+        assert_eq!(talk.waits().await, [], "{fail}");
+        assert_eq!(talk.cards().await, Vec::<Value>::new(), "{fail}");
+        let request = ListBotConversationsRequest {
+            bot_id: talk.bot.clone(),
+        };
+        let listed = talk.state.list_bot_conversations(&request).await.unwrap();
+        assert!(!listed.conversations[0].summary_failed, "{fail}");
+        // It was not asked twice, and the next message is not held back.
+        assert_eq!(talk.prompts().len(), 3, "{fail}");
+        talk.say("Third").await;
+        eventually("the answer", async || {
+            (talk.reads().await[4..] == ["> Third", "Done."]).then_some(())
+        })
+        .await;
+    }
+}
+
+#[tokio::test]
+async fn a_message_without_room_waits_for_what_its_summary_met() {
+    let talk = Talk::new().await;
+    talk.summary_ends(3_999, "You've hit your usage limit")
+        .await;
+    assert_eq!(talk.waits().await, []);
+    talk.next_run(&json!([{ "fail": "You've hit your usage limit" }]));
+    talk.say("Third").await;
+    talk.wait_is("the limit", |wait| wait.reason == "limit")
+        .await;
+    assert_eq!(talk.cards().await, Vec::<Value>::new());
+
+    talk.next_run(&json!([{ "say": "{\"summary\":\"They said First.\",\"constraints\":[]}" }]));
+    talk.is_ready().await;
+    eventually("the answer", async || {
+        (talk.reads().await[4..] == ["> Third", "Done."]).then_some(())
+    })
+    .await;
+    assert!(talk.prompted(6).await.contains("They said First."));
 }

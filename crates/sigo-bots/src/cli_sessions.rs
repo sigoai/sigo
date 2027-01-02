@@ -204,6 +204,29 @@ pub(crate) struct Sweeper<'a> {
 }
 
 impl Sweeper<'_> {
+    /// Ends the processes that wait for the first turn of a conversation that is gone. No session names
+    /// them.
+    async fn end_started_ahead(&self) -> Result<(), StoreError> {
+        for conversation in self.sessions.kept.without_session() {
+            let id = conversation.clone();
+            let is_there: bool = self
+                .sessions
+                .sqlite
+                .read_async(move |conn| {
+                    Ok(conn.query_row(
+                        "SELECT EXISTS (SELECT 1 FROM bot_conversations WHERE id = ?1)",
+                        [id.as_str()],
+                        |row| row.get(0),
+                    )?)
+                })
+                .await?;
+            if !is_there && let Some((session, _in_use)) = self.sessions.kept.take(&conversation) {
+                session.close().await;
+            }
+        }
+        Ok(())
+    }
+
     /// What it returns was not found or could not be deleted. The first is forgotten, and the second
     /// is tried again with the next one.
     pub(crate) async fn sweep(self) -> Result<Vec<Left>, StoreError> {
@@ -222,6 +245,7 @@ impl Sweeper<'_> {
                 Ok(rows.collect::<rusqlite::Result<_>>()?)
             })
             .await?;
+        self.end_started_ahead().await?;
         let mut left = Vec::new();
         for (adapter, session, conversation) in unneeded {
             self.sessions.kept.close(&session).await;
@@ -290,6 +314,10 @@ pub(crate) struct InUse {
 impl InUse {
     pub(crate) fn has(&self, session: &CliSessionId) -> bool {
         self.mine.contains(session)
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.mine.is_empty()
     }
 
     fn add(&mut self, session: &CliSessionId) {

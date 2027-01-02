@@ -376,6 +376,7 @@ pub struct TurnEngine {
     arrivals:
         Arc<Mutex<HashMap<sigo_types::id::ConversationId, std::sync::Weak<tokio::sync::Notify>>>>,
     overheard: Arc<reply::OverheardLines>,
+    summaries: Arc<state_machine::Summaries>,
     /// Held while the turns of a Bot are brought in line with what holds it back.
     settling: Arc<Mutex<HashMap<BotId, std::sync::Weak<AsyncMutex<()>>>>>,
     /// Something that Sigo looks after by itself may wait now.
@@ -413,6 +414,7 @@ impl TurnEngine {
             going_on: Arc::default(),
             arrivals: Arc::default(),
             overheard: Arc::default(),
+            summaries: Arc::default(),
             settling: Arc::default(),
             look: Arc::default(),
             admissions: Arc::default(),
@@ -445,7 +447,13 @@ impl TurnEngine {
     }
 
     pub(crate) fn shutdown(&self) {
+        self.summaries.give_up(|_, _| true);
         self.supervisor.shutdown();
+    }
+
+    /// The Bot moves or is gone, so its summaries are of no use.
+    pub(crate) fn give_up_summaries(&self, bot: &BotId) {
+        self.summaries.give_up(|of, _| of == bot);
     }
 
     pub async fn wait_for_active_turns(&self) {

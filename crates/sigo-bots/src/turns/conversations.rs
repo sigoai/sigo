@@ -2,9 +2,10 @@
 
 use sigo_types::id::{BotId, ConversationId};
 
-use super::adapters::prepare_codex;
+use super::adapters::prepare_session;
 use super::adapters::session::Launch;
 use super::provider::ResolvedBrainTarget;
+use super::system_prompt::SystemPrompt;
 use super::{TurnContextError, TurnEngine};
 use crate::ConversationKind;
 
@@ -78,6 +79,68 @@ impl TurnEngine {
         if !state.bot_active || !is_owners || state.has_pending_durable_work() {
             return Ok(());
         }
+        let pictures = self.core.attachments.pictures_seen();
+        let Some((mut launch, system_prompt, epoch)) =
+            self.owner_launch(bot, conversation, kind).await?
+        else {
+            return Ok(());
+        };
+        if !launch.is_codex() {
+            return Ok(());
+        }
+        let cursor = store
+            .get_cli_cursor(conversation, &launch.adapter, epoch)
+            .await?;
+        let resume = cursor.and_then(|cursor| {
+            // The thread keeps the memory that it began with.
+            let going_on = system_prompt.going_on(&cursor.memory, conversation)?;
+            launch.system_prompt = going_on.prompt;
+            Some(cursor.cli_session_id)
+        });
+        let sessions = self.core.sessions_of_turn(conversation, &pictures, true);
+        Box::pin(prepare_session(
+            launch,
+            resume.as_ref(),
+            &sessions,
+            &self.core.codex,
+        ))
+        .await;
+        Ok(())
+    }
+
+    /// Gets a conversation ready that begins a new session, because a checkpoint ended the one before.
+    /// The caller holds its admission, and no turn of it runs. It takes no slot of the model: nothing is
+    /// asked, and another conversation can be at work for long.
+    pub(super) async fn prepare_new_session(
+        &self,
+        bot: &BotId,
+        conversation: &ConversationId,
+    ) -> Result<(), TurnContextError> {
+        let store = &self.core.turn_store;
+        let kind = store.conversation_kind(bot, conversation).await?;
+        // Nobody sits in front of the others.
+        let Some(kind) = kind.filter(|kind| kind.owner_talks() && !kind.is_routine()) else {
+            return Ok(());
+        };
+        if !self.core.kept_sessions.has_room() {
+            return Ok(());
+        }
+        let pictures = self.core.attachments.pictures_seen();
+        if let Some((launch, ..)) = self.owner_launch(bot, conversation, kind).await? {
+            let sessions = self.core.sessions_of_turn(conversation, &pictures, true);
+            Box::pin(prepare_session(launch, None, &sessions, &self.core.codex)).await;
+        }
+        Ok(())
+    }
+
+    /// What the next message of the owner starts a CLI with, and the checkpoint that it stands on.
+    /// `None` without a CLI.
+    async fn owner_launch(
+        &self,
+        bot: &BotId,
+        conversation: &ConversationId,
+        kind: ConversationKind,
+    ) -> Result<Option<(Launch, SystemPrompt, u32)>, TurnContextError> {
         let Ok(ResolvedBrainTarget::SubscriptionCli {
             adapter,
             executable_path,
@@ -86,33 +149,19 @@ impl TurnEngine {
             ..
         }) = self.resolve_turn_target(bot, kind).await
         else {
-            return Ok(());
+            return Ok(None);
         };
-        let pictures = self.core.attachments.pictures_seen();
         let (system_prompt, epoch, ..) = self.build_system_prompt(bot, conversation, kind).await?;
-        let cursor = store.get_cli_cursor(conversation, &adapter, epoch).await?;
-        let (resume, going_on) = cursor
-            .and_then(|cursor| {
-                let going_on = system_prompt.going_on(&cursor.memory, conversation)?;
-                Some((cursor.cli_session_id, going_on))
-            })
-            .unzip();
         let launch = Launch {
+            system_prompt: Launch::instructions(&adapter, system_prompt.to_string()),
             adapter,
             executable_path,
             model_id,
             effort,
-            system_prompt: going_on
-                .map_or_else(|| system_prompt.to_string(), |going_on| going_on.prompt),
             tools: self.owner_session_tools(kind),
             persists: true,
             state_dir: self.core.state_dir.clone(),
         };
-        if !launch.is_codex() {
-            return Ok(());
-        }
-        let sessions = self.core.sessions_of_turn(conversation, &pictures, true);
-        prepare_codex(launch, resume.as_ref(), &sessions, &self.core.codex).await;
-        Ok(())
+        Ok(Some((launch, system_prompt, epoch)))
     }
 }

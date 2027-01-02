@@ -1,9 +1,11 @@
+mod background;
 mod parked;
 mod room;
 mod summary;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::attachments::PicturesSeen;
+pub(super) use background::Summaries;
 pub(super) use room::{CONTEXT_FULL, full_context_words};
 use sigo_types::sync::MutexExt;
 
@@ -243,6 +245,7 @@ impl TurnEngine {
             let bot = initial_turn.bot_id.clone();
             let conversation = initial_turn.conversation_id.clone();
             let turn = initial_turn.id.clone();
+            let ended = initial_turn.clone();
             Box::pin(self.run_turn(initial_turn, retry_item_id, preapproved_call_id)).await;
             if self
                 .turn_progress(&turn)
@@ -251,6 +254,7 @@ impl TurnEngine {
             {
                 self.overheard.forget(&turn);
             }
+            self.tidy_up_after(&ended).await;
             self.release_slot(&bot, &conversation).await;
             if let Ok(work) = &self.ports.local_tasks {
                 work.attempts.look_again();
@@ -722,8 +726,8 @@ impl TurnEngine {
         if let Some(stop) = stop
             && self
                 .make_room(
-                    conversation,
-                    turn_id,
+                    turn,
+                    target,
                     (&system_prompt.to_string(), &messages, epoch),
                     stop,
                 )

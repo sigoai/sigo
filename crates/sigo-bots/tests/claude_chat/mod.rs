@@ -187,7 +187,7 @@ pub(crate) fn message(bot: &str, text: &str, attachment_ids: Vec<String>) -> Sen
         conversation_id: bot.to_owned(),
         bot_id: bot.to_owned(),
         text: text.to_owned(),
-        operation_id: text.to_owned(),
+        operation_id: text.chars().take(64).collect(),
         attachment_ids,
         ..Default::default()
     }

@@ -1140,6 +1140,133 @@ fi
     let _ = fs::remove_dir_all(&root);
 }
 
+/// Waits for the answer to `text`, which nobody has to ask for twice.
+async fn tell_and_read(state_dir: &Path, bot_id: &str, text: &str) -> BotRead {
+    let client = CliDaemonClient::connect(state_dir, Duration::from_secs(5))
+        .await
+        .unwrap();
+    let _: SendBotMessageResponse = client
+        .rpc()
+        .unary(
+            bots_service::methods::SEND_BOT_MESSAGE,
+            &SendBotMessageRequest {
+                wanted_at: None,
+                conversation_id: bot_id.to_owned(),
+                bot_id: bot_id.to_owned(),
+                text: text.to_owned(),
+                operation_id: format!("op_{}", text.split(' ').next().unwrap()),
+                untrusted_source: String::new(),
+                opens_conversation: false,
+                attachment_ids: Vec::new(),
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    client.close();
+    poll_bot(state_dir, bot_id, |resp| {
+        let asked = resp.items.iter().position(|item| item.text == text);
+        asked.is_some_and(|asked| {
+            let mut after = resp.items[asked..].iter();
+            after.any(|item| item.kind == "assistant_message")
+        })
+    })
+    .await
+}
+
+fn checkpoints_and_failures(state_dir: &Path) -> (u32, u32) {
+    Connection::open(state_dir.join("bots.sqlite"))
+        .unwrap()
+        .query_row(
+            "SELECT (SELECT COUNT(*) FROM bot_compaction_mirror),
+                    (SELECT COUNT(summary_failed_at) FROM bot_conversations)",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap()
+}
+
+/// The same boundary for a summary that is made behind a turn: a real `SIGKILL` leaves no trace of it,
+/// every message has its answer, and a later turn begins again.
+#[tokio::test]
+async fn sigkill_during_a_summary_behind_a_turn_loses_nothing() {
+    let root = temp_dir("sigo-sigkill-background-summary");
+    let state_dir = root.join("state");
+    let barrier_dir = root.join("barriers");
+    ensure_private_dir(&state_dir).unwrap();
+    ensure_private_dir(&barrier_dir).unwrap();
+    // More than half of the context, and not nearly all of it.
+    let script = r#"#!/bin/sh
+cat > /dev/null
+if [ "$3" = once ]; then
+  if [ -e "$(dirname "$0")/no-summary" ]; then exit 1; fi
+  printf '%s\n' '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"{\"summary\":\"They counted.\",\"constraints\":[]}"}}}'
+else
+  echo '{"method":"item/completed","params":{"item":{"type":"agentMessage","text":"Counted."}}}'
+fi
+echo '{"method":"thread/tokenUsage/updated","params":{"tokenUsage":{"last":{"inputTokens":1100},"modelContextWindow":null}}}'
+"#;
+    install_fake_codex(&root, script);
+    let daemon = SpawnedDaemon::start(
+        &root,
+        &state_dir,
+        &root.join("absent-core.sock"),
+        &[
+            ("SIGO_RUNTIME_BARRIER_DIR", barrier_dir.to_str().unwrap()),
+            ("SIGO_COMPACTION_TRIGGER_TOKENS", "1000"),
+        ],
+    );
+    let client = CliDaemonClient::connect(&state_dir, Duration::from_secs(5))
+        .await
+        .unwrap();
+    let bot_id = setup_bot_with_codex(&client).await;
+    client.close();
+    // Long enough that it does not stay as it is.
+    let long = "and ".repeat(300);
+    tell_and_read(&state_dir, &bot_id, &format!("One {}", long.trim())).await;
+
+    let no_summary = root.join("fake-bin/no-summary");
+    let mut told = vec!["One"];
+    for (stage, text) in [
+        ("generating_summary", "Two"),
+        ("retrying_summary", "Three"),
+        ("during_compaction", "Four"),
+    ] {
+        if stage == "retrying_summary" {
+            fs::write(&no_summary, "").unwrap();
+        }
+        tell_and_read(&state_dir, &bot_id, text).await;
+        told.push(text);
+        let runtime = wait_for_barrier_ready(&barrier_dir, stage).await;
+        if stage == "generating_summary" {
+            // Nobody waits for it, and nothing of this message is lost either.
+            tell_and_read(&state_dir, &bot_id, "Beside").await;
+            told.push("Beside");
+        }
+        sigkill_pid(runtime);
+        wait_for_runtime_exit(runtime).await;
+        release_barrier(&barrier_dir, stage);
+        let _ = fs::remove_file(&no_summary);
+
+        let after = poll_bot(&state_dir, &bot_id, |_| true).await;
+        assert_eq!(checkpoints_and_failures(&state_dir), (0, 0), "{stage}");
+        let count = |kind: &str| after.items.iter().filter(|item| item.kind == kind).count();
+        assert_eq!(count("user_message"), told.len(), "{stage}");
+        // And the words that a new Bot begins with.
+        assert_eq!(count("assistant_message"), told.len() + 1, "{stage}");
+        assert_eq!(after.active_turn_json, "", "{stage}");
+    }
+
+    tell_and_read(&state_dir, &bot_id, "Five").await;
+    let in_place = Instant::now() + Duration::from_secs(20);
+    while checkpoints_and_failures(&state_dir) != (1, 0) {
+        assert!(Instant::now() < in_place, "no checkpoint");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    daemon.stop();
+    let _ = fs::remove_dir_all(&root);
+}
+
 async fn answer_card(
     client: &CliDaemonClient,
     bot_id: &str,

@@ -388,6 +388,7 @@ impl CliOutput {
                             self.say(resp_text);
                         }
                         self.usage.observe(res);
+                        self.usage.sums_requests = true;
                         if let Some(usage) = parse_usage_object(res.get("usage")) {
                             self.captured_usage = Some(usage);
                         }
@@ -429,8 +430,15 @@ impl CliOutput {
         is_claude: bool,
         allowed_tool_names: &HashSet<&str>,
     ) -> bool {
-        self.usage.observe(obj);
         let ev_type = obj.get("type").and_then(Value::as_str).unwrap_or("");
+        let last_request = self
+            .usage
+            .input
+            .filter(|_| is_claude && ev_type == "result");
+        self.usage.observe(obj);
+        // The messages of Claude tell what each request had, and its result the sum of them.
+        self.usage.sums_requests = !is_claude || ev_type == "result" && last_request.is_none();
+        self.usage.input = last_request.or(self.usage.input);
         if is_claude && ev_type == "system" {
             let denied = denied_at_start(obj, allowed_tool_names);
             self.refuse_denied(&denied);
@@ -616,13 +624,7 @@ pub(crate) async fn invoke_coding_plan_cli(
         executable_path: executable_path.to_owned(),
         model_id: model_id.clone(),
         effort: effort.map(ToOwned::to_owned),
-        // The other CLIs read it in the prompt. Their process goes on when it changes, as it does when
-        // the Bot saves a skill.
-        system_prompt: if adapter == "codex-app-server" {
-            req.system_prompt.clone()
-        } else {
-            String::new()
-        },
+        system_prompt: Launch::instructions(adapter, req.system_prompt.clone()),
         tools: req.tools.clone(),
         persists: req.sessions.is_some(),
         state_dir: req.state_dir.clone(),
@@ -717,9 +719,10 @@ pub(crate) async fn invoke_coding_plan_cli(
     outcome
 }
 
-/// Opens the thread that the next turn of a conversation with Codex needs, unless it is there. No
-/// model is asked. The turn does without it when this fails, and then says why it cannot run.
-pub(crate) async fn prepare_codex(
+/// Starts what the next turn of a conversation needs, unless it is there: a thread of Codex or a process
+/// of Claude Code. No model is asked. The turn does without it when this fails, and then says why it
+/// cannot run.
+pub(crate) async fn prepare_session(
     launch: Launch,
     resume: Option<&CliSessionId>,
     sessions: &SessionsOfTurn,
@@ -731,7 +734,7 @@ pub(crate) async fn prepare_codex(
     } else {
         let mut session = CliSession::new(launch, servers);
         if let Err(error) = session.prepare(resume).await {
-            tracing::debug!(%error, "Codex is not ready before the next message");
+            tracing::debug!(%error, "A CLI is not ready before the next message");
         }
         session
     };

@@ -245,3 +245,70 @@ fn a_message_that_claude_code_never_took_goes_to_a_new_session_once() {
         },
     );
 }
+
+/// One message waits when the summary begins, and another one joins a turn while it is made.
+#[test]
+fn a_summary_leaves_no_message_out_that_came_while_the_bot_worked() {
+    isolated(
+        a_summary_leaves_no_message_out_that_came_while_the_bot_worked,
+        async |bench| {
+            let chat = Chat::open_with(bench, with_memory()).await;
+            let bot = chat.bot().await;
+            let hangs = Reply::when("Summarize conversation history").hang();
+            let words = json!({ "summary": "They said First.", "constraints": [] });
+            let summary = chat.bench.brain_replies(&hangs.say(&words.to_string()));
+            chat.turn(&bot, &long("First"), Reply::when("First"), Vec::new())
+                .await;
+            let writes = Reply::when("Second").fill(2_500, 4_000).write("No").hang();
+            let second = chat.bench.brain_replies(&writes.say("ted."));
+            let waits = Reply::when("Beside it").say("Re: Beside it");
+            chat.bench.brain_replies(&waits);
+            let mut finished = chat.state.turns.owner_messages().subscribe();
+            chat.send(message(&bot, &long("Second"), Vec::new())).await;
+            prompted(&second).await;
+            chat.send(message(&bot, "Beside it", Vec::new())).await;
+            second.wake();
+            answer(&mut finished).await;
+            let covers = prompted(&summary).await;
+            assert_eq!(answer(&mut finished).await.reply, "Re: Beside it");
+
+            let works = Reply::when("I like tea")
+                .hang()
+                .work("bot_update_memory", remember(), 1, Takes::Now)
+                .say("Tea it is.");
+            let script = chat.bench.brain_replies(&works);
+            chat.send(message(&bot, "I like tea", Vec::new())).await;
+            prompted(&script).await;
+            summary.wake();
+            summary.event("replied").await;
+            script.wake();
+            script.event("works").await;
+            chat.send(message(&bot, "In a cup", Vec::new())).await;
+            script.event("joined").await;
+            answer(&mut finished).await;
+
+            chat.compacted(&bot).await;
+            assert!(
+                covers.prompt().contains("First and") && !covers.prompt().contains("Second and")
+            );
+            let next = chat.say(&bot, "Go on").await;
+            let prompt = next.prompt();
+            assert!(next.is_rebuilt() && prompt.contains("They said First."));
+            let mut at = 0;
+            for said in [
+                "Second and",
+                "Beside it",
+                "Re: Beside it",
+                "I like tea",
+                "In a cup",
+                "Tea it is.",
+                "Go on",
+            ] {
+                let found = prompt[at..].find(said);
+                at += found.unwrap_or_else(|| panic!("no {said} in its place: {prompt}"));
+            }
+            assert_eq!(prompt.matches("In a cup").count(), 1);
+            chat.close().await;
+        },
+    );
+}
