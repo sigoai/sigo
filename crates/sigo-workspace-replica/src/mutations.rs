@@ -370,7 +370,7 @@ pub fn parse_replica_entity(
             }
             Ok(Some(ReplicaEntity {
                 collection: collection.to_owned(),
-                id: outcome.id,
+                id: outcome.id.into_inner(),
                 number: None,
                 data_json: value.to_string(),
             }))

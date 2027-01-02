@@ -524,7 +524,7 @@ fn apply_outcome_change(
     if payload["projectId"].as_str() != Some(project_id.as_str()) {
         return;
     }
-    let Some(id) = payload["id"].as_str() else {
+    let Some(id) = payload["id"].as_str().and_then(|id| id.parse().ok()) else {
         return;
     };
     let current = rows.iter().position(|row| row.id == id);
@@ -558,7 +558,7 @@ fn apply_outcome_change(
             return;
         };
         let outcome = ProjectOutcome {
-            id: id.to_owned(),
+            id,
             project_id: project_id.clone(),
             sentence: sentence.trim().to_owned(),
             note: None,
@@ -611,10 +611,10 @@ fn outcome_position(rows: &[ProjectOutcome], payload: &Value) -> Option<(usize, 
     let before = payload["beforeId"].as_str();
     let after = payload["afterId"].as_str();
     let index = if let Some(id) = before {
-        rows.iter().position(|row| row.id == id)
+        rows.iter().position(|row| row.id.as_str() == id)
     } else if let Some(id) = after {
         rows.iter()
-            .position(|row| row.id == id)
+            .position(|row| row.id.as_str() == id)
             .map(|index| index + 1)
     } else {
         Some(rows.len())

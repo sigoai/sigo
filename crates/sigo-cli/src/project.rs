@@ -545,7 +545,7 @@ pub async fn run_view(
         for row in result
             .evidence
             .iter()
-            .filter(|row| row["outcomeId"] == outcome.id)
+            .filter(|row| row["outcomeId"] == outcome.id.as_str())
         {
             lines.push(format!("  {}", evidence_line(row)));
         }

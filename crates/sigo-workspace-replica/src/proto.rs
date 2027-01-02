@@ -736,7 +736,7 @@ pub fn project_from_proto(entry: ProjectEntry) -> Result<WorkspaceProject, IdErr
 
 pub fn project_outcome_to_proto(outcome: &ProjectOutcome) -> ProjectOutcomeEntry {
     ProjectOutcomeEntry {
-        id: outcome.id.clone(),
+        id: outcome.id.to_string(),
         project_id: outcome.project_id.to_string(),
         sentence: outcome.sentence.clone(),
         note: outcome.note.clone(),
@@ -749,7 +749,7 @@ pub fn project_outcome_to_proto(outcome: &ProjectOutcome) -> ProjectOutcomeEntry
 
 pub fn project_outcome_from_proto(entry: ProjectOutcomeEntry) -> Result<ProjectOutcome, IdError> {
     Ok(ProjectOutcome {
-        id: entry.id,
+        id: entry.id.parse()?,
         project_id: entry.project_id.parse()?,
         sentence: entry.sentence,
         note: entry.note,

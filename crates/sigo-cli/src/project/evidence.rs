@@ -109,7 +109,7 @@ pub async fn run_evidence(
         output.is_json(),
     )
     .await?;
-    if !view.outcomes.iter().any(|row| row.id == outcome) {
+    if !view.outcomes.iter().any(|row| row.id.as_str() == outcome) {
         return Err(CliError::new(
             ErrorCode::Usage,
             "Choose an outcome in this Project.",

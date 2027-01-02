@@ -170,7 +170,7 @@ fn overlay_handles_update_delete_restore_and_auto_start() {
 fn counts_only_active_outcomes_and_round_trips_their_state() {
     let outcome = ProjectOutcome {
         project_id: "11111111-1111-4111-8111-111111111111".parse().unwrap(),
-        id: "22222222-2222-4222-8222-222222222222".to_owned(),
+        id: "22222222-2222-4222-8222-222222222222".parse().unwrap(),
         sentence: "A receipt is delivered".to_owned(),
         note: Some("Check refunds".to_owned()),
         order_key: "aV".to_owned(),
@@ -182,6 +182,9 @@ fn counts_only_active_outcomes_and_round_trips_their_state() {
         project_outcome_from_proto(project_outcome_to_proto(&outcome)).unwrap(),
         outcome
     );
+    let mut malformed = project_outcome_to_proto(&outcome);
+    malformed.id = "invalid".to_owned();
+    assert!(project_outcome_from_proto(malformed).is_err());
     let progress = calculate_project_progress(&[
         outcome.clone(),
         ProjectOutcome {

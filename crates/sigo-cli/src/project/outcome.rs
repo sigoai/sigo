@@ -146,7 +146,7 @@ pub async fn run_outcome(args: OutcomeArgs, output: &mut OutputWriter<'_>) -> Re
     let outcome = if let Some(mut result) = result {
         let value = result.get_mut("outcome").ok_or_else(failed)?.take();
         let outcome = serde_json::from_value::<ProjectOutcome>(value).map_err(|_| failed())?;
-        if !outcome.valid() || outcome.project_id != view.project.id || outcome.id != id {
+        if !outcome.valid() || outcome.project_id != view.project.id || outcome.id.as_str() != id {
             return Err(failed());
         }
         Some(outcome)

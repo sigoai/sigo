@@ -1,5 +1,5 @@
 use crate::short_id::ProjectShortId;
-use sigo_types::id::{AccountId, ProjectId};
+use sigo_types::id::{AccountId, ProjectId, ProjectOutcomeId};
 
 use serde::{Deserialize, Serialize};
 
@@ -458,7 +458,7 @@ pub fn sort_workspace_projects(projects: &mut [WorkspaceProject]) {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProjectOutcome {
-    pub id: String,
+    pub id: ProjectOutcomeId,
     pub project_id: ProjectId,
     pub sentence: String,
     pub note: Option<String>,
@@ -470,8 +470,7 @@ pub struct ProjectOutcome {
 
 impl ProjectOutcome {
     pub fn valid(&self) -> bool {
-        is_strict_uuid(&self.id)
-            && is_strict_uuid(self.project_id.as_str())
+        is_strict_uuid(self.project_id.as_str())
             && !self.sentence.trim().is_empty()
             && crate::project_validation::is_valid_project_summary(&self.sentence)
             && self.note.as_deref().is_none_or(|note| {
