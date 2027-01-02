@@ -1048,18 +1048,6 @@
     },
     {
       "board": "DeskPalette",
-      "file": "view-labels-mixed.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskPalette",
-      "file": "view-labels-mixed.light.png",
-      "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskPalette",
       "file": "view-labels-similar.dark.png",
       "fixture": "desktop-native:apps/desktop/src/palette/CommandPaletteOverlay.fixture.tsx",
       "status": "over-threshold"
