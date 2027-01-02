@@ -21,6 +21,13 @@ body{margin:0}
 <!-- What a Bot asks for, in its conversation, which only its owner sees: a question, a guardrail or a setting. A result to review is ReviewCard. A failure is a question in the error style, with what failed and the next steps, and no kind of its own (decision 0208). An agent that works for the Bot asks with the same card when the Bot did not answer it, and what the Bot did answer is a line with `Correct…` (rule A24). The same card on every platform (rule A8): what it is and since when, the question as the title, what it means, the facts, then the buttons. In a chat, who and where are already on the screen (rule A1) -->
 <section aria-label="{{ariaLabel}}" data-kind="{{kind}}" data-state="{{state}}" class="{{themeClass}}" style="{{s.root}}">
 
+  <!-- On the phone a question of the Bot and its answer are two messages, as people talk (decision 0279). A press on the question shows the rest of it again. Under the answer stands only where it was given, when that was not here -->
+  <sc-if value="{{said}}" hint-placeholder-val="{{ false }}">
+    <button type="button" aria-expanded="false" style="{{s.asked}}">{{said.asked}}</button>
+    <p style="{{s.mine}}">{{said.mine}}</p>
+    <sc-if value="{{said.where}}" hint-placeholder-val="{{ false }}"><p style="{{s.where}}">{{said.where}}</p></sc-if>
+  </sc-if>
+
   <!-- Settled: one line in the conversation. It opens the card again, without its buttons -->
   <sc-if value="{{line}}" hint-placeholder-val="{{ false }}">
     <button type="button" aria-expanded="false" class="bdc-quiet" style="{{s.line}}">
@@ -165,11 +172,14 @@ class Component extends DCLogic {
     const s = {
       icon: z.icon,
       root: 'box-sizing: border-box; width: 100%; max-width: ' + (phone ? 390 : 680) + 'px; font-family: ' + font + '; ' + z.mid + ' color: var(--fg); -webkit-font-smoothing: antialiased; '
-        + (settled || kind === 'agentAnswers' ? (settled ? '' : 'display: flex; flex-direction: column;') : 'display: flex; flex-direction: column; padding: ' + (phone ? '16px 18px 18px' : '18px 22px 16px') + '; border-radius: ' + (ios ? '26px' : phone ? '24px' : 'var(--radius-panel)') + '; background: ' + (phone ? 'var(--surface-card)' : 'var(--surface-float)') + ';'
+        + (settled || kind === 'agentAnswers' ? 'display: flex; flex-direction: column;' : 'display: flex; flex-direction: column; padding: ' + (phone ? '16px 18px 18px' : '18px 22px 16px') + '; border-radius: ' + (ios ? '26px' : phone ? '24px' : 'var(--radius-panel)') + '; background: ' + (phone ? 'var(--surface-card)' : 'var(--surface-float)') + ';'
           + (phone ? '' : ' box-shadow: ' + (place === 'needsYou' ? 'var(--elevation-overlay), 0 0 0 .5px var(--line);' : focused ? 'var(--elevation-composer-focus);' : 'var(--elevation-composer);'))),
       line: 'width: 100%; box-sizing: border-box; min-height: ' + (ios ? 44 : phone ? 48 : 32) + 'px; display: flex; align-items: center; gap: 8px; margin: 0; padding: 0; border: 0; border-radius: var(--radius-row, 10px); background: transparent; color: ' + quietText + '; font: inherit; text-align: left;',
       lineBody: 'flex: 1; min-width: 0; display: flex; align-items: baseline; ' + (phone ? 'flex-wrap: wrap; gap: 0 8px; padding: 6px 0;' : 'gap: 8px;'),
       lineResult: 'flex: none; font-weight: 500; color: var(--fg-muted);',
+      asked: 'align-self: flex-start; max-width: 88%; box-sizing: border-box; margin: 0; padding: 10px 16px; border: 0; border-radius: 22px; background: var(--surface-card-plain); color: var(--fg); font: inherit; font-size: ' + (ios ? 17 : 16) + 'px; line-height: ' + (ios ? 25 : 24) + 'px; text-align: left; text-wrap: pretty;',
+      mine: 'align-self: flex-end; max-width: 80%; box-sizing: border-box; margin: 20px 0 0; padding: 10px 16px; border-radius: 22px; background: var(--fill-primary); color: var(--fg-on-primary); font-size: ' + (ios ? 17 : 16) + 'px; line-height: ' + (ios ? 25 : 24) + 'px; text-wrap: pretty;',
+      where: 'align-self: flex-end; margin: 6px 16px 0; ' + z.small + ' color: var(--fg-muted);',
       lineTitle: 'flex: 1; ' + one,
       lineNote: (phone && (state !== 'resolved' || proposal) ? 'flex: 1 0 100%; ' : 'flex: none; ') + z.small,
       head: 'display: flex; align-items: center; gap: 9px; color: ' + quietText + ';' + (phone ? ' min-height: 20px;' : ''),
@@ -300,6 +310,7 @@ class Component extends DCLogic {
     const line = !settled ? null : state === 'stale' ? { result: 'No longer needed', title: c.title, note: changed } : { result: chosen, title: c.title, note: state === 'resolvedElsewhere' && (failed || agent) ? 'Answered elsewhere · ' + when : state === 'resolvedElsewhere' ? 'Answered on ' + (phone ? 'MacBook Pro' : 'iPhone') + ' · ' + when : when };
     // Two groups can ask for the same Task: the settled line keeps them apart too
     if (line && proposal) line.note = '#eng (Telegram) · ' + line.note;
+    const said = phone && kind === 'question' && !failed && (state === 'resolved' || state === 'resolvedElsewhere') ? { asked: c.title, mine: chosen, where: state === 'resolvedElsewhere' ? 'Answered on MacBook Pro' : '' } : null;
 
     // Canceling cannot be taken back, so it asks once, in the card (rule D10)
     if (state === 'confirm' && ofTask) Object.assign(c, { title: 'Cancel this Task?', about: 'Iris stops working on it. What was changed stays in the Worktree. A canceled Task cannot be opened again.', code: '', quiet: '', note: null, actions: ['Cancel Task', 'Keep it'] });
@@ -332,7 +343,7 @@ class Component extends DCLogic {
     return {
       s, kind, state, themeClass: { desk: 'sd-', ios: 'si-', android: 'sa-' }[platform] + (theme === 'light' ? 'light' : 'dark'),
       ariaLabel: (c.guardrail ? 'Guardrail: ' : c.error ? 'Question, failed: ' : '') + c.title,
-      head: !bare || !!(c.what || c.of), line: kind === 'agentAnswers' ? null : line, card: settled || kind === 'agentAnswers' ? null : c,
+      head: !bare || !!(c.what || c.of), said, line: kind === 'agentAnswers' || said ? null : line, card: settled || kind === 'agentAnswers' ? null : c,
       answers: kind !== 'agentAnswers' ? null : noting || state === 'note' ? { result: 'You corrected Iris', note: 'The agent does not have it yet', asked: 'pnpm add -D @playwright/test', why: 'The Task asks for a browser test, and this can be undone.', words: 'Use the runner that is there.', corrects: false } : { result: 'Iris approved', note: '2m', asked: 'pnpm add -D @playwright/test', why: 'The Task asks for a browser test, and this can be undone.', words: '', corrects: true }, rows, buttons, group: c.options && !noting && !rows ? 'Options' : 'Actions', quiet, hasFoot: !!(buttons || quiet),
       note: noting ? { label: c.note[1], text: c.note[2] } : null,
       readOn: phone ? '' : more, readOnBelow: phone ? more : '',
