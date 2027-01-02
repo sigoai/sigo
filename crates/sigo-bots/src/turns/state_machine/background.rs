@@ -231,10 +231,18 @@ impl TurnEngine {
 
     async fn work_on(&self, summary: &Summary) {
         let _lease = self.core.activity.acquire_lease();
-        let made = tokio::select! {
-            biased;
-            () = summary.stop.cancelled() => Ok(None),
-            made = self.make(summary) => made,
+        let made = loop {
+            let made = tokio::select! {
+                biased;
+                () = summary.stop.cancelled() => Ok(None),
+                made = self.make(summary) => made,
+            };
+            // The model that the owner chose meanwhile makes it in place of the one that cannot.
+            match &made {
+                Err(TurnContextError::Model(failure))
+                    if self.has_another_model(&summary.bot, failure).await => {}
+                _ => break made,
+            }
         };
         match made {
             Ok(Some(made)) => {
@@ -263,7 +271,10 @@ impl TurnEngine {
         let Some(from) = store.load_conversation_state(&summary.conversation).await? else {
             return Ok(None);
         };
-        let budget = self.summary_budget(&summary.conversation);
+        let target = self
+            .resolve_turn_target(&summary.bot, from.conversation_kind)
+            .await;
+        let budget = self.summary_budget(&summary.conversation, target.ok().as_ref());
         let through = compaction_cut(&from, budget / 4);
         let transcript = compaction_input(&from, through).transcript;
         if transcript.is_empty() {

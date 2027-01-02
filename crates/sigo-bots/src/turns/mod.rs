@@ -365,7 +365,7 @@ pub struct TurnEngine {
     published_readiness: Arc<Mutex<HashMap<BotId, String>>>,
     active_turns_token: CancellationToken,
     /// Last provider measurement per conversation. After restart use the local estimate.
-    prompt_usage: Arc<Mutex<HashMap<sigo_types::id::ConversationId, (u32, provider::PromptUsage)>>>,
+    prompt_usage: Arc<Mutex<HashMap<sigo_types::id::ConversationId, state_machine::LastRequest>>>,
     /// Held by whoever uses the CLI session of a conversation: its turn, or the preparation of the next one.
     sessions: Arc<Mutex<HashMap<sigo_types::id::ConversationId, std::sync::Weak<AsyncMutex<()>>>>>,
     /// Serializes the final reply with new messages in its conversation.

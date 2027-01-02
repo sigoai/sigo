@@ -74,7 +74,7 @@ for line in sys.stdin:
     for step in steps:
         if "fill" in step:
             emit(type="assistant", message={"id": "msg_0", "content": [], "usage": {"input_tokens": step["fill"]}})
-            used = {"modelUsage": {"claude": {"contextWindow": 4000}}}
+            used = {"modelUsage": {"claude": {"contextWindow": step.get("window", 4000)}}}
         if "call" in step:
             post("tools/call", {"name": step["call"], "arguments": step["with"]})
         if "say" in step:
@@ -1570,24 +1570,72 @@ async fn a_question_about_an_old_message_holds_up_no_summary() {
     .await;
 }
 
-/// The model of a summary is the one that the Bot had when it began.
+/// The owner chooses another model while a summary is made, and the one before meets its limit. The new one
+/// makes the summary, and a message that had no room without it is answered.
 #[tokio::test]
-async fn a_limit_that_a_summary_meets_is_the_one_of_its_own_model() {
+async fn another_model_makes_the_summary_when_the_one_before_cannot() {
     let talk = Talk::new().await;
     let steps = json!([{ "wait": "go" }, { "fail": "You've hit your usage limit" }]);
-    talk.summary_does(3_999, &steps).await;
+    talk.summary_does(2_500, &steps).await;
     talk.access.switched.store(true, Ordering::SeqCst);
+    talk.next_run(&json!([{ "fail": "Prompt is too long" }]));
     talk.say("Third").await;
+    let card = eventually("the card", async || talk.cards().await.pop()).await;
+    assert_eq!(card["payload"]["cause"], "context_full");
     talk.next_run(&json!([{ "say": "{\"summary\":\"They said First.\",\"constraints\":[]}" }]));
-    a_moment().await;
     fs::write(talk.root.join("go"), "").unwrap();
     eventually("the answer of the new model", async || {
-        (talk.reads().await.last().map(String::as_str) == Some("Done.")
-            && talk.reads().await.len() == 6)
-            .then_some(())
+        (talk.reads().await[4..] == ["> Third", "Done."]).then_some(())
     })
     .await;
-    assert_eq!(*talk.access.used_up.lock().unwrap(), ["claude-code"]);
+    assert!(
+        talk.access.used_up.lock().unwrap().is_empty(),
+        "the new plan is not used up"
+    );
+}
+
+/// The next model has a smaller context than the one before, which only its refusal tells. The older
+/// messages are summed up then, and the message is answered without another word of its owner.
+#[tokio::test]
+async fn a_conversation_that_is_too_long_for_another_model_is_summed_up() {
+    let talk = Talk::new().await;
+    let long = |text: &str| format!("{text}{}", " and".repeat(600));
+    talk.say_long("First", &long("First")).await;
+    talk.prompted(1).await;
+    talk.next_run(&json!([{ "fill": 3_000, "window": 100_000 }, { "say": "Noted." }]));
+    talk.say_long("Second", &long("Second")).await;
+    eventually("the second answer", async || {
+        (talk.reads().await.last().map(String::as_str) == Some("Noted.")).then_some(())
+    })
+    .await;
+    a_moment().await;
+    assert_eq!(talk.prompts().len(), 2, "there is much room");
+
+    talk.access.switched.store(true, Ordering::SeqCst);
+    talk.next_run(&json!([{ "fail": "Prompt is too long" }]));
+    talk.next_run(&json!([{ "say": "{\"summary\":\"They said First.\",\"constraints\":[]}" }]));
+    talk.say("Third").await;
+    let prompt = talk.prompted(5).await;
+    assert!(
+        prompt.contains("They said First.") && !prompt.contains("First and"),
+        "{prompt}"
+    );
+    eventually("the answer", async || {
+        (talk.reads().await[4..] == ["> Third", "Done."]).then_some(())
+    })
+    .await;
+}
+
+/// A refusal that no summary can help with stays what it is.
+#[tokio::test]
+async fn a_message_that_is_too_long_by_itself_fails_with_the_words_of_the_model() {
+    let talk = Talk::new().await;
+    talk.next_run(&json!([{ "fail": "Prompt is too long" }]));
+    talk.say("Much").await;
+    let card = eventually("the card", async || talk.cards().await.pop()).await;
+    assert_eq!(card["payload"]["cause"], "model");
+    a_moment().await;
+    assert_eq!(talk.prompts().len(), 1);
 }
 
 /// A program may have read what joined its turn, so nobody sends that again by itself. The owner reads in one

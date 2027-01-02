@@ -167,7 +167,7 @@ impl TurnEngine {
         // model that the Bot had before goes on with the new one as soon as it is over.
         let reason = match self.blocker(&turn.bot_id).await {
             Some(reason) => reason,
-            None if self.has_another_model(turn, failure).await => WaitReason::met(failure),
+            None if self.has_another_model(&turn.bot_id, failure).await => WaitReason::met(failure),
             None => return false,
         };
         let held = self
@@ -207,11 +207,11 @@ impl TurnEngine {
     }
 
     /// Whether the owner chose another model for the Bot since `failure` was asked.
-    async fn has_another_model(&self, turn: &TurnRecord, failure: &ProviderFailure) -> bool {
+    pub(super) async fn has_another_model(&self, bot: &BotId, failure: &ProviderFailure) -> bool {
         let Some(failed) = &failure.target else {
             return false;
         };
-        self.resolve_brain_target(&turn.bot_id)
+        self.resolve_brain_target(bot)
             .await
             .is_ok_and(|now| !now.is_same_model(failed))
     }
