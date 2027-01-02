@@ -5,6 +5,7 @@ import {
   lastPictureMessage,
   messageDelivery,
   messageKey,
+  toldActivity,
   withOutgoing,
   type BotDecisionAnswer,
   type BotDecisionCardView,
@@ -30,6 +31,7 @@ import { BotSkillActions } from "../bots/bot-chat-composer.tsx";
 import { BotChatFailed, BotChatLoading } from "../bots/bot-chat-gate.tsx";
 import type { BotBlock } from "../bots/bot-chat-top.tsx";
 import type { BotHomeLocalTasks } from "../bots/bot-home-panel.tsx";
+import { BotMemoryLines, type TimelineMemory } from "../bots/bot-memory-lines.tsx";
 import { BotMessageImagesArea, messageFieldImages } from "../bots/bot-message-images.tsx";
 import { BotReplyBody } from "../bots/bot-reply-body.tsx";
 import { BotTimeline } from "../bots/bot-timeline.tsx";
@@ -47,6 +49,7 @@ export function RoutineConversation({
   conversation,
   online,
   cards,
+  memory,
   onShow,
   onChangeModel,
   computerName,
@@ -67,6 +70,7 @@ export function RoutineConversation({
   readonly onAnswer: (card: BotDecisionCardView, answer: BotDecisionAnswer) => void;
   readonly block: BotBlock | undefined;
   readonly answering: boolean;
+  readonly memory: TimelineMemory;
   readonly onShow: () => void;
   readonly onChangeModel: () => void;
   readonly computerName: string;
@@ -190,6 +194,15 @@ export function RoutineConversation({
                   <div key={item.id} data-slot="bot-assistant-message">
                     <BotReplyBody item={item} botName={bot.name} reach={reach} />
                   </div>
+                );
+              // A Routine that has nothing to report still says what it changed in Memory.
+              if (item.kind === "activity_summary")
+                return (
+                  <BotMemoryLines
+                    key={item.id}
+                    receipts={toldActivity(item.entries).remembered}
+                    memory={memory}
+                  />
                 );
               if (item.kind === "decision_card") {
                 const card = thread.find((c) => c.id === item.cardId);

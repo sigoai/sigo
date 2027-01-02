@@ -7,7 +7,7 @@ use crate::turn_machine::{
 };
 use crate::turns::provider::BrainMessage;
 use sigo_store::ensure_private_dir;
-use sigo_types::id::DecisionCardId;
+use sigo_types::id::{DecisionCardId, TurnId};
 use sigo_types::time::UnixMs;
 use uuid::Uuid;
 
@@ -1216,4 +1216,69 @@ async fn routine_decisions_release_shared_capacity_and_stay_out_of_main() {
     assert!(state.context_tainted());
     bots.close().await;
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The owner reads every change of the memory, also after a turn that has nothing else to say.
+#[tokio::test]
+async fn a_turn_that_ends_with_a_decision_still_tells_what_it_changed_in_the_memory() {
+    let dir = std::env::temp_dir().join(format!("sigo-quiet-memory-{}", Uuid::new_v4()));
+    ensure_private_dir(&dir).unwrap();
+    let bot: sigo_types::id::BotId = "bot_1".parse().unwrap();
+    let bots = BotStore::open_in_state_dir(&dir).await.unwrap();
+    seed_test_bot(&bots, "bot_1").await;
+    let store = TurnStore::new(bots.sqlite().clone());
+    for (name, note) in [("turn_quiet", None), ("turn_noted", Some("Ada is away"))] {
+        let turn: TurnId = name.parse().unwrap();
+        let quiet = InsertQuietTurnInput {
+            bot_id: bot.clone(),
+            place: QuietPlace::Main,
+            turn_id: turn.clone(),
+            operation_id: name.parse().unwrap(),
+            kind: WAKE_TURN_KIND.to_owned(),
+            prompt_text: "The owner answered.".to_owned(),
+            item: None,
+            attachments: crate::MessageAttachments::default(),
+            tainted: false,
+            reply: crate::turns::TurnReply::Always,
+            only_when_idle: false,
+            now_ms: 2_000,
+        };
+        store.insert_quiet_turn(quiet).await.unwrap();
+        if let Some(note) = note {
+            let change = crate::memory::MemoryChange {
+                id: "change_1".to_owned(),
+                note_id: "note_1".parse().unwrap(),
+                before: None,
+                after: Some(note.to_owned()),
+                removed_lines: None,
+                below_line: None,
+                conversation_id: None,
+                turn_id: Some(turn.clone()),
+                undoes: None,
+                created_at: 2_500,
+            };
+            let bot = bot.clone();
+            let insert = move |conn: &mut _| crate::memory::insert_changes(conn, &bot, &[change]);
+            bots.sqlite().write_async(insert).await.unwrap();
+        }
+        assert!(store.end_with_decision(&turn).await.unwrap());
+        let (items, ..) = store
+            .settle_turn_done(&bot, &turn, "", &[], 1_000, 3_000)
+            .await
+            .unwrap()
+            .unwrap();
+        let told: Vec<Value> = items
+            .iter()
+            .map(|item| serde_json::from_str(&item.payload_json).unwrap())
+            .collect();
+        match note {
+            None => assert!(told.is_empty()),
+            Some(note) => {
+                assert_eq!(told.len(), 1);
+                assert_eq!(told[0]["entries"][0]["after"], note);
+            }
+        }
+    }
+    bots.close().await;
+    std::fs::remove_dir_all(&dir).unwrap();
 }

@@ -156,6 +156,20 @@ it("reads and replies in the original hit without sending a draft after reconnec
               parts: [{ id: "text", kind: "text", text: "Yesterday's changes" }],
             }),
           },
+          {
+            id: "activity",
+            kind: "activity_summary",
+            botId: "iris",
+            conversationId: "thread",
+            seq: 2,
+            createdAt: 90001,
+            payloadJson: JSON.stringify({
+              turnId: "turn",
+              label: "Worked for 3s",
+              durationMs: 3000,
+              entries: [{ kind: "memory_receipt", id: "c", after: "Ken is away", createdAt: 1 }],
+            }),
+          },
         ],
       };
     throw new Error("Unavailable");
@@ -173,6 +187,7 @@ it("reads and replies in the original hit without sending a draft after reconnec
           botId: "iris",
         }}
         onChangeModel={vi.fn()}
+        memory={{ documents: [], onOpen: vi.fn(), onUndo: undefined }}
         waitsFor={{ kind: "computer" }}
         bot={bot}
         computer="Studio"
@@ -197,6 +212,7 @@ it("reads and replies in the original hit without sending a draft after reconnec
   );
   const root = render(page(true));
   await vi.waitFor(() => expect(textOf(root.container)).toContain("Yesterday's changes"));
+  expect(textOf(root.container)).toContain("Remembered: Ken is away");
   expect(byTestID(root, "chat-field-input").props.placeholder).toBe("Reply to Iris about this");
   act(() => byTestID(root, "chat-field-input").props.onChangeText("More detail"));
   act(() => root.render(page(false)));

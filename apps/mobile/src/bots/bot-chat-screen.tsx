@@ -182,6 +182,7 @@ export function BotChatScreen({
     block,
     write,
     answerCard,
+    undoMemory: handlers.undoMemory,
     problem,
   });
   if (conv.failure) return <BotChatFailure failure={conv.failure} onRetry={conv.retry} />;

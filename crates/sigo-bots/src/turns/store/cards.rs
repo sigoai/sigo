@@ -72,11 +72,15 @@ fn queue_answer_tx(
     Ok(Some(turn.id))
 }
 
-/// Whether the conversation says nothing of the turn: a Task turn that the owner did not join and that ended
-/// with a decision. The decision is on the Task.
+/// Whether the conversation says nothing of the turn: a turn that the owner did not join and that ended
+/// with a decision. The decision is on the Task. A change of the memory is nowhere else.
 fn is_unseen_tx(conn: &Connection, turn_id: &TurnId) -> Result<bool, StoreError> {
-    Ok(query_turn_by_id(conn, turn_id)?
-        .is_some_and(|turn| super::ends_with_a_decision(&turn.kind) && !turn.reply.is_known()))
+    let Some(turn) = query_turn_by_id(conn, turn_id)? else {
+        return Ok(false);
+    };
+    Ok(super::ends_with_a_decision(&turn.kind)
+        && !turn.reply.is_known()
+        && crate::memory::changes_of_turn(conn, &turn.bot_id, turn_id)?.is_empty())
 }
 
 /// Whether another turn waits for the card too, so that it has to stay open.

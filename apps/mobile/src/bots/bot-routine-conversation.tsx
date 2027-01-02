@@ -7,6 +7,7 @@ import {
   lastPictureMessage,
   messageDelivery,
   messageKey,
+  toldActivity,
   withdrawnText,
   withOutgoing,
   type BotDecisionCardView,
@@ -25,7 +26,7 @@ import { withTextBack } from "@sigo/conversations/client";
 import type { RoutineHit } from "@sigo/routines/contract";
 import { clockTime } from "@sigo/routines/headless";
 import { randomUUID } from "expo-crypto";
-import { useRef, useState } from "react";
+import { useRef, useState, type ComponentProps } from "react";
 import { Pressable, ScrollView, Text, View, type TextInputInstance } from "react-native";
 
 import { mobileDeviceLabel } from "../environment/device-label.ts";
@@ -39,6 +40,7 @@ import {
   BotSkippedAttachments,
 } from "./bot-attachments.tsx";
 import { HomeText } from "./bot-home-parts.tsx";
+import { BotMemoryLines } from "./bot-memory-lines.tsx";
 import { BotOwnerMessage } from "./bot-owner-message.tsx";
 import { BotPictureTray } from "./bot-picture-tray.tsx";
 import { BotReplyBubble, BotWithdrawnReply } from "./bot-reply-bubble.tsx";
@@ -73,6 +75,7 @@ export function BotRoutineConversation({
   draftTarget,
   waitsFor,
   onChangeModel,
+  memory,
 }: RoutineSelection & {
   readonly target: BotActionTarget;
   /** The conversation state of the Bot's page. This conversation shows through it. */
@@ -81,6 +84,7 @@ export function BotRoutineConversation({
   /** What keeps a message on this phone while the computer is away. */
   readonly waitsFor: MessageWait;
   readonly onChangeModel: () => void;
+  readonly memory: Omit<ComponentProps<typeof BotMemoryLines>, "receipts">;
   readonly bot: { name: string; id: string };
   readonly computer: string;
   readonly now: number;
@@ -278,6 +282,15 @@ export function BotRoutineConversation({
                     side="start"
                   />
                 </View>
+              );
+            // A Routine that has nothing to report still says what it changed in Memory.
+            if (item.kind === "activity_summary")
+              return (
+                <BotMemoryLines
+                  key={item.id}
+                  {...memory}
+                  receipts={toldActivity(item.entries).remembered}
+                />
               );
             if (item.kind === "system_notice")
               return <HomeText key={item.id}>{item.text}</HomeText>;
