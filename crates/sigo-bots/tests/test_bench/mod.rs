@@ -596,6 +596,12 @@ impl Reply {
         self
     }
 
+    /// Runs a command of its own, which no Bot may. Only for Codex.
+    pub(crate) fn run_command(mut self) -> Self {
+        self.steps.push(json!({ "do": "run_command" }));
+        self
+    }
+
     pub(crate) fn say(mut self, text: &str) -> Self {
         self.steps.push(json!({ "do": "say", "text": text }));
         self

@@ -365,8 +365,8 @@ pub struct TurnEngine {
     active_turns_token: CancellationToken,
     /// Last provider measurement per conversation. After restart use the local estimate.
     prompt_usage: Arc<Mutex<HashMap<sigo_types::id::ConversationId, (u32, provider::PromptUsage)>>>,
-    /// A CLI gets exclusive access to the Bot's model, including across model changes.
-    model_slots: Arc<Mutex<HashMap<BotId, std::sync::Weak<tokio::sync::RwLock<()>>>>>,
+    /// Held by whoever uses the CLI session of a conversation: its turn, or the preparation of the next one.
+    sessions: Arc<Mutex<HashMap<sigo_types::id::ConversationId, std::sync::Weak<AsyncMutex<()>>>>>,
     /// Serializes the final reply with new messages in its conversation.
     admissions:
         Arc<Mutex<HashMap<sigo_types::id::ConversationId, std::sync::Weak<AsyncMutex<()>>>>>,
@@ -416,7 +416,7 @@ impl TurnEngine {
             settling: Arc::default(),
             look: Arc::default(),
             admissions: Arc::default(),
-            model_slots: Arc::default(),
+            sessions: Arc::default(),
             prompt_usage: Arc::default(),
         };
         if let Ok(report) = engine.run_startup_reconciliation().await

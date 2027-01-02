@@ -28,6 +28,7 @@ impl TurnEngine {
             .is_ok_and(|turn| turn.is_none_or(|turn| turn.status != TurnStatus::Running.as_str()))
         {
             // The user stopped the turn or deleted the Bot in the meantime.
+            self.release_slot(&bot_id, &turn.conversation_id).await;
             return;
         }
 

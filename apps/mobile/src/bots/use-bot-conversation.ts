@@ -8,7 +8,6 @@ import {
   type BotDecisionCardView,
   type BotDocumentKind,
   type BotSummary,
-  type BotTurnWait,
   type MessageWait,
   type OpenBotConversation,
   type OpenLivePreviewResponse,
@@ -50,8 +49,6 @@ export interface BotConversationActions {
   readonly cards: readonly BotDecisionCardView[];
   /** The Side conversation that holds the linked card, while this page shows Main. */
   readonly cardSide?: string | undefined;
-  /** What the turn of this Side conversation waits for, as long as the computer says so. */
-  readonly waits?: BotTurnWait | undefined;
   /** The older messages of this conversation could not be summed up. */
   readonly failedSummary?:
     | {
@@ -218,7 +215,6 @@ export function useBotConversation({
     loadingConversation: aside && open?.kind !== "new" && !owner.content,
     cards: cardsOfConversation(here, conversation.view),
     cardSide,
-    waits: readOnlySource === "live" ? side?.summary?.waitingTurn : undefined,
     failedSummary:
       here !== undefined && conversations.find(({ id }) => id === here)?.summaryFailed
         ? {

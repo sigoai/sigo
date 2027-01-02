@@ -603,22 +603,23 @@ it("waits for the computer before it says that a pushed conversation does not ex
   expect(gone.kinds()).toEqual(["bot"]);
 });
 
-it("says under a message what it waits for, until its turn runs", async () => {
+it("says under a message that other conversations hold up, until its turn runs", async () => {
   const computer = createBotComputer(bot, [refunds]);
-  computer.wrote("side_refunds", "Write that down as a rule.", "turn-9");
   computer.update("side_refunds", {
     waitingTurn: { turnId: "turn-9", busyOwnerConversations: 3, busyOutsideConversations: 0 },
   });
+  computer.wrote("side_refunds", "Write that down as a rule.", "turn-9");
   const app = await phone(
     computer,
     openBotConversation(onBots, { ref, conversation: "side_refunds" }),
   );
-  expect(textOf(byTestID(app.top(), "bot-turn-waits"))).toBe(
-    "Iris is busy in three other conversations. It answers here when one of them is done.",
+  expect(textOf(byTestID(app.top(), "bot-message-line"))).toBe(
+    "Waits for its turn. Iris is busy in three other conversations.",
   );
+  expect(shows(app.top(), "bot-message-edit") && shows(app.top(), "bot-message-cancel")).toBe(true);
   act(() => void computer.update("side_refunds", { waitingTurn: undefined }));
   await settle();
-  expect(shows(app.top(), "bot-turn-waits")).toBe(false);
+  expect(shows(app.top(), "bot-message-line")).toBe(false);
 });
 
 it("says that the older messages could not be summed up, tries again, and is quiet when it works", async () => {

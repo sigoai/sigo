@@ -3,7 +3,7 @@
 # Desktop · Bot session (DeskBotChat)
 
 - Source: [DeskBotChat.dc.html](../DeskBotChat.dc.html)
-- Source hash: `sha256:7e5e1cb6ecac19e5`
+- Source hash: `sha256:1dd140ebc755d4fd`
 - Page title: Desktop · Bot session
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -115,25 +115,29 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desktop, panel=closed / tasksProjects, state=projectAsked, width=wide, fresh=none | desktop | not-started | 0 |
 | platform=desktop, panel=closed, state=sent / seen / next / messageNotSent, width=wide, fresh=none | desktop | partial | 0 |
 | platform=desktop, panel=closed, state=thinking / progress, width=wide, fresh=none | desktop | partial | 0 |
-| platform=desktop, panel=closed, state=writing / stopped / withdrawn / turnWaits, width=wide, fresh=none | desktop | not-started | 0 |
+| platform=desktop, panel=closed, state=writing / stopped / withdrawn, width=wide, fresh=none | desktop | not-started | 0 |
+| platform=desktop, panel=closed, state=turnWaits, width=wide, fresh=none | desktop | not-started | 1 |
 | platform=desktop, panel=closed, state=limitBefore, width=wide, fresh=none | desktop | partial | 0 |
 | platform=desktop, panel=closed, state=waitSeveral / waitEdit / waitCanceled / offlineBefore / stillWanted, width=wide, fresh=none | desktop | partial | 0 |
 | platform=desktop, panel=closed, state=summaryFailed, width=wide, fresh=none | desktop | partial | 0 |
 | platform=desktop, panel=closed, state=full, width=wide, fresh=none | desktop | partial | 1 |
 | platform=desktop, panel=closed, state=corrected / forgot, width=wide, fresh=none | desktop | partial | 0 |
-| platform=desktop, panel=closed, state=withdrawn / turnWaits, width=narrow, fresh=none | desktop | not-started | 0 |
+| platform=desktop, panel=closed, state=withdrawn, width=narrow, fresh=none | desktop | not-started | 0 |
+| platform=desktop, panel=closed, state=turnWaits, width=narrow, fresh=none | desktop | not-started | 1 |
 | platform=desktop, panel=closed, state=waitSeveral / stillWanted, width=narrow, fresh=none | desktop | partial | 0 |
 | platform=desktop, panel=closed, state=full, width=narrow, fresh=none | desktop | partial | 1 |
 | platform=desktop, panel=closed, state=corrected, width=narrow, fresh=none | desktop | partial | 0 |
 | platform=web, panel=closed, state=sent / seen / next / messageNotSent, width=wide, fresh=none | web | partial | 0 |
 | platform=web, panel=closed, state=thinking / progress, width=wide, fresh=none | web | partial | 0 |
-| platform=web, panel=closed, state=writing / stopped / withdrawn / turnWaits, width=wide, fresh=none | web | not-started | 0 |
+| platform=web, panel=closed, state=writing / stopped / withdrawn, width=wide, fresh=none | web | not-started | 0 |
+| platform=web, panel=closed, state=turnWaits, width=wide, fresh=none | web | not-started | 1 |
 | platform=web, panel=closed, state=limitBefore, width=wide, fresh=none | web | partial | 0 |
 | platform=web, panel=closed, state=waitSeveral / waitEdit / waitCanceled / offlineBefore / stillWanted, width=wide, fresh=none | web | partial | 0 |
 | platform=web, panel=closed, state=summaryFailed, width=wide, fresh=none | web | partial | 0 |
 | platform=web, panel=closed, state=full, width=wide, fresh=none | web | partial | 1 |
 | platform=web, panel=closed, state=corrected / forgot, width=wide, fresh=none | web | partial | 0 |
-| platform=web, panel=closed, state=withdrawn / turnWaits, width=narrow, fresh=none | web | not-started | 0 |
+| platform=web, panel=closed, state=withdrawn, width=narrow, fresh=none | web | not-started | 0 |
+| platform=web, panel=closed, state=turnWaits, width=narrow, fresh=none | web | not-started | 1 |
 | platform=web, panel=closed, state=waitSeveral / stillWanted, width=narrow, fresh=none | web | partial | 0 |
 | platform=web, panel=closed, state=full, width=narrow, fresh=none | web | partial | 1 |
 | platform=web, panel=closed, state=corrected, width=narrow, fresh=none | web | partial | 0 |

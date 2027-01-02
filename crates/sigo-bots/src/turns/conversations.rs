@@ -63,17 +63,16 @@ impl TurnEngine {
         bot: &BotId,
         conversation: &ConversationId,
     ) -> Result<(), TurnContextError> {
-        // A turn that comes waits for this one. One that runs leaves its own session behind.
-        let slots = super::shared_lock(&self.model_slots, bot);
-        let Ok(_slot) = slots.try_write() else {
+        // A turn that comes here waits for this one. One that runs leaves its own session behind.
+        let session = super::shared_lock(&self.sessions, conversation);
+        let Ok(_session) = session.try_lock() else {
             return Ok(());
         };
         let store = &self.core.turn_store;
         let Some(state) = store.load_conversation_state(conversation).await? else {
             return Ok(());
         };
-        // The turns of a Task take no slot, so nothing would keep one of them off the session. A turn
-        // that ends has given back its slot and has not saved its session yet.
+        // A turn that ends has let go of the session and has not saved its cursor yet.
         let kind = state.conversation_kind;
         let is_owners = matches!(kind, ConversationKind::MAIN | ConversationKind::SIDE);
         if !state.bot_active || !is_owners || state.has_pending_durable_work() {

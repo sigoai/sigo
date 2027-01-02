@@ -747,6 +747,18 @@ fn agent_names(adapter: &str, executable_path: &str) -> (String, String) {
     (agent_display_name(adapter).to_owned(), label.to_owned())
 }
 
+/// What comes of a turn whose process is gone without an answer.
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum WhenLost {
+    #[default]
+    Fails,
+    /// No tool started in it and the owner read no text, and the process had a turn before it or ended
+    /// because of another conversation. So a new session can take the turn.
+    StartsAgain,
+    /// It did something, and Sigo ended the process because of another conversation that shared it.
+    EndedByAnother,
+}
+
 /// How a turn ended, beside what the CLI wrote.
 #[derive(Default)]
 struct CliExit {
@@ -755,9 +767,7 @@ struct CliExit {
     status: Option<ExitStatus>,
     timed_out: Option<(&'static str, String)>,
     stopped: bool,
-    /// The process had a turn before this one, and in this one no tool started and the owner read no
-    /// text. So a new session can take the turn when it turns out that the process was of no use.
-    can_start_again: bool,
+    when_lost: WhenLost,
     /// The next turn can go on in the session.
     session_stays: bool,
 }
@@ -771,7 +781,7 @@ impl CliOutput {
             status,
             timed_out,
             stopped,
-            can_start_again,
+            when_lost,
             session_stays,
         } = exit;
         let CliOutput {
@@ -810,7 +820,7 @@ impl CliOutput {
             None => !terminal_done && timed_out.is_none(),
             Some((code, ..)) => *code == "auth_failed",
         };
-        if can_start_again && is_stale {
+        if when_lost == WhenLost::StartsAgain && is_stale {
             let summary = format!("{agent_name} did not go on with its session.");
             return failed(SESSION_LOST, summary, false, None, output_tail);
         }
@@ -826,6 +836,14 @@ impl CliOutput {
                 output_tail
             };
             return failed(code, msg, is_quota, resets_at, output_tail);
+        }
+
+        if when_lost == WhenLost::EndedByAnother && !terminal_done {
+            let summary = format!(
+                "{agent_name} was stopped because of a problem in another conversation. Look at what was \
+                 done here before you try again."
+            );
+            return failed("process_exit", summary, false, None, Vec::new());
         }
 
         if !terminal_done && let Some(status) = status.filter(|status| !status.success()) {

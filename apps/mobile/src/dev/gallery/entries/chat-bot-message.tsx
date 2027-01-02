@@ -42,6 +42,7 @@ const waits = (wait: MessageWait, over: object = {}): BotMessageDelivery => ({
   ...over,
 });
 const COMPUTER = { kind: "computer" } as const;
+const BUSY = { kind: "turn", busyOwnerConversations: 3, busyOutsideConversations: 0 } as const;
 
 const STATES: readonly (readonly [
   label: string,
@@ -54,6 +55,7 @@ const STATES: readonly (readonly [
   ["state=offline", waits(COMPUTER)],
   ["state=noConnection", waits({ kind: "connection" })],
   ["state=time", waits({ kind: "cloud_time" })],
+  ["state=turns", waits(BUSY, { kept: "computer" })],
   ["state=offline, no room on this phone", waits(COMPUTER, { kept: "nowhere" })],
   ["state=offline, it may have arrived", waits(COMPUTER, { changeable: false })],
   ["state=earlier", waits(COMPUTER), "beside"],

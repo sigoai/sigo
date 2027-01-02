@@ -1,7 +1,6 @@
 // The text of a Bot's chat (IOSBotChat board, decision 0225): messages, settled cards, the Tasks it gave out and their
 // results. What it asks stands in the card below.
 import {
-  botTurnWaitLine,
   formatBotRelativeTime,
   formatWorkedDuration,
   lastPictureMessage,
@@ -10,7 +9,6 @@ import {
   messagesWithoutRoom,
   summaryFailedLine,
   toldActivity,
-  waitingMessageId,
   type BotDecisionCardView,
   type MemoryReceipt,
   type UnansweredCard,
@@ -101,9 +99,8 @@ export function BotChatTimeline({
   const botName = state.bot?.name ?? "The Bot";
   const withPicture = lastPictureMessage(state.items);
   const live = conversation.readOnlySource !== "snapshot";
-  const { waits, failedSummary } = conversation;
+  const { failedSummary } = conversation;
   const progress = useTurnProgress(conversation.liveConversation, state.activeTurn?.turnId);
-  const waitsUnder = waitingMessageId(state.items, state.activeTurn, waits);
 
   const act = messageAct({
     outgoing: conversation.outgoing,
@@ -161,41 +158,29 @@ export function BotChatTimeline({
         progress,
       );
       return (
-        <View className="gap-[6px]">
-          <BotOwnerMessage
-            item={item}
-            delivery={delivery}
-            onAction={(action) => act.delivered(item, delivery, action)}
-            shows={waiting.find(messageKey(item)) ? waiting.shows(messageKey(item)) : undefined}
-            answering={state.activeTurn !== null}
-            botId={item.botId}
-            botName={botName}
-            computerName={computerName}
-            online={live}
-            sight={
-              item.id === withPicture && (
-                <BotSight
-                  place="message"
-                  target={conversation.target}
-                  botId={item.botId}
-                  botName={botName}
-                  live={live}
-                  onChangeModel={onChangeModel}
-                />
-              )
-            }
-          />
-          {waits && item.id === waitsUnder && (
-            // Nothing can be done about it and it ends by itself, so it is plain text (decision 0238).
-            <Text
-              testID="bot-turn-waits"
-              accessibilityLiveRegion="polite"
-              className="mt-[8px] px-[16px] text-body text-fg-muted"
-            >
-              {botTurnWaitLine(botName, waits)}
-            </Text>
-          )}
-        </View>
+        <BotOwnerMessage
+          item={item}
+          delivery={delivery}
+          onAction={(action) => act.delivered(item, delivery, action)}
+          shows={waiting.find(messageKey(item)) ? waiting.shows(messageKey(item)) : undefined}
+          answering={state.activeTurn !== null}
+          botId={item.botId}
+          botName={botName}
+          computerName={computerName}
+          online={live}
+          sight={
+            item.id === withPicture && (
+              <BotSight
+                place="message"
+                target={conversation.target}
+                botId={item.botId}
+                botName={botName}
+                live={live}
+                onChangeModel={onChangeModel}
+              />
+            )
+          }
+        />
       );
     }
     if (item.kind === "assistant_message")

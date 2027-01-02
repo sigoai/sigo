@@ -1,5 +1,6 @@
 export * from "./contract/bot-now.ts";
 export * from "./contract/decision-link.ts";
+export * from "./contract/kept-on-device.ts";
 export * from "./contract/message-delivery.ts";
 export * from "./contract/reply-view.ts";
 export * from "./contract/message-waits.ts";
@@ -380,7 +381,6 @@ export {
   type BotTurnWait,
   type ListBotConversationsResponse,
 } from "./contract/conversation-list-schemas.ts";
-export { botTurnWaitLine, waitingMessageId } from "./contract/turn-wait.ts";
 export * from "./contract/conversation-cards.ts";
 export * from "./contract/conversation-copy.ts";
 export {
