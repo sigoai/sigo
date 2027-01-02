@@ -10,6 +10,7 @@ import {
   listTaskEventsResultSchema,
 } from "../../contexts/tasks/src/contract.ts";
 import { CREATE_PROJECT_MUTATION } from "../../contexts/workspaces/src/contract.ts";
+import { paymentsTaskUrl } from "./page-url.ts";
 import { startProjectAcceptance, type ProjectPlatform } from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
 
@@ -40,9 +41,7 @@ async function verifyPaste(browser: Browser, platform: ProjectPlatform) {
     });
     const page = await fixture.openMember();
     await page.getByRole("tab", { name: "Tasks", exact: true }).click();
-    const url = new URL(page.url());
-    url.searchParams.set("task", "PAY-1");
-    await page.goto(url.href);
+    await page.goto(paymentsTaskUrl(page.url(), "PAY-1"));
 
     const composer = page.getByRole("group", { name: "Sub-task composer" });
     const field = composer.getByRole("textbox", { name: "Sub-task title" });
@@ -170,9 +169,7 @@ test("replays an offline pasted tree when another member deletes its external pa
     await mutate(CREATE_TASK_MUTATION, { id: parentId, title: "Old parent", projectId });
     const page = await fixture.openMember();
     await page.getByRole("tab", { name: "Tasks", exact: true }).click();
-    const url = new URL(page.url());
-    url.searchParams.set("task", "PAY-1");
-    await page.goto(url.href);
+    await page.goto(paymentsTaskUrl(page.url(), "PAY-1"));
 
     const add = page.getByRole("button", { name: "Add sub-tasks", exact: true });
     await expect(add).toBeVisible();

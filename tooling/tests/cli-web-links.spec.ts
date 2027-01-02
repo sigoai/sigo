@@ -91,7 +91,7 @@ test("compiled Web links open the exact Workspace, Task, Document, and Project w
       .parse(createdProject).project;
 
     await signInAs(page, service, account.sessionToken);
-    const openResource = async (args: string[], key?: string, value?: string) => {
+    const openResource = async (args: string[], path: string) => {
       const output = command([...args, "--web"]);
       const url = new URL(
         z.object({ type: z.literal("web_open"), url: z.url() }).parse(output).url,
@@ -99,34 +99,35 @@ test("compiled Web links open the exact Workspace, Task, Document, and Project w
       expect(readFileSync(opened, "utf8")).toBe(`${url.href}\n`);
       rmSync(opened);
       expect(url.origin).toBe(site.webOrigin);
-      expect(url.pathname).toBe("/");
-      expect(url.searchParams.get("service")).toBe(service.origin.origin);
-      expect(url.searchParams.get("workspaces")).toBe(workspace.id);
-      expect(url.searchParams.has("token")).toBe(false);
-      if (key) expect(url.searchParams.get(key)).toBe(value);
+      expect(url.pathname).toBe(path);
+      expect([...url.searchParams]).toEqual([["service", service.origin.origin]]);
       await page.goto(url.href);
     };
 
-    await openResource(["workspace", "view", "OPS"]);
+    await openResource(["workspace", "view", "OPS"], "/operations/tasks");
     await expect(page.getByRole("link", { name: "Follow through" })).toBeVisible();
-    await openResource(["task", "view", task.identifier], "task", task.identifier);
+    await openResource(["task", "view", task.identifier], `/operations/tasks/${task.identifier}`);
     await expect(page.getByRole("heading", { name: "Follow through" })).toBeVisible();
     const documentReference = `field-guide-${document.document.shortId}`;
-    await openResource(["document", "view", "Field guide"], "document", documentReference);
+    await openResource(
+      ["document", "view", "Field guide"],
+      `/operations/documents/${documentReference}`,
+    );
     await expect(page.getByRole("textbox", { name: "Document title" })).toHaveText("Field guide");
     await expect(page.getByRole("heading", { name: "Recovery steps" })).toBeVisible();
     const projectReference = `project-12345678-1234-4234-8234-${project.shortId}`;
-    await openResource(["project", "view", "12345678-1234-4234-8234"], "project", projectReference);
+    const projectPath = `/operations/projects/${projectReference}`;
+    await openResource(["project", "view", "12345678-1234-4234-8234"], projectPath);
     await expect(page.getByRole("heading", { name: "12345678-1234-4234-8234" })).toBeVisible();
     await expect(page.getByText("Update the fleet")).toBeVisible();
-    await expect(page).toHaveURL(new RegExp(`project=${projectReference}(?:&|$)`));
+    await expect(page).toHaveURL((url) => url.pathname === projectPath);
     await page.getByRole("link", { name: "All Projects", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Projects", exact: true })).toBeVisible();
     await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+Shift+K");
     const commands = page.getByRole("dialog", { name: "Command palette" });
     await commands.getByRole("combobox").fill("Update the fleet");
     await commands.getByRole("option", { name: "12345678-1234-4234-8234" }).click();
-    await expect(page).toHaveURL(new RegExp(`project=${projectReference}(?:&|$)`));
+    await expect(page).toHaveURL((url) => url.pathname === projectPath);
     const renamedWorkspace = await service.fetch(`/v1/workspaces/${workspace.id}`, {
       method: "PUT",
       headers,
@@ -134,27 +135,13 @@ test("compiled Web links open the exact Workspace, Task, Document, and Project w
     });
     expect(renamedWorkspace.status).toBe(200);
     const oldUrl = new URL(page.url());
-    oldUrl.searchParams.set("workspaces", "OPS");
-    oldUrl.searchParams.set("project", `retired-project-slug-${project.shortId}`);
-    let unavailable = true;
-    await page.route("**/v1/workspaces/resolve-project?**", async (route) => {
-      if (route.request().method() !== "GET" || !unavailable) {
-        await route.continue();
-        return;
-      }
-      unavailable = false;
-      const response = await route.fetch();
-      await route.fulfill({ response, status: 503, json: { error: "unavailable" } });
-    });
+    oldUrl.pathname = `/OPERATIONS/projects/retired-project-slug-${project.shortId}`;
     await page.goto(oldUrl.href);
-    await expect(page.getByText("Could not load this Project.")).toBeVisible();
-    await page.getByRole("button", { name: "Retry", exact: true }).click();
     await expect(page.getByRole("heading", { name: "12345678-1234-4234-8234" })).toBeVisible();
-    expect(new URL(page.url()).searchParams.get("workspaces")).toBe(workspace.id);
-    expect(new URL(page.url()).searchParams.get("project")).toBe(projectReference);
-    oldUrl.searchParams.set("project", project.id);
+    await expect(page).toHaveURL((url) => url.pathname === projectPath);
+    oldUrl.pathname = `/operations/projects/${project.id}`;
     await page.goto(oldUrl.href);
-    await expect(page).toHaveURL((url) => url.searchParams.get("project") === projectReference);
+    await expect(page).toHaveURL((url) => url.pathname === projectPath);
     const other = await createTestAccount(await service.d1());
     const stranger = await page.context().browser()?.newContext();
     if (!stranger) throw new Error("Browser context is unavailable.");

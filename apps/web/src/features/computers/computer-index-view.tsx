@@ -89,7 +89,7 @@ function listed(
 }
 
 /**
- * The Space that `?core=&space=` names, with its tabs, or else the computer with its running
+ * The Space that the path names, with its tabs, or else the computer with its running
  * terminals. A Space of a computer that this browser cannot reach is the list of what ran in it.
  */
 export function ComputerIndexView() {

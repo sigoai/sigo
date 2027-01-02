@@ -274,7 +274,7 @@ test("the sidebar switches computers, Spaces and terminals without a new page", 
   expect(wasm.length).toBeGreaterThan(0);
 
   await sidebarOf(page).getByRole("link", { name: "Tasks", exact: true }).click();
-  await expect(page).toHaveURL(/workspaces=/);
+  await expect(page).toHaveURL(/\/workspaces(?:\?|$)|\/tasks(?:\?|$)/);
   await branch(page, home)
     .getByRole("button", { name: /^Spaces on / })
     .click();

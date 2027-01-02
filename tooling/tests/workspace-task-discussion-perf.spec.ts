@@ -2,6 +2,7 @@ import { loadavg } from "node:os";
 
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
+import { paymentsTaskUrl } from "./page-url.ts";
 import { requirePerfLane } from "./perf-lane.ts";
 import { startProjectAcceptance } from "./project-acceptance-fixture.ts";
 import {
@@ -84,15 +85,12 @@ test("opens a Task with 1,000 comments from this device within 100 ms and scroll
     expect(replica.comments).toBe(50_000 + DISCUSSION);
 
     const comments = page.locator('[data-slot="task-comment"]');
-    const link = new URL(page.url());
-    link.searchParams.delete("tab");
-    link.searchParams.set("task", `PAY-${String(TASK_NUMBER)}`);
-    link.searchParams.set("taskComment", TARGET);
+    const link = paymentsTaskUrl(page.url(), `PAY-${String(TASK_NUMBER)}`, TARGET);
     const cold: number[] = [];
     const pages: number[] = [];
     for (let run = 0; run < RUNS; run += 1) {
       await page.goto("about:blank");
-      await page.goto(link.href);
+      await page.goto(link);
       await expect(page.locator(`[data-comment-id="${TARGET}"]`)).toBeInViewport();
       const probe = await readProbe(page);
       cold.push(Math.round(probe.target - probe.start));

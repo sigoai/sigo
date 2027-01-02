@@ -19,7 +19,7 @@ import type { SplitSidebarSection } from "../../ui/index.ts";
 import { useAccountTransport } from "../account/account-transport.ts";
 import { useActiveWorkspaceTasksBridge, useCollectionRows } from "../tasks/index.ts";
 import { ProjectIcon } from "./projects/project-visuals.tsx";
-import { useCachedWorkspaceList } from "./workspaces-api.ts";
+import { useLinkedWorkspaces } from "./use-known-workspaces.ts";
 import { projectLink } from "./workspaces-links.ts";
 
 const emptyPins: readonly ProjectPin[] = [];
@@ -94,7 +94,7 @@ export function useProjectSection(
     const group = activeGroup(workspace, projects, pins);
     client.setQueryData<Group[]>(key, (groups) => withActiveGroup(groups ?? [], group));
   }, [client, accountId, origin, workspace, pins, projects]);
-  const workspaces = useCachedWorkspaceList();
+  const { list: workspaces } = useLinkedWorkspaces();
   const page = useMatch({
     from: "/_shell/$",
     shouldThrow: false,

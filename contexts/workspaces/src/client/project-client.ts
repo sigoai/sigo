@@ -1,10 +1,4 @@
 import {
-  PROJECTS_RESOLVE_PATH,
-  resolvedProjectLinkSchema,
-  workspaceKeySchema,
-  type ResolvedProjectLink,
-} from "../contract.ts";
-import {
   CREATE_PROJECT_MUTATION,
   DELETE_PROJECT_MUTATION,
   RESTORE_PROJECT_MUTATION,
@@ -32,33 +26,6 @@ import type {
   WorkspacePatchCondition,
   WorkspaceSyncSession,
 } from "./workspace-sync-client.ts";
-
-export async function resolveProjectByWorkspaceKey({
-  serviceOrigin,
-  getToken,
-  workspaceKey,
-  reference,
-  signal,
-}: {
-  serviceOrigin: string;
-  getToken: () => Promise<string>;
-  workspaceKey: string;
-  reference: string;
-  signal: AbortSignal;
-}): Promise<ResolvedProjectLink | null> {
-  const key = workspaceKeySchema.safeParse(workspaceKey.toUpperCase());
-  if (!key.success) return null;
-  const url = new URL(PROJECTS_RESOLVE_PATH, serviceOrigin);
-  url.search = new URLSearchParams({ key: key.data, project: reference }).toString();
-  const response = await fetch(url, {
-    headers: { Authorization: `Bearer ${await getToken()}` },
-    redirect: "error",
-    signal,
-  });
-  if (response.status === 404) return null;
-  if (!response.ok) throw new Error("Could not load this Project.");
-  return resolvedProjectLinkSchema.parse(await response.json());
-}
 
 interface ProjectMutationHandle {
   readonly project: WorkspaceProject;

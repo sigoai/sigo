@@ -13,6 +13,7 @@ import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.
 import { workspaceSchema } from "../../contexts/workspaces/src/contract.ts";
 import { signInAs, startAccountSite } from "./account-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
+import { pageReference, pageUrl } from "./page-url.ts";
 
 // End-to-end acceptance tests for Workspace Documents tab (SIGO-792, ADR-0069, Decision 0077):
 // empty state, top-level & nested creation, two-context concurrent editing of body + title,
@@ -79,12 +80,10 @@ test("Documents tab empty state, nested tree, live co-editing, presence, Guest r
     await addWorkspaceMember(d1, workspace.id, member, { role: "member", invitedBy: owner });
     await addWorkspaceMember(d1, workspace.id, guest, { role: "guest", invitedBy: owner });
 
-    const baseUrl = new URL("/", site.webOrigin);
-    baseUrl.searchParams.set("service", service.origin.origin);
-    baseUrl.searchParams.set("workspaces", workspace.id);
+    const baseUrl = pageUrl(site.webOrigin, service, { kind: "tasks", address: workspace.address });
 
     // 1. Open Workspace as Owner -> Documents tab is always visible -> shows empty state.
-    const leenPage = await openAuthedPage(owner.sessionToken, baseUrl.href);
+    const leenPage = await openAuthedPage(owner.sessionToken, baseUrl);
     const documentsTab = leenPage.getByRole("tab", { name: "Documents", exact: true });
     await expect(documentsTab).toBeVisible();
     await documentsTab.click();
@@ -138,9 +137,9 @@ test("Documents tab empty state, nested tree, live co-editing, presence, Guest r
       .getByRole("button", { name: "Checkout runbook", exact: true })
       .click();
     await expect(titleBox).toHaveText("Checkout runbook");
-    await expect(leenPage).toHaveURL(/document=checkout-runbook-[0-9a-f]{12}/);
+    await expect(leenPage).toHaveURL(/\/documents\/checkout-runbook-[0-9a-f]{12}/);
     const runbookUrl = leenPage.url();
-    const runbookRef = new URL(runbookUrl).searchParams.get("document") ?? "";
+    const runbookRef = pageReference(runbookUrl);
     const runbookShortId = runbookRef.split("-").at(-1) ?? "";
     expect(runbookShortId).toMatch(/^[0-9a-f]{12}$/);
 
@@ -209,7 +208,7 @@ test("Documents tab empty state, nested tree, live co-editing, presence, Guest r
         .getByRole("treeitem", { name: /2026 Checkout runbook v2/ }),
     ).toBeVisible();
     await expect(leenPage).toHaveURL(
-      new RegExp(`document=2026-checkout-runbook-v2-${runbookShortId}`),
+      new RegExp(`/documents/2026-checkout-runbook-v2-${runbookShortId}`),
     );
     await expect(leenPage.getByRole("dialog")).toHaveCount(0);
 
@@ -241,12 +240,13 @@ test("Documents tab empty state, nested tree, live co-editing, presence, Guest r
 
     // 5. Opening the old pre-rename slug link in a fresh browser context resolves by shortId,
     //    auto-expands parent "Payments", selects the Document, and rewrites the URL slug.
-    const oldLinkUrl = new URL("/", site.webOrigin);
-    oldLinkUrl.searchParams.set("service", service.origin.origin);
-    oldLinkUrl.searchParams.set("workspaces", workspace.id);
-    oldLinkUrl.searchParams.set("document", `checkout-runbook-${runbookShortId}`);
+    const oldLinkUrl = pageUrl(site.webOrigin, service, {
+      kind: "document",
+      address: workspace.address,
+      document: `checkout-runbook-${runbookShortId}`,
+    });
 
-    const freshPage = await openAuthedPage(owner.sessionToken, oldLinkUrl.href);
+    const freshPage = await openAuthedPage(owner.sessionToken, oldLinkUrl);
     await expect(
       freshPage
         .getByRole("navigation", { name: "Breadcrumb" })
@@ -256,7 +256,7 @@ test("Documents tab empty state, nested tree, live co-editing, presence, Guest r
       "Checkout runbook v2",
     );
     await expect(freshPage).toHaveURL(
-      new RegExp(`document=2026-checkout-runbook-v2-${runbookShortId}`),
+      new RegExp(`/documents/2026-checkout-runbook-v2-${runbookShortId}`),
     );
     await expect(
       freshPage
@@ -265,7 +265,7 @@ test("Documents tab empty state, nested tree, live co-editing, presence, Guest r
     ).toHaveAttribute("aria-selected", "true");
 
     // 6. Guest sees read-only editor, Read-only badge, and cannot create Documents.
-    const guestPage = await openAuthedPage(guest.sessionToken, oldLinkUrl.href);
+    const guestPage = await openAuthedPage(guest.sessionToken, oldLinkUrl);
     await expect(guestPage.locator('[data-slot="document-readonly-badge"]')).toBeVisible();
     await expect(guestPage.getByRole("textbox", { name: "Document title" })).toHaveAttribute(
       "contenteditable",
@@ -286,11 +286,12 @@ test("Documents tab empty state, nested tree, live co-editing, presence, Guest r
       type: CREATE_DOCUMENT_MUTATION,
       payload: { id: cliDocId, title: "CLI Seeded Runbook" },
     });
-    const cliUrl = new URL("/", site.webOrigin);
-    cliUrl.searchParams.set("service", service.origin.origin);
-    cliUrl.searchParams.set("workspaces", workspace.id);
-    cliUrl.searchParams.set("document", `cli-seeded-runbook-${cliShortId}`);
-    await freshPage.goto(cliUrl.href);
+    const cliUrl = pageUrl(site.webOrigin, service, {
+      kind: "document",
+      address: workspace.address,
+      document: `cli-seeded-runbook-${cliShortId}`,
+    });
+    await freshPage.goto(cliUrl);
     await expect(freshPage.getByRole("textbox", { name: "Document title" })).toHaveText(
       "CLI Seeded Runbook",
     );

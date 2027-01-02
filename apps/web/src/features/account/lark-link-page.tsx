@@ -56,10 +56,9 @@ export async function openLarkLink({ context, location, params }: Opened) {
     }
     throw redirect({
       href: buildPageAddress(
-        { kind: "workspaces", service: service.origin },
+        { kind: "tasks", address, service: service.origin },
         officialService?.origin,
       ),
-      state: { workspaceId: found.workspace.id },
       replace: true,
     });
   }
@@ -157,9 +156,14 @@ function LarkLink({ service, address, onCancel }: LinkProps) {
           const linked = workspaceAddressValueSchema.safeParse(address).data;
           if (linked && name) rememberLarkAddress(service, { address: linked, name });
           // A full load, so that every list asks again as a person who may now enter.
-          const home = new URL(serviceHome(service));
-          if (workspace) home.searchParams.set("workspaces", workspace);
-          leaveApp(home.href);
+          leaveApp(
+            workspace && linked
+              ? buildPageAddress(
+                  { kind: "tasks", address: linked, service: service.origin },
+                  officialService?.origin,
+                )
+              : serviceHome(service),
+          );
         },
       }}
       onBack={account ? onCancel : toSignIn}

@@ -5,6 +5,7 @@ import { addWorkspaceMember } from "../../apps/server/test/workspaces.ts";
 import { workspaceSchema } from "../../contexts/workspaces/src/contract.ts";
 import { signInAs, startAccountSite } from "./account-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
+import { pageUrl } from "./page-url.ts";
 
 const MOD_KEY = process.platform === "darwin" ? "Meta" : "Control";
 
@@ -50,11 +51,9 @@ test("Document comments follow edits, moves, deletions and Undo for both members
     const workspace = workspaceSchema.parse(await createdWs.json());
     await addWorkspaceMember(d1, workspace.id, member, { role: "member", invitedBy: owner });
 
-    const baseUrl = new URL("/", site.webOrigin);
-    baseUrl.searchParams.set("service", service.origin.origin);
-    baseUrl.searchParams.set("workspaces", workspace.id);
+    const baseUrl = pageUrl(site.webOrigin, service, { kind: "tasks", address: workspace.address });
 
-    const leenPage = await openAuthedPage(owner.sessionToken, baseUrl.href);
+    const leenPage = await openAuthedPage(owner.sessionToken, baseUrl);
     await leenPage.getByRole("tab", { name: "Documents", exact: true }).click();
     await leenPage.locator('[data-slot="documents-empty-create"]').click();
 
@@ -71,7 +70,7 @@ test("Document comments follow edits, moves, deletions and Undo for both members
     await leenPage.keyboard.press("Enter");
     await leenPage.keyboard.type("Gamma block");
 
-    await expect(leenPage).toHaveURL(/document=comment-anchors-[0-9a-f]{12}/);
+    await expect(leenPage).toHaveURL(/\/documents\/comment-anchors-[0-9a-f]{12}/);
     const docUrl = leenPage.url();
     const meiPage = await openAuthedPage(member.sessionToken, docUrl);
     const meiBody = meiPage.getByRole("textbox", { name: "Document body" });

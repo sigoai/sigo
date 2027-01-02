@@ -4,6 +4,7 @@ import { z } from "zod";
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { signInAs, startAccountSite } from "./account-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
+import { pageUrl } from "./page-url.ts";
 
 const origin = "https://pages.sigo.sh";
 const queuePath = "/v1/operator/explainer-reports";
@@ -142,9 +143,8 @@ test("reports a public Explainer from desktop and phone and shows the takedown t
     await capture(reader, board, "removed");
 
     await signInAs(page, service, owner.sessionToken);
-    const entry = new URL(site.entry);
-    entry.searchParams.set("explainers", id);
-    await page.goto(entry.href);
+    const entry = pageUrl(site.entry, service, { kind: "explainer", explainerId: id });
+    await page.goto(entry);
     await page.evaluate(() => {
       localStorage.setItem("sigo.theme", "system");
       window.dispatchEvent(new StorageEvent("storage", { key: "sigo.theme", newValue: "system" }));

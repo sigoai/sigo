@@ -15,7 +15,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { cn } from "../../ui/index.ts";
 import { canUseWebLease } from "../security/access-scopes.ts";
-import { useCachedWorkspaceList } from "../workspaces/workspaces-api.ts";
+import { useLinkedWorkspaces } from "../workspaces/use-known-workspaces.ts";
 import type { useExplainerAccess } from "./explainer-availability.ts";
 import { explainerShortDate } from "./explainer-deletion.tsx";
 import { explainerMatchLink } from "./explainer-links.ts";
@@ -196,7 +196,7 @@ export function ExplainerSearchResults({
   access: ExplainerAccess;
   items: readonly ExplainerSummary[];
 }) {
-  const workspaces = useCachedWorkspaceList();
+  const { list: workspaces } = useLinkedWorkspaces();
   if (search.hits.length === 0) {
     const status = search.error
       ? "Search is unavailable"

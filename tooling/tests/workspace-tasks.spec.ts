@@ -9,6 +9,7 @@ import { signInAs, startLocalService } from "./account-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
+import { pageUrl } from "./page-url.ts";
 import { openTaskFilter, taskViewTab } from "./task-toolbar.ts";
 
 // Workspace Tasks v1 — Web Task list & New Task (SIGO-653, Decision 0124):
@@ -22,14 +23,13 @@ async function openWorkspacePage(
   localEnv: LocalEnvironment,
   service: Awaited<ReturnType<typeof startLocalService>>["service"],
   sessionToken: string,
-  workspaceId: string,
+  address: string,
 ) {
   await localEnv.signIn(page);
   await signInAs(page, service, sessionToken);
-  await page.goto(
-    `${localEnv.href}?service=${encodeURIComponent(service.origin.origin)}&workspaces=${encodeURIComponent(workspaceId)}`,
-    { waitUntil: "domcontentloaded" },
-  );
+  await page.goto(pageUrl(localEnv.href, service, { kind: "tasks", address }), {
+    waitUntil: "domcontentloaded",
+  });
   await expect(page.getByRole("button", { name: "Payments, switch Workspace" })).toBeVisible({
     timeout: 15_000,
   });
@@ -79,13 +79,13 @@ test.describe("Workspace Tasks: list, New Task, shortcuts, offline, and real-tim
         }),
       });
       expect(created.status).toBe(201);
-      const workspace = (await created.json()) as { id: string };
+      const workspace = (await created.json()) as { id: string; address: string };
 
       await addWorkspaceMember(d1, workspace.id, mei, { invitedBy: owner });
       await addWorkspaceMember(d1, workspace.id, guest, { role: "guest", via: "link" });
 
       await page.setViewportSize({ width: 1440, height: 900 });
-      await openWorkspacePage(page, localEnv, service, owner.sessionToken, workspace.id);
+      await openWorkspacePage(page, localEnv, service, owner.sessionToken, workspace.address);
 
       // Empty state matches DeskTaskList `empty`.
       await expect(page.getByRole("heading", { name: "What needs to be done?" })).toBeVisible();
@@ -308,7 +308,7 @@ test.describe("Workspace Tasks: list, New Task, shortcuts, offline, and real-tim
         deviceScaleFactor: SHOT_DPR,
       });
       const guestPage = await guestContext.newPage();
-      await openWorkspacePage(guestPage, localEnv, service, guest.sessionToken, workspace.id);
+      await openWorkspacePage(guestPage, localEnv, service, guest.sessionToken, workspace.address);
       await expect(guestPage.getByText("Fix Safari pay click")).toBeVisible();
       await expect(guestPage.getByRole("button", { name: "New Task" })).toHaveCount(0);
       await expect(guestPage.getByRole("button", { name: "Invite" })).toHaveCount(0);
@@ -376,7 +376,7 @@ test.describe("Workspace Tasks: list, New Task, shortcuts, offline, and real-tim
         }),
       });
       expect(created.status).toBe(201);
-      const workspace = (await created.json()) as { id: string };
+      const workspace = (await created.json()) as { id: string; address: string };
       await addWorkspaceMember(d1, workspace.id, mei, { invitedBy: owner });
 
       ownerContext = await browser.newContext({
@@ -390,8 +390,8 @@ test.describe("Workspace Tasks: list, New Task, shortcuts, offline, and real-tim
       const ownerPage = await ownerContext.newPage();
       const memberPage = await memberContext.newPage();
 
-      await openWorkspacePage(ownerPage, localEnv, service, owner.sessionToken, workspace.id);
-      await openWorkspacePage(memberPage, localEnv, service, mei.sessionToken, workspace.id);
+      await openWorkspacePage(ownerPage, localEnv, service, owner.sessionToken, workspace.address);
+      await openWorkspacePage(memberPage, localEnv, service, mei.sessionToken, workspace.address);
       await expect(
         ownerPage.getByRole("heading", { name: "What needs to be done?" }),
       ).toBeVisible();

@@ -23,6 +23,7 @@ import {
 import { signInAs, startAccountSite, startLocalService } from "./account-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
+import { pageUrl } from "./page-url.ts";
 import { taskViewTab } from "./task-toolbar.ts";
 
 // E2E verification for SIGO-791 (ADR-0069): real Chromium browser offline edits replayed safely
@@ -37,16 +38,13 @@ async function openTaskPage(
   localEnv: LocalEnvironment,
   service: Awaited<ReturnType<typeof startLocalService>>["service"],
   sessionToken: string,
-  workspaceId: string,
+  address: string,
   taskKey: string,
 ) {
   await localEnv.signIn(page);
   await signInAs(page, service, sessionToken);
-  const url = new URL(localEnv.href);
-  url.searchParams.set("service", service.origin.origin);
-  url.searchParams.set("workspaces", workspaceId);
-  url.searchParams.set("task", taskKey);
-  await page.goto(url.href, { waitUntil: "domcontentloaded" });
+  const url = pageUrl(localEnv.href, service, { kind: "task", address, taskId: taskKey });
+  await page.goto(url, { waitUntil: "domcontentloaded" });
 }
 
 async function createSeededTask(
@@ -195,7 +193,7 @@ test.describe("CollabRoom generation compaction & offline browser replay (SIGO-7
         }),
       });
       expect(createdWs.status).toBe(201);
-      const workspace = (await createdWs.json()) as { id: string };
+      const workspace = (await createdWs.json()) as { id: string; address: string };
       await addWorkspaceMember(d1, workspace.id, mei, { invitedBy: leen });
       await addWorkspaceMember(d1, workspace.id, carol, { invitedBy: leen });
 
@@ -210,7 +208,14 @@ test.describe("CollabRoom generation compaction & offline browser replay (SIGO-7
       const roomId = formatTaskDescriptionRoomId(task.id);
 
       // 1. Leen opens the Task in Chromium on gen-1 and waits for seeded blocks to sync + persist into IndexedDB.
-      await openTaskPage(page, localEnv, service, leen.sessionToken, workspace.id, task.identifier);
+      await openTaskPage(
+        page,
+        localEnv,
+        service,
+        leen.sessionToken,
+        workspace.address,
+        task.identifier,
+      );
       const leenEditor = page.getByRole("textbox", { name: "Description" });
       await expect(leenEditor).toContainText("Alpha block", { timeout: 20_000 });
       await expect(leenEditor).toContainText("Bravo block");
@@ -258,7 +263,7 @@ test.describe("CollabRoom generation compaction & offline browser replay (SIGO-7
         localEnv,
         service,
         mei.sessionToken,
-        workspace.id,
+        workspace.address,
         task.identifier,
       );
       const meiEditor = meiPage.getByRole("textbox", { name: "Description" });
@@ -352,9 +357,11 @@ test("Document highlights, offline comments and a draft survive compaction and e
     }
     const roomId = formatDocumentBodyRoomId(id);
     const client = openCollabDocument({ ...options, roomId, persistence: false });
-    const url = new URL(site.entry);
-    url.searchParams.set("workspaces", workspace.id);
-    url.searchParams.set("document", `plan-${documentShortIdFromId(id)}`);
+    const url = pageUrl(site.entry, service, {
+      kind: "document",
+      address: workspace.address,
+      document: `plan-${documentShortIdFromId(id)}`,
+    });
     const body = page.getByRole("textbox", { name: "Document body" });
     const peerBody = peer.getByRole("textbox", { name: "Document body" });
     const marks = body.locator('[role="mark"]');
@@ -374,7 +381,7 @@ test("Document highlights, offline comments and a draft survive compaction and e
         "Alpha block\n\nBravo block\n\nCharlie block\n\nDelta block\n\nEcho block",
       );
       await signInAs(page, service, owner.sessionToken);
-      await page.goto(url.href);
+      await page.goto(url);
       await expect(body).toContainText("Charlie block", { timeout: 20000 });
     } finally {
       await client.destroy();
@@ -406,7 +413,7 @@ test("Document highlights, offline comments and a draft survive compaction and e
       member.sessionToken,
     );
     await signInAs(peer, service, member.sessionToken);
-    await peer.goto(url.href);
+    await peer.goto(url);
     await expect(peerBody.locator('[role="mark"]')).toHaveText("Alpha", { timeout: 20000 });
     await peerBody.locator("p", { hasText: "Bravo block" }).click();
     await peer.keyboard.press("End");

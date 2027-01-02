@@ -7,6 +7,7 @@ import {
   taskRowSchema,
   UPDATE_TASK_MUTATION,
 } from "../../contexts/tasks/src/contract.ts";
+import { pageUrl } from "./page-url.ts";
 import {
   projectMod,
   startProjectAcceptance,
@@ -446,9 +447,12 @@ async function verifyLabelSearch(browser: Browser, platform: ProjectPlatform) {
     // The open Workspace supplies status names synchronously from its replica.
     await search.press("Escape");
     await search.press("Escape");
-    const localTasks = new URL(fixture.workspaceUrl(base.href));
-    localTasks.searchParams.set("tab", "tasks");
-    await page.goto(localTasks.href);
+    await page.goto(
+      pageUrl(base.href, fixture.service, {
+        kind: "tasks",
+        address: fixture.workspace.address,
+      }),
+    );
     await expect(page.getByRole("link", { name: /Safari checkout fixes/ })).toBeVisible();
     await openPalette();
     await search.fill("checkout");
@@ -473,7 +477,7 @@ async function verifyLabelSearch(browser: Browser, platform: ProjectPlatform) {
     await captureProjectDesign(page, platform, "DeskPalette", { view: "labels-mixed" });
     await search.press("Enter");
 
-    await expect(page).toHaveURL(/[?&]taskLabel=checkout/);
+    await expect(page).toHaveURL(/\/tasks\?(?:.*&)?label=checkout/);
     await expect(taskViewTab(page, "All tasks")).toHaveAttribute("aria-current", "page");
     const filter = page.getByRole("button", { name: "Labels any of Checkout" });
     await expect(filter).toBeVisible();

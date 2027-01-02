@@ -19,6 +19,7 @@ import { signInAs, startLocalService } from "./account-fixture.ts";
 import { startAccountWebHost } from "./account-web-host.ts";
 import { cleanUp, coreRpc, startCore } from "./core-fixture.ts";
 import { compiledSigo, runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
+import { pageUrl } from "./page-url.ts";
 
 // A reported Codex process holds its own rollout open and invokes the compiled CLI as a child.
 export async function agent(
@@ -251,12 +252,9 @@ export function workTest(
     const openTask = async (key: string) => {
       const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
       await signInAs(page, work.service, work.owner.sessionToken);
-      const url = new URL(origin);
-      url.searchParams.set("service", work.service.origin.origin);
-      url.searchParams.set("workspaces", work.workspace);
-      url.searchParams.set("tab", "tasks");
-      url.searchParams.set("task", key);
-      await page.goto(url.href);
+      await page.goto(
+        pageUrl(origin, work.service, { kind: "task", address: "payments", taskId: key }),
+      );
       return page;
     };
     try {

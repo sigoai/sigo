@@ -20,6 +20,7 @@ import { signInAs, startAccountSite } from "./account-fixture.ts";
 import { startAccountWebHost } from "./account-web-host.ts";
 import { seedSinglePaneSpace } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
+import { pageUrl } from "./page-url.ts";
 import { withComputers } from "./remote-computer-fixture.ts";
 import { openExplainers } from "./web-shell-page.ts";
 
@@ -186,13 +187,15 @@ test("a Trusted device can queue for an offline Computer and reopen the saved qu
         ).toBeVisible({
           timeout: 30_000,
         });
-        const explainerUrl = new URL(catalog);
-        explainerUrl.searchParams.set("explainers", explainer.id);
+        const explainerUrl = pageUrl(catalog, service, {
+          kind: "explainer",
+          explainerId: explainer.id,
+        });
         const fresh = await browser.newContext();
         try {
           const otherDevice = await fresh.newPage();
           await signInAs(otherDevice, service, fixture.browserAccountSession);
-          await otherDevice.goto(explainerUrl.href);
+          await otherDevice.goto(explainerUrl);
           await otherDevice
             .frameLocator('iframe[title="Explainer content"]')
             .locator("strong")
@@ -209,7 +212,7 @@ test("a Trusted device can queue for an offline Computer and reopen the saved qu
         } finally {
           await fresh.close();
         }
-        await page.goto(explainerUrl.href);
+        await page.goto(explainerUrl);
         const content = page.frameLocator('iframe[title="Explainer content"]');
         await content.locator("strong").dblclick();
         await page.getByRole("button", { name: "Ask", exact: true }).click();
@@ -451,12 +454,10 @@ test("shares discussion live with a Guest and retains the quote after the select
     expect(share.status).toBe(200);
     await signInAs(page, service, author.sessionToken);
     await signInAs(guestPage, service, guest.sessionToken);
-    const ownerUrl = new URL(entry);
-    ownerUrl.searchParams.set("explainers", first.id);
-    const guestUrl = new URL(entry);
-    guestUrl.searchParams.set("workspaces", workspaceId);
-    guestUrl.searchParams.set("tab", "explainers");
-    await Promise.all([page.goto(ownerUrl.href), guestPage.goto(guestUrl.href)]);
+    await Promise.all([
+      page.goto(pageUrl(entry, service, { kind: "explainer", explainerId: first.id })),
+      guestPage.goto(pageUrl(entry, service, { kind: "sharedExplainers", address: "payments" })),
+    ]);
     await guestPage.getByRole("link", { name: /Payment retry/ }).click();
     await expect(guestPage.getByRole("button", { name: "Discussion, 0 comments" })).toBeVisible();
     await page.getByRole("button", { name: "Discussion, 0 threads" }).click();

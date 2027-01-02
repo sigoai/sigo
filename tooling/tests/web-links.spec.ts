@@ -239,7 +239,7 @@ test("a link to a terminal of a split opens its tab on that terminal, and a refr
   await page.reload();
   await expect.poll(() => screen(focusedPane(page)), { timeout: 20_000 }).toContain("THIS-IS-left");
   await sidebarOf(page).getByRole("link", { name: "Tasks" }).click();
-  await expect(page).toHaveURL(/workspaces=open/);
+  await expect(page).toHaveURL(/\/workspaces(?:\?|$)|\/tasks(?:\?|$)/);
   await page.goBack();
   await expect.poll(() => screen(focusedPane(page)), { timeout: 20_000 }).toContain("THIS-IS-left");
 
