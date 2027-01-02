@@ -1,4 +1,7 @@
-import type { DesktopBridgePaletteSearchRequestEvent } from "@sigo/desktop-bridge";
+import type {
+  DesktopBridgePaletteSearchRequestEvent,
+  DesktopBridgePaletteSearchResultItemInput,
+} from "@sigo/desktop-bridge";
 import { isTaskSearchQuery } from "@sigo/tasks/contract";
 import { workspacesQueryKeys } from "@sigo/workspaces/headless";
 import { useQuery } from "@tanstack/react-query";
@@ -16,7 +19,8 @@ import {
 
 /**
  * Answers the searches of the native Command palette. What this page has loaded is sent at once. When the Service
- * finds Tasks of other Workspaces, the same answer goes out again with them added, unless a newer search came.
+ * finds Tasks of other Workspaces, the same answer goes out again with them added, unless a newer search came. It
+ * also goes out again when it changes later, as when a Workspace is joined.
  */
 export function useDesktopPaletteAnswers(
   desktopHost: DesktopHost | undefined,
@@ -27,15 +31,14 @@ export function useDesktopPaletteAnswers(
     loaded.current = sources;
   }, [sources]);
 
+  const sent = useRef<{ readonly requestId: string; readonly items: string }>(undefined);
   const [request, setRequest] = useState<DesktopBridgePaletteSearchRequestEvent>();
   useEffect(
     () =>
       desktopHost?.onPaletteSearchRequest((next) => {
-        desktopHost.respondPaletteSearch({
-          requestId: next.requestId,
-          query: next.query,
-          items: searchDesktopPaletteItems(next.query, next.limit, loaded.current),
-        });
+        const items = searchDesktopPaletteItems(next.query, next.limit, loaded.current);
+        desktopHost.respondPaletteSearch({ requestId: next.requestId, query: next.query, items });
+        sent.current = { requestId: next.requestId, items: JSON.stringify(items) };
         setRequest(next);
       }),
     [desktopHost],
@@ -56,25 +59,29 @@ export function useDesktopPaletteAnswers(
     accountId: usePaletteAccount()?.accountId,
     memory: undefined,
   });
-  const extended = useRef<DesktopBridgePaletteSearchRequestEvent>(undefined);
   useEffect(() => {
-    if (!desktopHost || !request || !workspaces || found.items.length === 0) return;
-    // An answer is for one search. A later render has nothing to add to it.
-    if (extended.current === request) return;
-    extended.current = request;
+    if (!desktopHost || !request || !workspaces || !found.answered) return;
+    // A newer search came, and its render is still to come.
+    if (sent.current?.requestId !== request.requestId) return;
+    const { taskItems } = loaded.current;
     const local = searchDesktopPaletteItems(request.query, request.limit, loaded.current);
+    const items: DesktopBridgePaletteSearchResultItemInput[] = [
+      ...local,
+      ...serviceTaskResults(request.query, request.limit, {
+        items: found.items,
+        routeKey: found.routeKey,
+        workspaces,
+        // This device knows its own Tasks best, also those that the query does not find here.
+        without: new Set(taskItems.flatMap(({ ref }) => (ref.kind === "task" ? [ref.taskId] : []))),
+      }),
+    ];
+    const shown = JSON.stringify(items);
+    if (sent.current.items === shown) return;
+    sent.current = { requestId: request.requestId, items: shown };
     desktopHost.respondPaletteSearch({
       requestId: request.requestId,
       query: request.query,
-      items: [
-        ...local,
-        ...serviceTaskResults(request.query, request.limit, {
-          items: found.items,
-          routeKey: found.routeKey,
-          workspaces,
-          without: new Set(local.map(({ id }) => id)),
-        }),
-      ],
+      items,
     });
   }, [desktopHost, request, workspaces, found]);
 }

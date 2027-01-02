@@ -99,7 +99,7 @@ function taskResults(
     .filter((result) => result !== undefined);
 }
 
-/** Tasks that the Service found, in Workspaces whose address is known, `without` those already listed. */
+/** Tasks that the Service found, in Workspaces whose address is known, `without` those that this device has. */
 export function serviceTaskResults(
   query: string,
   limit: number,

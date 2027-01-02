@@ -93,6 +93,17 @@ function renderAnswers() {
   });
   return {
     answers,
+    setWorkspaces: (...addresses: string[]) =>
+      act(() => {
+        client.setQueryData(
+          workspacesQueryKeys.list(SERVICE),
+          addresses.map((address, index) => ({
+            id: `ws-${String(index + 1)}`,
+            name: address,
+            address,
+          })),
+        );
+      }),
     ask: (requestId: string, query: string) => act(() => search({ requestId, query, limit: 8 })),
   };
 }
@@ -139,4 +150,59 @@ test("drops what the Service found for an older search", async () => {
   searches[1]?.answer({ hits: [hit("ws-2", "t-4", "SHOP-9", "Refund twice")], incomplete: false });
   await waitFor(() => expect(answers).toHaveLength(3));
   expect(routes(answers[2])).toEqual(["/shop/tasks/SHOP-9"]);
+});
+
+/** Long enough for an answer that should not come. */
+const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 150)));
+
+test("does not list a Task of this device by the title that the Service still has", async () => {
+  const { answers, ask } = renderAnswers();
+  ask("r-1", "invoice");
+  await waitFor(() => expect(searches).toHaveLength(1));
+  // Renamed here to "Checkout redesign".
+  searches[0]?.answer({
+    hits: [
+      hit("ws-1", "t-1", "PAY-1", "Invoice page"),
+      hit("ws-2", "t-2", "SHOP-7", "Invoice list"),
+    ],
+    incomplete: false,
+  });
+  await waitFor(() => expect(answers).toHaveLength(2));
+  expect(routes(answers[1])).toEqual(["/shop/tasks/SHOP-7"]);
+});
+
+test("answers again when the list of Workspaces changes what was found, and only then", async () => {
+  const { answers, ask, setWorkspaces } = renderAnswers();
+  const hits = [
+    hit("ws-2", "t-2", "SHOP-7", "Slow checkout"),
+    hit("ws-3", "t-3", "NEW-1", "New checkout"),
+  ];
+  ask("r-1", "checkout");
+  await waitFor(() => expect(searches).toHaveLength(1));
+  searches[0]?.answer({ hits, incomplete: false });
+  await waitFor(() => expect(answers).toHaveLength(2));
+  expect(routes(answers[1])).toEqual(["/payments/tasks/t-1", "/shop/tasks/SHOP-7"]);
+
+  setWorkspaces("payments", "shop", "new");
+  await waitFor(() => expect(searches).toHaveLength(2));
+  // Nothing goes away while the Service is asked again.
+  await settle();
+  expect(answers).toHaveLength(2);
+  searches[1]?.answer({ hits, incomplete: false });
+  await waitFor(() => expect(answers).toHaveLength(3));
+  expect(answers[2]).toMatchObject({ requestId: "r-1", query: "checkout" });
+  expect(routes(answers[2])).toContain("/new/tasks/NEW-1");
+
+  // A Workspace without a hit changes nothing.
+  setWorkspaces("payments", "shop", "new", "other");
+  await waitFor(() => expect(searches).toHaveLength(3));
+  searches[2]?.answer({ hits, incomplete: false });
+  await settle();
+  expect(answers).toHaveLength(3);
+
+  setWorkspaces("payments");
+  await waitFor(() => expect(searches).toHaveLength(4));
+  searches[3]?.answer({ hits: [], incomplete: false });
+  await waitFor(() => expect(answers).toHaveLength(4));
+  expect(routes(answers[3])).toEqual(["/payments/tasks/t-1"]);
 });
