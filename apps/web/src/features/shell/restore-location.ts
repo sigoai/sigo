@@ -1,13 +1,19 @@
 import type { AccountSession } from "@sigo/accounts/contract";
+import type { Workspace } from "@sigo/workspaces/contract";
+import { createWorkspacesApi, workspacesQueryKeys } from "@sigo/workspaces/headless";
 import type { QueryClient } from "@tanstack/react-query";
 import { redirect, useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 
+import { readAccountBearerToken } from "../account/account-api.ts";
 import { accountEnvironmentsQuery, accountSessionQuery } from "../account/account-session.ts";
 import { botLink } from "../bots/bot-links.ts";
 import { shownComputers } from "../computers/workbench-computers.ts";
 import { computerLink, terminalRouteLink } from "../environment/computer-links.ts";
 import { deviceKeyEnvironments } from "../environment/device-key.ts";
+import { explainerLink } from "../explainers/explainer-links.ts";
+import { readCachedWorkspaces } from "../tasks/index.ts";
+import { pageLink } from "../workspaces/workspaces-links.ts";
 import { readLastLocation, type LastLocation } from "./last-location.ts";
 
 // Returns a new page to where the person was (ADR-0098). The first page of each document may
@@ -17,6 +23,7 @@ declare module "@tanstack/react-router" {
   interface HistoryState {
     /** The shell chose this address, so a target that is gone leads home instead of to an error. */
     restored?: boolean | undefined;
+    workspaceId?: string | undefined;
     /** Even after the return is complete, automatic navigation may never enroll a device. */
     silent?: boolean | undefined;
   }
@@ -29,7 +36,7 @@ export function markWorkbenchShown(queryClient: QueryClient): void {
   shown.add(queryClient);
 }
 
-function linkOf(location: LastLocation) {
+async function linkOf(location: LastLocation, queryClient: QueryClient, service: URL) {
   switch (location.kind) {
     case "computer":
       return computerLink(location.environmentId, location);
@@ -37,10 +44,30 @@ function linkOf(location: LastLocation) {
       return terminalRouteLink(location);
     case "bot":
       return botLink(location.environmentId, location.botId);
-    case "workspace":
-      return { to: "/", search: { workspaces: location.workspaceId } } as const;
+    case "workspace": {
+      const known =
+        queryClient.getQueryData<Workspace[]>(workspacesQueryKeys.list(service.origin)) ??
+        readCachedWorkspaces(service.origin);
+      const token = readAccountBearerToken(service);
+      if (!token && !known) return;
+      const api = createWorkspacesApi({
+        origin: service.origin,
+        fetch: (request) => {
+          const headers = new Headers(request.headers);
+          headers.set("Authorization", `Bearer ${token}`);
+          return fetch(new Request(request, { headers }));
+        },
+      });
+      const list =
+        known ??
+        (await queryClient.ensureQueryData(
+          api.utils.list.queryOptions({ queryKey: workspacesQueryKeys.list(api.origin) }),
+        ));
+      const address = list?.find(({ id }) => id === location.workspaceId)?.address;
+      return address ? pageLink({ ...(location.page ?? { kind: "tasks" }), address }) : undefined;
+    }
     case "explainer":
-      return { to: "/", search: { explainers: location.explainerId } } as const;
+      return explainerLink(location.explainerId);
   }
 }
 
@@ -78,7 +105,8 @@ export async function restoreLastLocation(queryClient: QueryClient, service: URL
     // The home page reports an unreadable account itself.
     return false;
   });
-  if (allowed) throw redirect({ ...linkOf(location), state: { restored: true }, replace: true });
+  const link = allowed ? await linkOf(location, queryClient, service) : undefined;
+  if (link) throw redirect({ ...link, state: { restored: true }, replace: true });
 }
 
 /**

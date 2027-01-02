@@ -1,9 +1,11 @@
 import { officialWebOriginForService } from "@sigo/accounts/contract";
+import { buildPageAddress, type Page } from "@sigo/commands";
 import { tasksCollectionDescriptor } from "@sigo/tasks/client";
 import { assigneeAccountId, type TaskAssignee } from "@sigo/tasks/contract";
 import { formatTaskIdentifier } from "@sigo/tasks/contract";
-import { workspaceBrowserSearch, type WorkspaceBrowserResource } from "@sigo/workspaces/contract";
 import type { WorkspaceSyncSession } from "@sigo/workspaces/headless";
+
+import { officialApiOrigin } from "../account/official-site.ts";
 
 export {
   parseInlineMarkdown,
@@ -116,107 +118,58 @@ function shareableWebOriginForService(serviceOrigin: string | undefined): string
   return "https://sigo.sh";
 }
 
-/**
- * Builds a canonical `?workspaces=<id>&task=<KEY-N>` share URL while preserving `?service=...`.
- * On Desktop (`sigo-app://web/...`), rewrites the base to the shareable Web origin so copied
- * links open cleanly in browsers and on teammates' machines instead of leaking `sigo-app://`.
- */
+type ShareOrigin = {
+  readonly serviceOrigin?: string | undefined;
+  readonly webOrigin?: string | undefined;
+};
+
 export function buildTaskShareUrl(
   currentHref: string,
-  workspaceId: string,
-  identifier: string,
-  options?: {
-    /** Leads to this comment of the Task. */
-    readonly commentId?: string | undefined;
-    readonly serviceOrigin?: string | undefined;
-    readonly webOrigin?: string | undefined;
-  },
+  address: string,
+  taskId: string,
+  options?: ShareOrigin & { readonly commentId?: string | undefined },
 ): string {
-  const commentId = options?.commentId;
   return workspaceShareUrl(
     currentHref,
-    {
-      ...workspaceBrowserSearch(workspaceId, { kind: "task", id: identifier }),
-      ...(commentId && { taskComment: commentId }),
-    },
+    { kind: "task", address, taskId, comment: options?.commentId },
     options,
   );
 }
 
-/** A link that opens one View of the Workspace's Task list. */
 export function buildTaskViewShareUrl(
   currentHref: string,
-  workspaceId: string,
-  viewId: string,
-  options?: { readonly serviceOrigin?: string | undefined },
+  address: string,
+  view: string,
+  options?: ShareOrigin,
 ): string {
-  return workspaceShareUrl(
-    currentHref,
-    { ...workspaceBrowserSearch(workspaceId), taskView: viewId },
-    options,
-  );
+  return workspaceShareUrl(currentHref, { kind: "tasks", address, view }, options);
 }
 
 export function buildWorkspaceResourceShareUrl(
   currentHref: string,
-  workspaceId: string,
-  resource: WorkspaceBrowserResource,
-  options?: {
-    readonly documentComment?: string;
-    readonly serviceOrigin?: string | undefined;
-    readonly webOrigin?: string | undefined;
-  },
+  address: string,
+  resource: { readonly kind: "project" | "document"; readonly id: string },
+  options?: ShareOrigin & { readonly documentComment?: string },
 ): string {
-  const search = workspaceBrowserSearch(workspaceId, resource);
-  if (resource.kind === "document" && options?.documentComment)
-    search.documentComment = options.documentComment;
-  return workspaceShareUrl(currentHref, search, options);
+  return workspaceShareUrl(
+    currentHref,
+    resource.kind === "document"
+      ? { kind: "document", address, document: resource.id, comment: options?.documentComment }
+      : { kind: "project", address, project: resource.id },
+    options,
+  );
 }
 
-function workspaceShareUrl(
-  currentHref: string,
-  search: Record<string, string>,
-  options?: {
-    readonly serviceOrigin?: string | undefined;
-    readonly webOrigin?: string | undefined;
-  },
-): string {
+/** Desktop copies a browser URL for the active Service. Browser links stay on the current site. */
+export function workspaceShareUrl(currentHref: string, page: Page, options?: ShareOrigin): string {
   const current = new URL(currentHref);
-  const isHttpWeb = current.protocol === "http:" || current.protocol === "https:";
-  const url = isHttpWeb
-    ? current
-    : new URL("/", options?.webOrigin || shareableWebOriginForService(options?.serviceOrigin));
-
-  if (!isHttpWeb && options?.serviceOrigin) {
-    const isDefaultServiceForOrigin =
-      (url.origin === "https://sigo.sh" && options.serviceOrigin === "https://api.sigo.sh") ||
-      (url.origin === "https://staging.sigo.sh" &&
-        options.serviceOrigin === "https://api.staging.sigo.sh") ||
-      url.origin === options.serviceOrigin;
-    if (!isDefaultServiceForOrigin) {
-      url.searchParams.set("service", options.serviceOrigin);
-    }
-  }
-
-  for (const key of [
-    "workspaceSettings",
-    "tab",
-    "task",
-    "taskComment",
-    "taskView",
-    "taskLabel",
-    "taskStatus",
-    "document",
-    "documentComment",
-    "project",
-    "design",
-  ]) {
-    url.searchParams.delete(key);
-  }
-  for (const [key, value] of Object.entries(search)) {
-    url.searchParams.set(key, value);
-  }
-  return url.href;
+  const browser = current.protocol === "http:" || current.protocol === "https:";
+  const service = options?.serviceOrigin ?? current.searchParams.get("service") ?? undefined;
+  const origin = browser
+    ? current.origin
+    : new URL(options?.webOrigin || shareableWebOriginForService(service)).origin;
+  const defaultService = officialApiOrigin(origin) ?? (origin === service ? origin : undefined);
+  return new URL(buildPageAddress({ ...page, service }, defaultService), origin).href;
 }
 
 /** Writes text to the clipboard if available. */

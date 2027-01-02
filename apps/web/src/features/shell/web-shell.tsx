@@ -1,7 +1,13 @@
 import type { Scope } from "@sigo/commands";
 import { isRelayId } from "@sigo/relay/contract";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useLocation, useParams, useRouteContext, useSearch } from "@tanstack/react-router";
+import {
+  useLocation,
+  useParams,
+  useRouteContext,
+  useSearch,
+  useMatch,
+} from "@tanstack/react-router";
 import { useEffect, useEffectEvent, useMemo, useState, type ReactNode } from "react";
 
 import { accountEnvironmentsQuery } from "../account/account-session.ts";
@@ -49,7 +55,12 @@ function useShellAddress() {
   const params = useParams({ strict: false });
   const environmentId =
     params.environmentId && isRelayId(params.environmentId) ? params.environmentId : undefined;
-  return { search, params, environmentId };
+  const page = useMatch({
+    from: "/_shell/$",
+    shouldThrow: false,
+    select: (match) => match.context.page,
+  });
+  return { search, params, environmentId, page };
 }
 
 function pageInFront(
@@ -57,9 +68,10 @@ function pageInFront(
   search: RouteSearch,
   environmentId: string | undefined,
   focusedTerminal: string | undefined,
+  page: ReturnType<typeof useShellAddress>["page"],
 ): PageInFront {
-  if (search.workspaces) return { kind: "workspaces" };
-  if (search.explainers) return { kind: "explainers" };
+  if (page && ("address" in page || page.kind === "workspaces")) return { kind: "workspaces" };
+  if (page?.kind === "explainer" || page?.kind === "explainers") return { kind: "explainers" };
   if (!environmentId) return { kind: "home" };
   const { coreId, terminalId, botId } = params;
   const terminal = coreId && terminalId ? { coreId, terminalId } : undefined;
@@ -111,13 +123,14 @@ function useRecordedLocation(
   /** Whether the computer in front has answered this browser. */
   known: boolean,
 ) {
-  const { params, search, environmentId } = useShellAddress();
+  const { params, search, environmentId, page } = useShellAddress();
   const queryClient = useQueryClient();
   const location = lastLocationOf(environmentId ? params : {}, search);
   const unknown =
-    location === undefined
+    !!page ||
+    (location === undefined
       ? params.environmentId !== undefined
-      : "environmentId" in location && !known;
+      : "environmentId" in location && !known);
   const recorded = unknown ? "wait" : location;
   const record = useEffectEvent(() => {
     if (recorded !== "wait") recordLastLocation({ origin: service.origin, accountId }, recorded);
@@ -151,12 +164,12 @@ function ShellFrame({
   session: EnvironmentSession | undefined;
   children: ReactNode;
 }) {
-  const { params, search, environmentId } = useShellAddress();
+  const { params, search, environmentId, page } = useShellAddress();
   const href = useLocation({ select: (location) => location.href });
   const terminalInFront = useLocation({
     select: ({ state }) => readPeekedTerminal(state) ?? readFocusedPane(state)?.terminalId,
   });
-  const inFront = pageInFront(params, search, environmentId, terminalInFront);
+  const inFront = pageInFront(params, search, environmentId, terminalInFront, page);
   const visited = useVisitedComputers(inFront);
   const opened = session && inFront.kind === "computer" ? inFront.environmentId : undefined;
   const restored = useLocation({ select: ({ state }) => state.restored === true });

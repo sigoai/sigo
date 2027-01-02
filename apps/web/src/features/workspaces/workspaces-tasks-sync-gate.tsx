@@ -57,7 +57,7 @@ export function WorkspacesTasksSyncGate({
         }
       }}
     >
-      <WorkspaceMentionNavigationProvider workspaceId={workspace?.id}>
+      <WorkspaceMentionNavigationProvider address={workspace?.address}>
         {children}
       </WorkspaceMentionNavigationProvider>
     </WorkspaceTasksSyncProvider>

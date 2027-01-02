@@ -336,7 +336,7 @@ function DocumentUpdate({
   };
   return (
     <Link
-      {...documentLink(workspace.id, document.id, update.firstCommentId ?? undefined)}
+      {...documentLink(workspace.address, document.id, update.firstCommentId ?? undefined)}
       aria-label={title + ", Document, " + news.text + (news.needsYou ? ", needs you" : "")}
       data-slot="document-update"
       onFocus={() => rowState.select(update.id)}

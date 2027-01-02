@@ -77,7 +77,7 @@ test("Select words or a block, keep drafts local and see a live Document discuss
 
     const baseUrl = new URL("/", site.webOrigin);
     baseUrl.searchParams.set("service", service.origin.origin);
-    baseUrl.searchParams.set("workspaces", workspace.id);
+    baseUrl.pathname = "/engineering/tasks";
 
     // 1. Leen creates a Document with three paragraphs; Mei and read-only Guest open it.
     const leenPage = await openAuthedPage(owner.sessionToken, baseUrl.href);
@@ -97,7 +97,8 @@ test("Select words or a block, keep drafts local and see a live Document discuss
     await leenPage.keyboard.press("Enter");
     await leenPage.keyboard.type("Gamma block");
 
-    await expect(leenPage).toHaveURL(/document=block-handle-runbook-[0-9a-f]{12}/);
+    await expect(leenPage).toHaveURL(/\/engineering\/documents\/block-handle-runbook-[0-9a-f]{12}/);
+    await expect(leenPage).toHaveTitle("Block Handle Runbook - Engineering");
     const docUrl = leenPage.url();
     const meiPage = await openAuthedPage(member.sessionToken, docUrl);
     const meiBody = meiPage.getByRole("textbox", { name: "Document body" });
@@ -114,6 +115,8 @@ test("Select words or a block, keep drafts local and see a live Document discuss
     await expect(meiPage.getByRole("complementary", { name: "Comments" })).toHaveCount(0);
     await capture(leenPage, "comments-new");
     await leenPage.reload();
+    await expect(leenPage).toHaveTitle("Block Handle Runbook - Engineering");
+    await expect(leenPage).toHaveURL(docUrl);
     await expect(field).toHaveText("Review this");
     await leenPage.getByRole("button", { name: "Comment", exact: true }).click();
     const thread = meiPage.getByRole("complementary", { name: "Comments" });
@@ -220,13 +223,14 @@ test("Select words or a block, keep drafts local and see a live Document discuss
       await leenPage.getByRole("menuitem", { name: "Copy link" }).click();
       const href = new URL((await leenPage.locator("html").getAttribute("data-copied")) ?? "");
       expect(href.searchParams.get("service")).toBe(service.origin.origin);
-      expect(href.searchParams.get("documentComment")).toBeTruthy();
+      expect(href.searchParams.get("comment")).toBeTruthy();
       return href.href;
     }
     const rootLink = await copy("Review this");
     const replyLink = await copy("Agreed");
     await guestPage.getByRole("button", { name: "Comments, 1 open" }).click();
     await guestPage.goto(replyLink);
+    await expect(guestPage).toHaveURL(/\/engineering\/documents\//);
     const linked = guestPage.getByRole("dialog").getByRole("article").filter({ hasText: "Agreed" });
     await expect(linked).toBeInViewport();
     await expect(linked).toBeFocused();
@@ -245,6 +249,7 @@ test("Select words or a block, keep drafts local and see a live Document discuss
     await leenPage.getByRole("menuitem", { name: "Delete" }).click();
     await expect(thread).not.toContainText("Agreed");
     await guestPage.goto(replyLink);
+    await expect(guestPage).toHaveURL(/\/engineering\/documents\//);
     await expect(guestPage.getByRole("dialog")).toContainText("Review this");
     await menu("Review this");
     await leenPage.getByRole("menuitem", { name: "Delete" }).click();

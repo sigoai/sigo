@@ -15160,6 +15160,29 @@
       "status": "not-started"
     },
     {
+      "board": "DeskWorkspaceNoAccess",
+      "state": {
+        "platform": "desktop",
+        "state": "missing|offline"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskWorkspaceNoAccess",
+      "state": {
+        "platform": "web",
+        "state": "missing|offline"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workspaces/workspaces-foreign-state.tsx#WorkspaceAddressUnavailable"
+      },
+      "fixture": "e2e:tooling/tests/workspace-pages.spec.ts#Workspace addresses distinguish missing, offline and private pages",
+      "status": "implemented"
+    },
+    {
       "board": "DeskWorkspaceTransfer",
       "state": {
         "platform": "desktop",

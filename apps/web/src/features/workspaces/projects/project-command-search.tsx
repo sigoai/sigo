@@ -53,7 +53,7 @@ function ProjectCommandSearchSection({
   onSelect,
 }: {
   palette: ProjectSearchPalette;
-  onSelect: (workspaceId: string, project: WorkspaceProject) => void;
+  onSelect: (address: string, project: WorkspaceProject) => void;
 }) {
   if (palette.matches.length === 0) return null;
   return (
@@ -63,7 +63,7 @@ function ProjectCommandSearchSection({
           key={project.id}
           value={`project:${project.id}`}
           aria-label={project.name}
-          onSelect={() => onSelect(palette.workspace.id, project)}
+          onSelect={() => onSelect(palette.workspace.address, project)}
           className="min-h-10 gap-3 px-3 py-2"
         >
           <ProjectIcon icon={project.icon} color={project.color} />
@@ -133,9 +133,9 @@ export function StandaloneProjectCommandPalette() {
             {palette && (
               <ProjectCommandSearchSection
                 palette={palette}
-                onSelect={(workspaceId, project) => {
+                onSelect={(address, project) => {
                   setOpen(false);
-                  void navigate(projectLink(workspaceId, project));
+                  void navigate(projectLink(address, project));
                 }}
               />
             )}

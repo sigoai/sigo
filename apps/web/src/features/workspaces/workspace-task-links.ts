@@ -5,10 +5,9 @@ import { taskViewLink } from "./workspaces-links.ts";
 
 type Navigate = ReturnType<typeof useNavigate>;
 
-/** What `?taskView=`, `?taskLabel=` or `?taskStatus=` asks the shown Workspace's Task list for. */
+/** What `?view=`, `?label=` or `?status=` asks the shown Workspace's Task list for. */
 export function workspaceTaskViewLink(
-  workspaceId: string | undefined,
-  requested: string,
+  address: string | undefined,
   search: {
     readonly taskView?: string | undefined;
     readonly taskLabel?: string | undefined;
@@ -16,15 +15,15 @@ export function workspaceTaskViewLink(
   },
   navigate: Navigate,
 ): TaskViewLink | undefined {
-  if (!workspaceId) return undefined;
-  const { taskView, taskLabel, taskStatus } = workspaceId === requested ? search : {};
+  if (!address) return undefined;
+  const { taskView, taskLabel, taskStatus } = search;
   return {
     viewId: taskView,
     labelId: taskLabel,
     statusId: taskStatus,
     open: (viewId) =>
       navigate({
-        ...taskViewLink(workspaceId, viewId),
+        ...taskViewLink(address, viewId),
         // An address without a View shows the last one, so going back to it would do nothing.
         replace: !taskView && !taskLabel && !taskStatus,
       }),

@@ -50,9 +50,7 @@ async function seedSharedExplainer(service: TestService, owner: TestAccount) {
   return {
     link(base: string) {
       const url = new URL(base);
-      url.searchParams.set("workspaces", workspaceId);
-      url.searchParams.set("tab", "explainers");
-      url.searchParams.set("sharedExplainer", entryId);
+      url.pathname = `/payments/explainers/${entryId}`;
       return url.href;
     },
     async leave() {
@@ -110,6 +108,7 @@ test("keeps an open Workspace Explainer reader on the same link after its author
     const shared = await seedSharedExplainer(service, owner);
     await signInAs(page, service, owner.sessionToken);
     await page.goto(shared.link(entry));
+    await expect(page).toHaveTitle(`${title} - Payments`);
     await expect(page.getByRole("button", { name: "View v1" })).toBeVisible();
     await shared.leave();
     await assertRetainedReader(page);

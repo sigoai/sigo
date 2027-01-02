@@ -2,7 +2,8 @@ import type { ExplainerSearchHit } from "@sigo/explainers/contract";
 import { z } from "zod";
 
 import { pageHrefOr } from "../account/page-location.ts";
-import { workspaceExplainersLink } from "../workspaces/workspaces-links.ts";
+import { workspaceShareUrl } from "../tasks/task-detail-helpers.ts";
+import { pageLink, workspaceExplainersLink } from "../workspaces/workspaces-links.ts";
 
 export const EXPLAINER_LIST = "list";
 
@@ -14,42 +15,35 @@ export const explainerSearchSchema = z.object({
   followUp: z.uuid().optional().catch(undefined),
 });
 
+declare module "@tanstack/react-router" {
+  interface HistoryState {
+    followUpId?: string | undefined;
+  }
+}
+
 export function explainerLink(id: string = EXPLAINER_LIST, followUpId?: string) {
   return {
-    to: ".",
-    search: ({ core, service, space }: Record<string, unknown>) => ({
-      core: typeof core === "string" ? core : undefined,
-      service: typeof service === "string" ? service : undefined,
-      space: typeof space === "string" ? space : undefined,
-      explainers: id,
-      followUp: followUpId,
-    }),
-  } as const;
+    ...pageLink(
+      id === EXPLAINER_LIST ? { kind: "explainers" } : { kind: "explainer", explainerId: id },
+    ),
+    state: { followUpId },
+  };
 }
 
 export function workspaceExplainerHref(
-  workspaceId: string,
-  entryId: string,
-  service?: string,
+  address: string,
+  explainerId: string,
+  serviceOrigin?: string,
 ): string {
-  const url = new URL("/", pageHrefOr("https://sigo.sh/"));
-  if (url.protocol !== "https:" && url.protocol !== "http:") url.href = "https://sigo.sh/";
-  if (service) url.searchParams.set("service", service);
-  url.searchParams.set("workspaces", workspaceId);
-  url.searchParams.set("tab", "explainers");
-  url.searchParams.set("sharedExplainer", entryId);
-  return url.href;
+  return workspaceShareUrl(
+    pageHrefOr("https://sigo.sh/"),
+    { kind: "sharedExplainer", address, explainerId },
+    { serviceOrigin },
+  );
 }
 
 export function closeExplainerLink() {
-  return {
-    to: ".",
-    search: (previous: Record<string, unknown>) => ({
-      ...previous,
-      explainers: undefined,
-      followUp: undefined,
-    }),
-  } as const;
+  return { to: "/", search: {} } as const;
 }
 
 const explainerMatchStateSchema = z.object({
@@ -69,9 +63,11 @@ declare module "@tanstack/react-router" {
 export function explainerMatchLink(
   hit: ExplainerSearchHit,
   access: { origin?: string | undefined; accountId?: string | undefined },
+  address?: string,
 ) {
+  if (hit.workspaceId && !address) return undefined;
   return {
-    ...(hit.workspaceId ? workspaceExplainersLink(hit.workspaceId, hit.id) : explainerLink(hit.id)),
+    ...(address ? workspaceExplainersLink(address, hit.id) : explainerLink(hit.id)),
     state: (previous: object) => ({
       ...previous,
       explainerMatch:

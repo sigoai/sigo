@@ -19,6 +19,7 @@ import {
   useUnsavedTaskView,
   type TaskViewPlace,
 } from "./task-display-preferences.ts";
+import { useTaskListPosition } from "./task-list-history.ts";
 import { useTaskUpdateList } from "./use-task-update-list.ts";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
@@ -76,8 +77,11 @@ export function useTaskView(projectId?: string) {
   ];
   const link = projectId === undefined ? viewLink : undefined;
   const linked = linkedFilters(link);
+  const position = useTaskListPosition(workspace.id);
   const remembered = useRememberedTaskViewId(linked || link?.viewId ? undefined : place);
-  const requested = linked ? ALL_TASKS_VIEW.id : (link?.viewId ?? remembered ?? ALL_TASKS_VIEW.id);
+  const requested = linked
+    ? ALL_TASKS_VIEW.id
+    : (link?.viewId ?? position?.view ?? remembered ?? ALL_TASKS_VIEW.id);
   const found = projectId === undefined ? tabs.find(({ id }) => id === requested) : undefined;
   const open: TaskViewTab = found ?? ALL_TASKS_VIEW;
   const unsaved = useUnsavedTaskView(place, open.id);

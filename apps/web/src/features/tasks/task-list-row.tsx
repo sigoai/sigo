@@ -10,10 +10,12 @@ import {
   type ManualOrderEdge,
 } from "@sigo/tasks/contract";
 import type { WorkspaceMember, WorkspaceProject } from "@sigo/workspaces/contract";
+import { useLinkProps } from "@tanstack/react-router";
 import { Calendar as CalendarIcon, ChevronRight } from "lucide-react";
 import type { KeyboardEventHandler, ReactNode } from "react";
 
 import { cn } from "../../ui/index.ts";
+import { taskLink } from "../workspaces/workspaces-links.ts";
 import { SubTaskProgressChip } from "./sub-task-progress-chip.tsx";
 import { assigneeName } from "./task-detail-helpers.ts";
 import { TaskDueBadge } from "./task-due-badge.tsx";
@@ -42,6 +44,7 @@ import { TaskWaitingMark, waitingLabel } from "./task-waiting.tsx";
 import { TaskWorkSummary } from "./task-work-summary.tsx";
 import { formatTaskNumber } from "./use-task-detail-layout.ts";
 import type { TaskSelectionToggle } from "./use-task-list-selection.ts";
+import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 // The button is larger than its glyph and reaches into the gaps beside it, so it moves nothing apart.
 const GLYPH_BUTTON =
@@ -138,6 +141,8 @@ export function TaskListRow({
   showLastChange = false,
   now,
 }: TaskListRowProps) {
+  const { workspace } = useWorkspaceTasksSession();
+  const { href } = useLinkProps(taskLink(workspace.address, task.identifier ?? task.id));
   const isPendingNumber = task.number === null;
   const displayIdentifier = formatTaskNumber(task, workspaceKey);
   const identifierAria = isPendingNumber ? "Number pending" : displayIdentifier;
@@ -278,10 +283,11 @@ export function TaskListRow({
         aria-description={onMoveKeyDown ? "Press Space to move." : undefined}
         onKeyDown={onMoveKeyDown}
         onBlur={onMoveBlur}
-        href={`#${encodeURIComponent(task.identifier ?? task.id)}`}
+        href={href}
         aria-label={rowAriaLabel}
         onFocus={onSelectRow}
         onClick={(event) => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
           event.preventDefault();
           onSelectRow();
           onOpenTask();

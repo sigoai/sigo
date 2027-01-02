@@ -30,15 +30,14 @@ async function openWorkspaceUrl(
   localEnv: LocalEnvironment,
   service: Awaited<ReturnType<typeof startLocalService>>["service"],
   sessionToken: string,
-  workspaceId: string,
+  address: string,
   taskKey?: string,
 ) {
   await localEnv.signIn(page);
   await signInAs(page, service, sessionToken);
   const url = new URL(localEnv.href);
   url.searchParams.set("service", service.origin.origin);
-  url.searchParams.set("workspaces", workspaceId);
-  if (taskKey) url.searchParams.set("task", taskKey);
+  url.pathname = taskKey ? `/${address}/tasks/${taskKey}` : `/${address}/tasks`;
   await page.goto(url.href, { waitUntil: "domcontentloaded" });
 }
 
@@ -109,7 +108,7 @@ test.describe("Workspace Tasks: detail view, links, Deleted Task page, Guest, an
         }),
       });
       expect(createdWs.status).toBe(201);
-      const workspace = (await createdWs.json()) as { id: string };
+      const workspace = (await createdWs.json()) as { id: string; address: string };
 
       await addWorkspaceMember(d1, workspace.id, mei, { invitedBy: owner });
       await addWorkspaceMember(d1, workspace.id, departing, { invitedBy: owner });
@@ -156,14 +155,14 @@ test.describe("Workspace Tasks: detail view, links, Deleted Task page, Guest, an
       expect(removeRes.status).toBe(200);
 
       // 1. Open Workspace list and verify workbench layer is mounted underneath.
-      await openWorkspaceUrl(page, localEnv, service, owner.sessionToken, workspace.id);
+      await openWorkspaceUrl(page, localEnv, service, owner.sessionToken, workspace.address);
       await expect(page.getByText("Fix Safari pay click")).toBeVisible({ timeout: 15_000 });
       const workbenchLayer = page.locator('[data-slot="workbench-layer"], .terminal-viewport');
       const hadWorkbenchBefore = (await workbenchLayer.count()) > 0;
 
-      // Open PAY-1 from the list -> detail view opens, URL has `?workspaces=...&task=PAY-1`.
+      // Open PAY-1 from the list -> detail view opens, URL has `/payments/tasks/PAY-1`.
       await page.getByRole("link", { name: "Fix Safari pay click" }).click();
-      await expect(page).toHaveURL(/task=PAY-1/);
+      await expect(page).toHaveURL(/\/tasks\/PAY-1/);
       await expect(
         page.getByRole("heading", { level: 1, name: "Fix Safari pay click" }),
       ).toBeVisible();
@@ -261,7 +260,14 @@ test.describe("Workspace Tasks: detail view, links, Deleted Task page, Guest, an
       await page.setViewportSize({ width: 1440, height: 900 });
 
       // 5. Open PAY-2 directly via URL link -> shows `Tariq left the Workspace, so the Task is unassigned` & `Former member`.
-      await openWorkspaceUrl(page, localEnv, service, owner.sessionToken, workspace.id, "PAY-2");
+      await openWorkspaceUrl(
+        page,
+        localEnv,
+        service,
+        owner.sessionToken,
+        workspace.address,
+        "PAY-2",
+      );
       await expect(
         page.getByRole("heading", { level: 1, name: "Checkout button redesign" }),
       ).toBeVisible({ timeout: 15_000 });
@@ -282,7 +288,7 @@ test.describe("Workspace Tasks: detail view, links, Deleted Task page, Guest, an
         .getByRole("navigation", { name: "Breadcrumb" })
         .getByRole("button", { name: "Payments" })
         .click();
-      await expect(page).not.toHaveURL(/task=/);
+      await expect(page).not.toHaveURL(/\/tasks\//);
       await expect(page.getByText("Checkout button redesign")).toBeVisible();
 
       // 6. Offline `Cmd+K` search (ADR-0065, SIGO-736): Tasks are rows of the one Results list, matched by
@@ -317,7 +323,7 @@ test.describe("Workspace Tasks: detail view, links, Deleted Task page, Guest, an
       await paletteInput.fill("PAY-2");
       await paletteDialog.getByRole("option", { name: /^PAY-2 Checkout button redesign/ }).click();
       await expect(paletteDialog).toBeHidden();
-      await expect(page).toHaveURL(/task=PAY-2/);
+      await expect(page).toHaveURL(/\/tasks\/PAY-2/);
       await expect(
         page.getByRole("heading", { level: 1, name: "Checkout button redesign" }),
       ).toBeVisible();
@@ -334,7 +340,7 @@ test.describe("Workspace Tasks: detail view, links, Deleted Task page, Guest, an
         localEnv,
         service,
         guest.sessionToken,
-        workspace.id,
+        workspace.address,
         "PAY-1",
       );
       await expect(
@@ -364,7 +370,7 @@ test.describe("Workspace Tasks: detail view, links, Deleted Task page, Guest, an
     }
   });
 
-  test("Copy link/ID wait on pending number, former key & stale Workspace ID rewrite canonically, non-members see no-access parity, and Deleted Task restores with same number & permissions", async ({
+  test("Copy link/ID wait on pending number, former key and case rewrite canonically, non-members see no-access parity, and Deleted Task restores with same number & permissions", async ({
     browser,
   }) => {
     const root = mkdtempSync("/tmp/sigo-workspace-task-detail-links-");
@@ -402,7 +408,11 @@ test.describe("Workspace Tasks: detail view, links, Deleted Task page, Guest, an
         }),
       });
       expect(createdWs.status).toBe(201);
-      const workspace = (await createdWs.json()) as { id: string; version: number };
+      const workspace = (await createdWs.json()) as {
+        id: string;
+        version: number;
+        address: string;
+      };
 
       await addWorkspaceMember(d1, workspace.id, mei, { invitedBy: owner });
       await addWorkspaceMember(d1, workspace.id, dev, { invitedBy: owner });
@@ -449,27 +459,27 @@ test.describe("Workspace Tasks: detail view, links, Deleted Task page, Guest, an
         localEnv,
         service,
         owner.sessionToken,
-        workspace.id,
+        workspace.address,
         "OLD-1",
       );
       await expect(
         ownerPage.getByRole("heading", { level: 1, name: "Fix Safari pay click" }),
       ).toBeVisible({ timeout: 15_000 });
-      await expect(ownerPage).toHaveURL(/task=PAY-1/);
+      await expect(ownerPage).toHaveURL(/\/tasks\/PAY-1/);
 
-      // Stale Workspace ID + former key `OLD-1` redirects canonically to real Workspace ID + `PAY-1`!
+      // A different spelling of the Workspace address reaches the same Task.
       await openWorkspaceUrl(
         ownerPage,
         localEnv,
         service,
         owner.sessionToken,
-        "00000000-0000-7000-8000-000000000000",
+        workspace.address.toUpperCase(),
         "OLD-1",
       );
       await expect(
         ownerPage.getByRole("heading", { level: 1, name: "Fix Safari pay click" }),
       ).toBeVisible({ timeout: 15_000 });
-      await expect(ownerPage).toHaveURL(new RegExp(`workspaces=${workspace.id}.*task=PAY-1`));
+      await expect(ownerPage).toHaveURL(/\/payments\/tasks\/PAY-1/);
 
       // 2. Copy link / Copy ID wait until pending number resolves when created offline!
       await ownerPage
@@ -485,6 +495,7 @@ test.describe("Workspace Tasks: detail view, links, Deleted Task page, Guest, an
       await newDialog.getByRole("textbox", { name: "Title" }).press(`${MOD}+Enter`);
       await expect(newDialog).toBeHidden();
       await ownerPage.getByRole("link", { name: "Offline pending copy task" }).click();
+      await expect(ownerPage).toHaveURL(/\/payments\/tasks\/[0-9a-f-]{36}/);
       await expect(ownerPage.getByLabel("Number pending", { exact: true })).toHaveText(
         "PAY-\u2026",
       );
@@ -509,7 +520,7 @@ test.describe("Workspace Tasks: detail view, links, Deleted Task page, Guest, an
           { timeout: 10_000 },
         )
         .toEqual(["PAY-2"]);
-      await expect(ownerPage).toHaveURL(/task=PAY-2/);
+      await expect(ownerPage).toHaveURL(/\/tasks\/PAY-2/);
 
       // Also verify Copy link waits until pending number resolves!
       await ownerPage
@@ -538,7 +549,7 @@ test.describe("Workspace Tasks: detail view, links, Deleted Task page, Guest, an
             ),
           { timeout: 10_000 },
         )
-        .toContain(`workspaces=${workspace.id}&task=PAY-3`);
+        .toContain(`/${workspace.address}/tasks/PAY-3`);
 
       // 3. Non-member opening Task link sees exact same no-access page as nonexistent Workspace.
       outsiderContext = await browser.newContext({
@@ -551,7 +562,7 @@ test.describe("Workspace Tasks: detail view, links, Deleted Task page, Guest, an
         localEnv,
         service,
         outsider.sessionToken,
-        workspace.id,
+        workspace.address,
         "PAY-1",
       );
       await expect(outsiderPage.getByRole("button", { name: "Request access" })).toBeVisible({
@@ -565,7 +576,14 @@ test.describe("Workspace Tasks: detail view, links, Deleted Task page, Guest, an
         deviceScaleFactor: SHOT_DPR,
       });
       const meiPage = await meiContext.newPage();
-      await openWorkspaceUrl(meiPage, localEnv, service, mei.sessionToken, workspace.id, "PAY-1");
+      await openWorkspaceUrl(
+        meiPage,
+        localEnv,
+        service,
+        mei.sessionToken,
+        workspace.address,
+        "PAY-1",
+      );
       await expect(
         meiPage.getByRole("heading", { level: 1, name: "Fix Safari pay click" }),
       ).toBeVisible({ timeout: 15_000 });
@@ -587,7 +605,14 @@ test.describe("Workspace Tasks: detail view, links, Deleted Task page, Guest, an
         .toBe("deleted");
 
       // Deleter (Mei) sees Deleted Task page WITH Restore button.
-      await openWorkspaceUrl(meiPage, localEnv, service, mei.sessionToken, workspace.id, "PAY-1");
+      await openWorkspaceUrl(
+        meiPage,
+        localEnv,
+        service,
+        mei.sessionToken,
+        workspace.address,
+        "PAY-1",
+      );
       await expect(
         meiPage.getByRole("heading", { level: 1, name: "PAY-1 was deleted" }),
       ).toBeVisible({ timeout: 15_000 });
@@ -600,7 +625,14 @@ test.describe("Workspace Tasks: detail view, links, Deleted Task page, Guest, an
         deviceScaleFactor: SHOT_DPR,
       });
       const devPage = await devContext.newPage();
-      await openWorkspaceUrl(devPage, localEnv, service, dev.sessionToken, workspace.id, "PAY-1");
+      await openWorkspaceUrl(
+        devPage,
+        localEnv,
+        service,
+        dev.sessionToken,
+        workspace.address,
+        "PAY-1",
+      );
       await expect(
         devPage.getByRole("heading", { level: 1, name: "PAY-1 was deleted" }),
       ).toBeVisible({ timeout: 15_000 });
@@ -612,7 +644,7 @@ test.describe("Workspace Tasks: detail view, links, Deleted Task page, Guest, an
         localEnv,
         service,
         owner.sessionToken,
-        workspace.id,
+        workspace.address,
         "PAY-1",
       );
       await expect(
@@ -664,8 +696,7 @@ async function verifyInlineSubTasks(browser: Browser, platform: ProjectPlatform)
     );
     async function openParent(page: Page) {
       const url = new URL(page.url());
-      url.searchParams.set("tab", "tasks");
-      url.searchParams.set("task", parent.identifier);
+      url.pathname = `/payments/tasks/${parent.identifier}`;
       await page.goto(url.href);
     }
 
@@ -741,7 +772,7 @@ async function verifyInlineSubTasks(browser: Browser, platform: ProjectPlatform)
       page.getByRole("heading", { level: 1, name: "Check the Apple Pay sheet" }),
     ).toBeVisible();
     await page.getByRole("button", { name: /Sub-task of PAY-1 Safari checkout fixes/ }).click();
-    await expect(page).toHaveURL(/task=PAY-1/);
+    await expect(page).toHaveURL(/\/tasks\/PAY-1/);
     const parentHeading = page.getByRole("heading", {
       level: 1,
       name: "Safari checkout fixes",

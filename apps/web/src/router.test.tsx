@@ -102,7 +102,7 @@ test.each([{ saved: undefined }, { saved: "previous" }])(
     vi.spyOn(account, "readAccountSession").mockResolvedValue(ADA);
     const client = seededClient(ADA);
     client.setQueryData(workspacesQueryKeys.list(SERVICE), [
-      { id: "team", key: "AC", name: "Acme", role: "owner" },
+      { id: "team", key: "AC", name: "Acme", role: "owner", address: "acme", formerAddresses: [] },
     ]);
     if (saved)
       recordLastLocation(
@@ -111,12 +111,12 @@ test.each([{ saved: undefined }, { saved: "previous" }])(
       );
     const router = renderAt(deviceHref("invalid"), client);
     fireEvent.click(await screen.findByRole("link", { name: "Open Devices" }));
-    await waitFor(() => expect(router.state.location.search).toMatchObject({ workspaces: "team" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/acme/tasks"));
     expect(router.state.location.search.settings).toBe("devices");
     expect(await screen.findByRole("heading", { name: "Devices" })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Close Settings" }));
     await waitFor(() => expect(router.state.location.search.settings).toBeUndefined());
-    expect(router.state.location.search.workspaces).toBe("team");
+    expect(router.state.location.pathname).toBe("/acme/tasks");
   },
 );
 

@@ -2,6 +2,7 @@ import type { SharedExplainerSummary } from "@sigo/explainers/contract";
 import { Link } from "@tanstack/react-router";
 
 import { Button } from "../../ui/index.ts";
+import { useCachedWorkspaceList } from "../workspaces/workspaces-api.ts";
 import { workspaceExplainersLink } from "../workspaces/workspaces-links.ts";
 import type { useExplainerAccess } from "./explainer-availability.ts";
 import { ExplainerThumbnail } from "./explainer-discovery.tsx";
@@ -14,10 +15,14 @@ function SharedCard({
   item: SharedExplainerSummary;
   access: ReturnType<typeof useExplainerAccess>;
 }) {
+  const address = useCachedWorkspaceList()?.find(
+    (workspace) => workspace.id === item.workspaceId,
+  )?.address;
+  if (!address) return null;
   return (
     <li className="min-w-0">
       <Link
-        {...workspaceExplainersLink(item.workspaceId, item.entryId)}
+        {...workspaceExplainersLink(address, item.entryId)}
         className="group block rounded-card text-fg no-underline focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
       >
         <ExplainerThumbnail

@@ -43,14 +43,13 @@ function treeRow(page: Page, docId: string): Locator {
 function docUrl(
   webOrigin: string,
   serviceOrigin: string,
-  workspaceId: string,
+  address: string,
   slug: string,
   docId: string,
 ): string {
   const url = new URL("/", webOrigin);
   url.searchParams.set("service", serviceOrigin);
-  url.searchParams.set("workspaces", workspaceId);
-  url.searchParams.set("document", `${slug}-${documentShortIdFromId(docId)}`);
+  url.pathname = `/${address}/documents/${slug}-${documentShortIdFromId(docId)}`;
   return url.href;
 }
 
@@ -307,7 +306,13 @@ test.describe("Workspace Documents offline availability by reasons (SIGO-800)", 
       const { page: meiPage } = await createAuthedPage(mei.sessionToken);
 
       await leenPage.goto(
-        docUrl(site.webOrigin, service.origin.origin, workspace.id, "release-handbook", parentId),
+        docUrl(
+          site.webOrigin,
+          service.origin.origin,
+          workspace.address,
+          "release-handbook",
+          parentId,
+        ),
       );
       const bodyBox = leenPage.getByRole("textbox", { name: "Document body" });
       await expect(bodyBox).toContainText("Parent initial content.", { timeout: 20_000 });
@@ -386,7 +391,7 @@ test.describe("Workspace Documents offline availability by reasons (SIGO-800)", 
       const interruptedHref = docUrl(
         site.webOrigin,
         service.origin.origin,
-        workspace.id,
+        workspace.address,
         "interrupted-guide",
         interruptedId,
       );
@@ -502,7 +507,13 @@ test.describe("Workspace Documents offline availability by reasons (SIGO-800)", 
 
       // Verify offline edits on parent, child, and offline-created doc synced to Mei!
       await meiPage.goto(
-        docUrl(site.webOrigin, service.origin.origin, workspace.id, "release-handbook", parentId),
+        docUrl(
+          site.webOrigin,
+          service.origin.origin,
+          workspace.address,
+          "release-handbook",
+          parentId,
+        ),
       );
       await expect(meiPage.getByRole("textbox", { name: "Document body" })).toContainText(
         "Parent offline edit.",
@@ -510,7 +521,13 @@ test.describe("Workspace Documents offline availability by reasons (SIGO-800)", 
       );
 
       await meiPage.goto(
-        docUrl(site.webOrigin, service.origin.origin, workspace.id, "deploy-checklist", childId),
+        docUrl(
+          site.webOrigin,
+          service.origin.origin,
+          workspace.address,
+          "deploy-checklist",
+          childId,
+        ),
       );
       await expect(meiPage.getByRole("textbox", { name: "Document body" })).toContainText(
         "Child offline edit.",
@@ -635,7 +652,7 @@ test.describe("Workspace Documents offline availability by reasons (SIGO-800)", 
         docUrl(
           site.webOrigin,
           service.origin.origin,
-          workspace.id,
+          workspace.address,
           "compaction-spec",
           compactionDocId,
         ),

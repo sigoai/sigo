@@ -170,13 +170,11 @@ describe("task-detail-helpers", () => {
   it("builds canonical Task share URLs preserving service query param", () => {
     expect(
       buildTaskShareUrl(
-        "http://127.0.0.1:4173/?service=http%3A%2F%2F127.0.0.1%3A8787&workspaces=ws-old&task=OLD-41&workspaceSettings=general",
+        "http://127.0.0.1:4173/ws-old/tasks/OLD-41?service=http%3A%2F%2F127.0.0.1%3A8787&workspaceSettings=general",
         "ws-pay",
         "PAY-41",
       ),
-    ).toBe(
-      "http://127.0.0.1:4173/?service=http%3A%2F%2F127.0.0.1%3A8787&workspaces=ws-pay&task=PAY-41",
-    );
+    ).toBe("http://127.0.0.1:4173/ws-pay/tasks/PAY-41?service=http%3A%2F%2F127.0.0.1%3A8787");
   });
 
   it("shares a Document reply from Desktop and clears it when sharing a Task", () => {
@@ -186,28 +184,22 @@ describe("task-detail-helpers", () => {
       { kind: "document", id: "checkout" },
       { serviceOrigin: "https://api.sigo.sh", documentComment: "first.reply" },
     );
-    expect(link).toBe(
-      "https://sigo.sh/?workspaces=ws-pay&document=checkout&documentComment=first.reply",
-    );
-    expect(buildTaskShareUrl(link, "ws-pay", "PAY-41")).toBe(
-      "https://sigo.sh/?workspaces=ws-pay&task=PAY-41",
-    );
+    expect(link).toBe("https://sigo.sh/ws-pay/documents/checkout?comment=first.reply");
+    expect(buildTaskShareUrl(link, "ws-pay", "PAY-41")).toBe("https://sigo.sh/ws-pay/tasks/PAY-41");
   });
 
   it("links to one comment, and drops the comment of the address it starts from", () => {
-    const from = "https://sigo.sh/?workspaces=ws-pay&task=PAY-9&taskComment=old";
+    const from = "https://sigo.sh/ws-pay/tasks/PAY-9?comment=old";
     expect(buildTaskShareUrl(from, "ws-pay", "PAY-41", { commentId: "c-7" })).toBe(
-      "https://sigo.sh/?workspaces=ws-pay&task=PAY-41&taskComment=c-7",
+      "https://sigo.sh/ws-pay/tasks/PAY-41?comment=c-7",
     );
-    expect(buildTaskShareUrl(from, "ws-pay", "PAY-41")).toBe(
-      "https://sigo.sh/?workspaces=ws-pay&task=PAY-41",
-    );
+    expect(buildTaskShareUrl(from, "ws-pay", "PAY-41")).toBe("https://sigo.sh/ws-pay/tasks/PAY-41");
     expect(
       buildTaskShareUrl("sigo-app://web/", "ws-pay", "PAY-41", {
         commentId: "c-7",
         serviceOrigin: "https://api.sigo.sh",
       }),
-    ).toBe("https://sigo.sh/?workspaces=ws-pay&task=PAY-41&taskComment=c-7");
+    ).toBe("https://sigo.sh/ws-pay/tasks/PAY-41?comment=c-7");
   });
 
   it("parses markdown paragraphs, checklists, headings, lists, blockquotes, code blocks, and safe inline links", () => {

@@ -96,7 +96,7 @@ test("a copied link leads another person to the comment, also under an old addre
     await mei.getByRole("menuitem", { name: "Copy link" }).click();
     await expect(mei.getByText("Copied link to the comment")).toBeVisible();
     const link = (await mei.locator("html").getAttribute("data-copied")) ?? "";
-    expect(new URL(link).searchParams.get("task")).toBe("PAY-1");
+    expect(new URL(link).pathname).toBe("/payments/tasks/PAY-1");
 
     // The Service of the test is not the usual one, so the link names it for the guest too.
     await guest.goto(link);
@@ -124,31 +124,29 @@ test("a copied link leads another person to the comment, also under an old addre
       resolution: { conclusionId: null },
     });
     const folded = new URL(link);
-    folded.searchParams.set("taskComment", "answer");
+    folded.searchParams.set("comment", "answer");
     await guest.goto(folded.href);
     await expect(comment(guest, "Hidden in the fold.")).toBeFocused();
     await expect(comment(guest, "Hidden in the fold.")).toBeInViewport();
     await expect(activity(guest).getByRole("button", { name: /^Resolved by Leen/ })).toBeVisible();
 
-    // The Workspace gets another key, and the link is opened with the old one and an id that is gone.
+    // The Workspace gets another key and address. The old link still leads to the comment.
     const renamed = await fixture.service.fetch(`/v1/workspaces/${fixture.workspace.id}`, {
       method: "PUT",
       headers: {
         Authorization: `Bearer ${fixture.owner.sessionToken}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ key: "SHOP", version: fixture.workspace.version }),
+      body: JSON.stringify({ key: "SHOP", address: "shop", version: fixture.workspace.version }),
     });
     expect(renamed.status).toBe(200);
     const stale = new URL(link);
-    for (const workspaceId of [fixture.workspace.id, "00000000-0000-7000-8000-000000000000"]) {
-      stale.searchParams.set("workspaces", workspaceId);
+    for (const address of ["payments", "PAYMENTS"]) {
+      stale.pathname = `/${address}/tasks/PAY-1`;
       await guest.goto(stale.href);
       await expect(guest).toHaveURL(
         (url) =>
-          url.searchParams.get("workspaces") === fixture.workspace.id &&
-          url.searchParams.get("task") === "SHOP-1" &&
-          url.searchParams.get("taskComment") === "said-12",
+          url.pathname === "/shop/tasks/SHOP-1" && url.searchParams.get("comment") === "said-12",
       );
       await expect(target).toBeInViewport();
       await expect(target).toBeFocused();
@@ -159,9 +157,9 @@ test("a copied link leads another person to the comment, also under an old addre
       .getByRole("navigation", { name: "Breadcrumb" })
       .getByRole("button", { name: "Payments" })
       .click();
-    await expect(guest).toHaveURL((url) => !url.searchParams.has("taskComment"));
+    await expect(guest).toHaveURL((url) => !url.searchParams.has("comment"));
 
-    stale.searchParams.set("taskComment", "said-900");
+    stale.searchParams.set("comment", "said-900");
     await guest.goto(stale.href);
     await expect(guest.getByText("This comment was deleted")).toBeVisible();
     await expect(guest.getByRole("heading", { level: 1, name: TITLE })).toBeInViewport();
