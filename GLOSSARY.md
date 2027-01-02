@@ -484,6 +484,10 @@ _Avoid_: Sibling order, sort key
 A named way to look at the Tasks of a Workspace: which ones show, and how they are laid out, grouped, and sorted. Every Workspace has the built-in `All tasks`, `My tasks`, `Active`, and `Backlog`; people add their own. A Task view is private to its creator or shared with the Workspace, and it never changes a Task. What someone changes on one without saving is theirs alone, on that device ([Design Decision 0216](./docs/design/decisions/0216-task-views.md)). UI copy says `View`.
 _Avoid_: Saved filter, board, perspective, smart list
 
+**Find in view**:
+Narrowing the Tasks that the open **Task view** or Project Task list already shows to those that match some text, without leaving it. It respects the filters, is never part of the Task view, and normally ends when another Task view is opened. Distinct from the **Command palette**, which UI copy names `Search` and which looks across every Workspace ([Design Decision 0279](./docs/design/decisions/0279-find-in-view.md)).
+_Avoid_: Search (for this), filter (for the text), quick filter
+
 **Kanban column**:
 One value of the Kanban grouping property, such as one status, priority, owner, label, or Project, plus a `No <property>` column where the property can be empty. Moving a Task to another column sets that property; the label column swaps one label for another.
 _Avoid_: Lane, bucket, board column

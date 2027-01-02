@@ -6,6 +6,8 @@ status: accepted
 
 > Amended by [ADR-0135](./0135-a-pin-is-kept-by-the-owner-of-what-is-pinned.md) (2027-01-02, not implemented yet): Favorites are removed. A Pin takes their place, in the sidebar.
 
+> Amended by [Design Decision 0279](../design/decisions/0279-find-in-view.md) (2027-01-02, not implemented yet): a Task matches when every word of the query appears, in any order, in its number, title and label names. Tasks have no fuzzy tier. The list, the palette, the Service and the CLI share this one rule, and one set of cases checks it in TypeScript and Rust. For other Palette items, a query that holds CJK text is split into words too, and each word matches by substring.
+
 Workbench terminal Command targeting is specified in [ADR-0073](./0073-terminal-command-routing-by-focus.md).
 
 Date: 2026-12-12. Decided by the agent on delegation from the owner under the brief "best possible user experience, systematic, no legacy constraints", revised after review, and accepted by the owner.
