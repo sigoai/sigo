@@ -3,7 +3,7 @@
 # Web · Sign in with Lark (WebLarkLogin)
 
 - Source: [WebLarkLogin.dc.html](../WebLarkLogin.dc.html)
-- Source hash: `sha256:d6cdcf3ac9574091`
+- Source hash: `sha256:3e217ec25d66fe19`
 - Page title: Web · Sign in with Lark
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -100,8 +100,7 @@ Only semantic elements, control flow (if / each) and component references are ke
   - h1 “{{title}}”
   - p “{{body}}”
   - if `{{address}}`
-    - “sigo.sh/lark/”
-    - input aria-label=“Workspace name” placeholder=“workspace-name”
+    - input aria-label=“Workspace URL” placeholder=“sigo.sh/acme”
     - if `{{fieldError}}`
       - p role=“alert” “{{fieldError}}”
   - if `{{problem}}`
@@ -144,9 +143,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Template
 
 - “Sigo”
-- “sigo.sh/lark/”
-- “Workspace name”
-- “workspace-name”
+- “Workspace URL”
+- “sigo.sh/acme”
 - “Continue with Lark”
 - “Last used”
 - “Continue with GitHub”
@@ -161,7 +159,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxNiIgaGVpZ2h0PSIxNiIgdmlld0JveD0iMCAwIDI0IDI0Ij48cGF0aCBmaWxsPSIjNDI4NUY0IiBkPSJNMjMuNDkgMTIuMjdjMC0uNzktLjA3LTEuNTQtLjE5LTIuMjdIMTJ2NC41MWg2LjQ3Yy0uMjkgMS40OC0xLjE0IDIuNzMtMi40IDMuNTh2M2gzLjg2YzIuMjYtMi4wOSAzLjU2LTUuMTcgMy41Ni04LjgyeiI+PC9wYXRoPjxwYXRoIGZpbGw9IiMzNEE4NTMiIGQ9Ik0xMiAyNGMzLjI0IDAgNS45NS0xLjA4IDcuOTMtMi45MWwtMy44Ni0zYy0xLjA4LjcyLTIuNDUgMS4xNi00LjA3IDEuMTYtMy4xMyAwLTUuNzgtMi4xMS02LjczLTQuOTZIMS4yOXYzLjA5QzMuMjYgMjEuMyA3LjMxIDI0IDEyIDI0eiI+PC9wYXRoPjxwYXRoIGZpbGw9IiNGQkJDMDUiIGQ9Ik01LjI3IDE0LjI5Yy0uMjUtLjcyLS4zOC0xLjQ5LS4zOC0yLjI5cy4xNC0xLjU3LjM4LTIuMjlWNi42MkgxLjI5Qy40NyA4LjI0IDAgMTAuMDYgMCAxMnMuNDcgMy43NiAxLjI5IDUuMzhsMy45OC0zLjA5eiI+PC9wYXRoPjxwYXRoIGZpbGw9IiNFQTQzMzUiIGQ9Ik0xMiA0Ljc1YzEuNzcgMCAzLjM1LjYxIDQuNiAxLjhsMy40Mi0zLjQyQzE3Ljk1IDEuMTkgMTUuMjQgMCAxMiAwIDcuMzEgMCAzLjI2IDIuNyAxLjI5IDYuNjJsMy45OCAzLjA5Yy45NS0yLjg1IDMuNi00Ljk2IDYuNzMtNC45NnoiPjwvcGF0aD48L3N2Zz4=”
 - “Continue with Lark”
 - “Sign in with Lark”
-- “Enter your Workspace name or paste its sign-in link.”
+- “Enter the Workspace URL from Workspace settings > General or paste the sign-in link.”
 - “Back”
 - “Join Payments?”
 - “Leen invited you to join as a Member. Sign in to continue.”
@@ -178,12 +176,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “You are signed in as acme-zio. Continue with Lark to link your company account to it.”
 - “Use another account”
 - “You cancelled sign-in. Try again or choose another way.”
-- “You last signed in to Payments. Continue or enter another Workspace.”
+- “You last signed in to Payments. Continue or enter another Workspace URL.”
 - “Checking…”
-- “Sigo could not find this Workspace. Check the name or ask the Owner for the sign-in link.”
-- “This Workspace has no Lark sign-in. Ask the Owner to set it up or use another method.”
+- “Check the Workspace URL in Workspace settings > General or ask the Owner for the sign-in link.”
 - “Too many attempts. Wait a minute and try again.”
-- “You are offline. Reconnect and try again.”
+- “Check your connection and try again.”
 - “Payments is for Acme”
 - “Use your Acme account in Lark to join this Workspace.”
 - “Lark could not sign you in. Ask the Owner to check the app, then try again.”

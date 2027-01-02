@@ -1,10 +1,10 @@
+import { larkUrlProblem } from "../account/lark-link.ts";
 import type { LarkResult } from "../account/lark-login.ts";
 import type { WorkspaceJoinState } from "./workspace-join-state.ts";
 
 /** Every reason the page can show. `offline` is anything the Service did not answer. */
 const problems = {
-  unavailable:
-    "Sigo could not find this Workspace. Check the name or ask the Owner for the sign-in link.",
+  unavailable: larkUrlProblem,
   cancelled: "You cancelled sign-in. Try again or choose another way.",
   expired: "Your sign-in expired. Start again with Lark.",
   limited: "Too many attempts. Wait a minute and try again.",
@@ -49,8 +49,8 @@ export function larkPageCopy(page: Situation): Copy {
     return {
       title: "Sign in with Lark",
       body: page.remembered
-        ? `You last signed in to ${page.remembered}. Continue or enter another Workspace.`
-        : "Enter your Workspace name or paste its sign-in link.",
+        ? `You last signed in to ${page.remembered}. Continue or enter another Workspace URL.`
+        : "Enter the Workspace URL from Workspace settings > General or paste the sign-in link.",
     };
   if (page.choice && page.existing)
     return {
