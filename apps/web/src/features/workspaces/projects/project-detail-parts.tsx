@@ -4,7 +4,7 @@ import {
   type WorkspaceProject,
 } from "@sigo/workspaces/contract";
 import { History, Link2, MoreHorizontal, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import {
   Button,
@@ -41,6 +41,7 @@ export function ProjectDetailActions({
   taskCount: number;
 }) {
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const activityOnClose = useRef(false);
   const context = useWorkspaceTasksSession();
   const { workspace, serviceOrigin, showInfoToast } = context;
   const canManage = mayManageProject(project, context);
@@ -74,11 +75,24 @@ export function ProjectDetailActions({
             <MoreHorizontal aria-hidden="true" />
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" aria-label="Project actions">
+        <DropdownMenuContent
+          align="end"
+          aria-label="Project actions"
+          onCloseAutoFocus={(event) => {
+            if (!activityOnClose.current) return;
+            activityOnClose.current = false;
+            event.preventDefault();
+            openActivity();
+          }}
+        >
           <DropdownMenuItem onSelect={() => void copyLink()}>
             <Link2 aria-hidden="true" /> Copy link
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={openActivity}>
+          <DropdownMenuItem
+            onSelect={() => {
+              activityOnClose.current = true;
+            }}
+          >
             <History aria-hidden="true" /> Activity
           </DropdownMenuItem>
           {canManage && (

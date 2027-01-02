@@ -19531,7 +19531,18 @@
       "target": {
         "component": "apps/web/src/features/workspaces/projects/project-detail.tsx#ProjectDetail"
       },
-      "status": "not-started"
+      "status": "partial",
+      "fixture": "e2e:tooling/tests/project-home.spec.ts#Project Activity keeps the original values and excludes Task changes for Guests",
+      "exceptions": [
+        {
+          "state": {
+            "state": "activity"
+          },
+          "what": "The Guest view has the Workspace sidebar and no Bot conversation. Activity shows the old and new values, the actor and the full date and time.",
+          "reason": "Guests can inspect the same Project history. Showing the time distinguishes changes made on the same day. Bot conversations come later.",
+          "ticket": "SIGO-1619"
+        }
+      ]
     },
     {
       "board": "DeskProjectHome",

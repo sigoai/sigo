@@ -87,6 +87,7 @@ export function writeProjectPropertyEvents(
     ["lead", previous?.leadAccountId ?? null, project.leadAccountId],
     ["target_date", previous?.targetDate ?? null, project.targetDate],
     ["name", previous?.name ?? null, project.name],
+    ["goal", previous?.summary ?? null, previous || project.summary ? project.summary : null],
     [
       "repositories",
       previous && JSON.stringify(previous.repositories),

@@ -186,8 +186,12 @@ async function verifyCompletion(
   await member.context().setOffline(false);
   await openProjectActivity(member);
   await openProjectActivity(owner);
-  await expect(activity(member)).toContainText("Sigo moved to In progress");
-  await expect(activity(owner)).toContainText("Sigo moved to In progress");
+  for (const page of [member, owner]) {
+    const started = activity(page)
+      .getByRole("listitem")
+      .filter({ hasText: "Moved to In progress" });
+    await expect(started).toContainText("Sigo");
+  }
 
   await member.getByRole("button", { name: "Close Activity" }).click();
   await owner.getByRole("button", { name: "Close Activity" }).click();
@@ -209,7 +213,8 @@ async function verifyCompletion(
   await member.context().setOffline(true);
   await expect(member.locator(offlineStatus)).toContainText("Offline");
   await openProjectActivity(member);
-  await expect(activity(member)).toContainText("Mei completed PAY-1");
+  await expect(activity(member)).toContainText("Marked The ledger handles card payments as met");
+  await expect(activity(member)).not.toContainText("PAY-1");
   await member.context().setOffline(false);
   await expect(member.locator(offlineStatus)).toHaveCount(0);
   await member.getByRole("button", { name: "Close Activity" }).click();
@@ -219,7 +224,9 @@ async function verifyCompletion(
   await expect(status("Completed")).toBeVisible();
   await expect(banner(owner)).toHaveCount(0);
   await openProjectActivity(owner);
-  await expect(activity(owner)).toContainText("Mei moved to Completed");
+  await expect(
+    activity(owner).getByRole("listitem").filter({ hasText: "Moved to Completed" }),
+  ).toContainText("Mei");
 }
 
 async function verifyDeletion(
@@ -269,10 +276,11 @@ async function verifyDeletion(
 
   await restore(owner).click();
   await openProjectActivity(owner);
-  await expect(activity(owner).getByRole("listitem").first()).toContainText(
-    "Leen restored the Project",
-  );
-  await expect(activity(owner)).toContainText("Mei deleted the Project");
+  await expect(activity(owner).getByRole("listitem").first()).toContainText("Restored the Project");
+  await expect(activity(owner).getByRole("listitem").first()).toContainText("Leen");
+  await expect(
+    activity(owner).getByRole("listitem").filter({ hasText: "Deleted the Project" }),
+  ).toContainText("Mei");
   await expect(member.getByRole("heading", { name: renamed, exact: true })).toBeVisible();
   await expect(
     member.getByRole("group", { name: "Project properties" }).getByRole("button"),

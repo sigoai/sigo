@@ -33,7 +33,7 @@ Manifest records (`docs/design/manifest.json`):
 | state=longName / loadingLong, pinned=false, width=small, text=100 | desktop | not-started | 0 |
 | state=back / asks, pinned=false, width=wide, text=125 | desktop | not-started | 0 |
 | state=decisionNew / decisionMenu / decisionTaken, pinned=false, width=wide, text=100 | desktop | partial | 1 |
-| state=activity, pinned=false, width=wide, text=100 | desktop | not-started | 0 |
+| state=activity, pinned=false, width=wide, text=100 | desktop | partial | 1 |
 | state=activity, pinned=false, width=narrow / small, text=100 | desktop | not-started | 0 |
 | state=chinese / chineseWatch, pinned=true, width=wide, text=100 | desktop | not-started | 0 |
 | state=chinese, pinned=true, width=small, text=100 | desktop | not-started | 0 |

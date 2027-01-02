@@ -267,6 +267,7 @@ const projectEventKinds = [
   "lead",
   "target_date",
   "name",
+  "goal",
   "repositories",
   "deleted",
   "restored",

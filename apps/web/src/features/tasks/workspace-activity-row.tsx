@@ -1,31 +1,38 @@
 import type { ReactNode } from "react";
 
-import { formatTaskUpdatedTime } from "./task-glyphs.tsx";
+const timestamp = new Intl.DateTimeFormat("en", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
 
 export function WorkspaceActivityRow({
+  actor,
   children,
   createdAt,
   eventKind,
-  marker,
-  now,
   slot,
 }: {
+  readonly actor: string;
   readonly children: ReactNode;
   readonly createdAt: number;
   readonly eventKind: string;
-  readonly marker: ReactNode;
-  readonly now: number;
   readonly slot: string;
 }) {
+  const date = new Date(createdAt);
   return (
-    <li data-slot={slot} data-event-kind={eventKind} className="flex items-start gap-2.5">
-      {marker}
-      <div className="min-w-0 flex-1 text-body leading-4.5 wrap-break-word text-fg">
-        {children}
-        <span className="block flex-none text-label leading-4.5 text-fg-subtle tabular-nums">
-          {formatTaskUpdatedTime(createdAt, now)}
-        </span>
-      </div>
+    <li data-slot={slot} data-event-kind={eventKind} className="py-1.5 text-body wrap-anywhere">
+      <p className="m-0 text-pretty">{children}</p>
+      <p className="m-0 text-label leading-4 text-fg-subtle tabular-nums">
+        {actor},{" "}
+        <time dateTime={date.toISOString()} title={date.toISOString()}>
+          {timestamp.format(date)}
+        </time>
+      </p>
     </li>
   );
 }

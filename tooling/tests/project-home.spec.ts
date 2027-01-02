@@ -44,6 +44,94 @@ async function moveTask(page: Page, title: string, outcome: string) {
   await page.getByRole("menuitem", { name: outcome, exact: true }).click();
 }
 
+test("Project Activity keeps the original values and excludes Task changes for Guests", async ({
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const fixture = await startProjectAcceptance(browser);
+  try {
+    const send = (type: string, payload: object) =>
+      fixture.client.mutate({ type, payload, mutationId: crypto.randomUUID() });
+    const projectId = crypto.randomUUID();
+    const outcomeId = crypto.randomUUID();
+    const initial = await send("projects.create", {
+      id: projectId,
+      name: "Payments rewrite",
+      summary: "All payments use the new ledger.",
+      leadAccountId: fixture.owner.accountId,
+      targetDate: "2027-01-09",
+      repositories: ["github.com/acme/pay"],
+    });
+    await send("projects.update", {
+      id: projectId,
+      name: "Payments v2",
+      summary: "All card payments use the new ledger.",
+      leadAccountId: fixture.member.accountId,
+      targetDate: "2027-01-16",
+      repositories: ["github.com/acme/pay", "github.com/acme/ledger"],
+    });
+    await send("projects.addOutcome", {
+      projectId,
+      id: outcomeId,
+      sentence: "Safari payments work",
+    });
+    await send("projects.addDecision", {
+      projectId,
+      id: crypto.randomUUID(),
+      text: "Refunds and disputes stay on the old ledger for now",
+    });
+    await send("projects.updateOutcome", {
+      projectId,
+      id: outcomeId,
+      sentence: "Safari and Apple Pay work as well as Chrome",
+    });
+    const taskId = crypto.randomUUID();
+    await send("tasks.create", { id: taskId, projectId, outcomeId, title: "Check Safari" });
+    await send("tasks.update", { id: taskId, statusId: "status_accepted" });
+    const project = projectMutationResultSchema.parse(initial.result).project;
+    const page = await fixture.openGuest();
+    await page.goto(fixture.workspaceUrl(page.url(), projectLinkReference(project)));
+    await expect(page.getByRole("heading", { name: "Payments v2" })).toBeVisible();
+    await expect(page.getByRole("complementary", { name: "Activity" })).toHaveCount(0);
+    const about = page.getByRole("complementary", { name: "About this Project" });
+    await expect(about).toBeVisible();
+    const position = await about.boundingBox();
+    await openProjectActivity(page);
+    const activity = page.getByRole("complementary", { name: "Activity" });
+    await expect(activity).toBeFocused();
+    await expect(about).toHaveCount(0);
+    expect(await activity.boundingBox()).toEqual(position);
+    const rows = activity.getByRole("listitem");
+    await expect(rows).toHaveCount(14);
+    await expect(rows.first()).toContainText(
+      "Changed the outcome from Safari payments work to Safari and Apple Pay work as well as Chrome",
+    );
+    await expect(activity).toContainText("Changed the name from Payments rewrite to Payments v2");
+    await expect(activity).toContainText(
+      "Changed the goal from All payments use the new ledger. to All card payments use the new ledger.",
+    );
+    await expect(activity).toContainText("Changed the lead from Leen to Mei");
+    await expect(activity).toContainText("Moved the target from 2027-01-09 to 2027-01-16");
+    await expect(activity).toContainText("Added github.com/acme/ledger");
+    await expect(activity).toContainText("Refunds and disputes stay on the old ledger for now");
+    await expect(activity).not.toContainText("PAY-1");
+    await expect(activity).not.toContainText("Check Safari");
+    for (const row of await rows.all()) {
+      await expect(row).toContainText("Leen");
+      await expect(row.locator("time")).toHaveAttribute(
+        "datetime",
+        /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/,
+      );
+    }
+    await homeShot(page, "activity");
+    await page.keyboard.press("Escape");
+    await expect(about).toBeVisible();
+    await expect(activity).toHaveCount(0);
+  } finally {
+    await fixture.dispose();
+  }
+});
+
 test("A met outcome shows evidence and follows accepted deliveries when a Task moves", async ({
   browser,
 }) => {
@@ -141,9 +229,21 @@ test("A met outcome shows evidence and follows accepted deliveries when a Task m
     await expect(group.getByRole("list", { name: "Evidence" })).toHaveCount(0);
     await openProjectActivity(guest);
     const activity = guest.getByRole("complementary", { name: "Activity" });
-    await expect(activity).toContainText("Mei added evidence");
-    await expect(activity).toContainText("Mei removed evidence");
-    await expect(activity).toContainText("12 tests passed");
+    for (const action of ["Added evidence", "Removed evidence"]) {
+      const row = activity
+        .getByRole("listitem")
+        .filter({ hasText: action })
+        .filter({ hasText: "12 tests passed" });
+      await expect(row).toContainText("Mei");
+      await expect(row).toContainText(sentence);
+    }
+    await send("documents.delete", { id: documentId });
+    await expect(guest.getByText("Checkout runbook", { exact: true })).toHaveCount(0);
+    const removed = activity
+      .getByRole("listitem")
+      .filter({ hasText: "Removed evidence" })
+      .filter({ hasText: "Checkout runbook" });
+    await expect(removed).toContainText(sentence);
     const parentTaskId = crypto.randomUUID();
     const taskId = crypto.randomUUID();
     await send("tasks.create", { id: parentTaskId, title: "Verify cards", projectId, outcomeId });
@@ -294,9 +394,11 @@ test("Members write outcomes and Tasks where they stand and Guests see the same 
         .getByRole("button", { name: /Add|Edit|New Bot|Task actions|Outcome actions/ }),
     ).toHaveCount(0);
     await openProjectActivity(guest);
-    await expect(guest.getByRole("complementary", { name: "Activity" })).toContainText(
-      "Mei reopened",
-    );
+    const activity = guest.getByRole("complementary", { name: "Activity" });
+    await expect(
+      activity.getByRole("listitem").filter({ hasText: "Reopened" }).first(),
+    ).toContainText("Mei");
+    await expect(activity).toContainText(`Changed the outcome from ${second} to ${renamed}`);
     await guest.keyboard.press("Escape");
     await expect(guest.getByRole("complementary", { name: "About this Project" })).toBeVisible();
     await outcomeAction(page, renamed, "Remove");
@@ -401,9 +503,15 @@ test("Members write and take back decisions in About and Guests read the finishe
     await button(page, `Decision actions: ${changed}`).click();
     await page.getByRole("menuitem", { name: "Take back" }).click();
     await openProjectActivity(page);
-    await expect(page.getByRole("complementary", { name: "Activity" })).toContainText(
-      `Mei took back the decision ${changed}`,
-    );
+    await expect(
+      page
+        .getByRole("complementary", { name: "Activity" })
+        .getByRole("listitem")
+        .filter({
+          hasText: `Took back the decision ${changed}`,
+        })
+        .first(),
+    ).toContainText("Mei");
     await page.keyboard.press("Escape");
     const latest = "Daily payouts at 18:00";
     await add.click();

@@ -142,6 +142,7 @@ export {
   evidenceIdentitySchema,
   evidenceResultSchema,
   projectEvidenceSchema,
+  projectEvidenceEventSchema,
   type AddEvidenceInput,
   type ProjectEvidence,
 } from "./project-evidence-contract.ts";

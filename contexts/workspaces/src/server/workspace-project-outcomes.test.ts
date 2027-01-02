@@ -69,7 +69,10 @@ it("shares evidence with Guests and preserves the original value when another Me
   ]);
   const eventValue = (payload: unknown, key: "fromValue" | "toValue"): unknown =>
     JSON.parse(z.string().parse(z.record(z.string(), z.unknown()).parse(payload)[key]));
-  expect(eventValue(added.changes[1]?.payload, "toValue")).toEqual(evidence);
+  expect(eventValue(added.changes[1]?.payload, "toValue")).toEqual({
+    evidence,
+    outcomeSentence: sentence,
+  });
   expect(await kernel.pull({ accountId: "guest", sinceSeq: 0 })).toMatchObject({
     collections: expect.arrayContaining([{ collection: "project_evidence", items: [evidence] }]),
   });
@@ -79,8 +82,10 @@ it("shares evidence with Guests and preserves the original value when another Me
   await expect(
     mutate("projects.removeEvidence", { ...identity, outcomeId: crypto.randomUUID() }),
   ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await mutate("projects.updateOutcome", { projectId, id, sentence: "Receipt downloaded" });
+  const beforeRemoval = await kernel.pull({ accountId: "guest", sinceSeq: added.seq });
   await mutate("projects.removeEvidence", identity, "owner");
-  const delta = await kernel.pull({ accountId: "guest", sinceSeq: added.seq });
+  const delta = await kernel.pull({ accountId: "guest", sinceSeq: beforeRemoval.seq });
   expect(delta).toMatchObject({
     changes: [
       { collection: "project_evidence", entityId: identity.id, op: "delete", payload: null },
@@ -96,7 +101,10 @@ it("shares evidence with Guests and preserves the original value when another Me
     ],
   });
   if (delta.mode !== "delta") throw new Error("Expected changes.");
-  expect(eventValue(delta.changes[1]?.payload, "fromValue")).toEqual(evidence);
+  expect(eventValue(delta.changes[1]?.payload, "fromValue")).toEqual({
+    evidence,
+    outcomeSentence: "Receipt downloaded",
+  });
 });
 
 it("shares a Member's outcome with a Guest and records its creation in Project Activity", async () => {

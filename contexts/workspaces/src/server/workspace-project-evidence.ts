@@ -6,9 +6,10 @@ import {
   evidenceIdentitySchema,
   PROJECT_EVIDENCE_COLLECTION,
   projectEvidenceSchema,
+  projectEvidenceEventSchema,
   type ProjectEvidence,
 } from "../project-evidence-contract.ts";
-import { hasActiveOutcome } from "./workspace-project-outcomes.ts";
+import { readActiveOutcome } from "./workspace-project-outcomes.ts";
 import { readActiveProject, writeProjectEvent } from "./workspace-project-rows.ts";
 import { WorkspaceStoreError, type WorkspaceMutationContext } from "./workspace-store-kernel.ts";
 
@@ -37,21 +38,36 @@ export function changeEvidence(
     );
   }
   const { id, projectId, outcomeId } = input.data;
-  if (!readActiveProject(ctx.tx, projectId) || !hasActiveOutcome(ctx.tx, projectId, outcomeId)) {
+  const outcome = readActiveOutcome(ctx.tx, projectId, outcomeId);
+  if (!readActiveProject(ctx.tx, projectId) || !outcome) {
     throw new WorkspaceStoreError("NOT_FOUND", "Choose an active outcome in this Project.");
   }
   const existing = ctx.tx.get("SELECT value FROM project_evidence WHERE id = ?", id);
   let evidence: ProjectEvidence;
   if (adding) {
-    const payload = addEvidenceInputSchema.parse(input.data);
     if (existing) throw new WorkspaceStoreError("CONFLICT", "That evidence already exists.");
-    if (
-      payload.kind === "document" &&
-      !ctx.tx.get("SELECT 1 FROM documents WHERE id = ? AND deleted_at IS NULL", payload.documentId)
-    ) {
-      throw new WorkspaceStoreError("NOT_FOUND", "Choose an active Document in this Workspace.");
+    evidence = {
+      ...addEvidenceInputSchema.parse(input.data),
+      createdBy: ctx.actorAccountId,
+      createdAt: ctx.now,
+    };
+  } else {
+    if (!existing) throw new WorkspaceStoreError("NOT_FOUND", "Choose evidence on this outcome.");
+    evidence = readEvidence(existing);
+    if (evidence.projectId !== projectId || evidence.outcomeId !== outcomeId) {
+      throw new WorkspaceStoreError("NOT_FOUND", "Choose evidence on this outcome.");
     }
-    evidence = { ...payload, createdBy: ctx.actorAccountId, createdAt: ctx.now };
+  }
+  const document =
+    evidence.kind === "document"
+      ? ctx.tx.get("SELECT title, deleted_at FROM documents WHERE id = ?", evidence.documentId)
+      : null;
+  const metadata =
+    document && z.object({ title: z.string(), deleted_at: z.number().nullable() }).parse(document);
+  if (adding && evidence.kind === "document" && metadata?.deleted_at !== null) {
+    throw new WorkspaceStoreError("NOT_FOUND", "Choose an active Document in this Workspace.");
+  }
+  if (adding) {
     ctx.tx.run(
       "INSERT INTO project_evidence (id, outcome_id, created_at, value) VALUES (?, ?, ?, ?)",
       id,
@@ -60,13 +76,15 @@ export function changeEvidence(
       JSON.stringify(evidence),
     );
   } else {
-    if (!existing) throw new WorkspaceStoreError("NOT_FOUND", "Choose evidence on this outcome.");
-    evidence = readEvidence(existing);
-    if (evidence.projectId !== projectId || evidence.outcomeId !== outcomeId) {
-      throw new WorkspaceStoreError("NOT_FOUND", "Choose evidence on this outcome.");
-    }
     ctx.tx.run("DELETE FROM project_evidence WHERE id = ?", id);
   }
+  const value = JSON.stringify(
+    projectEvidenceEventSchema.parse({
+      evidence,
+      outcomeSentence: outcome.sentence,
+      documentTitle: metadata?.title,
+    }),
+  );
   ctx.emitChange({
     collection: PROJECT_EVIDENCE_COLLECTION,
     entityId: id,
@@ -78,8 +96,8 @@ export function changeEvidence(
     kind: adding ? "evidence_added" : "evidence_removed",
     actorAccountId: ctx.actorAccountId,
     actorName: ctx.actorName,
-    fromValue: adding ? null : JSON.stringify(evidence),
-    toValue: adding ? JSON.stringify(evidence) : null,
+    fromValue: adding ? null : value,
+    toValue: adding ? value : null,
   });
   return { evidence };
 }
