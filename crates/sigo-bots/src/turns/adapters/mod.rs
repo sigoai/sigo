@@ -324,8 +324,11 @@ struct CliOutput {
     /// What nobody has read yet.
     events: VecDeque<ProviderStreamEvent>,
     claude: ClaudeStreamDecoder,
-    /// What sets the next text apart, when it answers another message than the text before it.
+    /// What sets the next text apart from the one before it.
     before_next_text: &'static str,
+    /// Where the text begins that came after the last message that joined. What stands before it is in the
+    /// conversation, above that message.
+    after_joined: usize,
     unreachable: Option<Unreachable>,
 }
 
@@ -375,9 +378,17 @@ impl CliOutput {
 
     /// What is said next stands apart from what was said before.
     fn begin_paragraph(&mut self) {
-        if !self.accumulated_text.is_empty() {
+        if self.accumulated_text.len() > self.after_joined {
             self.before_next_text = "\n\n";
         }
+    }
+
+    /// The model has taken a message in, so it begins another text.
+    fn answers_another_message(&mut self) {
+        self.after_joined = self.accumulated_text.len();
+        self.before_next_text = "";
+        self.message = codex::Message::default();
+        self.claude.begins_another_text();
     }
 
     fn happened(&mut self, event: ProviderStreamEvent) {
@@ -844,7 +855,8 @@ impl CliOutput {
             session_stays,
         } = exit;
         let CliOutput {
-            accumulated_text,
+            mut accumulated_text,
+            after_joined,
             tool_calls,
             captured_session_id,
             captured_usage,
@@ -855,9 +867,10 @@ impl CliOutput {
             terminal_done,
             ..
         } = self;
+        let text = accumulated_text.split_off(after_joined);
         if stopped && !matches!(terminal_error, Some((FailureCode::UnexpectedTool, ..))) {
             return ProviderStepOutcome::Aborted {
-                partial_text: accumulated_text,
+                partial_text: text,
                 cli_session_id: captured_session_id.filter(|_| session_stays),
             };
         }
@@ -948,7 +961,7 @@ impl CliOutput {
 
         ProviderStepOutcome::Completed {
             usage: self.usage,
-            text: accumulated_text,
+            text,
             tool_calls,
             cli_session_id: captured_session_id,
         }

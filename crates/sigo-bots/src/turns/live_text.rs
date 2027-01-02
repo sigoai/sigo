@@ -3,7 +3,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use sigo_types::id::{BotId, TurnId};
+use sigo_types::id::{BotId, ConversationItemId, TurnId};
 use tokio::sync::mpsc;
 use tokio::time::{Instant, timeout_at};
 
@@ -36,10 +36,17 @@ impl TurnEngine {
                     None => return,
                 },
             };
-            let ProviderStreamEvent::TextDelta(more) = event else {
-                self.apply_provider_stream_event(bot_id, turn_id, event)
-                    .await;
-                continue;
+            let more = match event {
+                ProviderStreamEvent::TextDelta(more) => more,
+                ProviderStreamEvent::Seen(joined) => {
+                    self.model_has(bot_id, turn_id, joined).await;
+                    continue;
+                }
+                event => {
+                    self.apply_provider_stream_event(bot_id, turn_id, event)
+                        .await;
+                    continue;
+                }
             };
             if !shows_text {
                 continue;
@@ -70,6 +77,31 @@ impl TurnEngine {
             self.apply_provider_stream_event(bot_id, turn_id, ProviderStreamEvent::TextDelta(text))
                 .await;
         }
+    }
+
+    /// The model has the messages `joined`. What it wrote before stays above them, where the owner read it.
+    pub(super) async fn model_has(
+        &self,
+        bot_id: &BotId,
+        turn_id: &TurnId,
+        joined: Vec<ConversationItemId>,
+    ) {
+        let kept = self
+            .core
+            .turn_store
+            .keep_above_joined(bot_id, turn_id, &joined, self.core.now_ms())
+            .await;
+        match kept {
+            Ok(items) if items.is_empty() => {}
+            Ok(items) => {
+                self.core.emit_changed_items(&items).await;
+                self.supervisor.reset_reply(bot_id, turn_id).await;
+            }
+            // It is still in its turn, and the end of that keeps it.
+            Err(error) => tracing::warn!(turn = %turn_id, %error, "Shown text was not kept"),
+        }
+        self.apply_provider_stream_event(bot_id, turn_id, ProviderStreamEvent::Seen(joined))
+            .await;
     }
 
     /// Moves what the turn showed into the conversation, for a turn that goes on with another text. The

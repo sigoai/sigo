@@ -119,8 +119,8 @@ const joins = (item: BotConversationItem): boolean =>
 
 /**
  * Adds items that were read to their own conversation. An item that the conversation already has gives way only to a
- * later copy: one that its owner changed, one that the turn that runs was given, or a message that no longer waits,
- * whose turn and place are other ones now.
+ * later copy: one that its owner changed, one that the turn that runs was given, one that has moved down, or a message
+ * that no longer waits, whose turn and place are other ones now.
  */
 export function addBotConversationItems(
   state: BotConversationsState,
@@ -135,6 +135,7 @@ export function addBotConversationItems(
     const isLater =
       !existing ||
       isNewerItem(item, existing) ||
+      (item.id === existing.id && item.seq > existing.seq) ||
       (waits(existing) && !waits(item) && !isNewerItem(existing, item)) ||
       (joins(item) && !joins(existing) && waits(existing));
     if (isLater) next = putItem(next, item);

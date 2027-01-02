@@ -405,8 +405,11 @@ impl TurnStore {
                     && let Some(turn) = query_turn_by_id(&tx, &turn_id)?
                     && turn.kind == "routine"
                 {
+                    let mut said = super::shown_text::said_before_joined(&tx, &turn_id)?;
+                    said.extend((!reply_text.is_empty()).then(|| reply_text.clone()));
+                    let said = said.join("\n\n");
                     let report = (turn.reply != crate::turns::reply::TurnReply::Silent)
-                        .then_some(reply_text.as_str());
+                        .then_some(said.as_str());
                     sigo_routines::report_turn_tx(
                         &tx,
                         &bot_id,

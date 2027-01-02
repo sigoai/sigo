@@ -2,7 +2,7 @@
 //! before any device gets it, so what the owner read survives the end of the Runtime (ADR-0061).
 use rusqlite::{Connection, OptionalExtension, params};
 use sigo_store::StoreError;
-use sigo_types::id::{BotId, TurnId};
+use sigo_types::id::{BotId, ConversationItemId, TurnId};
 
 use super::append_conversation_item_tx;
 use crate::presets::truncate_preview;
@@ -118,6 +118,46 @@ impl super::TurnStore {
             })
             .await
     }
+
+    /// Keeps the text that the turn showed above the messages `joined`, which its model has now. What comes
+    /// next answers them too. Returns all that is new or has another place.
+    pub(in crate::turns) async fn keep_above_joined(
+        &self,
+        bot: &BotId,
+        turn: &TurnId,
+        joined: &[ConversationItemId],
+        now_ms: i64,
+    ) -> Result<Vec<BotConversationItem>, StoreError> {
+        let (bot, turn, joined) = (bot.clone(), turn.clone(), joined.to_vec());
+        self.sqlite
+            .write_async(move |conn| {
+                let tx = conn.transaction()?;
+                let Some(kept) = keep_tx(&tx, &bot, &turn, REPLY_TEXT, now_ms)? else {
+                    return Ok(Vec::new());
+                };
+                let moved = super::joining::place_below_kept_tx(&tx, &kept, &joined)?;
+                tx.commit()?;
+                Ok(moved.into_iter().chain([kept]).collect())
+            })
+            .await
+    }
+}
+
+/// What a turn said before messages joined it. Its answer is this and the text that it ended with.
+pub(in crate::turns) fn said_before_joined(
+    conn: &Connection,
+    turn: &TurnId,
+) -> Result<Vec<String>, StoreError> {
+    let mut stmt = conn.prepare(
+        "SELECT json_extract(i.payload_json, '$.parts[0].text') FROM bot_conversation_items i
+         WHERE i.turn_id = ?1 AND i.kind = 'assistant_message'
+           AND json_extract(i.payload_json, '$.parts[0].kind') = 'text'
+           AND EXISTS (SELECT 1 FROM bot_conversation_items m
+                        WHERE m.turn_id = i.turn_id AND m.kind = 'user_message' AND m.seq > i.seq)
+         ORDER BY i.seq",
+    )?;
+    let texts = stmt.query_map([turn.as_str()], |row| row.get(0))?;
+    Ok(texts.collect::<rusqlite::Result<_>>()?)
 }
 
 /// The kind of the part that the text of a failed turn becomes.

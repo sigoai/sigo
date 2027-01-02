@@ -27,6 +27,7 @@ date: 2027-01-01
 - **`Edit` puts the words in the message field**, under `Editing your message` with a cross. The message does not go while it is edited, also when the wait ends. Send puts the new words in its old place.
 - **`Cancel` acts at once and leaves `Canceled` with `Undo`** until the next message is sent or the conversation is left. Nobody is asked first, because nothing is lost.
 - **`Seen` means one thing: Iris has taken this into the work it is at.** It stands only under a message that was sent while Iris works, when the program of the model has confirmed it, and goes with the next word. Under the first message of a turn the line about now says the same already. When the outcome is not known, nothing is said and nothing is sent twice.
+- **What was read never moves.** A message that joins stays below the text that stood before it, also once it is `Seen` and when the conversation is opened again. What Iris writes after it stands below it, so one turn can leave its answer in parts, with the messages between them.
 - **A message sent while an answer is being written says `Iris answers this next`.** The answer goes on and stays whole.
 
 ### What is a line and what is a card
