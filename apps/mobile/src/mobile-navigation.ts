@@ -1,3 +1,5 @@
+import type { BotPlace } from "@sigo/bots/contract";
+
 import type { SelectedBotRef } from "./bots/bots-list-screen.tsx";
 import type { HomeTab } from "./home-tabs.tsx";
 import type { MobileDestination, MobileExplainerTarget } from "./mobile-launch.ts";
@@ -19,6 +21,8 @@ export interface MobileBotDetail {
   readonly conversationGone?: boolean | undefined;
   /** `Show in chat` of this Task was pressed. Another press is another object. */
   readonly task?: { readonly id: string } | undefined;
+  /** The place that a link leads to on this page. Another press is another object. */
+  readonly link?: BotPlace | undefined;
 }
 
 /** The list of a Bot's conversations with its owner, above its Main conversation (rule T24). */
@@ -37,6 +41,7 @@ export interface MobileBotConversationDetail {
   readonly conversation: string;
   readonly decision?: string | undefined;
   readonly name?: string | undefined;
+  readonly link?: BotPlace | undefined;
 }
 
 export interface MobileTerminalDetail {
@@ -86,6 +91,7 @@ export interface OpenBotInput {
   readonly decision?: string | undefined;
   readonly ref: SelectedBotRef;
   readonly name?: string | undefined;
+  readonly link?: BotPlace | undefined;
 }
 
 export interface OpenBotConversationInput extends OpenBotInput {
@@ -117,7 +123,7 @@ export function isBotPage(entry: MobileDetailEntry | undefined): entry is Mobile
 
 export function botEntry(
   existing: MobileBotDetail | undefined,
-  { ref, name, decision }: OpenBotInput,
+  { ref, name, decision, link }: OpenBotInput,
 ): MobileBotDetail {
   const key =
     existing && sameBotRef(existing.ref, ref)
@@ -129,6 +135,7 @@ export function botEntry(
     ref,
     ...(name !== undefined && { name }),
     ...(decision !== undefined && { decision }),
+    ...(link !== undefined && { link }),
   };
 }
 

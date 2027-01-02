@@ -6,6 +6,10 @@ export type BotConnectorsRequest = (typeof BOT_CONNECTORS_REQUESTS)[number];
 export interface BotHomeRequest {
   readonly connectors: BotConnectorsRequest | undefined;
   readonly outside?: string | undefined;
+  /** The page of this Task. */
+  readonly task?: string | undefined;
+  /** The `seq` of a message in the conversation that the address names, or in the one of `task`. */
+  readonly message?: number | undefined;
   readonly onTaken: () => void;
 }
 

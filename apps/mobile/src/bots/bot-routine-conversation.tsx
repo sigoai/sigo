@@ -13,6 +13,7 @@ import {
   type BotDecisionCardView,
   type BotDecisionAnswer,
   type BotMessageInput,
+  type BotPlace,
   type MessageWait,
 } from "@sigo/bots/contract";
 import {
@@ -26,8 +27,15 @@ import { withTextBack } from "@sigo/conversations/client";
 import type { RoutineHit } from "@sigo/routines/contract";
 import { clockTime } from "@sigo/routines/headless";
 import { randomUUID } from "expo-crypto";
-import { useRef, useState, type ComponentProps } from "react";
-import { Pressable, ScrollView, Text, View, type TextInputInstance } from "react-native";
+import { useRef, useState, type ComponentProps, type ReactNode } from "react";
+import {
+  Pressable,
+  ScrollView,
+  Text,
+  View,
+  type ScrollViewInstance,
+  type TextInputInstance,
+} from "react-native";
 
 import { mobileDeviceLabel } from "../environment/device-label.ts";
 import { useBotDraft, type BotDraftTarget } from "../terminal-drafts.ts";
@@ -48,6 +56,7 @@ import { routineTime } from "./bot-routine-list.tsx";
 import { BotSight } from "./bot-sight.tsx";
 import { EditingMessage, INSTEAD_OF_OLD, StillWantedNote } from "./bot-waiting-field.tsx";
 import { keepingDevice } from "./keeping-device.ts";
+import { LinkedRow, LinkedScrollContext, useLinkedMessage } from "./linked-message.tsx";
 import { ATTACHMENTS_GONE } from "./use-bot-chat-handlers.ts";
 import { useBotPictures } from "./use-bot-pictures.ts";
 import { useForeground } from "./use-foreground.ts";
@@ -76,6 +85,7 @@ export function BotRoutineConversation({
   waitsFor,
   onChangeModel,
   memory,
+  link,
 }: RoutineSelection & {
   readonly target: BotActionTarget;
   /** The conversation state of the Bot's page. This conversation shows through it. */
@@ -84,6 +94,8 @@ export function BotRoutineConversation({
   /** What keeps a message on this phone while the computer is away. */
   readonly waitsFor: MessageWait;
   readonly onChangeModel: () => void;
+  /** The message in here that a link leads to. */
+  readonly link?: BotPlace | undefined;
   readonly memory: Omit<ComponentProps<typeof BotMemoryLines>, "receipts">;
   readonly bot: { name: string; id: string };
   readonly computer: string;
@@ -112,6 +124,8 @@ export function BotRoutineConversation({
   const progress = useTurnProgress(conversation, active?.turnId);
   const items = content?.items ?? [];
   const withPicture = lastPictureMessage(items);
+  const scroll = useRef<ScrollViewInstance>(null);
+  const lit = useLinkedMessage(link, { items: content?.items, settled: online, say: setNotSent });
   const thread = cards.filter(
     (card) => card.botId === bot.id && card.conversationId === conversationId,
   );
@@ -169,216 +183,226 @@ export function BotRoutineConversation({
       />
     );
   }
-  return (
-    <BotAttachmentsProvider
-      target={target}
-      live={online}
-      botName={bot.name}
-      computerName={computer}
-      items={items}
-    >
-      <View className="flex-1 bg-surface-canvas">
-        <ScrollView
-          contentInsetAdjustmentBehavior="automatic"
-          keyboardShouldPersistTaps="handled"
-          contentContainerClassName="gap-[20px] p-[20px]"
-        >
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={"Open " + name}
-            onPress={onShow}
-            className="min-h-12 justify-center"
-          >
-            <Text className="text-center text-label text-fg-muted">
-              {routineTime(hit.createdAt, now)}
-              {"  "}
-              <Text className="font-semibold">{name}</Text>
-              {"  "}
-              {reason}
-            </Text>
-          </Pressable>
-          {loading && (
-            <SkeletonList
-              count={3}
-              accessibilityLabel="Loading the conversation"
-              className="gap-[14px]"
-              renderItem={({ index }) => (
-                <Skeleton
-                  className={`h-[14px] rounded-[7px] ${["w-[92%]", "w-[84%]", "w-[48%]"][index]}`}
-                />
-              )}
+  const rows = withOutgoing(items, outgoing.messages);
+  function rowOf(item: (typeof rows)[number]): ReactNode {
+    if (item.kind === "outgoing")
+      return (
+        <BotOwnerMessage
+          key={item.id}
+          item={item.message}
+          delivery={outgoing.deliveryOf(item.message)}
+          shows={waiting.shows(item.id)}
+          onAction={(action) => act.outgoing(item.message, action)}
+          {...reach}
+        />
+      );
+    if (item.kind === "canceled_message" && !waiting.isCanceled(messageKey(item))) return null;
+    if (item.kind === "user_message" || item.kind === "canceled_message") {
+      const delivery = messageDelivery(
+        item,
+        items,
+        thread,
+        waiting.find(messageKey(item)),
+        progress,
+      );
+      return item.turnId === hit.turnId && !item.steered && !item.replyToCardId ? null : (
+        <BotOwnerMessage
+          key={messageKey(item)}
+          item={item}
+          delivery={delivery}
+          onAction={(action) => act.delivered(item, delivery, action)}
+          shows={waiting.find(messageKey(item)) ? waiting.shows(messageKey(item)) : undefined}
+          answering={Boolean(active)}
+          {...reach}
+          sight={
+            item.id === withPicture && (
+              <BotSight
+                place="message"
+                target={target}
+                botId={bot.id}
+                botName={bot.name}
+                live={online}
+                onChangeModel={onChangeModel}
+              />
+            )
+          }
+        />
+      );
+    }
+    if (item.kind === "assistant_message")
+      return (
+        <View key={item.id} className="gap-1.5">
+          <BotAttachments
+            attachments={item.attachments}
+            botId={item.botId}
+            conversationId={item.conversationId}
+            side="start"
+          />
+          {withdrawnText(item) ? (
+            <BotWithdrawnReply
+              text={withdrawnText(item)}
+              botName={bot.name}
+              onTryAgain={undefined}
             />
+          ) : (
+            <BotReplyBubble text={botReplyText(item.parts)} />
           )}
-          {failed && <Button onPress={retry}>Try loading the conversation again</Button>}
-          {withOutgoing(items, outgoing.messages).map((item) => {
-            if (item.kind === "outgoing")
+          <BotSkippedAttachments
+            skipped={item.skippedAttachments}
+            botName={bot.name}
+            side="start"
+          />
+        </View>
+      );
+    // A Routine that has nothing to report still says what it changed in Memory.
+    if (item.kind === "activity_summary")
+      return (
+        <BotMemoryLines
+          key={item.id}
+          {...memory}
+          receipts={toldActivity(item.entries).remembered}
+        />
+      );
+    if (item.kind === "system_notice") return <HomeText key={item.id}>{item.text}</HomeText>;
+    if (item.kind === "decision_card") {
+      const card = thread.find((c) => c.id === item.cardId);
+      return card && !isToldByMessage(card) ? cardView(card) : null;
+    }
+    return null;
+  }
+  return (
+    <LinkedScrollContext value={scroll}>
+      <BotAttachmentsProvider
+        target={target}
+        live={online}
+        botName={bot.name}
+        computerName={computer}
+        items={items}
+      >
+        <View className="flex-1 bg-surface-canvas">
+          <ScrollView
+            ref={scroll}
+            contentInsetAdjustmentBehavior="automatic"
+            keyboardShouldPersistTaps="handled"
+            contentContainerClassName="gap-[20px] p-[20px]"
+          >
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={"Open " + name}
+              onPress={onShow}
+              className="min-h-12 justify-center"
+            >
+              <Text className="text-center text-label text-fg-muted">
+                {routineTime(hit.createdAt, now)}
+                {"  "}
+                <Text className="font-semibold">{name}</Text>
+                {"  "}
+                {reason}
+              </Text>
+            </Pressable>
+            {loading && (
+              <SkeletonList
+                count={3}
+                accessibilityLabel="Loading the conversation"
+                className="gap-[14px]"
+                renderItem={({ index }) => (
+                  <Skeleton
+                    className={`h-[14px] rounded-[7px] ${["w-[92%]", "w-[84%]", "w-[48%]"][index]}`}
+                  />
+                )}
+              />
+            )}
+            {failed && <Button onPress={retry}>Try loading the conversation again</Button>}
+            {rows.map((item) => {
+              const row = rowOf(item);
               return (
-                <BotOwnerMessage
-                  key={item.id}
-                  item={item.message}
-                  delivery={outgoing.deliveryOf(item.message)}
-                  shows={waiting.shows(item.id)}
-                  onAction={(action) => act.outgoing(item.message, action)}
-                  {...reach}
-                />
+                row && (
+                  <LinkedRow key={item.id} lit={"seq" in item && item.seq === lit}>
+                    {row}
+                  </LinkedRow>
+                )
               );
-            if (item.kind === "canceled_message" && !waiting.isCanceled(messageKey(item)))
-              return null;
-            if (item.kind === "user_message" || item.kind === "canceled_message") {
-              const delivery = messageDelivery(
-                item,
-                items,
-                thread,
-                waiting.find(messageKey(item)),
-                progress,
-              );
-              return item.turnId === hit.turnId && !item.steered && !item.replyToCardId ? null : (
-                <BotOwnerMessage
-                  key={messageKey(item)}
-                  item={item}
-                  delivery={delivery}
-                  onAction={(action) => act.delivered(item, delivery, action)}
-                  shows={
-                    waiting.find(messageKey(item)) ? waiting.shows(messageKey(item)) : undefined
-                  }
-                  answering={Boolean(active)}
-                  {...reach}
-                  sight={
-                    item.id === withPicture && (
+            })}
+            {thread
+              .filter(
+                (card) =>
+                  !items.some((item) => item.kind === "decision_card" && item.cardId === card.id),
+              )
+              .map(cardView)}
+            {active && <WorkingText>{bot.name + " is working on it"}</WorkingText>}
+          </ScrollView>
+          <ChatBottomCard
+            upper={
+              editing ? (
+                <EditingMessage onClear={waiting.stopEditing} />
+              ) : question ? (
+                <StillWantedNote question={question} typing={false} />
+              ) : null
+            }
+            problem={
+              (online ? (blocked ?? problem) : undefined) ??
+              (notSent || (stop.isError ? "Not stopped. Try again." : undefined))
+            }
+          >
+            {!online && !editing && (outgoing.waiting.list.length === 0 || some) && (
+              <Text
+                accessibilityLiveRegion="polite"
+                className="px-[18px] pt-[14px] text-body text-fg-muted"
+              >
+                {beforeItWaits(waitsFor, {
+                  computerName: computer,
+                  device: keepingDevice(),
+                  files: some,
+                })}
+              </Text>
+            )}
+            <ChatField
+              inputRef={input}
+              value={waiting.draft}
+              onChangeText={waiting.onDraftChange}
+              placeholder={question ? INSTEAD_OF_OLD : "Reply to " + bot.name + " about this"}
+              canSend={canSend}
+              onSend={() => {
+                if (!canSend) return;
+                setNotSent("");
+                const how = { asked: question !== undefined, withFiles: some };
+                if (waiting.take(words, how)) return;
+                void pictures.send(words, () => setDraft(""), say);
+              }}
+              locked={pictures.waiting}
+              leading={!editing && <ChatFieldAttach files onAdd={pictures.add} />}
+              pictures={
+                !editing && (
+                  <BotPictureTray
+                    items={pictures.items}
+                    live={online}
+                    waiting={pictures.waiting}
+                    problem={pictures.problem}
+                    sight={
                       <BotSight
-                        place="message"
+                        place="field"
                         target={target}
                         botId={bot.id}
                         botName={bot.name}
                         live={online}
                         onChangeModel={onChangeModel}
                       />
-                    )
-                  }
-                />
-              );
-            }
-            if (item.kind === "assistant_message")
-              return (
-                <View key={item.id} className="gap-1.5">
-                  <BotAttachments
-                    attachments={item.attachments}
-                    botId={item.botId}
-                    conversationId={item.conversationId}
-                    side="start"
+                    }
+                    onRemove={pictures.remove}
+                    onRetry={pictures.retry}
                   />
-                  {withdrawnText(item) ? (
-                    <BotWithdrawnReply
-                      text={withdrawnText(item)}
-                      botName={bot.name}
-                      onTryAgain={undefined}
-                    />
-                  ) : (
-                    <BotReplyBubble text={botReplyText(item.parts)} />
-                  )}
-                  <BotSkippedAttachments
-                    skipped={item.skippedAttachments}
-                    botName={bot.name}
-                    side="start"
-                  />
-                </View>
-              );
-            // A Routine that has nothing to report still says what it changed in Memory.
-            if (item.kind === "activity_summary")
-              return (
-                <BotMemoryLines
-                  key={item.id}
-                  {...memory}
-                  receipts={toldActivity(item.entries).remembered}
-                />
-              );
-            if (item.kind === "system_notice")
-              return <HomeText key={item.id}>{item.text}</HomeText>;
-            if (item.kind === "decision_card") {
-              const card = thread.find((c) => c.id === item.cardId);
-              return card && !isToldByMessage(card) ? cardView(card) : null;
-            }
-            return null;
-          })}
-          {thread
-            .filter(
-              (card) =>
-                !items.some((item) => item.kind === "decision_card" && item.cardId === card.id),
-            )
-            .map(cardView)}
-          {active && <WorkingText>{bot.name + " is working on it"}</WorkingText>}
-        </ScrollView>
-        <ChatBottomCard
-          upper={
-            editing ? (
-              <EditingMessage onClear={waiting.stopEditing} />
-            ) : question ? (
-              <StillWantedNote question={question} typing={false} />
-            ) : null
-          }
-          problem={
-            (online ? (blocked ?? problem) : undefined) ??
-            (notSent || (stop.isError ? "Not stopped. Try again." : undefined))
-          }
-        >
-          {!online && !editing && (outgoing.waiting.list.length === 0 || some) && (
-            <Text
-              accessibilityLiveRegion="polite"
-              className="px-[18px] pt-[14px] text-body text-fg-muted"
-            >
-              {beforeItWaits(waitsFor, {
-                computerName: computer,
-                device: keepingDevice(),
-                files: some,
-              })}
-            </Text>
-          )}
-          <ChatField
-            inputRef={input}
-            value={waiting.draft}
-            onChangeText={waiting.onDraftChange}
-            placeholder={question ? INSTEAD_OF_OLD : "Reply to " + bot.name + " about this"}
-            canSend={canSend}
-            onSend={() => {
-              if (!canSend) return;
-              setNotSent("");
-              const how = { asked: question !== undefined, withFiles: some };
-              if (waiting.take(words, how)) return;
-              void pictures.send(words, () => setDraft(""), say);
-            }}
-            locked={pictures.waiting}
-            leading={!editing && <ChatFieldAttach files onAdd={pictures.add} />}
-            pictures={
-              !editing && (
-                <BotPictureTray
-                  items={pictures.items}
-                  live={online}
-                  waiting={pictures.waiting}
-                  problem={pictures.problem}
-                  sight={
-                    <BotSight
-                      place="field"
-                      target={target}
-                      botId={bot.id}
-                      botName={bot.name}
-                      live={online}
-                      onChangeModel={onChangeModel}
-                    />
-                  }
-                  onRemove={pictures.remove}
-                  onRetry={pictures.retry}
-                />
-              )
-            }
-            onStop={
-              online && active && !words && !pictures.some && !stop.isPending
-                ? () => stop.mutate(active.turnId)
-                : undefined
-            }
-          />
-          {pictures.sheet}
-        </ChatBottomCard>
-      </View>
-    </BotAttachmentsProvider>
+                )
+              }
+              onStop={
+                online && active && !words && !pictures.some && !stop.isPending
+                  ? () => stop.mutate(active.turnId)
+                  : undefined
+              }
+            />
+            {pictures.sheet}
+          </ChatBottomCard>
+        </View>
+      </BotAttachmentsProvider>
+    </LinkedScrollContext>
   );
 }

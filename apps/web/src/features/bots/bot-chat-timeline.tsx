@@ -40,6 +40,7 @@ import { BotTimeline, type BotTimelineHandle } from "./bot-timeline.tsx";
 import { BotUserMessage } from "./bot-user-message.tsx";
 import { MessageSight } from "./message-sight.tsx";
 import { TaskResultMessage } from "./task-result-message.tsx";
+import type { LinkedMessage } from "./use-bot-page-links.ts";
 
 /** The older messages could not be summed up. */
 export interface FailedSummary {
@@ -51,6 +52,7 @@ export interface FailedSummary {
 interface BotChatTimelineProps {
   /** The result that a link led to. */
   readonly linked?: string | undefined;
+  readonly message?: LinkedMessage | undefined;
   readonly timelineRef: RefObject<BotTimelineHandle | null>;
   readonly items: readonly BotConversationItem[];
   /** What this device wrote and the computer has not confirmed. */
@@ -91,6 +93,7 @@ const itemAfter = (items: readonly BotConversationItem[], { seq }: BotConversati
 export function BotChatTimeline({
   timelineRef,
   linked,
+  message,
   items,
   outgoing,
   waiting,
@@ -232,7 +235,13 @@ export function BotChatTimeline({
     const words = botReplyText(item.parts);
     const again = reach.online ? withdrawnCard(item, cardsById.values()) : undefined;
     return (
-      <div key={item.id} data-slot="bot-assistant-message" className="group min-w-0">
+      <div
+        key={item.id}
+        data-slot="bot-assistant-message"
+        data-message={item.seq}
+        tabIndex={-1}
+        className="group min-w-0 outline-none"
+      >
         <BotReplyBody
           item={item}
           botName={bot.name}
@@ -246,7 +255,7 @@ export function BotChatTimeline({
     );
   };
   return (
-    <BotTimeline ref={timelineRef} linked={linked}>
+    <BotTimeline ref={timelineRef} linked={linked} message={message}>
       {hasEarlierMessages && (
         <div className="flex justify-center">
           <Button

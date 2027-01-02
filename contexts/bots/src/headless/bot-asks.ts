@@ -59,9 +59,14 @@ export function waitingAsks(
   );
 }
 
-/** What stands in the card at the bottom. What a message says under itself stands there only (decision 0272). */
+/**
+ * What stands in the card at the bottom. What a message says under itself stands there only (decision 0272). A message
+ * about a Task stands on the page of the Task, so Main asks for it.
+ */
 export function asksInCard(...waiting: Parameters<typeof waitingAsks>): readonly BotAsk[] {
-  return waitingAsks(...waiting).filter((ask) => ask.from === "task" || !isToldByMessage(ask.card));
+  return waitingAsks(...waiting).filter(
+    (ask) => ask.from === "task" || ask.card.inTaskConversation || !isToldByMessage(ask.card),
+  );
 }
 
 /** An open one is asked at the bottom, so in the text it only leaves its line. */

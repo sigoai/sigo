@@ -40,25 +40,31 @@ export function useBotHome(
   }
   const connectors = ready ? request?.connectors : undefined;
   const outside = ready ? request?.outside : undefined;
+  const task = ready ? request?.task : undefined;
+  const message = ready ? request?.message : undefined;
   const [taken, setTaken] = useState<{
     readonly connectors?: BotConnectorsRequest | undefined;
     readonly outside?: string | undefined;
+    readonly task?: string | undefined;
   }>({});
-  if (connectors !== taken.connectors || outside !== taken.outside) {
-    setTaken({ connectors, outside });
-    if (outside) setShown({ page: "outside", id: outside });
+  if (connectors !== taken.connectors || outside !== taken.outside || task !== taken.task) {
+    setTaken({ connectors, outside, task });
+    if (task) setShown({ page: "task", taskId: task });
+    else if (outside) setShown({ page: "outside", id: outside });
     else if (connectors) setShown({ page: "connectors", request: connectors });
   }
   const take = useEffectEvent(() => {
-    setBotHomeOpen(true);
-    // Both are pages of Settings.
-    setBotHomeTab("settings");
+    if (connectors || outside || task) {
+      setBotHomeOpen(true);
+      // A connector and an Outside conversation are pages of Settings.
+      setBotHomeTab(task ? "tasks" : "settings");
+    }
     request?.onTaken();
   });
   // The address is outside of React, and it changes under a page that stays.
   useEffect(() => {
-    if (connectors || outside) take();
-  }, [connectors, outside]);
+    if (connectors || outside || task || message) take();
+  }, [connectors, outside, task, message]);
   const view: BotHomeView = shown ?? { page: listed ? "conversations" : lastTab };
   return {
     open,

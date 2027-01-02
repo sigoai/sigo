@@ -1,6 +1,7 @@
 import type {
   BotDecisionAnswer,
   BotDecisionCardView,
+  BotPlace,
   BotSummary,
   MemoryReceipt,
 } from "@sigo/bots/contract";
@@ -46,6 +47,7 @@ function BotRoutinePage({
   onWrite,
   onModel,
   memory,
+  link,
   answering,
   onAnswer,
   problem,
@@ -66,6 +68,7 @@ function BotRoutinePage({
   readonly onWrite: (words: string) => void;
   readonly onModel: () => void;
   readonly memory: ComponentProps<typeof BotRoutineConversation>["memory"];
+  readonly link: BotPlace | undefined;
   readonly answering: boolean;
   readonly onAnswer: (card: BotDecisionCardView, answer: BotDecisionAnswer) => void;
   readonly problem: string | undefined;
@@ -123,6 +126,12 @@ function BotRoutinePage({
             waitsFor={waitsFor}
             onChangeModel={onModel}
             memory={memory}
+            link={
+              link?.decision ===
+              `routine:${page.selection.hit.routineId}:${page.selection.hit.turnId}`
+                ? link
+                : undefined
+            }
             onShow={() =>
               show({
                 kind: "detail",
@@ -156,6 +165,7 @@ export function useBotRoutinePages({
   write,
   answerCard,
   undoMemory,
+  link,
   problem,
 }: {
   readonly view: RoutineView;
@@ -171,6 +181,8 @@ export function useBotRoutinePages({
   readonly write: (words?: string) => void;
   readonly answerCard: (card: BotDecisionCardView, answer: BotDecisionAnswer) => Promise<void>;
   readonly undoMemory: (receipt: MemoryReceipt) => Promise<void>;
+  /** A place in the conversation of a Routine that a link leads to. */
+  readonly link: BotPlace | undefined;
   readonly problem: BotChatProblem | null;
 }) {
   const { taken, page: routine } = view;
@@ -245,6 +257,7 @@ export function useBotRoutinePages({
           showRoutine(undefined);
           home.open({ page: "model" });
         }}
+        link={link}
         memory={{
           documents: state.documents,
           onOpen: () => {

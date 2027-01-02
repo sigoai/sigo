@@ -14,6 +14,7 @@ import type { TimelineMemory } from "./bot-memory-lines.tsx";
 import type { AttachmentReach } from "./bot-message-attachments.tsx";
 import type { BotTimelineHandle } from "./bot-timeline.tsx";
 import { BotWorkCards } from "./bot-work-cards.tsx";
+import type { LinkedMessage } from "./use-bot-page-links.ts";
 
 type WorkCards = ComponentProps<typeof BotWorkCards>;
 
@@ -28,6 +29,7 @@ export function BotPageStream({
   shows,
   timelineRef,
   linked,
+  message,
   items,
   outgoing,
   waiting,
@@ -56,6 +58,7 @@ export function BotPageStream({
   readonly shows: "main" | "first" | "side" | "new";
   readonly timelineRef: RefObject<BotTimelineHandle | null>;
   readonly linked: string | undefined;
+  readonly message: LinkedMessage | undefined;
   readonly items: readonly BotConversationItem[];
   readonly activeTurn: ActiveBotTurn | null;
   readonly failedSummary: FailedSummary | undefined;
@@ -95,6 +98,7 @@ export function BotPageStream({
         <BotChatTimeline
           timelineRef={timelineRef}
           linked={linked}
+          message={message}
           items={items}
           outgoing={outgoing}
           waiting={waiting}

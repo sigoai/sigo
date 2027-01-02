@@ -13,6 +13,8 @@ import {
 import { useStickToBottom } from "use-stick-to-bottom";
 
 import { Button, thinScrollPointer } from "../../ui/index.ts";
+import { showMessage } from "./linked-message.ts";
+import type { LinkedMessage } from "./use-bot-page-links.ts";
 
 export interface BotTimelineHandle {
   scrollToTask(taskId: string): void;
@@ -24,10 +26,13 @@ export interface BotTimelineHandle {
 export function BotTimeline({
   children,
   linked,
+  message,
   ref,
 }: {
   readonly children: ReactNode;
   readonly linked?: string | undefined;
+  /** The message to go to. It wins over the newest one. */
+  readonly message?: LinkedMessage | undefined;
   readonly ref?: Ref<BotTimelineHandle>;
 }) {
   const intent = useRef({ detached: false, top: 0 });
@@ -60,7 +65,7 @@ export function BotTimeline({
     // Allow for fractional scrollTop and use-stick-to-bottom's one-pixel inset.
     if (scrollHeight - clientHeight - scrollTop <= 2) {
       if (intent.current.detached) jumpToLatest();
-    } else if (scrollTop < previousTop) {
+    } else if (scrollTop < previousTop || intent.current.detached) {
       detach();
     }
   }
@@ -87,6 +92,21 @@ export function BotTimeline({
   useLayoutEffect(() => {
     if (linked) showDecision();
   }, [linked]);
+
+  const showLinked = useEffectEvent(() => {
+    const root = scrollRef.current;
+    if (!root || !message) return;
+    message.onShown();
+    if (!message.found) return;
+    // The scroll that follows offers the way back to the newest one.
+    intent.current.detached = true;
+    stopScroll();
+    showMessage(root, message.seq);
+  });
+  const messageSeq = message?.seq;
+  useLayoutEffect(() => {
+    if (messageSeq) showLinked();
+  }, [messageSeq]);
 
   useImperativeHandle(ref, () => ({
     pauseFollowing: detach,

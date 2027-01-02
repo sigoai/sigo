@@ -53,7 +53,11 @@ export function BotUserMessage({
   const said = "kind" in item ? item : undefined;
   const via = said?.source.kind === "chat_account" ? said.source.label : undefined;
   return (
-    <div className="flex w-full min-w-0 flex-col items-end gap-1.5">
+    <div
+      data-message={said?.seq}
+      tabIndex={-1}
+      className="flex w-full min-w-0 flex-col items-end gap-1.5 outline-none"
+    >
       {delivery.state !== "canceled" && (
         <MessageAttachments
           reach={reach}

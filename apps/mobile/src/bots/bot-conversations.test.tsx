@@ -134,10 +134,12 @@ function Phone({
           conversationGone={entry.kind === "bot" ? entry.conversationGone : undefined}
           task={entry.kind === "bot" ? entry.task : undefined}
           decision={entry.decision}
+          link={entry.link}
           routes={{
             openList: botPages.openList,
             opened: (id) => botPages.opened(key, id),
             moveTo: (id) => botPages.moveTo(key, id),
+            goTo: (place) => botPages.goTo(entry.ref, place),
             gone: () => botPages.gone(key),
             showTask: (id) => botPages.showTask(key, id),
             leave: () => botPages.leave(key),

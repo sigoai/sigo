@@ -151,25 +151,72 @@ fn describe(found: &FoundText, routines: &[HitConversation], page: Option<&url::
     line
 }
 
-/// The address of a conversation in the Web app. A Task conversation has none of its own there.
+/// The address of a place in the Web app: of its conversation, or of the Task that it is about, and of the
+/// message in it.
 fn link_to(page: &url::Url, place: &FoundPlace, hit: Option<&HitConversation>) -> Option<url::Url> {
-    let mut link = page.clone();
-    match place.scope {
-        OwnerScope::Main => {}
-        OwnerScope::Side => {
-            link.query_pairs_mut()
-                .append_pair("conversation", place.conversation.as_str());
-        }
+    let named = match place.scope {
+        OwnerScope::Main => None,
+        OwnerScope::Side => Some(("conversation", place.conversation.to_string())),
         OwnerScope::Routine => {
-            let HitConversation {
-                routine_id,
-                turn_id,
-                ..
-            } = hit?;
-            link.query_pairs_mut()
-                .append_pair("decision", &format!("routine:{routine_id}:{turn_id}"));
+            let hit = hit?;
+            let decision = format!("routine:{}:{}", hit.routine_id, hit.turn_id);
+            Some(("decision", decision))
         }
-        OwnerScope::Task => return None,
+        OwnerScope::Task => Some(("task", place.task.as_ref()?.to_string())),
+    };
+    let mut link = page.clone();
+    if let Some((name, id)) = named {
+        link.query_pairs_mut().append_pair(name, &id);
+    }
+    if let Some(seq) = place.seq {
+        link.query_pairs_mut()
+            .append_pair("message", &seq.to_string());
     }
     Some(link)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_link_leads_to_the_message_in_every_kind_of_conversation() {
+        let page = "https://app.example.test/computers/env/bots/iris"
+            .parse()
+            .unwrap();
+        let hit = HitConversation {
+            routine_id: "rtn_1".parse().unwrap(),
+            turn_id: "turn_1".parse().unwrap(),
+            conversation_id: "hit_1".parse().unwrap(),
+            name: "Digest".to_owned(),
+            created_at: 1,
+        };
+        let link = |scope, seq, hit: Option<&HitConversation>| {
+            let place = FoundPlace {
+                conversation: "side_1".parse().unwrap(),
+                scope,
+                title: String::new(),
+                archived: false,
+                task: (scope == OwnerScope::Task).then(|| "task_1".parse().unwrap()),
+                seq,
+            };
+            link_to(&page, &place, hit).map(|link| link.query().unwrap_or_default().to_owned())
+        };
+        let of = |query: &str| Some(query.to_owned());
+        assert_eq!(link(OwnerScope::Main, Some(7), None), of("message=7"));
+        assert_eq!(link(OwnerScope::Main, None, None), of(""));
+        assert_eq!(
+            link(OwnerScope::Side, Some(7), None),
+            of("conversation=side_1&message=7")
+        );
+        assert_eq!(
+            link(OwnerScope::Task, Some(7), None),
+            of("task=task_1&message=7")
+        );
+        assert_eq!(
+            link(OwnerScope::Routine, Some(7), Some(&hit)),
+            of("decision=routine%3Artn_1%3Aturn_1&message=7")
+        );
+        assert_eq!(link(OwnerScope::Routine, Some(7), None), None);
+    }
 }

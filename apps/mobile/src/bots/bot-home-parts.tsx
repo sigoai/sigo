@@ -1,14 +1,16 @@
 // What the pages of `useBotHome` are made of.
-import type { ReactNode } from "react";
-import { Text, View } from "react-native";
+import { useRef, type ReactNode } from "react";
+import { Text, View, type ScrollViewInstance } from "react-native";
 
 import { SheetScrollView } from "../ui/index.ts";
+import { LinkedScrollContext } from "./linked-message.tsx";
 
 /** Scrolls one page under the header. Beside a chat on an iPad it is a plain scroll view. */
 export function HomeScroll({ children }: { readonly children: ReactNode }) {
+  const scroll = useRef<ScrollViewInstance>(null);
   return (
-    <SheetScrollView underHeader contentContainerClassName="px-[20px] pb-10 pt-3">
-      {children}
+    <SheetScrollView underHeader scroller={scroll} contentContainerClassName="px-[20px] pb-10 pt-3">
+      <LinkedScrollContext value={scroll}>{children}</LinkedScrollContext>
     </SheetScrollView>
   );
 }

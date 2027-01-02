@@ -15,6 +15,7 @@ import { noLocalTasks } from "./no-local-tasks.ts";
 /** What the native list, the message field and the system's question were told to do. */
 export const native = {
   scrollToOffset: vi.fn(),
+  scrollToIndex: vi.fn(),
   scrollToEnd: vi.fn(),
   /** Of a row that moves sideways. */
   scrollTo: vi.fn(),
@@ -61,6 +62,7 @@ export function reactNativeMock() {
     }) => {
       useImperativeHandle(ref, () => ({
         scrollToOffset: native.scrollToOffset,
+        scrollToIndex: native.scrollToIndex,
         scrollToEnd: native.scrollToEnd,
       }));
       const rows = data ?? [];
@@ -299,6 +301,7 @@ export function botRoutes(): BotConversationRoutes {
     openList: vi.fn(),
     opened: vi.fn(),
     moveTo: vi.fn(),
+    goTo: vi.fn(),
     gone: vi.fn(),
     showTask: vi.fn(),
     leave: vi.fn(),
