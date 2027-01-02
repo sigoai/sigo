@@ -26,6 +26,10 @@ export const grantFixtureWorker = {
  return Response.json(await snapshot);
  }
  if(operation==="capture")return Response.json(await journal.capture(id));
+ if(operation==="captureForBackup"){
+   try{return Response.json(await journal.capture(id,10000));}
+   catch(error){return Response.json({error:error.message});}
+ }
  if(operation==="rebuild"){
   const {point,frozen,fault,older}=JSON.parse(subject);
   const candidate=await journal.recovery(id,{...frozen,type:"candidate"});
