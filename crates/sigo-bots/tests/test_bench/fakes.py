@@ -423,6 +423,8 @@ def brain(client):
             client.writes(step["text"])
         elif step["do"] == "reconnect":
             client.turn.reconnects()
+        elif step["do"] == "lose_network":
+            client.loses_network()
         elif step["do"] == "foreign":
             client.calls_foreign(step["tool"], step["ends"])
         elif step["do"] == "work":
@@ -537,6 +539,13 @@ class CodexBrain:
 
     def fills(self, tokens, window):
         self.turn.usage = {"last": {"inputTokens": tokens}, "modelContextWindow": window}
+
+    def loses_network(self):
+        """As Codex 0.180.0 reports it. It never gives up."""
+        kind = {"responseStreamDisconnected": {"httpStatusCode": None}}
+        for _ in range(2):
+            lost = {"message": "Reconnecting... waiting for network", "codexErrorInfo": kind}
+            self.turn.emit("error", error=lost, willRetry=True)
 
     def fails(self, why, info):
         self.turn.ends("failed", {"message": why, "codexErrorInfo": info})
@@ -764,6 +773,12 @@ class ClaudeBrain:
             facts = {"tool_result_meta": [{"id": call["id"], **meta}]} if meta else {}
             emit(type="user", session_id=self.session, parent_tool_use_id=None,
                  message={"role": "user", "content": [result]}, **facts)
+
+    def loses_network(self):
+        """As Claude Code 2.1.358 reports it. It gives up after 10 tries."""
+        for attempt in (1, 2):
+            emit(type="system", subtype="api_retry", attempt=attempt, max_retries=10, retry_delay_ms=534,
+                 error_status=None, error="unknown", session_id=self.session)
 
     def fails(self, why, _info):
         sys.exit(why)

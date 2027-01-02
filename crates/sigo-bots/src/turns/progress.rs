@@ -14,6 +14,7 @@ use super::{ModelToolCall, TurnEngine};
 use sigo_connectors::CalledService;
 
 pub(super) const THINKING: &str = "Thinking";
+pub(super) const UNREACHABLE: &str = "Cannot reach the model, trying again";
 /// Only a connected service has tools that are not Sigo's own.
 const ANOTHER_TOOL: &str = "Using a connected service";
 /// How long a service may take before the line says that the Bot waits for it.

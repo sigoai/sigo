@@ -806,21 +806,23 @@ async fn every_message_has_an_outcome(mut talk: Talk, name: &str) {
     }
     assert_eq!(talk.notes_with("green tea"), 1);
 
-    // Claude Code gives up after about 3 minutes. Codex was still trying after 12, and goes on once it can.
+    // Claude Code gives up by itself after about 3 minutes, and Sigo ends the turn of Codex then.
     network.is_open.send(false).unwrap();
+    let mut shown = talk.state.subscribe_events();
     let turn = talk.send(&question(1)).await;
-    let gives_up = tokio::time::timeout(Duration::from_secs(210), end_of(&mut events, &turn)).await;
+    let (status, took) = end_of(&mut events, &turn).await;
+    println!("no network: {status} after {took:.0} s");
     network.is_open.send(true).unwrap();
-    if let Ok((status, took)) = gives_up {
-        println!("no network: {status} after {took:.0} s");
-        let cards = talk.errors().await;
-        assert_eq!((status.as_str(), cards.len()), ("failed", 1), "{cards:?}");
-        println!("{}\nagain: {}", cards[0], talk.tries_again(&cards[0]).await);
-    } else {
-        let (status, took) = end_of(&mut events, &turn).await;
-        println!("no network for 210 s: {status} {took:.0} s after it was back");
-        assert_eq!(status, "done");
+    let mut told = false;
+    while let Ok(event) = shown.try_recv() {
+        told |= event
+            .event_json
+            .contains("Cannot reach the model, trying again");
     }
+    assert!(told);
+    let cards = talk.errors().await;
+    assert_eq!((status.as_str(), cards.len()), ("failed", 1), "{cards:?}");
+    println!("{}\nagain: {}", cards[0], talk.tries_again(&cards[0]).await);
 
     talk.writes_after_a_tool("black coffee").await;
     talk.state.shutdown();

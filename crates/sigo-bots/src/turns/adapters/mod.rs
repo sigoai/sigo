@@ -17,11 +17,13 @@ use std::collections::{HashSet, VecDeque};
 use std::path::Path;
 use std::process::ExitStatus;
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::Value;
 #[cfg(unix)]
 use sigo_platform::process::{Signal, signal_process_group};
 use tokio::sync::{mpsc, watch};
+use tokio::time::Instant;
 
 use self::antigravity::build_antigravity_args;
 use self::claude::{
@@ -88,16 +90,21 @@ pub(crate) const DISABLED_NATIVE_TOOLS: &str =
 /// Default deadlines for a coding-plan CLI turn.
 pub(crate) const DEFAULT_FIRST_EVENT_TIMEOUT_MS: u64 = 120_000;
 pub(crate) const DEFAULT_IDLE_TIMEOUT_MS: u64 = 600_000;
+/// How long a CLI may try to reach its model. Claude Code gives up by itself after about as long, and Codex never
+/// does.
+pub(crate) const DEFAULT_UNREACHABLE_TIMEOUT_MS: u64 = 180_000;
 
 /// Environment overrides used by black-box supervision tests to exercise timeouts deterministically.
 pub(crate) const ENV_CLI_FIRST_EVENT_TIMEOUT_MS: &str = "SIGO_CLI_FIRST_EVENT_TIMEOUT_MS";
 pub(crate) const ENV_CLI_IDLE_TIMEOUT_MS: &str = "SIGO_CLI_IDLE_TIMEOUT_MS";
+pub(crate) const ENV_CLI_UNREACHABLE_TIMEOUT_MS: &str = "SIGO_CLI_UNREACHABLE_TIMEOUT_MS";
 
 /// Deadlines governing a single Coding plan CLI subprocess turn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct CliTurnDeadlines {
     pub first_event_ms: u64,
     pub idle_ms: u64,
+    pub unreachable: Duration,
 }
 
 impl Default for CliTurnDeadlines {
@@ -105,23 +112,28 @@ impl Default for CliTurnDeadlines {
         Self {
             first_event_ms: DEFAULT_FIRST_EVENT_TIMEOUT_MS,
             idle_ms: DEFAULT_IDLE_TIMEOUT_MS,
+            unreachable: Duration::from_millis(DEFAULT_UNREACHABLE_TIMEOUT_MS),
         }
     }
 }
 
 impl CliTurnDeadlines {
     pub(crate) fn from_env() -> Self {
-        let first_event_ms = std::env::var(ENV_CLI_FIRST_EVENT_TIMEOUT_MS)
-            .ok()
-            .and_then(|v| v.trim().parse::<u64>().ok())
-            .map_or(DEFAULT_FIRST_EVENT_TIMEOUT_MS, |v| v.max(50));
-        let idle_ms = std::env::var(ENV_CLI_IDLE_TIMEOUT_MS)
-            .ok()
-            .and_then(|v| v.trim().parse::<u64>().ok())
-            .map_or(DEFAULT_IDLE_TIMEOUT_MS, |v| v.max(50));
+        let chosen = |name: &str, default: u64| {
+            let value = std::env::var(name).ok();
+            let value = value.and_then(|value| value.trim().parse::<u64>().ok());
+            value.map_or(default, |value| value.max(50))
+        };
         Self {
-            first_event_ms,
-            idle_ms,
+            first_event_ms: chosen(
+                ENV_CLI_FIRST_EVENT_TIMEOUT_MS,
+                DEFAULT_FIRST_EVENT_TIMEOUT_MS,
+            ),
+            idle_ms: chosen(ENV_CLI_IDLE_TIMEOUT_MS, DEFAULT_IDLE_TIMEOUT_MS),
+            unreachable: Duration::from_millis(chosen(
+                ENV_CLI_UNREACHABLE_TIMEOUT_MS,
+                DEFAULT_UNREACHABLE_TIMEOUT_MS,
+            )),
         }
     }
 }
@@ -314,10 +326,44 @@ struct CliOutput {
     claude: ClaudeStreamDecoder,
     /// What sets the next text apart, when it answers another message than the text before it.
     before_next_text: &'static str,
+    unreachable: Option<Unreachable>,
+}
+
+/// The CLI has not reached its model since, and tries again.
+struct Unreachable {
+    since: Instant,
+    /// The owner was told.
+    is_told: bool,
 }
 
 impl CliOutput {
+    /// The CLI did not reach the model and tries again. The first time is not worth a word: most often the next
+    /// try works.
+    fn is_unreachable(&mut self) {
+        match &mut self.unreachable {
+            Some(known) if known.is_told => {}
+            Some(known) => {
+                known.is_told = true;
+                self.events.push_back(ProviderStreamEvent::Unreachable);
+            }
+            none => {
+                *none = Some(Unreachable {
+                    since: Instant::now(),
+                    is_told: false,
+                });
+            }
+        }
+    }
+
+    /// The model answers.
+    fn is_reached(&mut self) {
+        if self.unreachable.take().is_some_and(|known| known.is_told) {
+            self.events.push_back(ProviderStreamEvent::Thinking);
+        }
+    }
+
     fn say(&mut self, text: &str) {
+        self.is_reached();
         // The decoder sets a later message of the model apart already.
         let gap = std::mem::take(&mut self.before_next_text);
         let gap = if text.starts_with('\n') { "" } else { gap };
@@ -336,6 +382,7 @@ impl CliOutput {
 
     fn happened(&mut self, event: ProviderStreamEvent) {
         self.saw_first_content_event = true;
+        self.is_reached();
         match event {
             ProviderStreamEvent::TextDelta(text) => self.say(&text),
             event => self.events.push_back(event),
@@ -437,6 +484,10 @@ impl CliOutput {
         self.usage.sums_requests = !is_claude || ev_type == "result" && last_request.is_none();
         self.usage.input = last_request.or(self.usage.input);
         if is_claude && ev_type == "system" {
+            // With a status the service answered, so the connection is not what is missing.
+            if obj["subtype"] == "api_retry" && obj["error_status"].is_null() {
+                self.is_unreachable();
+            }
             let denied = denied_at_start(obj, allowed_tool_names);
             self.refuse_denied(&denied);
             return denied.is_empty();
@@ -455,6 +506,7 @@ impl CliOutput {
 
         if is_claude && ev_type == "stream_event" {
             self.saw_claude_partial = true;
+            self.is_reached();
             if let Some(ev) = self.claude.take_partial(obj) {
                 self.happened(ev);
             }

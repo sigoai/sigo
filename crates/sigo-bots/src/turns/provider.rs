@@ -84,6 +84,8 @@ pub(crate) struct BrainToolSpec {
 #[derive(Debug, Clone)]
 pub(crate) enum ProviderStreamEvent {
     Thinking,
+    /// The model cannot be reached, and its CLI goes on trying. Any other sign of the model ends it.
+    Unreachable,
     TextDelta(String),
     ToolStarted,
     ToolFinished,

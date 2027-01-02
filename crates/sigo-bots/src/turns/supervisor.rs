@@ -14,6 +14,7 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::core::BotCore;
+use crate::turns::progress::UNREACHABLE;
 use crate::turns::provider::ProviderStreamEvent;
 
 type TurnViewMap = HashMap<ConversationId, ActiveTurnView>;
@@ -791,6 +792,12 @@ impl TurnSupervisorActor {
         else {
             return;
         };
+        if !matches!(
+            evt,
+            ProviderStreamEvent::Unreachable | ProviderStreamEvent::Seen(_)
+        ) {
+            self.reached(bot_id, turn_id);
+        }
         match evt {
             ProviderStreamEvent::Seen(messages) => {
                 let Some(state) = self.run_mut(bot_id, turn_id) else {
@@ -816,6 +823,14 @@ impl TurnSupervisorActor {
             }
             // Sigo says itself what a tool does, when it runs the call.
             ProviderStreamEvent::ToolStarted | ProviderStreamEvent::ToolFinished => {}
+            ProviderStreamEvent::Unreachable => {
+                let run = self.run_mut(bot_id, turn_id);
+                // A call of a tool that still runs is what the Bot does now.
+                if run.is_some_and(|run| run.view.step.is_none()) {
+                    let words = StepChange::Begin(UNREACHABLE.to_owned());
+                    self.change_step(bot_id, turn_id, words);
+                }
+            }
             ProviderStreamEvent::Thinking => {
                 self.change_status(bot_id, turn_id, "thinking");
             }
@@ -887,6 +902,14 @@ impl TurnSupervisorActor {
         if view.step.is_none() {
             view.since = now;
             self.show_status(bot_id, turn_id);
+        }
+    }
+
+    /// Takes away the words that the model cannot be reached.
+    fn reached(&mut self, bot_id: &BotId, turn_id: &TurnId) {
+        let run = self.run_mut(bot_id, turn_id);
+        if run.is_some_and(|run| run.view.step.as_deref() == Some(UNREACHABLE)) {
+            self.change_step(bot_id, turn_id, StepChange::End);
         }
     }
 

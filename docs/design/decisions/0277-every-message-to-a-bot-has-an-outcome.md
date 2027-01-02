@@ -44,7 +44,7 @@ date: 2027-01-01
 
 ### An answer
 
-- **What Iris does now is one line of plain words** that changes in place, with the light of [0199](./0199-one-card-at-the-bottom-of-a-chat.md). It never names a tool. The time stands beside it from the fifth second. When a step is over, the line says the next one or `Thinking`; no list of steps is left behind.
+- **What Iris does now is one line of plain words** that changes in place, with the light of [0199](./0199-one-card-at-the-bottom-of-a-chat.md). It never names a tool. The time stands beside it from the fifth second. When a step is over, the line says the next one or `Thinking`; no list of steps is left behind. While the model cannot be reached the line says so and that it is tried again, not `Thinking`. After about three minutes the turn ends with `Try again` (SIGO-1589).
 - **Text stands as it arrives.** The newest words come out of the gray; no cursor blinks. With reduced motion they stand in full color at once. Stop is in the message field all the time.
 - **A stopped answer keeps its words** and has `Stopped` under it. The next message goes on from there.
 - **A withdrawn answer stays where it was, struck through**, and the line under it says why it does not count, with `Try again`. On the phone it loses its ground. It is never swapped or folded, because the person has read it.
