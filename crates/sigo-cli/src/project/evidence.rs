@@ -1,15 +1,13 @@
 use super::{
-    ADD_EVIDENCE_MUTATION, CliError, ErrorCode, OutputWriter, REMOVE_EVIDENCE_MUTATION, Value,
-    assert_can_write, cli_state_dir, read_project, sanitize_display, send_project_change,
-    valid_evidence,
+    ADD_EVIDENCE_MUTATION, CliError, ErrorCode, OutputWriter, ProjectChangeOptions,
+    REMOVE_EVIDENCE_MUTATION, Value, assert_can_write, cli_state_dir, read_project,
+    sanitize_display, send_project_change, valid_evidence,
 };
 
 #[derive(Debug, clap::Args)]
 pub struct EvidenceArgs {
-    #[arg(long, global = true)]
-    workspace: Option<String>,
-    #[arg(long, global = true)]
-    no_wait: bool,
+    #[command(flatten)]
+    options: ProjectChangeOptions,
     #[command(subcommand)]
     command: EvidenceCommand,
 }
@@ -96,7 +94,7 @@ pub async fn run_evidence(
     let state_dir = cli_state_dir();
     let view = read_project(
         &state_dir,
-        args.workspace.as_deref(),
+        args.options.workspace.as_deref(),
         Some(&project),
         output.is_json(),
     )
@@ -143,7 +141,7 @@ pub async fn run_evidence(
         view.workspace.id,
         mutation_type,
         Value::Object(fields),
-        !args.no_wait,
+        !args.options.no_wait,
         "sigo project evidence --help",
     )
     .await?;

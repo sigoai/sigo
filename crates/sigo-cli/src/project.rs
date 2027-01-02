@@ -32,32 +32,48 @@ use sigo_workspace_replica::{
 use crate::acting_agent::acting_agent;
 use crate::codes::ErrorCode;
 use crate::local_state::{cli_state_dir, format_iso_utc_ms};
-use crate::output::{CliError, OutputWriter, RequestId};
+use crate::output::{CliError, OutputWriter};
 use crate::workspace::{
-    MutationData, PickerOption, ProjectViewData, Workspace, WorkspaceOperation, WorkspaceReply,
-    cache_text, can_choose_reference, choose_reference, new_id, open_workspace_web,
-    preferred_workspace_selector, read_catalog, sanitize_display, select_workspace,
-    workspace_request, workspace_role_text,
+    PickerOption, ProjectViewData, Workspace, WorkspaceOperation, WorkspaceReply, cache_text,
+    can_choose_reference, choose_reference, current_workspace, new_id, open_workspace_web,
+    sanitize_display, submit_mutation, unconfirmed_write, workspace_request, workspace_role_text,
 };
 
-#[derive(Debug, Default)]
-pub struct ProjectFieldOptions {
-    pub workspace: Option<String>,
-    pub no_wait: bool,
-    pub summary: Option<String>,
-    pub icon: Option<String>,
-    pub color: Option<String>,
-    pub status: Option<String>,
-    pub via: Option<String>,
-    pub lead: Option<String>,
-    pub target_date: Option<String>,
-    pub repository: Option<String>,
+#[derive(Debug, clap::Args)]
+struct ProjectChangeOptions {
+    #[arg(long, global = true)]
+    workspace: Option<String>,
+    #[arg(long, global = true)]
+    no_wait: bool,
 }
 
-#[derive(Debug, Default)]
-pub struct ProjectEditOptions {
-    pub fields: ProjectFieldOptions,
-    pub name: Option<String>,
+#[derive(Debug, clap::Args)]
+pub struct ProjectWriteOptions {
+    #[arg(long)]
+    workspace: Option<String>,
+    #[arg(long)]
+    no_wait: bool,
+    /// Name the agent making this change.
+    #[arg(long)]
+    via: Option<String>,
+}
+
+#[derive(Debug, clap::Args)]
+pub struct ProjectFieldOptions {
+    #[arg(long)]
+    summary: Option<String>,
+    #[arg(long)]
+    icon: Option<String>,
+    #[arg(long)]
+    color: Option<String>,
+    #[arg(long)]
+    status: Option<String>,
+    #[arg(long)]
+    lead: Option<String>,
+    #[arg(long)]
+    target_date: Option<String>,
+    #[arg(long)]
+    repository: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -96,17 +112,6 @@ struct ProjectWriteRecord<'a> {
     queued: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     project: Option<&'a WorkspaceProject>,
-}
-
-async fn current_workspace(
-    state_dir: &Path,
-    workspace_flag: Option<&str>,
-    is_json: bool,
-) -> Result<Workspace, CliError> {
-    let catalog = read_catalog(state_dir).await?;
-    let env_ws = std::env::var("SIGO_WORKSPACE").ok();
-    let selector = preferred_workspace_selector(&catalog, workspace_flag, env_ws.as_deref());
-    select_workspace(state_dir, &catalog.workspaces, selector, is_json).await
 }
 
 async fn choose_project(state_dir: &Path, workspace_id: &WorkspaceId) -> Result<String, CliError> {
@@ -353,11 +358,10 @@ async fn write_project(
     workspace: &Workspace,
     project_id: &ProjectId,
     mut mutation: ReplicaMutation,
-    wait: bool,
-    via: Option<&str>,
+    write: ProjectWriteOptions,
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
-    if let Some(agent) = acting_agent(via)? {
+    if let Some(agent) = acting_agent(write.via.as_deref())? {
         let payload = mutation.payload.as_object_mut().ok_or_else(|| {
             CliError::new(
                 ErrorCode::Failed,
@@ -368,98 +372,53 @@ async fn write_project(
         payload.insert("via".to_owned(), Value::String(agent));
     }
     let operation = operation_name(&mutation.mutation_type);
-    let mutation_id = mutation.mutation_id.clone();
-
-    let reply = workspace_request(
+    let written = submit_mutation(
         state_dir,
-        WorkspaceOperation::Mutate {
-            workspace_id: workspace.id.clone(),
-            mutation,
-            wait,
-        },
+        workspace.id.clone(),
+        mutation,
+        !write.no_wait,
+        |id| unconfirmed_write(id, "sigo project list"),
     )
     .await?;
-
-    let WorkspaceReply::Mutation(outcome) = reply else {
-        return Err(CliError {
-            code: ErrorCode::Failed,
-            message: "Could not confirm the Workspace write.".to_owned(),
-            next: "sigo project list".to_owned(),
-            request_id: Some(RequestId::Mutation(mutation_id.clone())),
-            required_version: None,
-        });
-    };
-
-    match outcome {
-        MutationData::Queued {
-            mutation_id: confirmed_id,
-        } => {
-            if confirmed_id != mutation_id {
-                return Err(CliError {
-                    code: ErrorCode::Failed,
-                    message: "Could not confirm the Workspace write.".to_owned(),
-                    next: "sigo project list".to_owned(),
-                    request_id: Some(RequestId::Mutation(mutation_id.clone())),
-                    required_version: None,
-                });
-            }
-            output.result(
-                &ProjectWriteRecord {
-                    record_type: "project_write",
-                    operation,
-                    id: project_id,
-                    mutation_id: &confirmed_id,
-                    queued: true,
-                    project: None,
-                },
-                &format!("Queued Project {operation} ({project_id})."),
-            );
-            Ok(())
-        }
-        MutationData::Confirmed {
-            mutation_id: confirmed_id,
-            result,
-        } => {
-            if confirmed_id != mutation_id {
-                return Err(CliError {
-                    code: ErrorCode::Failed,
-                    message: "Could not confirm the Workspace write.".to_owned(),
-                    next: "sigo project list".to_owned(),
-                    request_id: Some(RequestId::Mutation(mutation_id.clone())),
-                    required_version: None,
-                });
-            }
-            let project: WorkspaceProject = result
-                .get("project")
-                .cloned()
-                .and_then(|v| serde_json::from_value::<WorkspaceProject>(v).ok())
+    let project = written
+        .result
+        .map(|mut result| {
+            result
+                .get_mut("project")
+                .and_then(|value| serde_json::from_value::<WorkspaceProject>(value.take()).ok())
                 .map(WorkspaceProject::with_default_short_id)
+                .filter(|project| project.id == *project_id)
                 .ok_or_else(|| {
                     CliError::new(
                         ErrorCode::Failed,
                         "Could not confirm the Workspace write.",
                         "sigo project list",
                     )
-                })?;
-            let line = match operation {
-                "delete" => sanitize_display(&deleted_project_message(&project)),
-                "restore" => format!("Restored {}.", sanitize_display(&project.name)),
-                _ => project_line(&project),
-            };
-            output.result(
-                &ProjectWriteRecord {
-                    record_type: "project_write",
-                    operation,
-                    id: project_id,
-                    mutation_id: &confirmed_id,
-                    queued: false,
-                    project: Some(&project),
-                },
-                &line,
-            );
-            Ok(())
+                })
+        })
+        .transpose()?;
+    let line = match &project {
+        None => format!("Queued Project {operation} ({project_id})."),
+        Some(project) if operation == "delete" => {
+            sanitize_display(&deleted_project_message(project))
         }
-    }
+        Some(project) if operation == "restore" => {
+            format!("Restored {}.", sanitize_display(&project.name))
+        }
+        Some(project) => project_line(project),
+    };
+    output.result(
+        &ProjectWriteRecord {
+            record_type: "project_write",
+            operation,
+            id: project_id,
+            mutation_id: &written.mutation_id,
+            queued: project.is_none(),
+            project: project.as_ref(),
+        },
+        &line,
+    );
+    Ok(())
 }
 
 // ---- Public CLI command entrypoints ----
@@ -615,17 +574,18 @@ pub async fn run_view(
 
 pub async fn run_create(
     name: String,
-    opts: ProjectFieldOptions,
+    write: ProjectWriteOptions,
+    fields: ProjectFieldOptions,
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
-    validate_status(opts.status.as_deref())?;
+    validate_status(fields.status.as_deref())?;
     let state_dir = cli_state_dir();
     let workspace =
-        current_workspace(&state_dir, opts.workspace.as_deref(), output.is_json()).await?;
+        current_workspace(&state_dir, write.workspace.as_deref(), output.is_json()).await?;
     assert_can_write(&workspace)?;
 
     let id: ProjectId = new_id()?;
-    let mut raw_payload = build_metadata_fields(&opts);
+    let mut raw_payload = build_metadata_fields(&fields);
     raw_payload.insert("id".to_owned(), Value::String(id.to_string()));
     raw_payload.insert("name".to_owned(), Value::String(name));
 
@@ -642,28 +602,14 @@ pub async fn run_create(
         mutation_type: CREATE_PROJECT_MUTATION.to_owned(),
         payload,
     };
-    write_project(
-        &state_dir,
-        &workspace,
-        &id,
-        mutation,
-        !opts.no_wait,
-        opts.via.as_deref(),
-        output,
-    )
-    .await
+    write_project(&state_dir, &workspace, &id, mutation, write, output).await
 }
 
 #[derive(Debug, clap::Args)]
 pub struct LifecycleArgs {
     project: String,
-    #[arg(long)]
-    workspace: Option<String>,
-    #[arg(long)]
-    no_wait: bool,
-    /// Name the agent making this change.
-    #[arg(long)]
-    via: Option<String>,
+    #[command(flatten)]
+    write: ProjectWriteOptions,
 }
 
 pub enum Lifecycle {
@@ -684,7 +630,7 @@ pub async fn run_lifecycle(
     let state_dir = cli_state_dir();
     let view = read_project(
         &state_dir,
-        args.workspace.as_deref(),
+        args.write.workspace.as_deref(),
         Some(&args.project),
         output.is_json(),
     )
@@ -706,50 +652,45 @@ pub async fn run_lifecycle(
             ));
         }
     };
-    let fields = ProjectFieldOptions {
-        status: Some(status.as_str().to_owned()),
-        no_wait: args.no_wait,
-        via: args.via,
-        ..Default::default()
-    };
-    write_edit(
-        &state_dir,
-        &view,
-        ProjectEditOptions { fields, name: None },
-        output,
-    )
-    .await
+    let fields = Map::from_iter([(
+        "status".to_owned(),
+        Value::String(status.as_str().to_owned()),
+    )]);
+    write_edit(&state_dir, &view, args.write, fields, output).await
 }
 
 pub async fn run_edit(
     selector: &str,
-    opts: ProjectEditOptions,
+    write: ProjectWriteOptions,
+    name: Option<String>,
+    fields: ProjectFieldOptions,
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
-    validate_status(opts.fields.status.as_deref())?;
+    validate_status(fields.status.as_deref())?;
     let state_dir = cli_state_dir();
     let view = read_project(
         &state_dir,
-        opts.fields.workspace.as_deref(),
+        write.workspace.as_deref(),
         Some(selector),
         output.is_json(),
     )
     .await?;
     assert_can_write(&view.workspace)?;
 
-    write_edit(&state_dir, &view, opts, output).await
+    let mut raw_fields = build_metadata_fields(&fields);
+    if let Some(name) = name {
+        raw_fields.insert("name".to_owned(), Value::String(name));
+    }
+    write_edit(&state_dir, &view, write, raw_fields, output).await
 }
 
 async fn write_edit(
     state_dir: &Path,
     view: &ProjectViewData,
-    opts: ProjectEditOptions,
+    write: ProjectWriteOptions,
+    mut raw_fields: Map<String, Value>,
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
-    let mut raw_fields = build_metadata_fields(&opts.fields);
-    if let Some(ref name) = opts.name {
-        raw_fields.insert("name".to_owned(), Value::String(name.clone()));
-    }
     if raw_fields.is_empty() {
         return Err(CliError::new(
             ErrorCode::Usage,
@@ -777,8 +718,7 @@ async fn write_edit(
         &view.workspace,
         &view.project.id,
         mutation,
-        !opts.fields.no_wait,
-        opts.fields.via.as_deref(),
+        write,
         output,
     )
     .await
@@ -786,14 +726,18 @@ async fn write_edit(
 
 pub async fn run_delete(
     selector: &str,
-    workspace_flag: Option<&str>,
-    no_wait: bool,
+    write: ProjectWriteOptions,
     yes: bool,
-    via: Option<&str>,
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
     let state_dir = cli_state_dir();
-    let view = read_project(&state_dir, workspace_flag, Some(selector), output.is_json()).await?;
+    let view = read_project(
+        &state_dir,
+        write.workspace.as_deref(),
+        Some(selector),
+        output.is_json(),
+    )
+    .await?;
     assert_can_write(&view.workspace)?;
 
     confirm_change(
@@ -820,8 +764,7 @@ pub async fn run_delete(
         &view.workspace,
         &view.project.id,
         mutation,
-        !no_wait,
-        via,
+        write,
         output,
     )
     .await
@@ -829,13 +772,17 @@ pub async fn run_delete(
 
 pub async fn run_restore(
     selector: &str,
-    workspace_flag: Option<&str>,
-    no_wait: bool,
-    via: Option<&str>,
+    write: ProjectWriteOptions,
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
     let state_dir = cli_state_dir();
-    let view = read_project(&state_dir, workspace_flag, Some(selector), output.is_json()).await?;
+    let view = read_project(
+        &state_dir,
+        write.workspace.as_deref(),
+        Some(selector),
+        output.is_json(),
+    )
+    .await?;
     assert_can_write(&view.workspace)?;
 
     let mut payload = Map::new();
@@ -850,8 +797,7 @@ pub async fn run_restore(
         &view.workspace,
         &view.project.id,
         mutation,
-        !no_wait,
-        via,
+        write,
         output,
     )
     .await
@@ -872,32 +818,15 @@ async fn send_project_change(
     };
     validate_replica_mutation(&mutation)
         .map_err(|err| CliError::new(ErrorCode::Usage, err.to_string(), help))?;
-    let expected = mutation.mutation_id.clone();
-    let reply = workspace_request(
-        state_dir,
-        WorkspaceOperation::Mutate {
-            workspace_id,
-            mutation,
-            wait,
-        },
-    )
-    .await?;
-    match reply {
-        WorkspaceReply::Mutation(MutationData::Queued { mutation_id })
-            if mutation_id == expected =>
-        {
-            Ok((mutation_id, None))
-        }
-        WorkspaceReply::Mutation(MutationData::Confirmed {
-            mutation_id,
-            result,
-        }) if mutation_id == expected => Ok((mutation_id, Some(result))),
-        _ => Err(CliError::new(
+    let written = submit_mutation(state_dir, workspace_id, mutation, wait, |_| {
+        CliError::new(
             ErrorCode::Failed,
             "Could not confirm the Project write.",
             "sigo project view",
-        )),
-    }
+        )
+    })
+    .await?;
+    Ok((written.mutation_id, written.result))
 }
 
 #[cfg(test)]
@@ -921,11 +850,9 @@ mod tests {
             icon: Some("none".to_owned()),
             color: Some("TILE-3".to_owned()),
             status: Some("In-Progress".to_owned()),
-            via: None,
             lead: Some("NONE".to_owned()),
             target_date: Some("2027-01-14".to_owned()),
             repository: Some("git@github.com:acme/pay.git,github.com/acme/docs".to_owned()),
-            ..Default::default()
         };
         let map = build_metadata_fields(&fields);
         assert_eq!(map.get("icon"), Some(&Value::Null));

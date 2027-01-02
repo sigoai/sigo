@@ -44,7 +44,7 @@ use crate::local_state::cli_state_dir;
 use crate::output::{CliError, OutputWriter};
 use crate::workspace::{
     PickerOption, TaskViewData, Workspace, WorkspaceOperation, WorkspaceReply, cache_text,
-    can_choose_reference, choose_reference, new_id, open_workspace_web,
+    can_choose_reference, choose_reference, current_workspace, new_id, open_workspace_web,
     preferred_workspace_selector, read_catalog, resolve_live_task, sanitize_display,
     select_workspace, workspace_request, workspace_role_text,
 };
@@ -401,7 +401,7 @@ pub async fn run_list(
             (viewed.workspace, Some(viewed.task.id))
         }
         None => (
-            chosen_workspace(&state_dir, opts.workspace.as_deref(), output.is_json()).await?,
+            current_workspace(&state_dir, opts.workspace.as_deref(), output.is_json()).await?,
             None,
         ),
     };
@@ -688,17 +688,6 @@ pub async fn run_view(
     Ok(())
 }
 
-async fn chosen_workspace(
-    state_dir: &Path,
-    flag: Option<&str>,
-    is_json: bool,
-) -> Result<Workspace, CliError> {
-    let catalog = read_catalog(state_dir).await?;
-    let env_ws = std::env::var("SIGO_WORKSPACE").ok();
-    let selector = preferred_workspace_selector(&catalog, flag, env_ws.as_deref());
-    select_workspace(state_dir, &catalog.workspaces, selector, is_json).await
-}
-
 pub async fn run_create(
     options: TaskCreateOptions,
     output: &mut OutputWriter<'_>,
@@ -710,7 +699,7 @@ pub async fn run_create(
     } = options;
     let state_dir = cli_state_dir();
     let workspace =
-        chosen_workspace(&state_dir, opts.workspace.as_deref(), output.is_json()).await?;
+        current_workspace(&state_dir, opts.workspace.as_deref(), output.is_json()).await?;
     let writer = TaskWriter::new(
         &state_dir,
         &workspace,

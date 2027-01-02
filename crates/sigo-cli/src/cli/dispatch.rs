@@ -432,101 +432,22 @@ impl ProjectCommand {
             } => project::run_view(selector.as_deref(), workspace.as_deref(), web, output).await,
             ProjectCommand::Create {
                 name,
-                workspace,
-                no_wait,
-                via,
-                summary,
-                icon,
-                color,
-                status,
-                lead,
-                target_date,
-                repository,
-            } => {
-                project::run_create(
-                    name,
-                    project::ProjectFieldOptions {
-                        workspace,
-                        no_wait,
-                        summary,
-                        icon,
-                        color,
-                        status,
-                        via,
-                        lead,
-                        target_date,
-                        repository,
-                    },
-                    output,
-                )
-                .await
-            }
+                write,
+                fields,
+            } => project::run_create(name, write, fields, output).await,
             ProjectCommand::Edit {
-                project: selector,
-                workspace,
-                no_wait,
-                via,
+                project,
+                write,
                 name,
-                summary,
-                icon,
-                color,
-                status,
-                lead,
-                target_date,
-                repository,
-            } => {
-                project::run_edit(
-                    &selector,
-                    project::ProjectEditOptions {
-                        fields: project::ProjectFieldOptions {
-                            workspace,
-                            no_wait,
-                            summary,
-                            icon,
-                            color,
-                            status,
-                            via,
-                            lead,
-                            target_date,
-                            repository,
-                        },
-                        name,
-                    },
-                    output,
-                )
-                .await
-            }
+                fields,
+            } => project::run_edit(&project, write, name, fields, output).await,
             ProjectCommand::Delete {
-                project: selector,
-                workspace,
-                no_wait,
-                via,
+                project,
+                write,
                 yes,
-            } => {
-                project::run_delete(
-                    &selector,
-                    workspace.as_deref(),
-                    no_wait,
-                    yes,
-                    via.as_deref(),
-                    output,
-                )
-                .await
-            }
-            ProjectCommand::Restore {
-                project: selector,
-                workspace,
-                no_wait,
-                via,
-            } => {
-                project::run_restore(
-                    &selector,
-                    workspace.as_deref(),
-                    no_wait,
-                    via.as_deref(),
-                    output,
-                )
-                .await
+            } => project::run_delete(&project, write, yes, output).await,
+            ProjectCommand::Restore { project, write } => {
+                project::run_restore(&project, write, output).await
             }
         }
     }

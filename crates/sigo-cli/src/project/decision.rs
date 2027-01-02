@@ -1,15 +1,14 @@
 use super::{
-    ADD_DECISION_MUTATION, CliError, ErrorCode, Map, OutputWriter, ProjectDecision,
-    TAKE_BACK_DECISION_MUTATION, UPDATE_DECISION_MUTATION, Value, assert_can_write, cli_state_dir,
-    format_iso_utc_ms, read_project, sanitize_display, send_project_change,
+    ADD_DECISION_MUTATION, CliError, ErrorCode, Map, OutputWriter, ProjectChangeOptions,
+    ProjectDecision, TAKE_BACK_DECISION_MUTATION, UPDATE_DECISION_MUTATION, Value,
+    assert_can_write, cli_state_dir, format_iso_utc_ms, read_project, sanitize_display,
+    send_project_change,
 };
 
 #[derive(Debug, clap::Args)]
 pub struct DecisionArgs {
-    #[arg(long, global = true)]
-    workspace: Option<String>,
-    #[arg(long, global = true)]
-    no_wait: bool,
+    #[command(flatten)]
+    options: ProjectChangeOptions,
     #[command(subcommand)]
     command: DecisionCommand,
 }
@@ -64,7 +63,7 @@ pub async fn run_decision(
     let state_dir = cli_state_dir();
     let view = read_project(
         &state_dir,
-        args.workspace.as_deref(),
+        args.options.workspace.as_deref(),
         Some(&project),
         output.is_json(),
     )
@@ -98,7 +97,7 @@ pub async fn run_decision(
         view.workspace.id,
         kind,
         Value::Object(payload),
-        !args.no_wait,
+        !args.options.no_wait,
         "sigo project decision --help",
     )
     .await?;

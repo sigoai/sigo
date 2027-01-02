@@ -65,7 +65,7 @@ use crate::failure::{
     unconfirmed_service_write,
 };
 use crate::local_state::{cli_state_dir, format_iso_utc_ms};
-use crate::output::{CliError, OutputWriter};
+use crate::output::{CliError, OutputWriter, RequestId};
 pub(crate) use identity::new_id;
 pub use identity::{ResolvedTask, Workspace};
 use replica::call_daemon_replica;
@@ -379,6 +379,68 @@ pub async fn read_catalog(state_dir: &Path) -> Result<CatalogData, CliError> {
             "sigo workspace list",
         )),
     }
+}
+
+pub(crate) async fn current_workspace(
+    state_dir: &Path,
+    flag: Option<&str>,
+    is_json: bool,
+) -> Result<Workspace, CliError> {
+    let catalog = read_catalog(state_dir).await?;
+    let env_ws = std::env::var("SIGO_WORKSPACE").ok();
+    let selector = preferred_workspace_selector(&catalog, flag, env_ws.as_deref());
+    select_workspace(state_dir, &catalog.workspaces, selector, is_json).await
+}
+
+/// A write accepted for the local queue or confirmed by the Service.
+pub(crate) struct Written {
+    pub(crate) mutation_id: WorkspaceMutationId,
+    pub(crate) result: Option<Value>,
+}
+
+pub(crate) fn unconfirmed_write(mutation_id: &WorkspaceMutationId, next: &'static str) -> CliError {
+    CliError {
+        request_id: Some(RequestId::Mutation(mutation_id.clone())),
+        ..CliError::new(
+            ErrorCode::Failed,
+            "Could not confirm the Workspace write.",
+            next,
+        )
+    }
+}
+
+pub(crate) async fn submit_mutation(
+    state_dir: &Path,
+    workspace_id: WorkspaceId,
+    mutation: ReplicaMutation,
+    wait: bool,
+    unconfirmed: fn(&WorkspaceMutationId) -> CliError,
+) -> Result<Written, CliError> {
+    let expected = mutation.mutation_id.clone();
+    let reply = workspace_request(
+        state_dir,
+        WorkspaceOperation::Mutate {
+            workspace_id,
+            mutation,
+            wait,
+        },
+    )
+    .await?;
+    let (mutation_id, result) = match reply {
+        WorkspaceReply::Mutation(MutationData::Queued { mutation_id }) => (mutation_id, None),
+        WorkspaceReply::Mutation(MutationData::Confirmed {
+            mutation_id,
+            result,
+        }) => (mutation_id, Some(result)),
+        _ => return Err(unconfirmed(&expected)),
+    };
+    if mutation_id != expected {
+        return Err(unconfirmed(&expected));
+    }
+    Ok(Written {
+        mutation_id,
+        result,
+    })
 }
 
 // ---- `sigo workspace list|use|view` entrypoints ----

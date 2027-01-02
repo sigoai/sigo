@@ -619,78 +619,34 @@ enum ProjectCommand {
     /// Create a Project in a Workspace.
     Create {
         name: String,
-        #[arg(long)]
-        workspace: Option<String>,
-        #[arg(long)]
-        no_wait: bool,
-        /// Name the agent making this change.
-        #[arg(long)]
-        via: Option<String>,
-        #[arg(long)]
-        summary: Option<String>,
-        #[arg(long)]
-        icon: Option<String>,
-        #[arg(long)]
-        color: Option<String>,
-        #[arg(long)]
-        status: Option<String>,
-        #[arg(long)]
-        lead: Option<String>,
-        #[arg(long)]
-        target_date: Option<String>,
-        #[arg(long)]
-        repository: Option<String>,
+        #[command(flatten)]
+        write: crate::project::ProjectWriteOptions,
+        #[command(flatten)]
+        fields: crate::project::ProjectFieldOptions,
     },
     /// Edit a Project's metadata.
     Edit {
         project: String,
-        #[arg(long)]
-        workspace: Option<String>,
-        #[arg(long)]
-        no_wait: bool,
-        /// Name the agent making this change.
-        #[arg(long)]
-        via: Option<String>,
+        #[command(flatten)]
+        write: crate::project::ProjectWriteOptions,
         #[arg(long)]
         name: Option<String>,
-        #[arg(long)]
-        summary: Option<String>,
-        #[arg(long)]
-        icon: Option<String>,
-        #[arg(long)]
-        color: Option<String>,
-        #[arg(long)]
-        status: Option<String>,
-        #[arg(long)]
-        lead: Option<String>,
-        #[arg(long)]
-        target_date: Option<String>,
-        #[arg(long)]
-        repository: Option<String>,
+        #[command(flatten)]
+        fields: crate::project::ProjectFieldOptions,
     },
     /// Delete a Project. It can be restored for 30 days.
     Delete {
         project: String,
-        #[arg(long)]
-        workspace: Option<String>,
-        #[arg(long)]
-        no_wait: bool,
-        /// Name the agent making this change.
-        #[arg(long)]
-        via: Option<String>,
+        #[command(flatten)]
+        write: crate::project::ProjectWriteOptions,
         #[arg(long)]
         yes: bool,
     },
     /// Restore a deleted Project.
     Restore {
         project: String,
-        #[arg(long)]
-        workspace: Option<String>,
-        #[arg(long)]
-        no_wait: bool,
-        /// Name the agent making this change.
-        #[arg(long)]
-        via: Option<String>,
+        #[command(flatten)]
+        write: crate::project::ProjectWriteOptions,
     },
 }
 

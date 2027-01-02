@@ -1,16 +1,14 @@
 use super::{
     ADD_OUTCOME_MUTATION, CliError, DELETE_OUTCOME_MUTATION, ErrorCode, MARK_MET_MUTATION,
-    MOVE_OUTCOME_MUTATION, Map, OutputWriter, ProjectId, ProjectOutcome, REOPEN_OUTCOME_MUTATION,
-    Serialize, UPDATE_OUTCOME_MUTATION, Value, WorkspaceMutationId, assert_can_write,
-    cli_state_dir, read_project, sanitize_display, send_project_change,
+    MOVE_OUTCOME_MUTATION, Map, OutputWriter, ProjectChangeOptions, ProjectId, ProjectOutcome,
+    REOPEN_OUTCOME_MUTATION, Serialize, UPDATE_OUTCOME_MUTATION, Value, WorkspaceMutationId,
+    assert_can_write, cli_state_dir, read_project, sanitize_display, send_project_change,
 };
 
 #[derive(Debug, clap::Args)]
 pub struct OutcomeArgs {
-    #[arg(long, global = true)]
-    workspace: Option<String>,
-    #[arg(long, global = true)]
-    no_wait: bool,
+    #[command(flatten)]
+    options: ProjectChangeOptions,
     #[command(subcommand)]
     command: OutcomeCommand,
 }
@@ -107,7 +105,7 @@ pub async fn run_outcome(args: OutcomeArgs, output: &mut OutputWriter<'_>) -> Re
     let state_dir = cli_state_dir();
     let view = read_project(
         &state_dir,
-        args.workspace.as_deref(),
+        args.options.workspace.as_deref(),
         Some(&project),
         output.is_json(),
     )
@@ -134,7 +132,7 @@ pub async fn run_outcome(args: OutcomeArgs, output: &mut OutputWriter<'_>) -> Re
         view.workspace.id,
         mutation_type,
         Value::Object(payload),
-        !args.no_wait,
+        !args.options.no_wait,
         "sigo project outcome --help",
     )
     .await?;
