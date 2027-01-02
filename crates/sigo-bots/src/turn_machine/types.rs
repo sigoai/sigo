@@ -114,6 +114,18 @@ impl ToolCallStatus {
     }
 }
 
+/// What the model reads of a call that began and whose end nobody knows. It is not run again. `because` says
+/// what cut it off.
+pub(crate) fn outcome_unknown(tool: &str, because: &str) -> ToolExecutionResultState {
+    ToolExecutionResultState {
+        text: format!(
+            "Tool '{tool}' outcome is unknown (outcome_unknown) because {because}; it was not re-executed."
+        ),
+        is_error: true,
+        details: Some(serde_json::json!({ "code": "outcome_unknown" })),
+    }
+}
+
 /// Durable Decision card status (`bot_decision_cards.status`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -396,6 +408,8 @@ pub struct BotDurableState {
     pub tool_calls: Vec<ToolCallState>,
     pub cards: Vec<DecisionCardState>,
     pub compaction_mirror: Option<CompactionMirrorState>,
+    /// When the older messages could not be summed up, unless a checkpoint came after that.
+    pub summary_failed_at: Option<i64>,
     pub cli_cursors: Vec<CliCursorState>,
     pub items: Vec<ConversationItemState>,
     pub turn_messages: Vec<TurnMessageState>,
@@ -521,11 +535,14 @@ pub enum TurnEvent {
     },
     CompactionCommit {
         turn_id: Option<TurnId>,
-        instructions: Option<String>,
         candidates: Vec<ConstraintCandidate>,
-        summary: Option<String>,
-        retain_tokens: usize,
+        /// The words of the model. Nothing else ever takes their place.
+        summary: String,
+        /// The last message that the summary covers.
+        through: u32,
     },
+    /// The model could not sum up the older messages, also not on the second try.
+    SummaryFailed,
     /// The user asked for an empty model context. The only event that ends context taint.
     StartCleanContext,
     ModelCompleted {
@@ -662,6 +679,12 @@ pub enum TurnEffect {
         record: CompactionMirrorState,
         active_turn: Option<TurnProgress>,
         delete_cursors_before_epoch: u32,
+        now: i64,
+    },
+    /// Keeps that there is no new checkpoint. Nothing else changes: the checkpoint before and every
+    /// message after it stay in the context. The next checkpoint ends it.
+    RecordSummaryFailure {
+        conversation_id: ConversationId,
         now: i64,
     },
     /// Replaces the checkpoint with an empty, untainted one and drops every CLI session.

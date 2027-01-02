@@ -3,20 +3,13 @@
 use super::WebSurfaceController;
 use crate::appkit::ports::{WebConfiguration, WebSession};
 use sigo_types::id::AccountId;
-use sigo_web_surface_client::{WebHostEvent, WebHostFailure};
+use sigo_web_surface_client::{Command, WebHostEvent, WebHostFailure};
 use std::time::Duration;
 
 impl WebSurfaceController {
-    /// Tracks whether a `WKWebView` exists for the automation endpoint.
-    pub(crate) fn set_native_mounted(&self, mounted: bool) {
-        let _ = self.store.with_hooks_mut(|hooks| {
-            hooks.web_surface_mounted = mounted;
-        });
-    }
-
     /// Reports that the window's Web surface host view is gone.
     pub(crate) fn on_host_unmounted(&self) {
-        self.set_native_mounted(false);
+        self.mounted(false);
         self.apply_host_event(None, WebHostEvent::Unmounted);
     }
 
@@ -57,7 +50,10 @@ impl WebSession for WebSurfaceController {
     }
 
     fn mounted(&self, mounted: bool) {
-        self.set_native_mounted(mounted);
+        // For the automation endpoint.
+        let _ = self.store.with_hooks_mut(|hooks| {
+            hooks.web_surface_mounted = mounted;
+        });
     }
 
     fn unmounted(&self) {
@@ -69,7 +65,7 @@ impl WebSession for WebSurfaceController {
     }
 
     fn store_wiped(&self, account: AccountId, uuid: String) {
-        self.record_store_wiped(account, uuid);
+        self.surface.post(Command::StoreWiped { id: account, uuid });
     }
 
     fn after(&self, delay: Duration, task: Box<dyn FnOnce() + Send>) {

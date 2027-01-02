@@ -116,6 +116,8 @@ pub struct WebSurfaceSnapshot {
     pub reduced_motion: bool,
     pub service_origin: String,
     pub account_id: OptionalJsId<AccountId>,
+    /// How many messages to Bots only this Mac has. Signing out deletes them.
+    pub kept_messages: u32,
     pub last_focus_target: String,
     pub blocked_bridge_count: u64,
     pub blocked_navigation_count: u64,
@@ -135,6 +137,7 @@ impl From<sigo_web_surface_client::Snapshot> for WebSurfaceSnapshot {
         use sigo_web_surface_client::Presentation;
         let theme = PreferredScheme::from(snapshot.theme);
         Self {
+            kept_messages: snapshot.kept_messages(),
             host: snapshot.host.into(),
             presentation: match snapshot.presentation {
                 Presentation::Workbench => WebSurfacePresentation::Workbench,

@@ -88,6 +88,7 @@ async fn detect_brain(local: &CliDaemonClient) {
 
 pub(crate) async fn say(local: &CliDaemonClient, bot: &str, text: &str) {
     let message = SendBotMessageRequest {
+        wanted_at: None,
         conversation_id: bot.to_owned(),
         bot_id: bot.to_owned(),
         text: text.to_owned(),
@@ -1029,6 +1030,7 @@ fn the_files_of_an_agent_outlive_a_kill_of_the_runtime_and_not_its_attempt() {
                 .say("Have a look."),
             );
             let message = SendBotMessageRequest {
+                wanted_at: None,
                 conversation_id: bot.clone(),
                 bot_id: bot.clone(),
                 text: "Fix the login page".to_owned(),

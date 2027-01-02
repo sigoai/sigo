@@ -26,6 +26,8 @@ const { handlers, platform, system, sheet, cloud } = vi.hoisted(() => {
     permission,
     dictation: true,
     deletion,
+    /** The messages to Bots that wait on this phone. */
+    kept: 0,
   };
   return { handlers, platform, system, sheet, cloud };
 });
@@ -67,6 +69,10 @@ vi.mock("../platform/theme/elevation.ts", () => ({ useElevations: () => ({}) }))
 vi.mock("./notification-status.ts", () => ({
   useNotificationPermission: () => system.permission.current,
   openNotificationSettings: system.openNotificationSettings,
+}));
+vi.mock("../bots/bot-outgoing.ts", () => ({ botOutgoing: { countKept: () => system.kept } }));
+vi.mock("../environment/device-label.ts", () => ({
+  mobileDeviceLabel: () => ({ name: "iPhone", kind: "phone" }),
 }));
 vi.mock("./preferences.ts", () => ({
   usePreferences: () => ({ doneOnlyWhenAway: false }),
@@ -304,6 +310,30 @@ describe("on iPhone: one sheet (decision 0236)", () => {
     await act(async () => buttons.at(-1).onPress());
     expect(onDone).toHaveBeenCalledTimes(1);
     expect(onSignOut).toHaveBeenCalledTimes(1);
+  });
+
+  it("says that leaving the account deletes the messages that wait on this phone", async () => {
+    system.kept = 2;
+    const onSignOut = vi.fn();
+    const { press, renderer } = render({ onSignOut });
+    await press("settings-sign-out");
+    expect(system.alert.mock.lastCall?.[1]).toBe(
+      "Your agents keep running on your computers. 2 messages that wait on this iPhone are deleted.",
+    );
+    // Another account takes the place of this one, and its messages go as well.
+    const switched = vi.fn();
+    await press("settings-switch-account");
+    const accounts = renderer.container.queryAll(({ type }) => type === "AccountsSheet")[0];
+    await act(async () => accounts?.props.controller.confirm(switched));
+    const [title, text, buttons] = system.alert.mock.lastCall ?? [];
+    expect([title, text]).toEqual([
+      "Switch account?",
+      "2 messages that wait on this iPhone are deleted.",
+    ]);
+    expect(switched).not.toHaveBeenCalled();
+    await act(async () => buttons.at(-1).onPress());
+    expect(switched).toHaveBeenCalledTimes(1);
+    system.kept = 0;
   });
 
   it("becomes the window when there is room for one, on the same page and without closing", async () => {

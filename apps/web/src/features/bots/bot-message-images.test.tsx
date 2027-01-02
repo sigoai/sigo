@@ -12,7 +12,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import { BotChatComposer } from "./bot-chat-composer.tsx";
 import { forgetBotWork } from "./bot-drafts.ts";
 import { BotMessageImagesArea } from "./bot-message-images.tsx";
-import { quietBottom } from "./testing/chat-bottom.ts";
+import { fieldWith, quietBottom } from "./testing/chat-bottom.ts";
 import { iris } from "./testing/iris.ts";
 
 const bot = { environmentId: iris.environmentId, botId: iris.id };
@@ -108,8 +108,7 @@ function show({
             {...quietBottom}
             asks={asks}
             canReadLive={online}
-            draft={draft}
-            onDraftChange={setDraft}
+            waiting={fieldWith(draft, { onDraftChange: setDraft })}
             images={images}
             onSend={(message) => {
               said.push(message);
@@ -158,9 +157,7 @@ test("what waits for a new conversation waits in Main on the computer, and in th
   computer.go(NEW_BOT_CONVERSATION);
   await waitFor(() => expect(send()).toHaveProperty("disabled", false));
   fireEvent.click(send());
-  await waitFor(() =>
-    expect(computer.said).toEqual([expect.objectContaining({ attachmentIds: ["plan"] })]),
-  );
+  await waitFor(() => expect(computer.said).toMatchObject([{ attachments: [{ id: "plan" }] }]));
 });
 
 test("a picture that is pasted uploads at once and goes without a word", async () => {
@@ -169,7 +166,7 @@ test("a picture that is pasted uploads at once and goes without a word", async (
   paste(png("pay.png"));
   await waitFor(() => expect(uploads).toHaveLength(1));
   fireEvent.click(send());
-  await waitFor(() => expect(said).toMatchObject([{ text: "", attachmentIds: ["pay"] }]));
+  await waitFor(() => expect(said).toMatchObject([{ text: "", attachments: [{ id: "pay" }] }]));
   await waitFor(() => expect(screen.queryByRole("group", { name: /attachment/ })).toBeNull());
   expect(send()).toBeDisabled();
 });
@@ -190,7 +187,7 @@ test("one that fails says why in its own place, and only it is tried again or ta
   // The words and the others are not held back.
   fireEvent.change(field(), { target: { value: "Look" } });
   fireEvent.click(send());
-  await waitFor(() => expect(said).toMatchObject([{ text: "Look", attachmentIds: ["pay"] }]));
+  await waitFor(() => expect(said).toMatchObject([{ text: "Look", attachments: [{ id: "pay" }] }]));
   expect(field()).toHaveValue("");
   press("Try again with log.png");
   await waitFor(() => expect(uploads).toHaveLength(4));
@@ -228,7 +225,7 @@ test("Send waits for what uploads, and keeps the words until it goes", async () 
   expect(send()).toBeDisabled();
   expect(said).toEqual([]);
   arrive(attachment("pay"));
-  await waitFor(() => expect(said).toMatchObject([{ text: "Look", attachmentIds: ["pay"] }]));
+  await waitFor(() => expect(said).toMatchObject([{ text: "Look", attachments: [{ id: "pay" }] }]));
   expect(field()).toHaveValue("");
 });
 
@@ -293,7 +290,7 @@ test("a file stands with its name and size, and goes without a word", async () =
   // That a model cannot see says nothing about a file.
   expect(screen.queryByText(/cannot see images/)).toBeNull();
   fireEvent.click(send());
-  await waitFor(() => expect(said).toMatchObject([{ text: "", attachmentIds: ["log"] }]));
+  await waitFor(() => expect(said).toMatchObject([{ text: "", attachments: [{ id: "log" }] }]));
 });
 
 test("a file in trouble says why in its own place, with the same limits as a picture", async () => {
@@ -355,24 +352,16 @@ test("while the computer is offline a picture waits with the words, and it goes 
   online(true);
   await waitFor(() => expect(uploads).toHaveLength(1));
   fireEvent.click(send());
-  await waitFor(() => expect(said).toMatchObject([{ text: "Look", attachmentIds: ["pay"] }]));
+  await waitFor(() => expect(said).toMatchObject([{ text: "Look", attachments: [{ id: "pay" }] }]));
 });
 
-test("a message that does not go in gives its picture back, also to the next page", async () => {
-  const outcomes: MessageOutcome[] = ["not_sent", "attachments_gone", "sent"];
+test("a picture that the computer has lost is back in the field, also to the next page", async () => {
+  const outcomes: MessageOutcome[] = ["attachments_gone", "sent"];
   const first = show({ say: () => outcomes.shift() ?? "sent" });
   paste(png("pay.png"));
   fireEvent.click(send());
-  await waitFor(() => expect(first.said).toHaveLength(1));
-  await waitFor(() => expect(send()).toBeEnabled());
-  // It is still on the computer.
-  expect(first.uploads).toHaveLength(1);
-  fireEvent.click(send());
   // The computer deleted it after a day: it is uploaded again, as another one.
   await waitFor(() => expect(first.uploads).toHaveLength(2));
-  // The first try may have arrived without an answer, so the second one was the same message.
-  expect(first.said[1]).toEqual(first.said[0]);
-  expect(first.said[0]?.operationId).toBeTypeOf("string");
   expect(first.uploads[0]?.operationId).not.toBe(first.uploads[1]?.operationId);
   await act(() => Promise.resolve());
   first.leave();

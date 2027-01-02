@@ -75,20 +75,7 @@
 [data-slot="task-comment"][data-lit],
 [data-slot="task-comment-deleted"][data-lit] {
   background: var(--fill-selected);
-  animation: sigo-comment-light var(--duration-pulse) var(--ease-standard) forwards;
-}
-
-@keyframes sigo-comment-light {
-  0% {
-    background: transparent;
-  }
-  10%,
-  70% {
-    background: var(--fill-selected);
-  }
-  100% {
-    background: transparent;
-  }
+  animation: sigo-linked-light var(--duration-pulse) var(--ease-standard) forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -24,7 +24,9 @@ import SQLiteStorage from "expo-sqlite/kv-store";
 import { z } from "zod";
 
 import { readStoredBearer } from "../account/account-client.ts";
+import { botOutgoing } from "../bots/bot-outgoing.ts";
 import { botPictureTrays } from "../bots/bot-picture-trays.ts";
+import { botOutgoingStorage } from "../storage/bot-outgoing-storage.ts";
 import {
   eraseInboxSnapshots,
   loadInboxSnapshot,
@@ -105,6 +107,9 @@ async function eraseKeys(scope: AccessScopeCleanup, affected: readonly RemoteAcc
     // Terminal message box drafts and send history hold prompt text (SIGO-716).
     Promise.resolve().then(() => {
       terminalInputStorage.erase(scope);
+    }),
+    Promise.resolve().then(() => {
+      botOutgoingStorage.erase(scope);
     }),
     serialized(scope.origin, async (name) => {
       const keys = await readKeys(name);
@@ -205,6 +210,7 @@ botDrafts.bindAccess(mobileAccess);
 terminalHistory.bindAccess(mobileAccess);
 terminalPictures.bindAccess(mobileAccess);
 botPictureTrays.bindAccess(mobileAccess);
+botOutgoing.bindAccess(mobileAccess);
 const mobileLifecycle = createAccessLifecycle(mobileAccess, mobileFences);
 const closureRevisions = new Map<string, number>();
 

@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
-use sigo_bots::DecisionCardView;
+use sigo_bots::{DecisionCardView, OwnerScope, UnreadReply};
 use sigo_routines::PushableRoutineReport;
 use sigo_types::id::{
     BotId, ConversationId, DecisionCardId, EnvironmentId, RoutineId, TaskId, TurnId,
@@ -10,6 +10,9 @@ use sigo_types::id::{
 use super::Bot;
 
 pub(super) const PUSH_TTL_MS: u64 = 24 * 60 * 60 * 1000;
+/// An answer is news for this long. After that, as when this computer slept, its mark in the list is
+/// enough.
+pub(super) const REPLY_IS_NEWS_MS: u64 = 10 * 60 * 1000;
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum AlertSource {
@@ -18,6 +21,12 @@ pub(super) enum AlertSource {
     /// The second part names the decision within its Task, so that the next one is another alert.
     Task(TaskId, String),
     RoutineTurn(RoutineId, TurnId),
+    /// An answer that nobody has looked at.
+    Reply {
+        turn: TurnId,
+        /// The Routine hit that leads to its conversation, when it is in one of a Routine.
+        hit: Option<(RoutineId, TurnId)>,
+    },
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -203,6 +212,50 @@ pub(super) fn pairing(
         muted: false,
         expires_at_ms: Some(created_at.saturating_add(PUSH_TTL_MS)),
     })
+}
+
+/// One alert for each turn. The Host decides when it is sent, and it is gone once somebody has read it.
+pub(super) fn replies(
+    environment: &EnvironmentId,
+    bots: &HashMap<&BotId, &Bot>,
+    replies: &[UnreadReply],
+    reports: &[PushableRoutineReport],
+) -> Vec<Alert> {
+    let alert = |reply: &UnreadReply| {
+        let bot = bots.get(&reply.bot_id)?;
+        let created_at = u64::try_from(reply.finished_at).ok()?;
+        let hit = reports
+            .iter()
+            .find(|report| report.conversation_id == reply.conversation_id)
+            .map(|report| (report.routine_id.clone(), report.turn_id.clone()));
+        let (message, tail) = match &reply.title {
+            Some(title) => (title.clone(), vec![reply.text.clone()]),
+            None => (reply.text.clone(), Vec::new()),
+        };
+        Some(Alert {
+            source: AlertSource::Reply {
+                turn: reply.turn_id.clone(),
+                hit,
+            },
+            category: "reply",
+            environment_id: environment.clone(),
+            bot_id: reply.bot_id.clone(),
+            bot_name: bot.name.clone(),
+            conversation_id: (reply.scope == OwnerScope::Side)
+                .then(|| reply.conversation_id.clone()),
+            card_version: 1,
+            task_id: reply.task_id.clone(),
+            task_number: None,
+            message,
+            tail,
+            options: Vec::new(),
+            created_at,
+            resolved: false,
+            muted: bot.notifications_muted,
+            expires_at_ms: Some(created_at.saturating_add(REPLY_IS_NEWS_MS)),
+        })
+    };
+    replies.iter().filter_map(alert).collect()
 }
 
 pub(super) fn build_alerts(

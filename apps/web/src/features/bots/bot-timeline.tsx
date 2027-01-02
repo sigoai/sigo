@@ -13,22 +13,32 @@ import {
 import { useStickToBottom } from "use-stick-to-bottom";
 
 import { Button, thinScrollPointer } from "../../ui/index.ts";
+import { showMessage } from "./linked-message.ts";
+import type { LinkedMessage } from "./use-bot-page-links.ts";
 
 export interface BotTimelineHandle {
   scrollToTask(taskId: string): void;
   pauseFollowing(): void;
+  /** What the person sends is where they look. */
+  jumpToLatest(): void;
 }
+
+/** The scroll event comes with the next frame after the change, later on a busy computer. */
+const JUST_CHANGED_MS = 100;
 
 export function BotTimeline({
   children,
   linked,
+  message,
   ref,
 }: {
   readonly children: ReactNode;
   readonly linked?: string | undefined;
+  /** The message to go to. It wins over the newest one. */
+  readonly message?: LinkedMessage | undefined;
   readonly ref?: Ref<BotTimelineHandle>;
 }) {
-  const intent = useRef({ detached: false, top: 0 });
+  const intent = useRef({ detached: false, top: 0, changedAt: -Infinity });
   const [detached, setDetached] = useState(false);
   const { scrollRef, contentRef, scrollToBottom, stopScroll } = useStickToBottom({
     initial: "instant",
@@ -38,6 +48,16 @@ export function BotTimeline({
     targetScrollTop: (bottom, { scrollElement }) =>
       intent.current.detached ? scrollElement.scrollTop : bottom,
   });
+
+  useLayoutEffect(() => {
+    const content = contentRef.current;
+    if (!content) return;
+    const observer = new MutationObserver(() => {
+      intent.current.changedAt = performance.now();
+    });
+    observer.observe(content, { childList: true, characterData: true, subtree: true });
+    return () => observer.disconnect();
+  }, [contentRef]);
 
   function detach() {
     intent.current.detached = true;
@@ -53,13 +73,17 @@ export function BotTimeline({
 
   function onScroll(event: UIEvent<HTMLDivElement>) {
     const { scrollTop, scrollHeight, clientHeight } = event.currentTarget;
-    const previousTop = intent.current.top;
+    const { top: previousTop, changedAt } = intent.current;
     intent.current.top = scrollTop;
     // Allow for fractional scrollTop and use-stick-to-bottom's one-pixel inset.
     if (scrollHeight - clientHeight - scrollTop <= 2) {
       if (intent.current.detached) jumpToLatest();
-    } else if (scrollTop < previousTop) {
+    } else if (intent.current.detached) {
       detach();
+    } else if (scrollTop < previousTop) {
+      // A line that goes before the next one comes lets the browser move the list up for a moment. Nobody scrolled.
+      if (performance.now() - changedAt < JUST_CHANGED_MS) jumpToLatest();
+      else detach();
     }
   }
 
@@ -86,8 +110,24 @@ export function BotTimeline({
     if (linked) showDecision();
   }, [linked]);
 
+  const showLinked = useEffectEvent(() => {
+    const root = scrollRef.current;
+    if (!root || !message) return;
+    message.onShown();
+    if (!message.found) return;
+    // The scroll that follows offers the way back to the newest one.
+    intent.current.detached = true;
+    stopScroll();
+    showMessage(root, message.seq);
+  });
+  const messageSeq = message?.seq;
+  useLayoutEffect(() => {
+    if (messageSeq) showLinked();
+  }, [messageSeq]);
+
   useImperativeHandle(ref, () => ({
     pauseFollowing: detach,
+    jumpToLatest,
     scrollToTask(taskId) {
       const container = scrollRef.current;
       if (!container) return;

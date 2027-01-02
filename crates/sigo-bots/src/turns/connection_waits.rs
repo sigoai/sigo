@@ -374,9 +374,9 @@ impl TurnEngine {
         let _ = self.supervisor.spawn_task(going_on).await;
     }
 
-    /// One turn after the other, whichever cards they waited on. Each stays parked until it is its turn,
-    /// so a restart or `Stop` finds it as it was. The type is written out, because a turn that goes on
-    /// can come to wait again.
+    /// Every turn that can go on now: one of each conversation, as far as there are slots. The others stay
+    /// parked until a turn ends, so a restart or `Stop` finds them as they were. The type is written out,
+    /// because a turn that goes on can come to wait again.
     fn go_on(&self, bot_id: BotId) -> BoxFuture<'static, ()> {
         let engine = self.clone();
         let order = {
@@ -394,15 +394,20 @@ impl TurnEngine {
                 let store = &engine.core.turn_store;
                 match store.next_turn_goes_on(&bot_id, engine.core.now_ms()).await {
                     Ok(Some((turn, call))) => {
-                        if matches!(
+                        let goes_on = engine.clone();
+                        let is_main = matches!(
                             store
                                 .conversation_kind(&turn.bot_id, &turn.conversation_id)
                                 .await,
                             Ok(Some(crate::ConversationKind::MAIN))
-                        ) {
-                            engine.supervisor.wait_for_active_run(&bot_id).await;
-                        }
-                        engine.resume_parked_turn_async(turn, call).await;
+                        );
+                        let run = async move {
+                            if is_main {
+                                goes_on.supervisor.wait_for_active_run(&turn.bot_id).await;
+                            }
+                            goes_on.resume_parked_turn_async(turn, call).await;
+                        };
+                        let _ = engine.supervisor.spawn_task(Box::pin(run)).await;
                     }
                     Ok(None) => break,
                     Err(error) => {

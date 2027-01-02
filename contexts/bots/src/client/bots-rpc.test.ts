@@ -116,6 +116,8 @@ describe("BotsService client", () => {
             content: `# ${req.name}\n`,
             updatedAt: summary.createdAt,
             updatedBy: "user",
+            undoableChanges: [],
+            undoneChanges: [],
           },
           {
             kind: "memory",
@@ -123,6 +125,8 @@ describe("BotsService client", () => {
             content: "# Memory\n\nNo saved notes yet.\n",
             updatedAt: summary.createdAt,
             updatedBy: "user",
+            undoableChanges: [],
+            undoneChanges: [],
           },
         ],
       }));
@@ -162,6 +166,8 @@ describe("BotsService client", () => {
           content: "# Soul\n",
           updatedAt: summary.createdAt,
           updatedBy: "user",
+          undoableChanges: [],
+          undoneChanges: [],
         },
       }));
       server.handleUnary(BotsService.method.saveBotDocument, async (req) => ({
@@ -171,6 +177,8 @@ describe("BotsService client", () => {
           content: req.content,
           updatedAt: summary.createdAt + 100,
           updatedBy: "user",
+          undoableChanges: [],
+          undoneChanges: [],
         },
         bot: summary,
       }));

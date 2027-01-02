@@ -49,6 +49,7 @@ import {
   decodeSendBotMessageResponse,
   decodeStopBotTurnResponse,
   decodeUpdateBotResponse,
+  decodeBotMessageWait,
 } from "./bots-codec.ts";
 import { botConversationReadError } from "./bots-errors.ts";
 
@@ -129,6 +130,7 @@ export async function getBotConversation(
       ...reply,
       items: reply.items.map(decodeBotConversationItem),
       activeTurn: reply.activeTurnJson ? JSON.parse(reply.activeTurnJson) : null,
+      waits: reply.waits.map(decodeBotMessageWait),
     });
     if (
       transcript.items.some(
@@ -221,6 +223,21 @@ export async function saveBotDocument(
   return decodeSaveBotDocumentResponse(reply);
 }
 
+/** Takes back one change of the Bot in its memory. Refused with `memory_changed_again` once the note changed since. */
+export async function undoBotMemoryChange(
+  rpc: DaemonRpcClient,
+  botId: string,
+  changeId: string,
+  signal?: AbortSignal,
+): Promise<SaveBotDocumentResponse> {
+  const reply = await rpc.unary(
+    BotsService.method.undoBotMemoryChange,
+    { botId, changeId },
+    signal && { signal },
+  );
+  return decodeSaveBotDocumentResponse(reply);
+}
+
 export async function sendBotMessage(
   rpc: DaemonRpcClient,
   request: SendBotMessageRequest,
@@ -236,6 +253,7 @@ export async function sendBotMessage(
       untrustedSource: request.untrustedSource ?? "",
       opensConversation: request.opensConversation ?? false,
       attachmentIds: [...(request.attachmentIds ?? [])],
+      ...(request.wantedAt !== undefined && { wantedAt: request.wantedAt }),
     },
     signal && { signal },
   );
@@ -334,6 +352,20 @@ export async function startCleanBotContext(
 ): Promise<void> {
   await rpc.unary(
     BotsService.method.startCleanBotContext,
+    { botId, conversationId },
+    signal && { signal },
+  );
+}
+
+/** Has the Bot sum up the older messages of a conversation. Every message stays when it cannot. */
+export async function compactBotContext(
+  rpc: DaemonRpcClient,
+  botId: string,
+  conversationId: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  await rpc.unary(
+    BotsService.method.compactBotContext,
     { botId, conversationId },
     signal && { signal },
   );

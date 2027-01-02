@@ -13,6 +13,10 @@ import { noLocalTasks } from "../test/no-local-tasks.ts";
 import { BotLocalTaskCards, type LocalTaskCardsHandle } from "./bot-local-task-cards.tsx";
 import { LocalTaskView } from "./local-task-view.tsx";
 
+vi.mock("../environment/device-label.ts", () => ({
+  mobileDeviceLabel: () => ({ name: "iPhone", kind: "phone" }),
+}));
+vi.mock("expo-clipboard", () => ({ setStringAsync: vi.fn(async () => true) }));
 vi.mock("react-native", async () => ({
   ...(await import("../test/bot-chat.tsx")).reactNativeMock(),
   FlatList: ({
@@ -127,6 +131,7 @@ function showCards(
             onCorrect: local.answer,
             computer: "Studio",
             offline,
+            waitsFor: { kind: "computer" },
             onTell: vi.fn(),
             onShowInChat: vi.fn(),
             openTerminal: () => undefined,

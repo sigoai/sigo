@@ -3,6 +3,9 @@
 //! They hold every picture and every file that a turn has read. Sigo remembers which sessions its
 //! turns began, and deletes the files of exactly those when the owner removes what may be in them or
 //! deletes the conversation. A session of the owner's own is never in this list.
+//!
+//! A process that waits for the next turn of its conversation still writes to the file of its session,
+//! so it ends before that file is deleted.
 
 use std::collections::HashSet;
 use std::io;
@@ -18,6 +21,9 @@ use tokio::fs;
 
 use crate::attachments::PicturesSeen;
 use crate::turns::adapters::agent_display_name;
+use crate::turns::adapters::kept::KeptSessions;
+use crate::turns::adapters::launch::is_private_directory;
+use crate::turns::adapters::session::{CliSession, Launch};
 
 const CLAUDE_CODE: &str = "claude-agent-sdk";
 const CODEX: &str = "codex-app-server";
@@ -65,8 +71,24 @@ impl CliSessionFolders {
         };
         for file in &files {
             fs::remove_file(file).await?;
+            if adapter == CLAUDE_CODE
+                && let Some(folder) = file.parent()
+            {
+                delete_claude_folder(folder);
+            }
         }
         Ok(!files.is_empty())
+    }
+}
+
+/// Deletes what Claude Code keeps for a directory that it was started in, when that is a
+/// [private one](crate::turns::adapters::launch::PrivateDirectory) of Sigo and nothing is left in it. Claude Code puts
+/// an empty `memory` there. Only an empty folder can be deleted this way, and never one that a link leads to.
+pub(crate) fn delete_claude_folder(folder: &Path) {
+    let name = folder.file_name().and_then(|name| name.to_str());
+    if name.is_some_and(is_private_directory) {
+        let _ = std::fs::remove_dir(folder.join("memory"));
+        let _ = std::fs::remove_dir(folder);
     }
 }
 
@@ -102,7 +124,8 @@ pub(crate) struct CliSessions {
     folders: CliSessionFolders,
     clock: Arc<dyn Clock>,
     /// A CLI still writes to their files.
-    in_use: Mutex<HashSet<CliSessionId>>,
+    in_use: Arc<Mutex<HashSet<CliSessionId>>>,
+    kept: Arc<KeptSessions>,
     sweeping: tokio::sync::Mutex<()>,
 }
 
@@ -133,12 +156,14 @@ impl CliSessions {
         sqlite: SqliteStore,
         folders: CliSessionFolders,
         clock: Arc<dyn Clock>,
+        kept: Arc<KeptSessions>,
     ) -> Self {
         Self {
             sqlite,
             folders,
             clock,
-            in_use: Mutex::default(),
+            in_use: Arc::default(),
+            kept,
             sweeping: tokio::sync::Mutex::default(),
         }
     }
@@ -196,6 +221,29 @@ pub(crate) struct Sweeper<'a> {
 }
 
 impl Sweeper<'_> {
+    /// Ends the processes that wait for the first turn of a conversation that is gone. No session names
+    /// them.
+    async fn end_started_ahead(&self) -> Result<(), StoreError> {
+        for conversation in self.sessions.kept.without_session() {
+            let id = conversation.clone();
+            let is_there: bool = self
+                .sessions
+                .sqlite
+                .read_async(move |conn| {
+                    Ok(conn.query_row(
+                        "SELECT EXISTS (SELECT 1 FROM bot_conversations WHERE id = ?1)",
+                        [id.as_str()],
+                        |row| row.get(0),
+                    )?)
+                })
+                .await?;
+            if !is_there && let Some((session, _in_use)) = self.sessions.kept.take(&conversation) {
+                session.close().await;
+            }
+        }
+        Ok(())
+    }
+
     /// What it returns was not found or could not be deleted. The first is forgotten, and the second
     /// is tried again with the next one.
     pub(crate) async fn sweep(self) -> Result<Vec<Left>, StoreError> {
@@ -214,8 +262,10 @@ impl Sweeper<'_> {
                 Ok(rows.collect::<rusqlite::Result<_>>()?)
             })
             .await?;
+        self.end_started_ahead().await?;
         let mut left = Vec::new();
         for (adapter, session, conversation) in unneeded {
+            self.sessions.kept.close(&session).await;
             if self.sessions.in_use.lock_unpoisoned().contains(&session) {
                 continue;
             }
@@ -252,6 +302,8 @@ pub(crate) struct SessionsOfTurn {
     conversation: ConversationId,
     /// Taken before the messages of the turn were read.
     pictures: PicturesSeen,
+    /// Whether the next turn of the conversation goes on in the same session.
+    goes_on: bool,
 }
 
 impl SessionsOfTurn {
@@ -259,68 +311,127 @@ impl SessionsOfTurn {
         sessions: &Arc<CliSessions>,
         conversation: &ConversationId,
         pictures: &PicturesSeen,
+        goes_on: bool,
     ) -> Self {
         Self {
             sessions: Arc::clone(sessions),
             conversation: conversation.clone(),
             pictures: pictures.clone(),
+            goes_on,
+        }
+    }
+
+    /// Ends the process that was started ahead for another conversation.
+    pub(crate) async fn close_ahead(&self) {
+        self.sessions.kept.close_ahead().await;
+    }
+}
+
+/// Holds off the deletion of the files of sessions that a CLI writes to.
+pub(crate) struct InUse {
+    all: Arc<Mutex<HashSet<CliSessionId>>>,
+    mine: Vec<CliSessionId>,
+}
+
+impl InUse {
+    pub(crate) fn has(&self, session: &CliSessionId) -> bool {
+        self.mine.contains(session)
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.mine.is_empty()
+    }
+
+    fn add(&mut self, session: &CliSessionId) {
+        if !self.has(session) {
+            self.all.lock_unpoisoned().insert(session.clone());
+            self.mine.push(session.clone());
         }
     }
 }
 
-/// The sessions that one run of a CLI writes to.
-pub(crate) struct UsedSessions<'a> {
-    turn: Option<&'a SessionsOfTurn>,
-    adapter: &'a str,
-    used: Vec<CliSessionId>,
+impl Drop for InUse {
+    fn drop(&mut self) {
+        let mut all = self.all.lock_unpoisoned();
+        for session in &self.mine {
+            all.remove(session);
+        }
+    }
 }
 
-impl<'a> UsedSessions<'a> {
-    /// Without `turn` for a run whose CLI keeps no session.
-    pub(crate) fn new(turn: Option<&'a SessionsOfTurn>, adapter: &'a str) -> Self {
-        Self {
-            turn: turn.filter(|_| matches!(adapter, CLAUDE_CODE | CODEX)),
-            adapter,
-            used: Vec::new(),
+/// The sessions that one turn of a CLI writes to.
+pub(crate) struct UsedSessions {
+    /// Without it the CLI keeps no session.
+    turn: Option<(SessionsOfTurn, InUse)>,
+    adapter: String,
+    noted: Vec<CliSessionId>,
+}
+
+impl UsedSessions {
+    /// Also gives the session that the conversation kept, when its process can go on with `resume`.
+    /// Another one that it kept is closed, because two processes must not write to one session.
+    pub(crate) async fn begin(
+        turn: Option<&SessionsOfTurn>,
+        launch: &Launch,
+        resume: Option<&CliSessionId>,
+    ) -> (Self, Option<CliSession>) {
+        let mut used = Self {
+            turn: None,
+            adapter: launch.adapter.clone(),
+            noted: Vec::new(),
+        };
+        let mut kept = None;
+        if let Some(turn) = turn {
+            let mut in_use = InUse {
+                all: Arc::clone(&turn.sessions.in_use),
+                mine: Vec::new(),
+            };
+            if turn.goes_on
+                && let Some((mut session, its_use)) = turn.sessions.kept.take(&turn.conversation)
+            {
+                if session.goes_on(launch, resume) {
+                    (kept, in_use) = (Some(session), its_use);
+                } else {
+                    session.close().await;
+                }
+            }
+            used.turn = Some((turn.clone(), in_use));
         }
+        used.note(resume).await;
+        (used, kept)
     }
 
     pub(crate) async fn note(&mut self, session: Option<&CliSessionId>) {
-        let (Some(turn), Some(session)) = (self.turn, session) else {
+        let (Some((turn, in_use)), Some(session)) = (&mut self.turn, session) else {
             return;
         };
-        if self.used.contains(session) {
+        if !matches!(self.adapter.as_str(), CLAUDE_CODE | CODEX) || self.noted.contains(session) {
             return;
         }
-        turn.sessions
-            .in_use
-            .lock_unpoisoned()
-            .insert(session.clone());
-        self.used.push(session.clone());
-        let noted = turn.sessions.remember(self.adapter, session, turn).await;
+        in_use.add(session);
+        self.noted.push(session.clone());
+        // In each turn, because what was removed is looked for by the time of the last one.
+        let noted = turn.sessions.remember(&self.adapter, session, turn).await;
         if let Err(error) = noted {
             tracing::warn!(%error, "A session of a CLI is not remembered");
         }
     }
 
-    /// The CLI has ended. What was removed meanwhile goes now.
-    pub(crate) async fn end(self) {
-        let turn = self.turn;
-        drop(self);
-        if let Some(turn) = turn {
-            turn.sessions.sweep().await;
+    /// The turn is over. Keeps the process for the next one when it can go on, and ends it otherwise.
+    /// What was removed meanwhile goes now, also with a process that was just kept.
+    pub(crate) async fn end(self, mut session: CliSession) {
+        let Some((turn, in_use)) = self.turn else {
+            session.close().await;
+            return;
+        };
+        if turn.goes_on && session.is_ready() {
+            let conversation = turn.conversation.clone();
+            turn.sessions.kept.keep(conversation, session, in_use);
+        } else {
+            session.close().await;
+            drop(in_use);
         }
-    }
-}
-
-impl Drop for UsedSessions<'_> {
-    fn drop(&mut self) {
-        if let Some(turn) = self.turn {
-            let mut in_use = turn.sessions.in_use.lock_unpoisoned();
-            for session in &self.used {
-                in_use.remove(session);
-            }
-        }
+        turn.sessions.sweep().await;
     }
 }
 
@@ -330,6 +441,17 @@ mod tests {
     use std::os::unix::fs::{PermissionsExt, symlink};
 
     use super::*;
+    use crate::KeepCliProcesses;
+    use crate::turns::adapters::codex_server::CodexServers;
+    use crate::turns::adapters::prepare_session;
+
+    struct NoLease;
+
+    impl crate::config::ActivityPort for NoLease {
+        fn acquire_lease(&self) -> crate::config::ActivityLease {
+            Box::new(())
+        }
+    }
 
     const MINE: &str = "0199f3a0-1111-7000-8000-000000000001";
     const OWNERS: &str = "0199f3a0-1111-7000-8000-000000000002";
@@ -360,6 +482,49 @@ mod tests {
         async fn delete(&self, adapter: &str, id: &str) -> bool {
             let id = id.parse().unwrap();
             self.folders.delete(adapter, &id).await.unwrap()
+        }
+
+        async fn bench(&self) -> Bench {
+            let state = self.dir.join("state");
+            let store = crate::BotsStore::open_in_state_dir(&state).await.unwrap();
+            let sqlite = store.sqlite().clone();
+            let codex = Arc::new(CodexServers::new());
+            let keep = KeepCliProcesses::default();
+            let kept = KeptSessions::new(keep, Arc::new(NoLease), Arc::clone(&codex));
+            let sessions = CliSessions::new(
+                sqlite.clone(),
+                self.folders.clone(),
+                Arc::new(sigo_types::time::SystemClock),
+                Arc::new(kept),
+            );
+            Bench {
+                state,
+                sqlite,
+                codex,
+                sessions: Arc::new(sessions),
+            }
+        }
+    }
+
+    struct Bench {
+        state: PathBuf,
+        sqlite: SqliteStore,
+        codex: Arc<CodexServers>,
+        sessions: Arc<CliSessions>,
+    }
+
+    impl Bench {
+        fn launch(&self, adapter: &str, program: &Path) -> Launch {
+            Launch {
+                adapter: adapter.to_owned(),
+                executable_path: program.to_string_lossy().into_owned(),
+                model_id: "default".parse().unwrap(),
+                effort: None,
+                system_prompt: String::new(),
+                tools: Vec::new(),
+                persists: true,
+                state_dir: self.state.clone(),
+            }
         }
     }
 
@@ -412,6 +577,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_empty_folder_of_a_private_directory_goes_with_its_session() {
+        let home = Home::new();
+        let private = format!("-tmp-sigo-brain-0123456789abcdef-{OWNERS}");
+        let of_others = [
+            "-tmp-one".to_owned(),
+            "-tmp-sigo-brain-notes".to_owned(),
+            format!("-tmp-sigo-brain-0123-{OWNERS}"),
+        ];
+        for folder in of_others.iter().chain([&private]) {
+            home.write(&format!("projects/{folder}/{MINE}.jsonl"));
+            fs::create_dir(home.dir.join(format!("projects/{folder}/memory"))).unwrap();
+        }
+        let in_use = format!("projects/-tmp-sigo-brain-0123456789abcdef-{MINE}");
+        home.write(&format!("{in_use}/{MINE}.jsonl"));
+        let note = home.write(&format!("{in_use}/memory/note.md"));
+        assert!(home.delete(CLAUDE_CODE, MINE).await);
+        let exists = |folder: &String| home.dir.join("projects").join(folder).exists();
+        assert!(!exists(&private) && of_others.iter().all(exists));
+        assert!(note.exists());
+    }
+
+    #[tokio::test]
     async fn no_link_is_followed() {
         let home = Home::new();
         let elsewhere = home.write(&format!("elsewhere/{MINE}.jsonl"));
@@ -456,29 +643,59 @@ mod tests {
     #[tokio::test]
     async fn a_session_in_use_goes_when_its_turn_is_over() {
         let home = Home::new();
-        let state = home.dir.join("state");
-        let store = crate::BotsStore::open_in_state_dir(&state).await.unwrap();
-        let sqlite = store.sqlite().clone();
-        let clock = Arc::new(sigo_types::time::SystemClock);
-        let sessions = Arc::new(CliSessions::new(
-            sqlite.clone(),
-            home.folders.clone(),
-            clock,
-        ));
+        let bench = home.bench().await;
         let file = home.write(&format!("projects/-tmp-one/{MINE}.jsonl"));
         // Its conversation is gone already, as when the Bot is deleted during a turn.
         let gone = ConversationId::from_static("gone");
-        let turn = SessionsOfTurn::new(&sessions, &gone, &PicturesSeen::default());
-        let mut used = UsedSessions::new(Some(&turn), CLAUDE_CODE);
-        used.note(Some(&MINE.parse().unwrap())).await;
-        assert!(sessions.sweeper().await.sweep().await.unwrap().is_empty());
+        let turn = SessionsOfTurn::new(&bench.sessions, &gone, &PicturesSeen::default(), true);
+        let launch = bench.launch(CLAUDE_CODE, Path::new("claude"));
+        let resume = MINE.parse().unwrap();
+        let (used, kept) = UsedSessions::begin(Some(&turn), &launch, Some(&resume)).await;
+        assert!(kept.is_none());
+        assert!(
+            bench
+                .sessions
+                .sweeper()
+                .await
+                .sweep()
+                .await
+                .unwrap()
+                .is_empty()
+        );
         assert!(file.exists());
-        used.end().await;
+        Box::pin(used.end(CliSession::new(launch, &bench.codex))).await;
         assert!(!file.exists());
-        let rows = sqlite.read_async(|conn| {
+        let rows = bench.sqlite.read_async(|conn| {
             let count = "SELECT count(*) FROM bot_cli_sessions";
             Ok(conn.query_row(count, [], |row| row.get::<_, i64>(0))?)
         });
         assert_eq!(rows.await.unwrap(), 0);
+    }
+
+    /// No turn has told of the thread that is opened ahead, so the opening has to.
+    #[tokio::test]
+    async fn a_thread_that_was_opened_ahead_goes_with_its_conversation() {
+        let home = Home::new();
+        let bench = home.bench().await;
+        let folder = home.dir.join("sessions");
+        fs::create_dir(&folder).unwrap();
+        let program = home.write("codex");
+        fs::write(
+            &program,
+            include_str!("../tests/test_bench/codex_app_server.py"),
+        )
+        .unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        let gone = ConversationId::from_static("gone");
+        let turn = SessionsOfTurn::new(&bench.sessions, &gone, &PicturesSeen::default(), true);
+        let launch = bench.launch(CODEX, &program);
+        Box::pin(prepare_session(launch, None, &turn, &bench.codex)).await;
+        assert!(bench.sessions.kept.take(&gone).is_none());
+        // The fake wrote a file there when it opened the thread.
+        assert!(fs::read_dir(&folder).unwrap().next().is_some());
+        assert_eq!(
+            files_below(&folder, 3, |_| true).await,
+            Vec::<PathBuf>::new()
+        );
     }
 }

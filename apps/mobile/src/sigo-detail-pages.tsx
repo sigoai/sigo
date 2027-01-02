@@ -1,4 +1,5 @@
 // Mobile detail page descriptors: first-frame native bars.
+import { readBotPlaceLink } from "@sigo/bots/contract";
 import { NEW_BOT_CONVERSATION } from "@sigo/bots/contract";
 import { shownTitle } from "@sigo/terminals/contract";
 
@@ -15,6 +16,7 @@ import type { PageHeader } from "./page-header/page-header.ts";
 import { terminalPageHeader } from "./split/terminal-page-header.tsx";
 import { terminalPlaceSubtitle } from "./terminal-link.ts";
 import { useNextWaiting, type NextUp } from "./terminal-next.tsx";
+import { ChatLinkContext } from "./ui/patterns/chat-thread/chatLinks.ts";
 
 export const HIDDEN_SPLIT_ROOT_HEADER = hiddenHeaderConfig();
 
@@ -68,13 +70,23 @@ export function BotDetailScreenHost({
     { bot: { environmentId: props.environmentId, botId: props.botId } },
     onNext,
   );
+  /** What the Bot wrote can lead to another place in its own conversations. */
+  function openHere(href: string): boolean {
+    const link = readBotPlaceLink(href);
+    if (link?.ref.environmentId !== props.environmentId || link.ref.botId !== props.botId)
+      return false;
+    props.routes.goTo(link.place);
+    return true;
+  }
   return (
-    <BotChatScreen
-      {...props}
-      environmentName={computer.name}
-      online={computer.online}
-      next={next}
-    />
+    <ChatLinkContext value={openHere}>
+      <BotChatScreen
+        {...props}
+        environmentName={computer.name}
+        online={computer.online}
+        next={next}
+      />
+    </ChatLinkContext>
   );
 }
 

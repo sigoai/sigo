@@ -192,10 +192,12 @@ export { sayNotSent } from "./patterns/chat-thread/sayNotSent.ts";
 export { RequestCard, type RequestCardProps } from "./patterns/request-card/RequestCard.tsx";
 export { useChatAnswer } from "./patterns/request-card/useChatAnswer.ts";
 export { OperationApprovalCard } from "./patterns/request-card/OperationApprovalCard.tsx";
+export { BotMessage } from "./patterns/bot-message/BotMessage.tsx";
 export {
   BotDecisionCard,
   type BotDecisionCardProps,
 } from "./patterns/bot-decision-card/BotDecisionCard.tsx";
+export { BotReplyNote } from "./patterns/bot-reply/BotReplyNote.tsx";
 export { LocalTaskRows } from "./patterns/local-task-rows/LocalTaskRows.tsx";
 export {
   LendProposalCard,

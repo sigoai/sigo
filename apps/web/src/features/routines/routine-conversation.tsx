@@ -1,28 +1,49 @@
-import { messageOutcome, type BotConversationStore } from "@sigo/bots/client";
+import type { BotConversationStore } from "@sigo/bots/client";
 import {
+  beforeItWaits,
+  isStoppedReply,
   lastPictureMessage,
+  messageDelivery,
+  messageKey,
+  routineCards,
+  timelineItems,
+  toldActivity,
+  withdrawnCard,
+  withOutgoing,
   type BotDecisionAnswer,
   type BotDecisionCardView,
   type BotMessageInput,
+  type MessageWait,
 } from "@sigo/bots/contract";
-import { useOwnerConversation } from "@sigo/bots/headless";
+import {
+  messageAct,
+  useOwnerConversation,
+  useWaitingMessages,
+  useTurnProgress,
+} from "@sigo/bots/headless";
+import { withTextBack } from "@sigo/conversations/client";
 import { clockTime, dayLabel } from "@sigo/routines/headless";
 import type { SkillSummary } from "@sigo/skills/contract";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { MessageComposer, toast } from "../../ui/index.ts";
 import { useNow } from "../../ui/lib/clock.tsx";
+import { usePersonLooks } from "../../ui/lib/person-looks.ts";
 import { BotAskCard } from "../bots/bot-ask-card.tsx";
 import { BotSkillActions } from "../bots/bot-chat-composer.tsx";
 import { BotChatFailed, BotChatLoading } from "../bots/bot-chat-gate.tsx";
 import type { BotBlock } from "../bots/bot-chat-top.tsx";
 import type { BotHomeLocalTasks } from "../bots/bot-home-panel.tsx";
+import { BotMemoryLines, type TimelineMemory } from "../bots/bot-memory-lines.tsx";
 import { BotMessageImagesArea, messageFieldImages } from "../bots/bot-message-images.tsx";
 import { BotReplyBody } from "../bots/bot-reply-body.tsx";
 import { BotTimeline } from "../bots/bot-timeline.tsx";
 import { BotUserMessage } from "../bots/bot-user-message.tsx";
+import { aboutEditing, INSTEAD_OF_OLD, StillWantedNotice } from "../bots/bot-waiting-field.tsx";
 import { newOperationId } from "../bots/bots-api.ts";
+import { useKeepingDevice } from "../bots/keeping-device.ts";
 import { MessageSight } from "../bots/message-sight.tsx";
+import type { FindLinkedMessage } from "../bots/use-bot-page-links.ts";
 import type { OpenRoutine } from "./routine-detail.tsx";
 
 export function RoutineConversation({
@@ -32,13 +53,16 @@ export function RoutineConversation({
   conversation,
   online,
   cards,
+  memory,
+  message,
   onShow,
   onChangeModel,
+  onStartFresh,
   computerName,
+  waitsFor,
   skills,
   onAnswer,
   block,
-  modelReady,
   answering,
 }: {
   readonly skills: readonly SkillSummary[];
@@ -51,32 +75,44 @@ export function RoutineConversation({
   readonly cards: readonly BotDecisionCardView[];
   readonly onAnswer: (card: BotDecisionCardView, answer: BotDecisionAnswer) => void;
   readonly block: BotBlock | undefined;
-  readonly modelReady: boolean;
   readonly answering: boolean;
+  readonly memory: TimelineMemory;
+  /** The message in here that a link leads to. */
+  readonly message?: FindLinkedMessage | undefined;
   readonly onShow: () => void;
   readonly onChangeModel: () => void;
+  /** Asks whether the Bot forgets the conversation of this card, which is full. */
+  readonly onStartFresh: (card: BotDecisionCardView) => void;
   readonly computerName: string;
+  /** What keeps a message on this device while the computer is away. */
+  readonly waitsFor: MessageWait;
 }) {
   const { hit, name } = selection;
   const { conversationId } = hit;
   const [draft, setDraft] = useState("");
-  const { content, loading, failed, retry, send, stop } = useOwnerConversation(
+  const { content, loading, failed, retry, outgoing, stop } = useOwnerConversation(
     target,
     bot.id,
     conversation,
     { id: conversationId, source: "own" },
-    { online, newOperationId },
+    { online, waitsFor, newOperationId, reading: usePersonLooks() },
   );
-  const blocked =
-    block === "quota"
-      ? "Wait for the allowance to reset."
-      : block === "paused"
-        ? "Resume " + bot.name + " first."
-        : !modelReady
-          ? "Choose a model in Settings first."
-          : undefined;
+  const input = useRef<HTMLTextAreaElement>(null);
+  const waiting = useWaitingMessages(outgoing.waiting, {
+    conversation: conversationId,
+    computerName,
+    draft,
+    onDraftChange: setDraft,
+    onWrite: () => input.current?.focus(),
+    onProblem: (text) => toast.error(text),
+  });
+  const { question } = waiting;
+  // A paused Bot, or one without a model, keeps the message until it can answer.
+  const blocked = block === "quota" ? "Wait for the allowance to reset." : undefined;
+  const device = useKeepingDevice();
   const now = useNow();
   const active = content?.activeTurn;
+  const progress = useTurnProgress(conversation, active?.turnId);
   const reason = hit.manual
     ? "Started by you"
     : hit.createdAt - hit.scheduledFor >= 60000
@@ -96,6 +132,13 @@ export function RoutineConversation({
   const thread = cards.filter(
     (card) => card.botId === bot.id && card.conversationId === conversationId,
   );
+  const shownCards = routineCards(thread, items, hit.turnId);
+  const shown = timelineItems(items, {
+    cards: shownCards,
+    isCanceled: waiting.isCanceled,
+    routineTurn: hit.turnId,
+  });
+  const retryCard = (card: BotDecisionCardView) => onAnswer(card, { decision: "retry" });
   function cardView(card: BotDecisionCardView) {
     return (
       <BotAskCard
@@ -105,15 +148,27 @@ export function RoutineConversation({
         card={card}
         keys={false}
         pending={answering || !online}
+        onUseAnotherModel={onChangeModel}
+        onStartFresh={() => onStartFresh(card)}
         onAnswer={(answer) => onAnswer(card, answer)}
       />
     );
   }
-  const say = (message: BotMessageInput) =>
-    messageOutcome(send.mutateAsync(message), () => {
-      setDraft((current) => current || message.text);
+  const giveBack = (text: string) => setDraft((current) => withTextBack(current, text));
+  const act = messageAct({
+    outgoing,
+    waiting: waiting.act,
+    onRetryCard: retryCard,
+    onChangeModel,
+  });
+  async function say(message: BotMessageInput) {
+    const outcome = await outgoing.say(message);
+    if (outcome === "attachments_gone") {
+      giveBack(message.text);
       toast.error("Not sent. Try again.");
-    });
+    }
+    return outcome;
+  }
   return (
     <BotMessageImagesArea
       place={{ target, botId: bot.id, conversationId }}
@@ -124,7 +179,7 @@ export function RoutineConversation({
     >
       {(images) => (
         <>
-          <BotTimeline>
+          <BotTimeline message={message?.(items, online)}>
             <div className="flex flex-wrap items-center justify-center gap-0.5 text-label text-fg-subtle">
               <time>
                 {dayLabel(hit.createdAt, now)}, {clockTime(hit.createdAt)}
@@ -139,15 +194,50 @@ export function RoutineConversation({
               <span>{reason}</span>
             </div>
 
-            {items.map((item) => {
-              if (item.kind === "assistant_message")
+            {withOutgoing(shown, outgoing.messages).map((item) => {
+              if (item.kind === "outgoing")
                 return (
-                  <div key={item.id} data-slot="bot-assistant-message">
-                    <BotReplyBody item={item} botName={bot.name} reach={reach} />
+                  <BotUserMessage
+                    key={item.id}
+                    item={item.message}
+                    delivery={outgoing.deliveryOf(item.message)}
+                    shows={waiting.shows(item.id)}
+                    onAction={(action) => act.outgoing(item.message, action)}
+                    botId={bot.id}
+                    botName={bot.name}
+                    reach={reach}
+                  />
+                );
+              if (item.kind === "assistant_message") {
+                const again = online && !answering ? withdrawnCard(item, thread) : undefined;
+                return (
+                  <div
+                    key={item.id}
+                    data-slot="bot-assistant-message"
+                    data-message={item.seq}
+                    tabIndex={-1}
+                    className="outline-none"
+                  >
+                    <BotReplyBody
+                      item={item}
+                      botName={bot.name}
+                      reach={reach}
+                      stopped={isStoppedReply(item, items[items.indexOf(item) + 1])}
+                      onTryAgain={again && (() => retryCard(again))}
+                    />
                   </div>
                 );
+              }
+              if (item.kind === "activity_summary")
+                return (
+                  <BotMemoryLines
+                    key={item.id}
+                    receipts={toldActivity(item.entries).remembered}
+                    memory={memory}
+                  />
+                );
               if (item.kind === "decision_card") {
-                const card = thread.find((c) => c.id === item.cardId);
+                const card = shownCards.find((c) => c.id === item.cardId);
                 return card ? cardView(card) : null;
               }
               if (item.kind === "system_notice")
@@ -156,15 +246,19 @@ export function RoutineConversation({
                     {item.text}
                   </p>
                 );
-              if (
-                item.kind === "user_message" &&
-                !(item.turnId === hit.turnId && !item.steered && !item.replyToCardId)
-              )
+              if (item.kind === "user_message" || item.kind === "canceled_message") {
+                const key = messageKey(item);
+                const delivery = messageDelivery(item, items, thread, waiting.find(key), progress);
                 return (
                   <BotUserMessage
-                    key={item.id}
+                    key={key}
                     item={item}
+                    delivery={delivery}
                     botName={bot.name}
+                    onAction={(action) => act.delivered(item, delivery, action)}
+                    shows={waiting.find(key) ? waiting.shows(key) : undefined}
+                    answering={Boolean(active)}
+                    botId={bot.id}
                     reach={reach}
                     sight={
                       item.id === withPicture && (
@@ -173,9 +267,10 @@ export function RoutineConversation({
                     }
                   />
                 );
+              }
               return null;
             })}
-            {thread
+            {shownCards
               .filter(
                 (card) =>
                   !items.some((item) => item.kind === "decision_card" && item.cardId === card.id),
@@ -188,23 +283,42 @@ export function RoutineConversation({
             )}
           </BotTimeline>
           <div className="mx-auto box-border flex w-full max-w-180 flex-none flex-col gap-2 px-5 pt-1 pb-5">
-            {(!online || blocked) && (
-              <div role="status">{online ? blocked : "Computer offline"}</div>
+            {(online ? blocked : !outgoing.waiting.list.length || images.some) && (
+              <div role="status">
+                {online
+                  ? blocked
+                  : beforeItWaits(waitsFor, { computerName, device, files: images.some })}
+              </div>
             )}
             <MessageComposer
+              inputRef={input}
               name={bot.name}
-              placeholder={`Reply to ${bot.name} about this`}
-              actions={<BotSkillActions skills={skills} draft={draft} onDraftChange={setDraft} />}
-              value={draft}
-              onValueChange={setDraft}
-              sendDisabled={!online || Boolean(blocked) || send.isPending}
-              images={messageFieldImages(images, {
-                botName: bot.name,
-                online,
-                answers: false,
-                onChangeModel,
-              })}
+              top={question && <StillWantedNotice question={question} />}
+              about={aboutEditing(waiting)}
+              placeholder={question ? INSTEAD_OF_OLD : `Reply to ${bot.name} about this`}
+              actions={
+                <BotSkillActions
+                  skills={skills}
+                  draft={waiting.draft}
+                  onDraftChange={waiting.onDraftChange}
+                />
+              }
+              value={waiting.draft}
+              onValueChange={waiting.onDraftChange}
+              sendDisabled={!waiting.editing && (online ? Boolean(blocked) : images.some)}
+              images={
+                waiting.editing
+                  ? undefined
+                  : messageFieldImages(images, {
+                      botName: bot.name,
+                      online,
+                      answers: false,
+                      onChangeModel,
+                    })
+              }
               onSend={(text) => {
+                const how = { asked: question !== undefined, withFiles: images.some };
+                if (waiting.take(text, how)) return "waits";
                 if (!images.some) return void say({ text });
                 void images.send(text, () => setDraft(""), say);
                 return "waits";

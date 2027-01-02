@@ -8,6 +8,7 @@ import {
   wakeLivePreview,
   type BotConversationRead,
   type BotConversationStore,
+  type OutgoingMessages,
 } from "../client.ts";
 import {
   addBotConversationItems,
@@ -34,6 +35,8 @@ import { botQueryKeys, type BotEnvironmentClient } from "./bot-query-options.ts"
 
 export interface BotActionTarget extends BotEnvironmentClient {
   readonly avoidWake?: boolean | undefined;
+  /** The messages to one Bot that its computer has not confirmed, as this device keeps them. */
+  readonly outgoing: (botId: string) => OutgoingMessages;
   readonly mutationSignal?: ((timeout: number) => AbortSignal) | undefined;
 }
 
@@ -85,14 +88,20 @@ export function newerBot(current: BotSummary | undefined, next: BotSummary): Bot
   return current && current.updatedAt > next.updatedAt ? current : next;
 }
 
+export function addBotItem(
+  state: BotConversationsState,
+  item: BotConversationItem,
+): BotConversationsState {
+  return addBotConversationItems(state, item.conversationId, [item]);
+}
+
 /** The message goes to the conversation that it names. */
 export function addBotMessage(
   state: BotConversationsState,
   response: { readonly bot: BotSummary; readonly userItem: BotConversationItem },
 ): BotConversationsState {
-  const { userItem } = response;
   return {
-    ...addBotConversationItems(state, userItem.conversationId, [userItem]),
+    ...addBotItem(state, response.userItem),
     bot: newerBot(state.bot, response.bot),
   };
 }

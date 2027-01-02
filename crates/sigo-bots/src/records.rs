@@ -103,6 +103,8 @@ pub struct BotConversationSummary {
     /// The turn of this conversation that waits for a shared slot. A stored summary names none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub waiting_turn: Option<TurnWait>,
+    /// The older messages could not be summed up, and they are all still in the context.
+    pub summary_failed: bool,
 }
 
 /// What a turn waits for while the three slots that every conversation but Main shares are
@@ -118,6 +120,95 @@ pub struct TurnWait {
     pub busy_outside_conversations: u32,
 }
 
+/// What has to end before a model can answer a message of the owner (ADR-0133).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+pub enum WaitReason {
+    /// The coding plan is used up, or without one the provider of the API key limits requests.
+    Limit {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        coding_plan: Option<String>,
+        /// Only when the provider named the time.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        resets_at: Option<i64>,
+    },
+    SignIn {
+        coding_plan: String,
+    },
+    NotInstalled {
+        coding_plan: String,
+    },
+    NoModel,
+    KeyRejected,
+    NoCredit {
+        provider_name: String,
+    },
+    Paused,
+    /// The conversation was full. Only a message that asks first says so.
+    Room,
+    /// The Bot answered something else. Only a message that asks first says so.
+    ItsTurn,
+}
+
+impl WaitReason {
+    /// What keeps the model from answering, or `None` when it is ready.
+    pub(crate) fn of(readiness: &sigo_model_access::ModelReadiness) -> Option<Self> {
+        use sigo_model_access::ModelReadinessFix as Fix;
+        let coding_plan = || readiness.coding_plan.clone();
+        Some(match readiness.state.as_str() {
+            "ready" => return None,
+            "limit_reached" => match &readiness.fix {
+                Some(Fix::AddCredit { provider_name, .. }) => Self::NoCredit {
+                    provider_name: provider_name.clone(),
+                },
+                fix => Self::Limit {
+                    coding_plan: Some(coding_plan()).filter(|plan| !plan.is_empty()),
+                    resets_at: match fix {
+                        Some(Fix::WaitForReset { resets_at }) => *resets_at,
+                        _ => None,
+                    },
+                },
+            },
+            "sign_in_required" => Self::SignIn {
+                coding_plan: coding_plan(),
+            },
+            "not_found" => Self::NotInstalled {
+                coding_plan: coding_plan(),
+            },
+            "credential_rejected" => Self::KeyRejected,
+            _ => Self::NoModel,
+        })
+    }
+}
+
+/// A turn of the owner that no model can answer now, with the messages that wait in it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageWait {
+    pub turn_id: TurnId,
+    pub reason: WaitReason,
+    /// The reason is over, and the owner says first whether the old messages are still wanted.
+    pub asks: bool,
+    /// Since when the oldest of the messages waits.
+    pub since: i64,
+    /// Oldest first.
+    pub messages: Vec<WaitingMessage>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WaitingMessage {
+    pub id: ConversationItemId,
+    /// Nothing was done for it yet, so its words can still change.
+    pub can_edit: bool,
+    /// `false` for one that came while the turn worked and that its model has read.
+    pub can_cancel: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BotDocument {
     pub kind: String,
@@ -125,6 +216,24 @@ pub struct BotDocument {
     pub content: String,
     pub updated_at: i64,
     pub updated_by: String,
+    /// Changes by the Bot that can be undone, and those that were. Only Memory has any.
+    pub undoable_changes: Vec<String>,
+    pub undone_changes: Vec<String>,
+}
+
+/// The part of a reply that holds what the Bot said. Every reader of a reply takes this kind alone.
+pub(crate) const REPLY_TEXT: &str = "text";
+/// Text that was shown and does not count, because the program ran a tool that it may not use. It is
+/// for the eyes of the owner: no model reads it, and no search finds it.
+pub(crate) const REPLY_WITHDRAWN: &str = "withdrawn";
+
+/// The words of an answer that count, which those that were withdrawn do not.
+pub(crate) fn reply_text(parts: &[BotReplyPart]) -> String {
+    let words = parts.iter().filter(|part| part.kind == REPLY_TEXT);
+    words
+        .map(|part| part.text.as_str())
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -151,5 +260,9 @@ pub struct BotConversationItem {
     pub attachments: Vec<Attachment>,
     pub skipped_attachments: Vec<SkippedAttachment>,
     pub created_at: i64,
+    /// A message whose turn has not started.
+    pub waits: bool,
+    /// It was sent to the model of the turn that runs, so its words are fixed.
+    pub joining: bool,
     pub payload_json: String,
 }

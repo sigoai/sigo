@@ -404,6 +404,7 @@ impl OwnerMessages {
                     source: MessageSource::Untrusted { label },
                     attachments: message.attachments.clone(),
                     quote: None,
+                    wanted_at: None,
                 },
                 MessageTarget::Outside(conversation_id, &message),
             )
@@ -555,6 +556,7 @@ impl OwnerMessages {
             source,
             attachments,
             quote,
+            wanted_at: None,
         };
         self.0
             .submit_message(bot, operation, said, target)

@@ -7,6 +7,8 @@ date: 2026-12-30
 
 # 0249 Chat on the phone has room, and a Bot talks in bubbles
 
+> Amended by [0277](./0277-every-message-to-a-bot-has-an-outcome.md) (2027-01-01): `Seen` stands only under a message that was sent while the Bot works, on every platform.
+
 The owner found Chat on the phone cramped at both sides and many grounds too gray,
 in the settings of a Bot too. It should feel relaxed and ask nothing of the person.
 

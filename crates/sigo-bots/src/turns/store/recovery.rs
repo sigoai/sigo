@@ -90,6 +90,29 @@ fn stop_ended_turns(conn: &Connection, now_ms: i64) -> Result<(), StoreError> {
     Ok(())
 }
 
+/// The owner sees what a turn changed in the memory, also when a crash cut it off.
+fn tell_memory_changes(
+    conn: &Connection,
+    turn: &crate::turn_machine::TurnProgress,
+    now_ms: i64,
+) -> Result<(), StoreError> {
+    if crate::memory::changes_of_turn(conn, &turn.bot_id, &turn.id)?.is_empty() {
+        return Ok(());
+    }
+    let activity = super::helpers::activity_of_turn(conn, &turn.bot_id, &turn.id, &[], 0)?;
+    super::append_conversation_item_tx(
+        conn,
+        &turn.bot_id,
+        "activity_summary",
+        Some(&turn.id),
+        &activity,
+        now_ms,
+        None,
+        false,
+    )?;
+    Ok(())
+}
+
 impl TurnStore {
     /// Reconciles durable state immediately on Runtime boot before accepting RPC traffic.
     ///
@@ -97,6 +120,7 @@ impl TurnStore {
     /// this method only loads each conversation's durable state and applies the resulting atomic effects
     /// in one SQLite transaction:
     /// 1. Expires overdue `pending` DecisionCards (and fails their parked turns).
+    /// 0. Puts a turn of the owner that waited and was asked of no model since back into its wait.
     /// 2. Requeues active Outside turns and eligible owner HTTP turns with chat input once.
     ///    Interrupts other active owner turns, marks every
     ///    `in_flight` tool call as `uncertain` (`outcome_unknown`), and opens an `interrupted`
@@ -114,6 +138,10 @@ impl TurnStore {
                 let tx = conn.transaction()?;
                 let mut report = StartupRecoveryReport::default();
                 complete_old_approval_cards(&tx, now_ms)?;
+                super::waits::take_back_unasked_tx(&tx, now_ms)?;
+                super::joining::keep_sent_in_cut_off_turns_tx(&tx, now_ms)?;
+                // Before the state is read, so that what follows stands below the text.
+                super::shown_text::keep_all_tx(&tx, now_ms)?;
 
                 let conversation_ids: Vec<ConversationId> = {
                     let mut stmt = tx.prepare(
@@ -157,6 +185,16 @@ impl TurnStore {
                             _ => {}
                         }
                         apply_effect_tx(&tx, &effect)?;
+                        let ended = match &effect {
+                            TurnEffect::InterruptTurn { turn, .. } => Some(turn),
+                            TurnEffect::ExpireDecisionCard { parked_turn, .. } => {
+                                parked_turn.as_ref()
+                            }
+                            _ => None,
+                        };
+                        if let Some(turn) = ended.filter(|turn| turn.finished_at.is_some()) {
+                            tell_memory_changes(&tx, turn, now_ms)?;
+                        }
                     }
                     if outside {
                         super::outside::expire_idle_tx(&tx, &bot_id, &conversation_id, now_ms)?;

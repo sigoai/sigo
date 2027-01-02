@@ -1,3 +1,5 @@
+import type { WaitingMessagesView } from "@sigo/bots/headless";
+
 import type { BotChatComposerProps } from "../bot-chat-composer.tsx";
 import type { BotMessageImages } from "../use-message-images.ts";
 import { iris } from "./iris.ts";
@@ -17,6 +19,24 @@ const noImages: BotMessageImages = {
   send: () => Promise.resolve(),
 };
 
+/** A field that holds these words, while no message waits. */
+export const fieldWith = (
+  draft: string,
+  over: Partial<WaitingMessagesView> = {},
+): WaitingMessagesView => ({
+  draft,
+  onDraftChange: nothing,
+  editing: false,
+  stopEditing: nothing,
+  find: () => undefined,
+  isCanceled: () => false,
+  shows: () => "line",
+  act: nothing,
+  question: undefined,
+  take: () => false,
+  ...over,
+});
+
 /** The bottom of the conversation of Iris, whose computer is connected and who asks nothing. */
 export const quietBottom: BotChatComposerProps = {
   environmentId: "env_local",
@@ -28,7 +48,9 @@ export const quietBottom: BotChatComposerProps = {
   skills: [],
   answering: false,
   stopping: false,
-  draft: "",
+  waiting: fieldWith(""),
+  waits: false,
+  waitsFor: { kind: "computer" },
   changesTo: undefined,
   answerPending: false,
   answerProblem: undefined,
@@ -36,11 +58,9 @@ export const quietBottom: BotChatComposerProps = {
   canReadLive: true,
   updatingBot: false,
   computerName: "Studio",
-  offlineQueuedCount: 0,
   resetTimeLabel: undefined,
   modelReadiness: undefined,
   claimedWebhookUrl: null,
-  onDraftChange: nothing,
   onChangesTo: nothing,
   images: noImages,
   onSend: () => Promise.resolve("sent"),
@@ -51,6 +71,7 @@ export const quietBottom: BotChatComposerProps = {
   onOpenTerminal: nothing,
   onOpenSettings: nothing,
   onOpenModelSettings: nothing,
+  onStartFresh: nothing,
   onOpenOutside: nothing,
   onReplaceKey: nothing,
   onTogglePause: nothing,

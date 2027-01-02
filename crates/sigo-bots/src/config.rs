@@ -1,7 +1,7 @@
 //! Construction-time configuration and narrow constructor-injected Ports for `sigo-bots`.
 use sigo_types::id::{
-    BotId, CredentialId, DecisionCardId, EnvironmentId, ModelId, RoutineId, RoutineProposalId,
-    TurnId,
+    BotId, ConnectionId, CredentialId, DecisionCardId, EnvironmentId, ModelId, RoutineId,
+    RoutineProposalId, TurnId,
 };
 
 use std::collections::HashMap;
@@ -11,7 +11,7 @@ use std::sync::Arc;
 use rusqlite::Connection;
 use serde_json::Value;
 use sigo_connectors::{
-    AccessStanding, ConnectorsError, ConversationKind, MissingAccess, ProposalGrant,
+    AccessStanding, CalledService, ConnectorsError, ConversationKind, MissingAccess, ProposalGrant,
     ProposalRequest, ToolSearch, WantedAccess,
 };
 use sigo_connectors::{ConnectorToolInput, ConnectorToolResult};
@@ -36,6 +36,7 @@ use crate::bots_rpc::AttemptWorkPort;
 use crate::cli_sessions::CliSessionFolders;
 use crate::foreman::{AttemptTerminalsPort, Patience};
 use crate::store::BotsStore;
+use crate::turns::adapters::kept::KeepCliProcesses;
 
 pub use sigo_attempts::{ActivityLease, ActivityPort};
 
@@ -84,9 +85,11 @@ pub trait ModelAccessPort: Send + Sync + 'static {
         &'a self,
         bot_id: &'a BotId,
     ) -> BoxFuture<'a, Result<ResolvedModelTarget, ModelTargetError>>;
+    /// `model`: only this one has used up its limit, and the plan goes on with others.
     fn report_cli_quota_exhausted<'a>(
         &'a self,
         cli_kind: &'a str,
+        model: Option<&'a ModelId>,
         summary: &'a str,
         resets_at: Option<UnixMs>,
         affected_bot_ids: Vec<BotId>,
@@ -96,6 +99,16 @@ pub trait ModelAccessPort: Send + Sync + 'static {
         credential_id: &'a CredentialId,
         status: &'a str,
     ) -> BoxFuture<'a, ()>;
+    /// The provider of an API key refuses more requests for now.
+    fn report_credential_limit<'a>(
+        &'a self,
+        credential_id: &'a CredentialId,
+        summary: &'a str,
+        resets_at: Option<UnixMs>,
+        affected_bot_ids: Vec<BotId>,
+    ) -> BoxFuture<'a, ()>;
+    /// A turn found the CLI signed out.
+    fn report_cli_signed_out<'a>(&'a self, cli_kind: &'a str) -> BoxFuture<'a, ()>;
     fn refresh_host_runtimes(&self, fresh: bool) -> BoxFuture<'_, ()>;
 }
 
@@ -144,6 +157,12 @@ pub trait SkillsPort: Send + Sync + 'static {
 
 /// Narrow port for Connector tool discovery and execution on the Bot brain path.
 pub trait ConnectorsPort: Send + Sync + 'static {
+    /// The service that a call of `tool` reaches, to tell the owner. `None` for no such connection.
+    fn called_service<'a>(
+        &'a self,
+        connection: &'a ConnectionId,
+        tool: &'a str,
+    ) -> BoxFuture<'a, Option<CalledService>>;
     /// The connections of a Bot, as text for its model.
     fn describe_connections<'a>(
         &'a self,
@@ -303,6 +322,8 @@ pub struct Config {
     pub pictures: Option<Arc<dyn PicturePort>>,
     /// Where Sigo deletes the session files that the turns of its Bots left. None are known without it.
     pub cli_session_folders: CliSessionFolders,
+    /// How long the process of a CLI waits for the next turn of its conversation.
+    pub keep_cli_processes: KeepCliProcesses,
     /// Carries out the effects of Attempts. `None` for real terminals in the local `herdr-core`.
     pub attempt_executor: Option<Arc<dyn AttemptExecutor>>,
     /// Reads and types in the terminals of Attempts. Without it a Bot does not see what they show.
@@ -310,6 +331,8 @@ pub struct Config {
     /// Reads what an agent wrote down, once it has no terminal.
     pub attempt_work: Option<Arc<dyn AttemptWorkPort>>,
     pub workspace_work: Option<Arc<dyn sigo_attempts::WorkspaceWorkObserver>>,
+    /// Tells where the Web app is. Without it a Bot names a conversation and has no link to it.
+    pub relay: Option<Arc<dyn sigo_service_client::RuntimeRelay>>,
     pub patience: Patience,
     pub active_turns_token: CancellationToken,
     pub attempts_token: CancellationToken,
@@ -349,10 +372,12 @@ impl Config {
             sigo_program: None,
             pictures: None,
             cli_session_folders: CliSessionFolders::default(),
+            keep_cli_processes: KeepCliProcesses::default(),
             attempt_executor: None,
             attempt_terminals: None,
             attempt_work: None,
             workspace_work: None,
+            relay: None,
             patience: Patience::default(),
             active_turns_token,
             attempts_token,
@@ -405,6 +430,12 @@ impl Config {
     #[must_use]
     pub fn with_cli_session_folders(mut self, folders: CliSessionFolders) -> Self {
         self.cli_session_folders = folders;
+        self
+    }
+
+    #[must_use]
+    pub fn with_kept_cli_processes(mut self, keep: KeepCliProcesses) -> Self {
+        self.keep_cli_processes = keep;
         self
     }
 

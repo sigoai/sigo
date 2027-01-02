@@ -531,17 +531,9 @@ impl SigoWebViewComponent {
         container.setWantsLayer(true);
         container.setHidden(true);
 
-        let default_inspectable = {
-            #[cfg(any(debug_assertions, feature = "automation"))]
-            {
-                cfg!(debug_assertions)
-                    || std::env::var("SIGO_WEB_INSPECTABLE").is_ok_and(|v| v == "1")
-            }
-            #[cfg(not(any(debug_assertions, feature = "automation")))]
-            {
-                false
-            }
-        };
+        let default_inspectable = cfg!(debug_assertions)
+            || (cfg!(feature = "automation")
+                && std::env::var("SIGO_WEB_INSPECTABLE").is_ok_and(|v| v == "1"));
         let env_service_origin = std::env::var("SIGO_SERVICE_ORIGIN")
             .ok()
             .filter(|s| !s.trim().is_empty());
@@ -569,13 +561,14 @@ impl SigoWebViewComponent {
             slot.borrow_mut()
                 .replace((Rc::clone(&state), Rc::clone(&alive)))
         });
-        if replaced.is_some()
-            && let Some(web_surface) = state.borrow().container.ivars().web()
-        {
-            web_surface.unmounted();
+        // Keep WebKit cold until a Web surface opens, an account-backed palette query arrives, or the page
+        // has messages of its owner to send.
+        if let Some(web_surface) = state.borrow().container.ivars().web() {
+            if replaced.is_some() {
+                web_surface.unmounted();
+            }
+            web_surface.mounted();
         }
-
-        // Keep WebKit cold until a Web surface opens or an account-backed palette query arrives.
         Self { state, alive }
     }
 

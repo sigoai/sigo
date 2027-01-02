@@ -1,23 +1,30 @@
 //! The tools of a Bot about its conversations with its owner (ADR-0116): it names a Side
 //! conversation in the first turn that it answers there, and it lists those conversations by
-//! title and reads one.
+//! title, searches them and reads one.
 
 mod read;
+mod search;
 pub(super) use read::{READ_CONVERSATIONS, read_tool};
+pub(super) use search::RECALL;
 
 use serde_json::Value;
 use sigo_types::id::{BotId, TurnId};
 
-use super::TurnEngine;
 use super::provider::{BrainToolSpec, ModelToolCall, ResolvedBrainTarget};
 use super::store::{TITLE_CHARS, ToolExecutionResult, TurnRecord};
 use super::tools::ExecutedToolOutcome;
+use super::{TurnEngine, TurnReply};
 use crate::ConversationKind;
 use crate::presets::truncate_preview;
 
 pub(super) const NAME_CONVERSATION: &str = "bot_name_conversation";
+/// A model that names the conversation before it answers takes the answer for given and adds one line
+/// to it. One that answered before would write the answer again.
+const ANSWER_NEXT: &str = "The owner reads all that you write in this turn. If you have not \
+    answered yet, write the whole answer now, with every source and link that belongs to it. If \
+    you have, end your turn and repeat nothing.";
 
-fn name_tool() -> BrainToolSpec {
+pub(super) fn name_tool() -> BrainToolSpec {
     BrainToolSpec {
         name: NAME_CONVERSATION.to_owned(),
         description: format!(
@@ -43,13 +50,23 @@ fn answered(text: impl Into<String>, is_error: bool) -> ExecutedToolOutcome {
             is_error,
             details: None,
         },
-        memory_receipt: None,
+        activity: Vec::new(),
         documents_updated: false,
         tainted_output: false,
     }
 }
 
 impl TurnEngine {
+    /// What [`Self::step_tools`] gives a coding plan in every turn of Main or a Side conversation that
+    /// answers the owner.
+    pub(super) fn owner_session_tools(&self, kind: ConversationKind) -> Vec<BrainToolSpec> {
+        let mut specs = self.turn_tools(kind, TurnReply::Always, false);
+        if kind == ConversationKind::SIDE {
+            specs.push(name_tool());
+        }
+        specs
+    }
+
     /// The tools of one model step. A Side conversation offers its name to the first turn that
     /// the Bot answers. A coding plan reads its tools once for a session, so there every turn of
     /// a Side conversation has the tool, and the call decides.
@@ -97,10 +114,7 @@ impl TurnEngine {
         }
         for call in calls {
             // When this fails the owner still has the answer, and the first words stay.
-            if let Err(error) = self
-                .run_model_call(&turn.bot_id, &turn.id, call, None)
-                .await
-            {
+            if let Err(error) = self.run_model_call(&turn.bot_id, &turn.id, call).await {
                 tracing::warn!(turn = %turn.id, %error, "A conversation was not named");
             }
         }
@@ -144,11 +158,14 @@ impl TurnEngine {
             Ok(Some(conversation)) => {
                 self.emit_conversation_updated(bot_id, &conversation).await;
                 answered(
-                    format!("This conversation is now titled \"{title}\"."),
+                    format!("This conversation is now titled \"{title}\". {ANSWER_NEXT}"),
                     false,
                 )
             }
-            Ok(None) => answered("This conversation already has its title. It stays.", false),
+            Ok(None) => answered(
+                format!("This conversation already has its title. It stays. {ANSWER_NEXT}"),
+                false,
+            ),
             Err(_) => answered("Sigo could not save the title. The first words stay.", true),
         }
     }

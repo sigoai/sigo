@@ -1,7 +1,14 @@
-import type { BotDecisionAnswer, BotDecisionCardView, BotSummary } from "@sigo/bots/contract";
+import type {
+  BotDecisionAnswer,
+  BotDecisionCardView,
+  BotPlace,
+  BotSummary,
+  MemoryReceipt,
+} from "@sigo/bots/contract";
 import type { BotActionTarget } from "@sigo/bots/headless";
 import type { RoutineSummary } from "@sigo/routines/contract";
 import { routineStartBlock } from "@sigo/routines/headless";
+import type { ComponentProps } from "react";
 import { Text, View } from "react-native";
 
 import { backItem } from "../page-header/page-header.ts";
@@ -31,6 +38,7 @@ function BotRoutinePage({
   target,
   conversation,
   draftTarget,
+  waitsFor,
   bot,
   computer,
   now,
@@ -38,6 +46,9 @@ function BotRoutinePage({
   blocked,
   onWrite,
   onModel,
+  onStartFresh,
+  memory,
+  link,
   answering,
   onAnswer,
   problem,
@@ -49,6 +60,7 @@ function BotRoutinePage({
   readonly target: BotActionTarget;
   readonly conversation: BotConversationActions["liveConversation"];
   readonly draftTarget: BotDraftTarget;
+  readonly waitsFor: BotConversationActions["waitsFor"];
   readonly bot: BotSummary;
   readonly computer: string;
   readonly now: number;
@@ -56,6 +68,9 @@ function BotRoutinePage({
   readonly blocked: "model" | "paused" | "quota" | undefined;
   readonly onWrite: (words: string) => void;
   readonly onModel: () => void;
+  readonly onStartFresh: (card: BotDecisionCardView) => void;
+  readonly memory: ComponentProps<typeof BotRoutineConversation>["memory"];
+  readonly link: BotPlace | undefined;
   readonly answering: boolean;
   readonly onAnswer: (card: BotDecisionCardView, answer: BotDecisionAnswer) => void;
   readonly problem: string | undefined;
@@ -104,12 +119,22 @@ function BotRoutinePage({
             {...page.selection}
             key={page.selection.hit.conversationId}
             conversation={conversation}
-            blocked={routineStartBlock(bot.name, blocked, []) ?? undefined}
+            // A paused Bot, or one without a model, keeps the message until it can answer.
+            blocked={(blocked === "quota" && routineStartBlock(bot.name, blocked, [])) || undefined}
             answering={answering}
             onAnswer={onAnswer}
             problem={problem}
             draftTarget={draftTarget}
+            waitsFor={waitsFor}
             onChangeModel={onModel}
+            onStartFresh={onStartFresh}
+            memory={memory}
+            link={
+              link?.decision ===
+              `routine:${page.selection.hit.routineId}:${page.selection.hit.turnId}`
+                ? link
+                : undefined
+            }
             onShow={() =>
               show({
                 kind: "detail",
@@ -142,6 +167,9 @@ export function useBotRoutinePages({
   block,
   write,
   answerCard,
+  undoMemory,
+  onStartFresh,
+  link,
   problem,
 }: {
   readonly view: RoutineView;
@@ -156,6 +184,10 @@ export function useBotRoutinePages({
   readonly block: BotBlock | undefined;
   readonly write: (words?: string) => void;
   readonly answerCard: (card: BotDecisionCardView, answer: BotDecisionAnswer) => Promise<void>;
+  readonly undoMemory: (receipt: MemoryReceipt) => Promise<void>;
+  readonly onStartFresh: (card: BotDecisionCardView) => void;
+  /** A place in the conversation of a Routine that a link leads to. */
+  readonly link: BotPlace | undefined;
   readonly problem: BotChatProblem | null;
 }) {
   const { taken, page: routine } = view;
@@ -209,6 +241,7 @@ export function useBotRoutinePages({
         online={live}
         target={conv.target}
         draftTarget={draftTarget}
+        waitsFor={conv.waitsFor}
         conversation={conv.liveConversation}
         bot={bot}
         computer={environmentName}
@@ -228,6 +261,19 @@ export function useBotRoutinePages({
         onModel={() => {
           showRoutine(undefined);
           home.open({ page: "model" });
+        }}
+        onStartFresh={(card) => {
+          showRoutine(undefined);
+          onStartFresh(card);
+        }}
+        link={link}
+        memory={{
+          documents: state.documents,
+          onOpen: () => {
+            showRoutine(undefined);
+            home.open({ page: "memory" });
+          },
+          onUndo: live ? (receipt) => void undoMemory(receipt) : undefined,
         }}
         answering={conv.answeringCardId !== null}
         onAnswer={(card, answer) => void answerCard(card, answer)}

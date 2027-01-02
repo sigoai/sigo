@@ -1,9 +1,23 @@
 import { clearServiceAccountQueries } from "@sigo/accounts/headless";
+import { signOutDeletes } from "@sigo/bots/contract";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
 
-import { Alert, AlertDescription, Button } from "../../ui/index.ts";
+import {
+  Alert,
+  AlertDescription,
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  Button,
+  COMPACT_CONFIRM_CLASS,
+} from "../../ui/index.ts";
+import { countKeptMessages } from "../bots/bot-outgoing-storage.ts";
 import { signedOutState } from "./account-session.ts";
 import { selectedService } from "./service-choice.ts";
 import {
@@ -30,6 +44,7 @@ export function SignOutGate({ children }: { children: ReactNode }) {
     if (pendingSignOut(service)) return { service };
   });
   const [failed, setFailed] = useState(false);
+  const [asked, setAsked] = useState<{ readonly next: Request; readonly deletes: string }>();
 
   useEffect(() => {
     if (!origin) return;
@@ -89,10 +104,40 @@ export function SignOutGate({ children }: { children: ReactNode }) {
     }
   }
 
+  /** Asks first when words that nobody else has would be deleted. */
+  function ask(next: Request) {
+    const deletes = signOutDeletes(countKeptMessages(next.service.origin), "this browser");
+    if (deletes === undefined) start(next);
+    else setAsked({ next, deletes });
+  }
+
   if (!request) {
     return (
-      <SignOutContext value={(service, after) => start({ service, after })}>
+      <SignOutContext value={(service, after) => ask({ service, after })}>
         {children}
+        <AlertDialog open={asked !== undefined} onOpenChange={() => setAsked(undefined)}>
+          <AlertDialogContent className={COMPACT_CONFIRM_CLASS.content}>
+            <AlertDialogHeader className={COMPACT_CONFIRM_CLASS.header}>
+              <AlertDialogTitle className={COMPACT_CONFIRM_CLASS.title}>Sign out?</AlertDialogTitle>
+              <AlertDialogDescription className={COMPACT_CONFIRM_CLASS.description}>
+                {asked?.deletes}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter className={COMPACT_CONFIRM_CLASS.footer}>
+              <AlertDialogCancel className="bg-fill-strong font-medium">Cancel</AlertDialogCancel>
+              <Button
+                type="button"
+                variant="destructive"
+                onClick={() => {
+                  setAsked(undefined);
+                  if (asked) start(asked.next);
+                }}
+              >
+                Sign out
+              </Button>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </SignOutContext>
     );
   }

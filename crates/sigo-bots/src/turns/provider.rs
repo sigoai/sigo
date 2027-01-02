@@ -4,7 +4,7 @@
 //!   tool bridge.
 //! - Direct HTTP SSE / JSON streaming for BYOK API keys and custom HTTPS endpoints (OpenAI-compatible
 //!   and Anthropic Messages) with redirects disabled.
-use sigo_types::id::{BotId, CliSessionId, CredentialId, ModelId, ToolCallId};
+use sigo_types::id::{BotId, CliSessionId, ConversationItemId, CredentialId, ModelId, ToolCallId};
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -17,13 +17,16 @@ use tokio::sync::{mpsc, watch};
 use crate::attachments::{Attachment, Attachments, ModelPicture, Sight, SkippedAttachment};
 use crate::cli_sessions::SessionsOfTurn;
 
+use super::adapters::codex_server::CodexServers;
 use super::adapters::mcp_bridge::McpToolExecutor;
 use super::adapters::{invoke_coding_plan_cli, is_quota_text};
 use super::http_tools::{HttpApi, StreamedCalls, message_text};
+use super::joining::Joining;
+use super::state_machine::CONTEXT_FULL;
 
 /// Normalized transcript message passed to a model provider.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BrainMessage {
+pub(crate) struct BrainMessage {
     pub role: String,
     pub text: String,
     pub tool_name: Option<String>,
@@ -70,7 +73,7 @@ pub(crate) struct ShownMessage {
 }
 
 /// Tool schema advertised to providers and the ephemeral MCP bridge.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct BrainToolSpec {
     pub name: String,
     pub description: String,
@@ -81,9 +84,13 @@ pub(crate) struct BrainToolSpec {
 #[derive(Debug, Clone)]
 pub(crate) enum ProviderStreamEvent {
     Thinking,
+    /// The model cannot be reached, and its CLI goes on trying. Any other sign of the model ends it.
+    Unreachable,
     TextDelta(String),
-    ToolStarted { name: String },
+    ToolStarted,
     ToolFinished,
+    /// The model took these messages of the owner into the turn.
+    Seen(Vec<ConversationItemId>),
 }
 
 /// Tool invocation requested by the model.
@@ -94,22 +101,104 @@ pub(crate) struct ModelToolCall {
     pub arguments: Value,
 }
 
+/// Why a model gave no answer. Cards keep its name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FailureCode {
+    ModelError,
+    /// The Bot has no model that can be asked.
+    ModelAccess,
+    LimitReached,
+    AuthFailed,
+    InvalidKey,
+    OutOfCredit,
+    ProcessExit,
+    IdleTimeout,
+    FirstEventTimeout,
+    /// The model used a tool that it was not given.
+    UnexpectedTool,
+    /// The process that a session had from an earlier turn is gone, and nothing of this turn was done. The
+    /// caller gives the turn to a new session, so no person reads this.
+    SessionLost,
+    /// The context has no room for the message.
+    ContextFull,
+    RoutineConnection,
+}
+
+impl FailureCode {
+    const ALL: [Self; 13] = [
+        Self::ModelError,
+        Self::ModelAccess,
+        Self::LimitReached,
+        Self::AuthFailed,
+        Self::InvalidKey,
+        Self::OutOfCredit,
+        Self::ProcessExit,
+        Self::IdleTimeout,
+        Self::FirstEventTimeout,
+        Self::UnexpectedTool,
+        Self::SessionLost,
+        Self::ContextFull,
+        Self::RoutineConnection,
+    ];
+
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::ModelError => "model_error",
+            Self::ModelAccess => "model_access",
+            Self::LimitReached => "limit_reached",
+            Self::AuthFailed => "auth_failed",
+            Self::InvalidKey => "invalid_key",
+            Self::OutOfCredit => "out_of_credit",
+            Self::ProcessExit => "process_exit",
+            Self::IdleTimeout => "idle_timeout",
+            Self::FirstEventTimeout => "first_event_timeout",
+            Self::UnexpectedTool => "unexpected_tool",
+            Self::SessionLost => "session_lost",
+            Self::ContextFull => CONTEXT_FULL,
+            Self::RoutineConnection => "routine_connection",
+        }
+    }
+
+    pub(crate) fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|code| code.as_str() == name)
+    }
+
+    /// Whether no message can be answered until the limit ends or the owner does something about the plan
+    /// or the key.
+    pub(crate) const fn is_about_access(self) -> bool {
+        matches!(
+            self,
+            Self::ModelAccess
+                | Self::LimitReached
+                | Self::AuthFailed
+                | Self::InvalidKey
+                | Self::OutOfCredit
+        )
+    }
+}
+
 /// Structured failure report from a model invocation.
 #[derive(Debug, Clone)]
 pub(crate) struct ProviderFailure {
-    pub failure_code: String,
+    pub failure_code: FailureCode,
     pub summary: String,
     pub agent_name: Option<String>,
     pub agent_label: Option<String>,
     pub output_tail: Vec<String>,
     pub is_quota_exhausted: bool,
+    /// The quota is the one of the model, and the plan goes on with others.
+    pub limit_is_of_model: bool,
     pub resets_at: Option<i64>,
+    /// The model that failed. The Bot can have another one by now. `None` when none was asked.
+    pub target: Option<Box<ResolvedBrainTarget>>,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct PromptUsage {
     pub input: Option<usize>,
     pub window: Option<usize>,
+    /// `input` is the sum over the requests of a run, not the last one.
+    pub sums_requests: bool,
 }
 
 impl PromptUsage {
@@ -161,6 +250,8 @@ pub(crate) enum ProviderStepOutcome {
     },
     Aborted {
         partial_text: String,
+        /// The session that holds the turn up to where it was stopped.
+        cli_session_id: Option<CliSessionId>,
     },
     Failed(ProviderFailure),
 }
@@ -197,6 +288,35 @@ impl ResolvedBrainTarget {
         }
     }
 
+    /// Whether a limit or a refusal that one of them met holds for the other.
+    pub(super) fn is_same_model(&self, other: &Self) -> bool {
+        match (self, other) {
+            (
+                Self::SubscriptionCli {
+                    cli_kind, model_id, ..
+                },
+                Self::SubscriptionCli {
+                    cli_kind: other_cli,
+                    model_id: other_model,
+                    ..
+                },
+            ) => (cli_kind, model_id) == (other_cli, other_model),
+            (
+                Self::HttpApi {
+                    credential_id,
+                    model_id,
+                    ..
+                },
+                Self::HttpApi {
+                    credential_id: other_credential,
+                    model_id: other_model,
+                    ..
+                },
+            ) => (credential_id, model_id) == (other_credential, other_model),
+            _ => false,
+        }
+    }
+
     /// ADR-0105. No adapter has a verified minimum version yet, so none establishes isolation.
     pub(super) fn isolated_for_outside(&self) -> bool {
         match self {
@@ -217,10 +337,13 @@ pub(crate) struct ProviderInvokeRequest {
     pub cli_session_id: Option<CliSessionId>,
     pub mode_delta: bool,
     pub mcp_executor: Option<Arc<dyn McpToolExecutor>>,
+    /// `None` when nothing may join the turn.
+    pub joining: Option<Arc<dyn Joining>>,
     pub attachments: Arc<Attachments>,
     pub state_dir: PathBuf,
     /// `None` when the CLI must keep no session.
     pub sessions: Option<SessionsOfTurn>,
+    pub codex: Arc<CodexServers>,
 }
 
 impl ProviderInvokeRequest {
@@ -274,7 +397,7 @@ pub(crate) async fn invoke_brain_provider(
             effort,
             ..
         } => {
-            invoke_coding_plan_cli(
+            Box::pin(invoke_coding_plan_cli(
                 &req,
                 &adapter,
                 &executable_path,
@@ -282,7 +405,7 @@ pub(crate) async fn invoke_brain_provider(
                 effort.as_deref(),
                 event_tx,
                 cancel_rx,
-            )
+            ))
             .await
         }
         ResolvedBrainTarget::HttpApi {
@@ -329,13 +452,15 @@ async fn invoke_http_provider(
         Ok(client) => client,
         Err(err) => {
             return ProviderStepOutcome::Failed(ProviderFailure {
-                failure_code: "model_error".to_owned(),
+                failure_code: FailureCode::ModelError,
                 summary: format!("Model request failed: {err}"),
                 agent_name: Some(provider.to_owned()),
                 agent_label: None,
                 output_tail: Vec::new(),
                 is_quota_exhausted: false,
+                limit_is_of_model: false,
                 resets_at: None,
+                target: None,
             });
         }
     };
@@ -354,7 +479,7 @@ async fn invoke_http_provider(
         };
         let shown = tokio::select! {
             _ = cancel_rx.wait_for(|&v| v) => {
-                return ProviderStepOutcome::Aborted { partial_text: String::new() };
+                return ProviderStepOutcome::Aborted { partial_text: String::new(), cli_session_id: None };
             }
             shown = req.shown(message) => shown,
         };
@@ -403,6 +528,7 @@ async fn invoke_http_provider(
     // The first refusal of a request with tools. It is the error to report when the request fails
     // without them too.
     let mut refused: Option<(reqwest::StatusCode, String)> = None;
+    let mut retry_after: Option<i64> = None;
     let (status, body_text) = loop {
         let mut request = client
             .post(&url)
@@ -420,7 +546,7 @@ async fn invoke_http_provider(
         }
         let response = tokio::select! {
             _ = cancel_rx.wait_for(|&v| v) => {
-                return ProviderStepOutcome::Aborted { partial_text: String::new() };
+                return ProviderStepOutcome::Aborted { partial_text: String::new(), cli_session_id: None };
             }
             res = request.send() => match res {
                 Ok(r) => r,
@@ -429,13 +555,15 @@ async fn invoke_http_provider(
                         break first;
                     }
                     return ProviderStepOutcome::Failed(ProviderFailure {
-                        failure_code: "model_error".to_owned(),
+                        failure_code: FailureCode::ModelError,
                         summary: format!("Model request to {url} failed: {err}"),
                         agent_name: Some(provider.to_owned()),
                         agent_label: None,
                         output_tail: Vec::new(),
                         is_quota_exhausted: false,
+                        limit_is_of_model: false,
                         resets_at: None,
+                        target: None,
                     });
                 }
             }
@@ -447,13 +575,15 @@ async fn invoke_http_provider(
                 break first;
             }
             return ProviderStepOutcome::Failed(ProviderFailure {
-                failure_code: "model_error".to_owned(),
+                failure_code: FailureCode::ModelError,
                 summary: format!("HTTP redirect ({status}) rejected for model endpoint."),
                 agent_name: Some(provider.to_owned()),
                 agent_label: None,
                 output_tail: Vec::new(),
                 is_quota_exhausted: false,
+                limit_is_of_model: false,
                 resets_at: None,
+                target: None,
             });
         }
         if status.is_success() {
@@ -463,9 +593,14 @@ async fn invoke_http_provider(
             }
             return read_answer(response, api, provider, event_tx, cancel_rx).await;
         }
+        retry_after = response
+            .headers()
+            .get(reqwest::header::RETRY_AFTER)
+            .and_then(|value| value.to_str().ok()?.trim().parse::<i64>().ok())
+            .filter(|seconds| *seconds > 0);
         let body_text = tokio::select! {
             _ = cancel_rx.wait_for(|&v| v) => {
-                return ProviderStepOutcome::Aborted { partial_text: String::new() };
+                return ProviderStepOutcome::Aborted { partial_text: String::new(), cli_session_id: None };
             }
             body = response.text() => body.unwrap_or_default(),
         };
@@ -494,16 +629,16 @@ async fn invoke_http_provider(
         || lower_body.contains("authentication_error");
     let quota = !is_out_of_credit && (status.as_u16() == 429 || is_quota_text(&body_text));
     let failure_code = if is_invalid_key {
-        "invalid_key"
+        FailureCode::InvalidKey
     } else if is_out_of_credit {
-        "out_of_credit"
+        FailureCode::OutOfCredit
     } else if quota {
-        "limit_reached"
+        FailureCode::LimitReached
     } else {
-        "model_error"
+        FailureCode::ModelError
     };
     ProviderStepOutcome::Failed(ProviderFailure {
-        failure_code: failure_code.to_owned(),
+        failure_code,
         summary: format!(
             "Provider returned HTTP {}: {}",
             status.as_u16(),
@@ -513,7 +648,13 @@ async fn invoke_http_provider(
         agent_label: None,
         output_tail: Vec::new(),
         is_quota_exhausted: quota,
-        resets_at: None,
+        limit_is_of_model: false,
+        resets_at: retry_after.filter(|_| quota).map(|seconds| {
+            sigo_types::time::Clock::now(&sigo_types::time::SystemClock)
+                .0
+                .saturating_add(seconds.saturating_mul(1000))
+        }),
+        target: None,
     })
 }
 
@@ -521,13 +662,15 @@ const MAX_EVENT_BYTES: usize = 4 * 1024 * 1024;
 
 fn model_error(provider: &str, summary: &str) -> ProviderStepOutcome {
     ProviderStepOutcome::Failed(ProviderFailure {
-        failure_code: "model_error".to_owned(),
+        failure_code: FailureCode::ModelError,
         summary: summary.to_owned(),
         agent_name: Some(provider.to_owned()),
         agent_label: None,
         output_tail: Vec::new(),
         is_quota_exhausted: false,
+        limit_is_of_model: false,
         resets_at: None,
+        target: None,
     })
 }
 
@@ -551,7 +694,7 @@ async fn read_answer(
     loop {
         let chunk = tokio::select! {
             _ = cancel_rx.wait_for(|&v| v) => {
-                return ProviderStepOutcome::Aborted { partial_text: text };
+                return ProviderStepOutcome::Aborted { partial_text: text, cli_session_id: None };
             }
             chunk = response.chunk() => chunk,
         };

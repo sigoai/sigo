@@ -4,9 +4,11 @@
 use super::types::{DecisionCardView, ToolExecutionResult, ToolIdempotencyRecord, TurnRecord};
 use crate::approval_text::{FULL_TEXT_NOT_OPENED, approval_saw_full_text};
 use crate::attachments::{MessageAttachments, card_attachments_column, read_attachments_column};
+use crate::memory::changes_of_turn;
 use crate::records::{BotConversationItem, BotSummary};
 use crate::store::{map_item_row, query_bot_by_id, sync_bot_task_counts_tx};
 use crate::turns::compaction::{CompactionMirrorRecord, ConstraintLedgerEntry};
+use crate::turns::memory_tool::receipt;
 use crate::turns::taint::ToolEffect;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::Value;
@@ -39,6 +41,29 @@ pub(crate) fn format_worked_duration(duration_ms: i64) -> String {
             format!("Worked for {mins}m {secs}s")
         }
     }
+}
+
+/// What a turn leaves in the conversation beside its text. What it changed in the memory comes from
+/// the record of those changes, because a turn that waited for its owner or was cut off has lost
+/// what it held in RAM.
+pub(super) fn activity_of_turn(
+    conn: &Connection,
+    bot_id: &BotId,
+    turn_id: &TurnId,
+    live: &[Value],
+    duration_ms: i64,
+) -> Result<Value, StoreError> {
+    let changes = changes_of_turn(conn, bot_id, turn_id)?;
+    let mut entries: Vec<Value> = changes.iter().map(receipt).collect();
+    let others = live.iter().filter(|it| it["kind"] != "memory_receipt");
+    entries.extend(others.cloned());
+    Ok(serde_json::json!({
+        "kind": "activity_summary",
+        "turnId": turn_id,
+        "label": format_worked_duration(duration_ms),
+        "durationMs": duration_ms.max(0),
+        "entries": entries,
+    }))
 }
 
 /// Only a visible message advances the unread position, and with it the time by which the owner's
@@ -443,7 +468,7 @@ pub(crate) fn expire_stale_turn_error_cards_tx(
             continue;
         }
         let cause = card.payload.get("cause").and_then(Value::as_str);
-        if !matches!(cause, Some("model" | "interrupted")) {
+        if !matches!(cause, Some("model" | "interrupted" | "context_full")) {
             continue;
         }
         // Another message does not make up for a wake-up that failed: its Task still waits.
@@ -658,7 +683,7 @@ pub(crate) fn query_turn_by_id(
     conn.query_row(
         "SELECT id, bot_id, operation_id, kind, status, tainted, taint_source,
                 started_at, finished_at, steering_count, parked_card_id,
-                parked_call_id, prompt_text, updated_at, conversation_id, reply
+                parked_call_id, prompt_text, updated_at, conversation_id, reply, during_turn_id
          FROM bot_turns WHERE id = ?1",
         params![turn_id.as_str()],
         map_turn_row,
@@ -675,7 +700,7 @@ pub(crate) fn query_turn_by_op(
     conn.query_row(
         "SELECT id, bot_id, operation_id, kind, status, tainted, taint_source,
                 started_at, finished_at, steering_count, parked_card_id,
-                parked_call_id, prompt_text, updated_at, conversation_id, reply
+                parked_call_id, prompt_text, updated_at, conversation_id, reply, during_turn_id
          FROM bot_turns WHERE conversation_id = ?1 AND operation_id = ?2",
         params![conversation_id.as_str(), op_id.as_str()],
         map_turn_row,
@@ -835,6 +860,7 @@ pub(crate) fn map_turn_row(row: &Row<'_>) -> rusqlite::Result<TurnRecord> {
         prompt_text: row.get(12)?,
         updated_at: row.get(13)?,
         reply: row.get(15)?,
+        during_turn_id: row_optional_id(row, 16)?,
     })
 }
 

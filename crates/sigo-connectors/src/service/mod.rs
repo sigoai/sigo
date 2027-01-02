@@ -198,4 +198,4 @@ pub(crate) use mcp::{ApproveMcpDrift, RefreshedMcpServer};
 pub use rpc::ConnectorsRpc;
 pub(crate) use server_address::parse_server_address;
 pub(crate) use sign_in::{FinishedPage, OAuthStart, StartOAuth};
-pub use tools::ToolSearch;
+pub use tools::{CalledService, ToolSearch};

@@ -103,6 +103,7 @@ pub(super) fn queue_now(tx: &Connection, bot: &BotId, now: i64) -> Result<(), St
     store::insert_quiet_turn_tx(
         tx,
         store::InsertQuietTurnInput {
+            item: None,
             bot_id: bot.clone(),
             place: store::QuietPlace::Main,
             turn_id: store::new_turn_id()?,

@@ -50,7 +50,7 @@ test("two are on their way at once, and the bytes of the next one are not read b
   await vi.waitFor(() => expect(put).toHaveLength(2));
   expect(files[2]?.read).not.toHaveBeenCalled();
   put[0]?.answer();
-  await expect(results[0]).resolves.toEqual({ savedAs: "att_a.png", isImage: true });
+  await expect(results[0]).resolves.toMatchObject({ savedAs: "att_a.png", isImage: true });
   await vi.waitFor(() => expect(put).toHaveLength(3));
   put[1]?.answer();
   put[2]?.answer();
@@ -62,7 +62,7 @@ test("the computer says whether it is a picture, whatever its name is", async ()
   const result = uploads.upload(file("app.log"), signal(), "a");
   await vi.waitFor(() => expect(put).toHaveLength(1));
   put[0]?.answer();
-  await expect(result).resolves.toEqual({ savedAs: "att_a", isImage: false });
+  await expect(result).resolves.toMatchObject({ savedAs: "att_a", isImage: false });
 });
 
 test("one that fails says why, and whether another try can go better", async () => {

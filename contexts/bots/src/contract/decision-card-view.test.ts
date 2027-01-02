@@ -50,3 +50,21 @@ test("a turn is only sent again when there is a message to send", () => {
   expect(steps().steps.map(({ label }) => label)).toEqual(["Use another model", "Dismiss"]);
   expect(steps().text).toBe("DeepSeek did not answer.");
 });
+
+test("a full conversation is tried again or started fresh, and another model is no way out", () => {
+  const words = turnErrorWords(
+    {
+      title: "This conversation is full",
+      cause: "context_full",
+      summary: "Iris could not sum up the older messages.",
+      retryItemId: "item_1",
+    },
+    "Iris",
+  );
+  expect(words.title).toBe("This conversation is full");
+  expect(words.text).toBe("Iris could not sum up the older messages.");
+  expect(words.steps).toEqual([
+    { label: "Try again", answer: { decision: "retry" } },
+    { label: "Start fresh\u2026", opens: "fresh_start" },
+  ]);
+});

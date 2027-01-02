@@ -19,6 +19,7 @@ export function BotAskCard({
   keys,
   onAnswer,
   onUseAnotherModel,
+  onStartFresh,
   onOpenBotSettings,
   onOpenOutside,
 }: {
@@ -31,6 +32,7 @@ export function BotAskCard({
   readonly keys?: boolean;
   readonly onAnswer: (answer: BotDecisionAnswer) => void;
   readonly onUseAnotherModel?: () => void;
+  readonly onStartFresh?: () => void;
   readonly onOpenBotSettings?: () => void;
   readonly onOpenOutside?: ((id: string) => void) | undefined;
 }) {
@@ -86,6 +88,7 @@ export function BotAskCard({
       onAnswer={onAnswer}
       settingContent={settingContent}
       onUseAnotherModel={onUseAnotherModel}
+      onStartFresh={onStartFresh}
       onOpenBotSettings={onOpenBotSettings}
       onOpenOutside={onOpenOutside}
     />

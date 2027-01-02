@@ -46,7 +46,8 @@ use sigo_routines::{
 /// version 14 the topics of the owner's direct chat in a chat app: which conversation each one is, where
 /// a reply goes, and which conversation every delivered part came from (ADR-0116). Any other version is
 /// refused with the computer to update, because a part that nobody reads would be lost without a word.
-const BUNDLE_VERSION: u32 = 15;
+/// Version 16 carries the history of the memory and what the tools gave back (ADR-0133).
+const BUNDLE_VERSION: u32 = 16;
 
 /// How long a move waits for the turns at work before it asks the owner.
 const TURN_WAIT: Duration = Duration::from_secs(5);
@@ -194,6 +195,8 @@ pub struct BotCoreMigrationData {
     pub bot: Value,
     pub soul: String,
     pub memory: String,
+    /// The history of the notes in `memory`.
+    pub memory_changes: Vec<crate::memory::MemoryChange>,
     pub items: Vec<Value>,
     pub decision_cards: Vec<Value>,
     pub outside_conversations: Vec<OutsideMigrationData>,
@@ -203,6 +206,7 @@ pub struct BotCoreMigrationData {
     pub task_conversations: Vec<super::moved_tasks::TaskConversationMigrationData>,
     /// Those of every conversation above. No item names them.
     pub attachments: Vec<MovedAttachment>,
+    pub tool_summaries: Vec<super::moved_summaries::MovedToolSummary>,
     pub work: MovedRows,
     pub context: ContextMigrationData,
 }
@@ -367,7 +371,7 @@ pub(super) async fn build_migration_bundle(
             let skills = export_skills_bundle(conn, &bid)?;
             let grants = sigo_connectors::ConnectorsServiceState::export_bot_grants(conn, &bid)?;
             let context =
-                ContextMigrationData::read(conn, &owner, context_tainted_conn(conn, &bid)?)?;
+                ContextMigrationData::read(conn, &owner, context_tainted_conn(conn, &owner)?)?;
             let outside = OutsideMigrationData::read_all(conn, &bid)?;
             let sides = super::moved_side::SideMigrationData::read_all(conn, &bid)?;
             let task_conversations =
@@ -388,6 +392,7 @@ pub(super) async fn build_migration_bundle(
                 bot: bot_summary_to_json(&bot),
                 soul,
                 memory,
+                memory_changes: crate::memory::read_changes(conn, &bid)?,
                 items: items.iter().map(bundled_item).collect(),
                 decision_cards: cards
                     .iter()
@@ -402,6 +407,7 @@ pub(super) async fn build_migration_bundle(
                 side_conversations: sides,
                 task_conversations,
                 attachments,
+                tool_summaries: super::moved_summaries::MovedToolSummary::read_all(conn, &bid)?,
             };
             Ok((core, skills, grants, extensions))
         })
@@ -547,6 +553,7 @@ pub(super) async fn export_bot_migration(
     let pending_acceptance_preserved_count = waiting.for_owner;
 
     let exported_at = bots.core.now_ms();
+    bots.turns.give_up_summaries(&bot_id);
 
     let bundle = build_migration_bundle(bots, &bot_id, exported_at)
         .await?
@@ -709,7 +716,7 @@ fn validate_attachments(core: &BotCoreMigrationData) -> Result<(), MigrationErro
         }
         if matches!(
             item["kind"].as_str(),
-            Some("user_message" | "assistant_message")
+            Some("user_message" | "assistant_message" | crate::turns::store::CANCELED_MESSAGE)
         ) {
             messages.insert((item["conversationId"].as_str(), item["id"].as_str()));
         }
@@ -872,10 +879,8 @@ pub(super) async fn import_bot_migration(
     if let Some(port) = &bots.migration {
         port.committed();
     }
-    // The next start does it otherwise.
-    if let Err(error) = bots.core.attachments.delete_unrecorded().await {
-        tracing::warn!(%error, %bot_id, "Files of the replaced Bot could not be deleted");
-    }
+    // Those of the Bot that this one replaced.
+    bots.core.forget_deleted_conversations().await;
     bots.turns.auto_assign_ready_coding_plan(&bot_id).await;
     bots.core.emit_bots_updated().await;
     if let Some(routines) = bots.routines.as_ref() {

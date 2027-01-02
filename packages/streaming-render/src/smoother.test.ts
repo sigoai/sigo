@@ -100,3 +100,21 @@ test("paces bursts with the same arrival time instead of jumping at the deadline
   expect(smoother.read(250).pending).toBe(true);
   expect(smoother.read(300)).toEqual({ text: first + second, pending: false });
 });
+
+test("new text is fresh for 300 ms, and text that did not stream in never is", () => {
+  const smoother = createStreamingTextSmoother();
+  smoother.setMode("replay");
+  smoother.append("Known. ", 0);
+  smoother.read(0);
+  expect(smoother.fresh(0)).toBe(0);
+  smoother.setMode("live");
+  smoother.append("New", 1000);
+  expect(smoother.read(1100).text).toBe("Known. New");
+  expect(smoother.fresh(1100)).toBe(3);
+  expect(smoother.fresh(1310)).toBe(2);
+  expect(smoother.fresh(1400)).toBe(0);
+  smoother.append(" words", 1400);
+  smoother.setMode("reduced-motion");
+  smoother.read(1400);
+  expect(smoother.fresh(1400)).toBe(0);
+});

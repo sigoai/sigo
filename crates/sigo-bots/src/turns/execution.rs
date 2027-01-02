@@ -1,7 +1,9 @@
 use super::attachment_text::{self, READ_ATTACHMENT};
 use super::connection_waits::REQUEST_CONNECTION;
 use super::connector_calls::{CALL_TOOL, SEARCH_TOOLS, connector_tool_specs};
-use super::conversation_tools::{NAME_CONVERSATION, READ_CONVERSATIONS, read_tool};
+use super::conversation_tools::{NAME_CONVERSATION, READ_CONVERSATIONS, RECALL, read_tool};
+use super::memory_tool::UPDATE_MEMORY;
+use super::system_prompt::SystemPrompt;
 use super::{
     AsyncMutex, AutomationError, BotConversationItem, BotSummary, BrainMessage, BrainToolSpec,
     DecisionCardView, McpToolCallResult, ModelToolCall, ToolCallFlow, ToolEffect,
@@ -9,8 +11,9 @@ use super::{
     bot_item_to_json, builtin_tool_specs, execute_builtin_tool, render_compaction_mirror_section,
     tool_effect_for_name, tools,
 };
-use crate::attachments::Sight;
 use crate::foreman;
+use crate::memory::MemoryNow;
+use crate::records::reply_text;
 use crate::{ConversationKind, OutsideAccess};
 use serde::Deserialize;
 use sigo_types::id::{BotId, ConversationId, ToolCallId, TurnId};
@@ -72,7 +75,7 @@ impl TurnEngine {
                     is_error: true,
                     details: None,
                 },
-                memory_receipt: None,
+                activity: Vec::new(),
                 documents_updated: false,
                 tainted_output: false,
             };
@@ -92,13 +95,16 @@ impl TurnEngine {
                     is_error,
                     details: None,
                 },
-                memory_receipt: None,
+                activity: Vec::new(),
                 documents_updated: false,
                 tainted_output: false,
             };
         }
         if tool_name == super::reply::DECIDE_REPLY {
             return self.decide_reply(turn_id, args).await;
+        }
+        if tool_name == UPDATE_MEMORY {
+            return self.update_memory(bot_id, turn_id, args, tainted).await;
         }
         if tool_name == NAME_CONVERSATION {
             return self
@@ -128,7 +134,7 @@ impl TurnEngine {
                         is_error: true,
                         details: None,
                     },
-                    memory_receipt: None,
+                    activity: Vec::new(),
                     documents_updated: false,
                     tainted_output: false,
                 };
@@ -146,7 +152,7 @@ impl TurnEngine {
                     is_error: out.result.is_error,
                     details: out.result.details,
                 },
-                memory_receipt: out.activity_receipt,
+                activity: out.activity_receipt.into_iter().collect(),
                 documents_updated: false,
                 tainted_output: out.tainted_output,
             };
@@ -177,9 +183,7 @@ impl TurnEngine {
                 .await;
         }
         Box::pin(execute_builtin_tool(
-            &self.core.bot_store,
             &self.core.files,
-            self.core.now_ms(),
             bot_id,
             call_id,
             tool_name,
@@ -204,7 +208,7 @@ impl TurnEngine {
                     is_error,
                     details,
                 },
-                memory_receipt: None,
+                activity: Vec::new(),
                 documents_updated: false,
                 tainted_output,
             };
@@ -330,7 +334,7 @@ impl TurnEngine {
                     is_error: true,
                     details: None,
                 },
-                memory_receipt: None,
+                activity: Vec::new(),
                 documents_updated: false,
                 tainted_output: false,
             };
@@ -487,7 +491,7 @@ impl TurnEngine {
         };
         tools::ExecutedToolOutcome {
             result,
-            memory_receipt: None,
+            activity: Vec::new(),
             documents_updated: false,
             tainted_output,
         }
@@ -501,29 +505,28 @@ impl TurnEngine {
         conversation: &ConversationId,
         kind: ConversationKind,
         through_seq: u32,
-    ) -> Result<(String, Vec<BrainMessage>, u32), TurnContextError> {
+    ) -> Result<(SystemPrompt, Vec<BrainMessage>, u32), TurnContextError> {
         let (system_prompt, epoch, after_seq, mut messages) =
             self.build_system_prompt(bot_id, conversation, kind).await?;
 
         let items = self
             .core
             .bot_store
-            .list_conversation_items(conversation)
+            .items_after(conversation, after_seq)
+            .await?;
+        let unanswered = self
+            .core
+            .turn_store
+            .unanswered_items(conversation, None)
             .await?;
         for item in items {
-            if item.seq <= after_seq || item.seq > through_seq {
+            if item.seq > through_seq || item.waits || unanswered.contains(&item.id) {
                 continue;
             }
             match item.kind.as_str() {
                 "user_message" => messages.push(history_message(item, kind)),
                 "assistant_message" => {
-                    let text: String = item
-                        .parts
-                        .iter()
-                        .filter(|p| p.kind == "text")
-                        .map(|p| p.text.as_str())
-                        .collect::<Vec<_>>()
-                        .join("\n");
+                    let text = reply_text(&item.parts);
                     if !text.is_empty() {
                         messages.push(BrainMessage::new("assistant", text));
                     }
@@ -541,81 +544,17 @@ impl TurnEngine {
         reply: TurnReply,
         routine_turn: bool,
     ) -> Vec<BrainToolSpec> {
-        let mut specs = self.conversation_tools(kind);
-        if matches!(kind, ConversationKind::MAIN | ConversationKind::TASK) {
-            specs.push(super::questions::tool());
-        }
-        if kind == ConversationKind::MAIN {
-            specs.push(super::new_bot::tool());
-        }
-        if kind.owner_talks() {
-            specs.push(BrainToolSpec {
-                name: "routine_read_reports".to_owned(),
-                description: "Read this Bot's ten most recent Routine reports, up to 8192 characters each. Optionally filter by exact Routine name.".to_owned(),
-                parameters: serde_json::json!({"type":"object","properties":{"name":{"type":"string"}},"additionalProperties":false}),
-            });
-            specs.push(read_tool());
-        }
-        if routine_turn && kind.is_routine() {
-            specs.push(BrainToolSpec {
-                name: "routine_nothing_to_report".to_owned(),
-                description: "Call only when this Routine succeeded and there is nothing to report. Ends the turn without a message or notification.".to_owned(),
-                parameters: serde_json::json!({"type":"object","properties":{},"additionalProperties":false}),
-            });
-        }
-        // A turn that may stay silent keeps all of them from the start, because a CLI reads its tools
-        // once. What runs is decided at the call.
-        if reply != TurnReply::Always && !kind.owner_talks() {
-            specs.push(super::reply::tool());
-        }
-        specs
-    }
-
-    fn conversation_tools(&self, kind: ConversationKind) -> Vec<BrainToolSpec> {
-        if kind == ConversationKind::Outside(OutsideAccess::AnswerOnly) {
-            // What came with its own messages tells the group nothing new.
-            return vec![attachment_text::tool(), super::proposals::tool()];
-        }
-        let mut specs = builtin_tool_specs();
-        if kind.is_routine() {
-            specs.retain(|spec| !spec.name.starts_with("propose_routine_"));
-        }
-        if kind == ConversationKind::TASK {
-            // What an agent wrote changes nothing that other conversations read.
-            specs.retain(|spec| {
-                !matches!(spec.name.as_str(), "bot_update_memory" | "save_skill")
-                    && !spec.name.starts_with("propose_routine_")
-            });
-        }
-        if self.ports.connectors.is_some() {
-            specs.extend(connector_tool_specs());
-        }
-        if kind.read_or_propose() {
-            specs.retain(|spec| {
-                matches!(
-                    spec.name.as_str(),
-                    READ_ATTACHMENT
-                        | "bot_read_tasks"
-                        | "bot_read_result"
-                        | "list_routines"
-                        | "read_skill"
-                        | SEARCH_TOOLS
-                        | CALL_TOOL
-                )
-            });
-            specs.push(super::proposals::tool());
-        }
-        specs
+        offered_tools(kind, reply, routine_turn, self.ports.connectors.is_some())
     }
 
     /// What the model reads before the conversation, with the compaction checkpoint in it: its epoch
     /// and the last item it covers.
-    async fn build_system_prompt(
+    pub(super) async fn build_system_prompt(
         &self,
         bot_id: &BotId,
         conversation: &ConversationId,
         kind: ConversationKind,
-    ) -> Result<(String, u32, u32, Vec<BrainMessage>), TurnContextError> {
+    ) -> Result<(SystemPrompt, u32, u32, Vec<BrainMessage>), TurnContextError> {
         let soul = self
             .core
             .files
@@ -623,13 +562,9 @@ impl TurnEngine {
             .await?
             .unwrap_or_default();
         let memory = if kind.read_or_propose() {
-            String::new()
+            MemoryNow::default()
         } else {
-            self.core
-                .files
-                .read_document(bot_id, "memory")
-                .await?
-                .unwrap_or_default()
+            self.core.memory.now(bot_id, self.core.now_ms()).await?
         };
         let mirror = self
             .core
@@ -655,12 +590,13 @@ impl TurnEngine {
                  have other conversations with the owner, and nothing said there is here.\n</conversation>"
             ));
         }
+        if kind.owner_talks() {
+            sys_sections.push(RECALL.to_owned());
+        }
         if !soul.trim().is_empty() {
             sys_sections.push(format!("<soul>\n{}\n</soul>", soul.trim()));
         }
-        if !memory.trim().is_empty() {
-            sys_sections.push(format!("<memory>\n{}\n</memory>", memory.trim()));
-        }
+        let above = std::mem::take(&mut sys_sections);
         if let Some(m) = mirror.as_ref().filter(|m| !m.summary.is_empty()) {
             sys_sections.push(format!(
                 "<compaction>\n{}\n</compaction>",
@@ -699,7 +635,7 @@ impl TurnEngine {
             )
         });
         Ok((
-            sys_sections.join("\n\n"),
+            SystemPrompt::new(above, memory, sys_sections),
             epoch,
             after_seq,
             history.into_iter().collect(),
@@ -726,7 +662,7 @@ impl TurnEngine {
         }
         let name = call.name.clone();
         let call_id = call.id.clone();
-        match self.run_model_call(bot_id, turn_id, call, None).await {
+        match self.run_model_call(bot_id, turn_id, call).await {
             Ok(ToolCallFlow::Parked) => {
                 *parked = true;
                 bridge_error(format!(
@@ -794,33 +730,34 @@ impl TurnEngine {
         conversation: &ConversationId,
         kind: ConversationKind,
         turn_id: &TurnId,
-    ) -> Result<(String, Vec<BrainMessage>, u32), TurnContextError> {
+    ) -> Result<(SystemPrompt, Vec<BrainMessage>, u32), TurnContextError> {
         let (system_prompt, epoch, after_seq, mut messages) =
             self.build_system_prompt(bot_id, conversation, kind).await?;
 
         let items = self
             .core
             .bot_store
-            .list_conversation_items(conversation)
+            .items_after(conversation, after_seq)
+            .await?;
+        // A message that waits for its owner is not answered with another one.
+        let unanswered = self
+            .core
+            .turn_store
+            .unanswered_items(conversation, Some(turn_id))
             .await?;
         for item in items {
-            if item.seq <= after_seq {
+            if item.waits || unanswered.contains(&item.id) {
                 continue;
             }
-            if item.turn_id.as_ref() == Some(turn_id) && item.kind == "user_message" {
-                // Current turn messages come from `bot_turn_messages` (preserving untrusted fences!).
+            if item.turn_id.as_ref() == Some(turn_id) {
+                // What the current turn heard and wrote so far comes from `bot_turn_messages`
+                // (preserving untrusted fences!).
                 continue;
             }
             match item.kind.as_str() {
                 "user_message" => messages.push(history_message(item, kind)),
                 "assistant_message" => {
-                    let text: String = item
-                        .parts
-                        .iter()
-                        .filter(|p| p.kind == "text")
-                        .map(|p| p.text.as_str())
-                        .collect::<Vec<_>>()
-                        .join("\n");
+                    let text = reply_text(&item.parts);
                     if !text.is_empty() {
                         messages.push(BrainMessage::new("assistant", text));
                     }
@@ -830,26 +767,96 @@ impl TurnEngine {
         }
 
         messages.extend(self.overheard.message(turn_id));
+        let turn = self.core.turn_store.get_turn(turn_id).await?;
+        let came_meanwhile = turn.is_some_and(|turn| turn.during_turn_id.is_some());
         let turn_msgs = self
             .core
             .turn_store
             .list_turn_messages(conversation, turn_id)
             .await?;
         for tm in turn_msgs {
-            messages.push(BrainMessage {
-                role: tm.role,
-                text: tm.content,
-                tool_name: tm.tool_name,
-                tool_call_id: tm.tool_call_id,
-                attachments: tm.attachments,
-                skipped_attachments: tm.skipped_attachments,
-                outside: kind.is_outside(),
-                sight: Sight::Blind,
-            });
+            messages.push(tm.for_model(kind.is_outside()));
+        }
+        if came_meanwhile {
+            super::joining::say_it_came_meanwhile(&mut messages);
         }
 
         Ok((system_prompt, messages, epoch))
     }
+}
+
+/// Every tool that a turn can get. The name of a conversation has its own.
+pub(super) fn offered_tools(
+    kind: ConversationKind,
+    reply: TurnReply,
+    routine_turn: bool,
+    connectors: bool,
+) -> Vec<BrainToolSpec> {
+    let mut specs = conversation_tools(kind, connectors);
+    if matches!(kind, ConversationKind::MAIN | ConversationKind::TASK) {
+        specs.push(super::questions::tool());
+    }
+    if kind == ConversationKind::MAIN {
+        specs.push(super::new_bot::tool());
+    }
+    if kind.owner_talks() {
+        specs.push(BrainToolSpec {
+            name: "routine_read_reports".to_owned(),
+            description: "Read this Bot's ten most recent Routine reports, up to 8192 characters each. Optionally filter by exact Routine name.".to_owned(),
+            parameters: serde_json::json!({"type":"object","properties":{"name":{"type":"string"}},"additionalProperties":false}),
+        });
+        specs.push(read_tool());
+    }
+    if routine_turn && kind.is_routine() {
+        specs.push(BrainToolSpec {
+            name: "routine_nothing_to_report".to_owned(),
+            description: "Call only when this Routine succeeded and there is nothing to report. Ends the turn without a message or notification.".to_owned(),
+            parameters: serde_json::json!({"type":"object","properties":{},"additionalProperties":false}),
+        });
+    }
+    // A turn that may stay silent keeps all of them from the start, because a CLI reads its tools
+    // once. What runs is decided at the call.
+    if reply != TurnReply::Always && !kind.owner_talks() {
+        specs.push(super::reply::tool());
+    }
+    specs
+}
+
+fn conversation_tools(kind: ConversationKind, connectors: bool) -> Vec<BrainToolSpec> {
+    if kind == ConversationKind::Outside(OutsideAccess::AnswerOnly) {
+        // What came with its own messages tells the group nothing new.
+        return vec![attachment_text::tool(), super::proposals::tool()];
+    }
+    let mut specs = builtin_tool_specs();
+    if kind.is_routine() {
+        specs.retain(|spec| !spec.name.starts_with("propose_routine_"));
+    }
+    if kind == ConversationKind::TASK {
+        // What an agent wrote changes nothing that other conversations read.
+        specs.retain(|spec| {
+            !matches!(spec.name.as_str(), UPDATE_MEMORY | "save_skill")
+                && !spec.name.starts_with("propose_routine_")
+        });
+    }
+    if connectors {
+        specs.extend(connector_tool_specs());
+    }
+    if kind.read_or_propose() {
+        specs.retain(|spec| {
+            matches!(
+                spec.name.as_str(),
+                READ_ATTACHMENT
+                    | "bot_read_tasks"
+                    | "bot_read_result"
+                    | "list_routines"
+                    | "read_skill"
+                    | SEARCH_TOOLS
+                    | CALL_TOOL
+            )
+        });
+        specs.push(super::proposals::tool());
+    }
+    specs
 }
 
 fn bridge_error(text: String) -> McpToolCallResult {

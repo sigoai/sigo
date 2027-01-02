@@ -8,6 +8,52 @@ use sigo_bots::{BotStore, ConversationKind, TurnStore, rehearse_bots, schema_pla
 use sigo_store::{SchemaPlan, StoreConfig, open_writer, rehearse_and_apply};
 use uuid::Uuid;
 
+/// Migration 51 adds a table and indexes beside the rows that are there.
+#[test]
+fn messages_keep_their_rows_when_they_get_their_indexes() {
+    let sample = Sample::new();
+    let plan = schema_plan();
+    let before = plan.migrations.iter().position(|m| m.version == 51);
+    let mut db = open_writer(&sample.path, &StoreConfig::default()).unwrap();
+    let old = SchemaPlan {
+        namespace: "bots",
+        migrations: &plan.migrations[..before.unwrap()],
+    };
+    rehearse_and_apply(&sample.path, &mut db, &old).unwrap();
+    db.execute_batch(
+        "INSERT INTO bot_conversations (id,bot_id,kind,scope,title,title_source,opened_by_operation)
+         VALUES ('side','aa','owner','side','Plan','first_words','op-side');
+         INSERT INTO bot_turn_messages (id, bot_id, turn_id, seq, role, content, tainted, created_at,
+             conversation_id, item_id, wanted_at, editing_until)
+         VALUES ('held','aa','t2',4,'user','Wait',0,5,'aa','i2',5,9),
+                ('said','aa','t2',5,'user','Go on',0,6,'aa',NULL,NULL,NULL);",
+    )
+    .unwrap();
+    let tables = [
+        "SELECT * FROM bot_turn_messages ORDER BY id",
+        "SELECT * FROM bot_conversations ORDER BY id",
+        "SELECT * FROM bot_turns ORDER BY id",
+    ];
+    let was = tables.map(|sql| rows(&db, sql));
+    rehearse_and_apply(&sample.path, &mut db, &plan).unwrap();
+    assert_eq!(tables.map(|sql| rows(&db, sql)), was);
+    let none = Vec::<Vec<Value>>::new();
+    for check in [
+        "PRAGMA foreign_key_check",
+        "SELECT * FROM bot_deleted_sides",
+    ] {
+        assert_eq!(rows(&db, check), none, "{check}");
+    }
+    db.execute(
+        "INSERT INTO bot_deleted_sides VALUES ('aa', 'side', 'op-side')",
+        [],
+    )
+    .unwrap();
+    db.execute("DELETE FROM bot_bots WHERE id = 'aa'", [])
+        .unwrap();
+    assert_eq!(rows(&db, "SELECT * FROM bot_deleted_sides"), none);
+}
+
 struct Sample {
     path: PathBuf,
     db: Connection,
@@ -463,10 +509,23 @@ fn side_upgrade_keeps_the_one_main_of_every_bot_and_rejects_drift() {
         ],
     ]
     .concat();
-    let before: Vec<_> = tables
+    let mut before: Vec<_> = tables
         .iter()
-        .map(|(name, order)| rows(db, &format!("SELECT * FROM {name} ORDER BY {order}")))
+        .map(|(name, order)| {
+            // Later migrations add two columns to each of these.
+            let later = match *name {
+                "bot_turns" => ", NULL, NULL",
+                "bot_cli_cursors" => ", '', '', NULL",
+                _ => "",
+            };
+            rows(db, &format!("SELECT *{later} FROM {name} ORDER BY {order}"))
+        })
         .collect();
+    // No turn from before has text that it showed and did not keep.
+    let turns = tables.iter().position(|(name, _)| *name == "bot_turns");
+    for turn in &mut before[turns.unwrap()] {
+        turn.push(Value::Text(String::new()));
+    }
     let kept = rows(db, conversations);
     let turn_order = rows(db, "SELECT id FROM bot_turns ORDER BY rowid");
 
@@ -474,11 +533,14 @@ fn side_upgrade_keeps_the_one_main_of_every_bot_and_rejects_drift() {
 
     assert_eq!(rows(db, conversations), kept);
     for ((name, order), expected) in tables.iter().zip(before) {
-        assert_eq!(
-            rows(db, &format!("SELECT * FROM {name} ORDER BY {order}")),
-            expected,
-            "{name}"
-        );
+        let mut now = rows(db, &format!("SELECT * FROM {name} ORDER BY {order}"));
+        // Later migrations add columns, and nothing is known of them for what was there.
+        for (row, was) in now.iter_mut().zip(&expected) {
+            let added = row.split_off(was.len());
+            let unknown = |it: &Value| matches!(it, Value::Null | Value::Integer(0));
+            assert!(added.iter().all(unknown), "{name}");
+        }
+        assert_eq!(now, expected, "{name}");
     }
     assert_eq!(
         rows(db, "SELECT id FROM bot_turns ORDER BY rowid"),
@@ -590,4 +652,85 @@ fn side_upgrade_keeps_the_one_main_of_every_bot_and_rejects_drift() {
     .unwrap();
     db.execute("UPDATE schema_migrations SET checksum = 'changed' WHERE namespace = 'bots' AND version = 38", []).unwrap();
     assert!(rehearse_bots(&sample.path).unwrap().is_some());
+}
+
+/// Migration 44 keeps a short form of the results that were committed before it. A receipt that
+/// cannot be read costs its own row and not the start of the Runtime.
+#[test]
+fn tool_results_from_before_are_cut_and_kept_for_the_search() {
+    let sample = Sample::new();
+    let plan = schema_plan();
+    let before = plan
+        .migrations
+        .iter()
+        .position(|m| m.version == 44)
+        .unwrap();
+    let mut db = open_writer(&sample.path, &StoreConfig::default()).unwrap();
+    let old = SchemaPlan {
+        namespace: "bots",
+        migrations: &plan.migrations[..before],
+    };
+    rehearse_and_apply(&sample.path, &mut db, &old).unwrap();
+    let long = format!("开头{}结尾", "x".repeat(5_000));
+    let result = |text: &str| serde_json::json!({ "text": text, "isError": false }).to_string();
+    db.execute_batch(
+        "INSERT INTO bot_conversations (id, bot_id, kind, access_level)
+         VALUES ('group', 'aa', 'outside', 'read')",
+    )
+    .unwrap();
+    for (conversation, call, tool, status, json) in [
+        ("aa", "long", "bot_read_tasks", "committed", result(&long)),
+        ("aa", "short", "fetch", "committed", result("Two open.")),
+        ("aa", "blank", "fetch", "committed", result(" ")),
+        ("aa", "broken", "fetch", "committed", "{not json".to_owned()),
+        ("aa", "unknown", "fetch", "uncertain", result("No end.")),
+        (
+            "aa",
+            "file",
+            "bot_read_attachment",
+            "committed",
+            result("A file."),
+        ),
+        (
+            "group",
+            "theirs",
+            "fetch",
+            "committed",
+            result("Of a group."),
+        ),
+    ] {
+        db.execute(
+            "INSERT INTO bot_tool_idempotency (bot_id, conversation_id, pi_tool_call_id, turn_id,
+                tool_name, effect_class, args_json, args_hash, status, result_json, updated_at)
+             VALUES ('aa', ?1, ?2, 't1', ?3, 'read', '{}', 'hash', ?4, ?5, 7)",
+            [conversation, call, tool, status, &json],
+        )
+        .unwrap();
+    }
+    rehearse_and_apply(&sample.path, &mut db, &plan).unwrap();
+    let kept = rows(
+        &db,
+        "SELECT call_id, length(summary), substr(summary, 1, 2), substr(summary, -2), created_at
+         FROM bot_tool_summaries ORDER BY call_id",
+    );
+    let text = |text: &str| Value::Text(text.to_owned());
+    assert_eq!(
+        kept,
+        [
+            [
+                text("long"),
+                Value::Integer(1_997),
+                text("开头"),
+                text("结尾"),
+                Value::Integer(7)
+            ],
+            [
+                text("short"),
+                Value::Integer(9),
+                text("Tw"),
+                text("n."),
+                Value::Integer(7)
+            ],
+        ]
+    );
 }

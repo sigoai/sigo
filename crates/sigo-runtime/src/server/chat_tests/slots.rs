@@ -94,6 +94,7 @@ fn in_topic(id: i64, word: &str) -> Value {
 
 async fn say(runtime: &Runtime, bot: &str, conversation: &str, opens: bool, text: &str) {
     let request = SendBotMessageRequest {
+        wanted_at: None,
         bot_id: bot.to_owned(),
         text: text.to_owned(),
         operation_id: format!("op-{}", Uuid::new_v4()),

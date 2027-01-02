@@ -31,6 +31,8 @@ export interface TaskMoment {
   /** Unset for what is true now. */
   readonly when?: string;
   readonly sign?: "needs" | "working";
+  /** The place of a message in the conversation of the Task. */
+  readonly seq?: number;
 }
 
 export interface LocalTaskPage {
@@ -129,7 +131,14 @@ function messageMoments(
     return [
       {
         at: item.createdAt,
-        moment: { key: item.id, by: "you", text: "You wrote", said: item.text, when },
+        moment: {
+          key: item.id,
+          by: "you",
+          text: "You wrote",
+          said: item.text,
+          when,
+          seq: item.seq,
+        },
       },
     ];
   const wrote = item.kind === "assistant_message" ? botReplyText(item.parts) : "";
@@ -137,7 +146,7 @@ function messageMoments(
   return [
     {
       at: item.createdAt,
-      moment: { key: item.id, by: "bot", text: `${botName} wrote`, wrote, when },
+      moment: { key: item.id, by: "bot", text: `${botName} wrote`, wrote, when, seq: item.seq },
     },
   ];
 }

@@ -429,6 +429,7 @@ impl Office {
 
     async fn says(&self, text: &str) {
         let request = SendBotMessageRequest {
+            wanted_at: None,
             conversation_id: self.bot.clone(),
             bot_id: self.bot.clone(),
             text: text.to_owned(),
@@ -1114,6 +1115,7 @@ fn a_message_on_a_task_is_answered_there() {
         let before = office.items().await;
         let brain = bench.brain_replies(&Reply::when("How far is it?").say("Half way."));
         let request = SendBotMessageRequest {
+            wanted_at: None,
             conversation_id: there.clone(),
             bot_id: office.bot.clone(),
             text: "How far is it?".to_owned(),

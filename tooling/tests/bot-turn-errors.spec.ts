@@ -5,41 +5,32 @@ import { expect, test } from "@playwright/test";
 
 import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { startCore } from "./core-fixture.ts";
+import { installFakeCodex, says } from "./fake-codex.ts";
 
-// SIGO-635 (ADR-0057, decision 0122): a Bot turn whose coding plan fails ends with an `Error`
-// decision card instead of an assistant message, and Retry sends the same message again.
+// SIGO-635 (ADR-0057, decision 0277): a Bot turn whose coding plan fails ends without an assistant message. The line
+// under the message of the owner says so, and `Try again` asks about the same message once more.
 // A fake `codex`, put on PATH by the login shell profiles in the test HOME (host runtime discovery,
-// SIGO-634), exits 1 on its first turn and answers on the second.
+// SIGO-634), ends in the middle of each turn until the test repairs it.
 
-const FAKE_CODEX = `#!/bin/sh
-if [ "$1" = "--version" ]; then echo "codex 0.99.0"; exit 0; fi
-if [ "$1" = "login" ]; then exit 0; fi
-cat >/dev/null
-count_file="$(dirname "$0")/turns"
-count=$(cat "$count_file" 2>/dev/null || echo 0)
-count=$((count + 1))
-echo "$count" > "$count_file"
-if [ "$count" -eq 1 ]; then
+const TURN = `cat >/dev/null
+if [ ! -e "$(dirname "$0")/works" ]; then
   echo "error: stream disconnected" >&2
-  echo "error: Codex exited (code 1)" >&2
   exit 1
 fi
-echo '{"type":"thread.started","thread_id":"thread_e2e"}'
-echo '{"type":"item.completed","item":{"type":"agent_message","text":"Second try worked."}}'
-echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
+${says("Second try worked.")}
 `;
 
-test.describe("Bot turn Error cards (SIGO-635)", () => {
+test.describe("Bot turns without an answer (SIGO-635)", () => {
   test.setTimeout(90_000);
 
-  test("a failed coding plan turn shows an Error card and Retry resends the message", async ({
+  test("a failed coding plan turn is told under the message, and Try again resends it", async ({
     browser,
     page,
   }) => {
     const root = mkdtempSync("/tmp/sigo-turn-errors-e2e-");
     const fakeBin = join(root, "fake-bin");
     mkdirSync(fakeBin, { recursive: true });
-    writeFileSync(join(fakeBin, "codex"), FAKE_CODEX, { mode: 0o755 });
+    installFakeCodex(fakeBin, TURN);
     // Host daemon's HOME is `root`; each login shell reads one of these profiles.
     for (const profile of [".zprofile", ".bash_profile", ".profile"]) {
       writeFileSync(join(root, profile), `export PATH="${fakeBin}:$PATH"\n`);
@@ -82,26 +73,27 @@ test.describe("Bot turn Error cards (SIGO-635)", () => {
       await composer.fill("Check the JPY rounding");
       await composer.press("Enter");
 
-      const card = page.locator('[data-slot="bot-decision-card"][data-kind="error"]');
-      await expect(card).toBeVisible({ timeout: 30_000 });
-      await expect(card).toContainText("Iris did not get an answer");
-      await expect(card).toContainText("Codex exited with code 1 before its first reply.");
-      await expect(card.getByRole("group", { name: /^What .+ said$/ })).toContainText(
-        "error: stream disconnected",
+      const line = page.locator('[data-slot="bot-message-line"]');
+      await expect(line).toContainText(
+        "No answer. Codex exited with code 1 before its first reply.",
+        { timeout: 30_000 },
       );
-      await expect(card.getByRole("button", { name: "Use another model" })).toBeVisible();
-      await expect(page.locator('[data-slot="bot-assistant-message"]')).not.toContainText([
-        "Could not generate a reply",
-      ]);
+      await expect(line.getByRole("button", { name: "Use another model" })).toBeVisible();
+      // It is told once: under the message, and in no card.
+      await expect(page.locator('[data-slot="bot-decision-card"]')).toHaveCount(0);
 
-      await card.getByRole("button", { name: "Retry" }).click();
+      // A reload reads the same state from the computer.
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await expect(line).toContainText("No answer.", { timeout: 20_000 });
+      writeFileSync(join(fakeBin, "works"), "");
+      await line.getByRole("button", { name: "Try again" }).click();
 
       await expect(page.locator('[data-slot="bot-assistant-message"]').last()).toContainText(
         "Second try worked.",
         { timeout: 30_000 },
       );
-      await expect(card).toHaveAttribute("data-state", "resolved");
-      await expect(card).toContainText("Sent again");
+      await expect(line).toHaveCount(0);
+      await expect(page.locator('[data-slot="bot-decision-card"]')).toHaveCount(0);
       await expect(page.locator('[data-slot="bot-user-message"]')).toHaveCount(1);
     } finally {
       await localEnv?.dispose();

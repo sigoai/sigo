@@ -1,0 +1,33 @@
+import type { BotSummary } from "../contract.ts";
+
+/** A Bot to which nothing was said yet. */
+export const bot: BotSummary = {
+  id: "bot_iris",
+  ownerConversationId: "bot_iris",
+  ownerConversationScope: "main",
+  environmentId: "env",
+  name: "Iris",
+  preset: "issue-to-pr",
+  avatar: { seed: 1, tone: 1 },
+  responsibility: "",
+  runtime: "local",
+  agentDriver: "claude-code",
+  status: "active",
+  createdAt: 1000,
+  updatedAt: 2000,
+  lastActivityAt: 2000,
+  lastMessagePreview: "",
+  lastMessageSeq: 0,
+  readSeq: 0,
+  unread: false,
+  needsYouCount: 0,
+  inProgressCount: 0,
+  pausedAt: null,
+  soulUpdatedAt: 1000,
+  soulUpdatedBy: "user",
+  memoryUpdatedAt: 1000,
+  memoryUpdatedBy: "bot",
+  memoryNoteCount: 0,
+  autonomyLevel: "answer_for_me",
+  guardrails: [],
+};

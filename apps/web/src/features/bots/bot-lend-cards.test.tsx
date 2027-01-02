@@ -69,7 +69,12 @@ function show(
   });
   const computer = {
     target: { environmentKey: "mac", environmentId: "mac", rpc } as unknown as BotActionTarget,
-    place: { environmentId: "mac", computer: "MacBook Pro", live: true },
+    place: {
+      environmentId: "mac",
+      computer: "MacBook Pro",
+      live: true,
+      waitsFor: { kind: "computer" as const },
+    },
   };
   /** The text of the conversation, and what is asked at its bottom. */
   function Conversation() {

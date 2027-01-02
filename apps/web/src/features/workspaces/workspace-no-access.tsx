@@ -23,7 +23,7 @@ import {
   useBrowserAccountSession,
 } from "../account/account-session.ts";
 import { useAccountScope } from "../account/account-transport.ts";
-import { useSignOut } from "../account/sign-out.ts";
+import { confirmDesktopSignOut, useSignOut } from "../account/sign-out.ts";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { useLarkVerification } from "./workspace-lark-verification.tsx";
 
@@ -347,8 +347,9 @@ export function WorkspaceNoAccessRequest({
     );
   }
 
-  function handleSwitchAccount() {
+  async function handleSwitchAccount() {
     if (desktopHost) {
+      if (!(await confirmDesktopSignOut(service))) return;
       if (service) clearSessionInviteLinkSecrets(queryClient, service.origin);
       desktopHost.signOut(service?.origin);
       return;
@@ -388,7 +389,7 @@ export function WorkspaceNoAccessRequest({
       onMessageChange={setMessage}
       onSubmit={handleSubmit}
       onWithdraw={handleWithdraw}
-      onSwitchAccount={handleSwitchAccount}
+      onSwitchAccount={() => void handleSwitchAccount()}
     />
   );
 }

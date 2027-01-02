@@ -8,6 +8,9 @@ pub(super) const MINIMUM_ISOLATED_VERSION: Option<[u32; 3]> = None;
 /// It cannot see: no way to give it a picture was found.
 pub(super) const MINIMUM_SEEING_VERSION: Option<[u32; 3]> = None;
 
+/// It never says whether a tool ran.
+pub(super) const SHOWS_TEXT_AS_WRITTEN: bool = false;
+
 pub(super) fn unexpected_tool(event: &serde_json::Value) -> bool {
     let step = &event["step_update"];
     matches!(event["event"].as_str(), Some("tool_call" | "tool_use"))

@@ -244,6 +244,9 @@ pub enum BridgeIncoming {
         changes: u32,
         sync_stopped: bool,
     },
+    ReportKeptMessages {
+        count: u32,
+    },
     RequestDesktopUpdate,
     ReportExplainerSummary {
         request_id: Option<OperationId>,
@@ -317,6 +320,7 @@ pub enum BridgeOutgoing {
     ToggleRightPanel {
         tab_id: TabId,
     },
+    SendKeptMessages,
     SyncDesktopUpdate {
         phase: BridgeUpdatePhase,
         /// Empty while no newer version is known.
