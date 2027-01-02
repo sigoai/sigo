@@ -80,7 +80,7 @@ date: 2027-01-02
 
 P1 decides: the Task is found without leaving the list or the keyboard, and what is not shown is counted instead of kept silent. P2 gives the rule one definition with one set of cases that TypeScript and Rust both run. P3 leaves out a page of results and a second query language.
 
-The budget of [0124](./0124-tasks-first-release.md) holds: 50 ms for 10,000 Tasks, measured with long descriptions.
+The budget of [0124](./0124-tasks-first-release.md) holds: 50 ms for 10,000 Tasks, measured with long descriptions. Reading the descriptions for the first time costs more than the search itself: about 20 ms on a Mac with Apple silicon. The page does that between other work, in slices of 8 ms, as soon as the field opens, so it is not part of the budget. Only a link with `?find=` waits for both at once.
 
 ## Rejected alternatives
 
