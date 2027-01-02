@@ -71,19 +71,29 @@ export const settled = (page: Page) =>
   expect(card(page).locator("button[aria-disabled]")).toHaveCount(0);
 
 /** The Service as the agents of the owner use it. */
-export async function deliveries(fixture: ProjectAcceptance) {
+export async function deliveries(
+  fixture: Pick<ProjectAcceptance, "service" | "owner"> & {
+    readonly client: Pick<ProjectAcceptance["client"], "mutate" | "query">;
+    readonly workspace: Pick<ProjectAcceptance["workspace"], "id">;
+  },
+) {
   const { client, service, owner, workspace } = fixture;
   const computer = createEnvironment();
   expect((await link(service, owner, computer, COMPUTER)).status).toBe(200);
   const send = (type: string, payload: object, mutationId: string = randomUUID()) =>
     client.mutate({ type, payload, mutationId });
-  const create = (id: string, title: string, items: readonly string[] = ITEMS) =>
+  const create = (
+    id: string,
+    title: string,
+    items: readonly string[] = ITEMS,
+    about: string = ABOUT,
+  ) =>
     send(CREATE_TASK_MUTATION, {
       id,
       title,
       // As the CLI writes it. The page has a room for it otherwise.
       descriptionSource: "markdown",
-      descriptionMarkdown: items.length > 0 ? `${ABOUT}\n\n${checklist(items)}` : ABOUT,
+      descriptionMarkdown: items.length > 0 ? `${about}\n\n${checklist(items)}` : about,
       priority: "high",
       assignee: { kind: "member", accountId: owner.accountId },
     });

@@ -65,5 +65,5 @@ export async function startDesktopWorkspace(root: string, stops: Stops) {
   });
   const mutate = (type: string, payload: Record<string, unknown>) =>
     service.mutate({ mutationId: crypto.randomUUID(), type, payload });
-  return { desktop, launch, site, workspace, service, mutate, downloads };
+  return { desktop, launch, site, github, workspace, service, mutate, downloads };
 }
