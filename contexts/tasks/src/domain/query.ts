@@ -268,7 +268,8 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
 
     const category: TaskStatusCategory = status.category;
 
-    const foundInDescription = !found && taskDescriptionHasWords(task, missing);
+    const foundInDescription =
+      query !== null && !found && taskDescriptionHasWords(query, task, missing);
     const shown = found || (foundInDescription && search?.includeDescriptions === true);
 
     if (labelIndex) {

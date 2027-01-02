@@ -19,6 +19,23 @@ export function splitWords(text: string): string[] {
   return [...words];
 }
 
+const NO_TEXTS: readonly string[] = [];
+
+/**
+ * The words that none of these folded texts holds. Without one, the texts together are a match. They come in two
+ * lists, so that a caller that keeps both from one query to the next has nothing to put together.
+ */
+export function wordsMissingFrom(
+  words: readonly string[],
+  texts: readonly string[],
+  moreTexts: readonly string[] = NO_TEXTS,
+): readonly string[] {
+  return words.filter(
+    (word) =>
+      !texts.some((text) => text.includes(word)) && !moreTexts.some((text) => text.includes(word)),
+  );
+}
+
 // Anything but characters that folding leaves alone, apart from the case of ASCII letters, the width of
 // ASCII digits and punctuation, and the three dots that an ellipsis becomes.
 const SPECIAL_CHARACTER =

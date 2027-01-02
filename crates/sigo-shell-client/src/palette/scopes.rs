@@ -129,8 +129,7 @@ pub(super) fn project_inside_space(
                 } else {
                     tab.name.clone()
                 };
-                if query.is_empty() || query.are_in(&title) {
-                    let span = query.mark(&title);
+                if let Some(span) = query.mark_row(&title, &[]) {
                     let (Ok(id), Some(target_id)) = (
                         format!("tab:{}", tab.tab_id).parse(),
                         PaletteTargetId::of(&tab.tab_id),
@@ -171,14 +170,9 @@ pub(super) fn project_inside_space(
                     } else {
                         pane.title.clone()
                     };
-                    let matches = query.is_empty()
-                        || query.are_in(&title)
-                        || query.are_in(&pane.subtitle)
-                        || query.are_in(&tab.name);
-                    if !matches {
+                    let Some(span) = query.mark_row(&title, &[&pane.subtitle, &tab.name]) else {
                         continue;
-                    }
-                    let span = query.mark(&title);
+                    };
                     let id = terminal_row_id(
                         request.active_environment_id.as_ref(),
                         request.active_core_id.as_ref(),

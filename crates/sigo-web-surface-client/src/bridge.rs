@@ -1,9 +1,10 @@
 //! WebKit transport is native. Routing and generation checks belong to the Web surface.
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64_STD};
 use sigo_account_client::{
-    BridgeIncoming, BridgeOutgoing, BridgePaletteSearchResultItem, BridgePreferences,
-    decode_bridge_incoming, encode_bridge_outgoing,
+    BridgeIncoming, BridgeOutgoing, BridgePreferences, decode_bridge_incoming,
+    encode_bridge_outgoing,
 };
+use sigo_types::palette::PaletteWebResultItem;
 use sigo_types::{
     BoxFuture,
     id::{AttemptId, BotId, CoreId, EnvironmentId, TerminalId},
@@ -55,7 +56,7 @@ pub trait BridgePort: Send + Sync {
     fn waiting_mentions(&self, waiting: bool);
     fn unsynced_changes(&self, changes: u32, sync_stopped: bool) -> BoxFuture<'_, ()>;
     fn request_update(&self) -> BoxFuture<'_, ()>;
-    fn palette_results(&self, query: String, items: Vec<BridgePaletteSearchResultItem>);
+    fn palette_results(&self, query: String, items: Vec<PaletteWebResultItem>);
     fn deliver(&self, frame: String);
 }
 

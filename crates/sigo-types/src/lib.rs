@@ -16,6 +16,8 @@ pub mod id;
 pub mod image;
 #[cfg(feature = "serde")]
 pub mod page_address;
+#[cfg(feature = "serde")]
+pub mod palette;
 pub mod patch;
 pub mod peer;
 pub mod report_command;
@@ -32,6 +34,8 @@ pub mod tool_args;
 #[cfg(feature = "update-lines")]
 pub mod update_lines;
 pub mod version;
+#[cfg(feature = "words")]
+pub mod words;
 
 /// Safe wrapper for logging terminal payload metadata without ever exposing terminal bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

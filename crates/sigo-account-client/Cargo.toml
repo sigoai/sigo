@@ -23,7 +23,7 @@ sha2 = { workspace = true }
 sigo-platform = { workspace = true, features = ["keychain", "private-file"] }
 sigo-protocol = { workspace = true }
 sigo-service-client = { workspace = true }
-sigo-types = { workspace = true }
+sigo-types = { workspace = true, features = ["serde"] }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["macros", "sync"] }
 tracing = { workspace = true }

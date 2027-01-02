@@ -1,7 +1,7 @@
 // fzf-style matcher for the Command palette (ADR-0065). It classifies a match into a tier and reports hit positions;
 // ordering across items belongs to ranking.ts.
 
-import { foldedRangeReader, foldText, splitWords } from "./words.ts";
+import { foldedRangeReader, foldText, splitWords, wordsMissingFrom } from "./words.ts";
 
 /** `label` is a match that needs the name of a label. It comes after every match of a title. */
 export const MATCH_TIERS = ["exact", "prefix", "word-initial", "fuzzy", "label"] as const;
@@ -202,7 +202,7 @@ function contiguous(tier: TextMatchTier, text: string, start: number, length: nu
 
 /** Every word of the query somewhere in the text, in any order. */
 function matchWords(query: PreparedQuery, text: string, folded: string): MatchResult | null {
-  if (!query.words.every((word) => folded.includes(word))) return null;
+  if (wordsMissingFrom(query.words, [folded]).length > 0) return null;
   const { positions, atWordStarts } = placeWords(query.words, text, folded);
   const tier =
     folded === query.folded
@@ -242,13 +242,13 @@ function matchItemByWords(
   const match = matchWords(query, title, folded);
   if (match) return { ...match, field: "title" };
 
-  const needed = new Set<number>();
-  for (const word of query.words) {
-    if (folded.includes(word)) continue;
-    const index = labels.findIndex(({ name }) => foldText(name).includes(word));
-    if (index < 0) return null;
-    needed.add(index);
-  }
+  const names = labels.map(({ name }) => foldText(name));
+  if (wordsMissingFrom(query.words, [folded], names).length > 0) return null;
+  const needed = new Set(
+    wordsMissingFrom(query.words, [folded]).map((word) =>
+      names.findIndex((name) => name.includes(word)),
+    ),
+  );
   const { positions } = placeWords(query.words, title, folded);
   let score = scorePositions(positions, title);
   // In the order of the labels, so a match against only these names the same ones.

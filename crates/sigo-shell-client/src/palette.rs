@@ -32,6 +32,7 @@ use crate::slices::{
 /// Kind and ID of the row that repeats a search on every Computer.
 const SEARCH_ALL: &str = "search-all";
 
+mod fuzzy;
 mod model;
 pub use model::{
     PaletteCommandInput, PaletteGroupId, PaletteHint, PaletteHintAction, PaletteInsidePaneInput,
@@ -788,6 +789,52 @@ mod tests {
         }
     }
 
+    /// The cases that the palette in a browser passes too.
+    #[test]
+    fn a_title_is_found_as_the_shared_cases_say() {
+        let file: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../packages/commands/fixtures/match-titles.json"
+        ))
+        .unwrap();
+        for case in file["cases"].as_array().unwrap() {
+            let mut index = sample_index();
+            index.spaces.truncate(1);
+            index.spaces[0].display_name = case["title"].as_str().unwrap().to_owned();
+            index.terminals.clear();
+            index.bots.clear();
+            index.workspaces.clear();
+            index.computers.clear();
+            let found = search(&index, case["query"].as_str().unwrap());
+            assert_eq!(
+                titles(&found).first().map(String::as_str),
+                case["marked"].as_str(),
+                "{}",
+                case["name"]
+            );
+        }
+    }
+
+    #[test]
+    fn letters_find_a_space_below_other_matches_and_never_a_task() {
+        let mut index = sample_index();
+        let space = index.spaces[0].clone();
+        index.spaces = ["shown above", "sigo-web", "my swift app"]
+            .into_iter()
+            .enumerate()
+            .map(|(at, name)| PaletteSpaceItem {
+                space_id: format!("space-{at}").parse().unwrap(),
+                display_name: name.to_owned(),
+                ..space.clone()
+            })
+            .collect();
+        index.terminals.clear();
+        index.web_results = vec![page_item("task", "t-1", "PAY-1 Show why", &[])];
+        assert_eq!(
+            titles(&search(&index, "sw")),
+            ["my [sw]ift app", "[s]igo-[w]eb", "[s]ho[w]n above"]
+        );
+    }
+
     #[test]
     fn a_space_and_a_document_are_found_by_every_word_of_a_cjk_query() {
         let mut index = sample_index();
@@ -809,10 +856,10 @@ mod tests {
     fn what_the_page_found_for_this_query_stays_and_an_earlier_answer_is_checked() {
         let mut index = sample_index();
         index.web_results = vec![page_item("document", "d-1", "deploy-script", &[])];
-        index.web_results_query = String::from("dsc");
-        assert_eq!(titles(&search(&index, "dsc")), ["deploy-script"]);
-        // Typed on: the answer to `dsc` says nothing of `dscx`.
-        assert!(search(&index, "dscx").groups.is_empty());
+        index.web_results_query = String::from("release");
+        assert_eq!(titles(&search(&index, "release")), ["deploy-script"]);
+        // Typed on: the answer to `release` says nothing of `releases`.
+        assert!(search(&index, "releases").groups.is_empty());
         assert_eq!(titles(&search(&index, "script")), ["deploy-[script]"]);
     }
 

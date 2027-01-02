@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
 import { compareMatchTiers, matchItem, matchText, normalizeQuery } from "./matching.ts";
@@ -9,7 +11,23 @@ describe("normalizeQuery", () => {
   });
 });
 
+// The native palette of the Desktop app passes the same cases.
+const { cases: titleCases } = JSON.parse(
+  readFileSync(new URL("../fixtures/match-titles.json", import.meta.url), "utf8"),
+) as { cases: { name: string; query: string; title: string; marked: string | null }[] };
+
 describe("matchText", () => {
+  it.each(titleCases)("passes the shared case: $name", ({ query, title, marked }) => {
+    const positions = matchText(query, title)?.positions;
+    const shown =
+      positions &&
+      title
+        .split("")
+        .map((unit, at) => (positions.includes(at) ? `[${unit}]` : unit))
+        .join("");
+    expect(shown?.replaceAll("][", "") ?? null).toBe(marked);
+  });
+
   it("classifies an equal text as exact with every position hit", () => {
     expect(matchText("Sigo-Web", "sigo-web")).toMatchObject({
       tier: "exact",

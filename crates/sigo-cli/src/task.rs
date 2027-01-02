@@ -10,8 +10,8 @@ use serde_json::{Map, Value, json};
 use sigo_workspace_replica::{
     CHANGE_TASK_RELATIONS_MUTATION, CREATE_MANY_TASKS_MUTATION, CREATE_TASK_MUTATION, CacheInfo,
     ChangeTaskRelations, POST_COMMENT_MUTATION, TaskAssignee, TaskComment, TaskCommentThreadView,
-    TaskDelivery, TaskFilters, TaskListRow, TaskPriority, TaskProjectContext, TaskRelationSide,
-    TaskRow, TaskSearch, TaskStatusRow, UPDATE_TASK_MUTATION, find_task_label,
+    TaskDelivery, TaskFilters, TaskLabel, TaskListRow, TaskPriority, TaskProjectContext, TaskQuery,
+    TaskRelationSide, TaskRow, TaskSearch, TaskStatusRow, UPDATE_TASK_MUTATION, find_task_label,
     parse_task_identifier, resolve_task_status,
 };
 use uuid::Uuid;
@@ -45,7 +45,7 @@ use crate::local_state::cli_state_dir;
 use crate::output::{CliError, OutputWriter};
 use crate::workspace::{
     PickerOption, TaskViewData, Workspace, WorkspaceOperation, WorkspaceReply, cache_text,
-    can_choose_reference, choose_reference, current_workspace, new_id, open_workspace_web,
+    can_choose_reference, choose_reference_by, current_workspace, new_id, open_workspace_web,
     preferred_workspace_selector, read_catalog, resolve_live_task, sanitize_display,
     select_workspace, workspace_request, workspace_role_text,
 };
@@ -316,6 +316,27 @@ async fn read_task_reference(
     }
 }
 
+/// The options whose Task the query finds, by the rule that `sigo task list --search` follows too.
+/// `options` has one option for each of `tasks`, in their order.
+fn find_task_options<'a>(
+    options: &'a [PickerOption<TaskId>],
+    tasks: &[TaskListRow],
+    labels: &[TaskLabel],
+    query: &str,
+) -> Vec<&'a PickerOption<TaskId>> {
+    let query = TaskQuery::parse(query);
+    options
+        .iter()
+        .zip(tasks)
+        .filter(|(_, task)| {
+            query
+                .as_ref()
+                .is_none_or(|query| query.finds_row(task, labels))
+        })
+        .map(|(option, _)| option)
+        .collect()
+}
+
 async fn choose_task(
     state_dir: &Path,
     workspace_flag: Option<&str>,
@@ -359,7 +380,9 @@ async fn choose_task(
             hint: Some(row.identifier.clone().unwrap_or_else(|| row.id.to_string())),
         })
         .collect();
-    let task_id = choose_reference("Task", &options, next)?;
+    let task_id = choose_reference_by("Task", &options, next, |query| {
+        find_task_options(&options, &list.tasks, &list.labels, query)
+    })?;
     match workspace_request(
         state_dir,
         WorkspaceOperation::TaskView {
@@ -1028,6 +1051,49 @@ mod tests {
         let fixture: Value = serde_json::from_str(&raw).expect("parse shared status fixture");
         serde_json::from_value(fixture.get("statuses").expect("statuses").clone())
             .expect("parse fixture statuses")
+    }
+
+    #[test]
+    fn the_picker_finds_a_task_by_its_words_and_labels_and_not_by_scattered_letters() {
+        let task = |id: &str, identifier: &str, title: &str, labels: &[&str]| -> TaskListRow {
+            serde_json::from_value(json!({
+                "id": id, "number": null, "identifier": identifier, "title": title,
+                "statusId": "status_planned", "priority": "none", "assignee": null, "dueDate": null,
+                "descriptionSource": "", "projectId": null, "outcomeId": null, "parentTaskId": null,
+                "subTaskOrderKey": null, "manualOrderKey": "a0", "labelIds": labels,
+                "createdBy": "acct-1", "createdAt": 1, "updatedAt": 1, "deletedAt": null,
+                "deletedBy": null,
+            }))
+            .expect("Task row")
+        };
+        let tasks = [
+            task("t-1", "PAY-1", "Telegram \u{56fe}\u{7247}", &[]),
+            task("t-2", "PAY-2", "Slow webhook", &["l-1"]),
+        ];
+        let labels: Vec<TaskLabel> = serde_json::from_value(json!([{
+            "id": "l-1", "name": "Billing", "nameKey": "billing", "color": "label-blue",
+            "description": "", "groupId": null, "position": 0, "version": 1, "createdBy": "acct-1",
+            "createdAt": 1, "updatedAt": 1, "deletedAt": null, "mergedIntoId": null,
+        }]))
+        .expect("labels");
+        let options: Vec<_> = tasks
+            .iter()
+            .map(|row| PickerOption {
+                value: row.id.clone(),
+                label: row.title.clone(),
+                hint: None,
+            })
+            .collect();
+        let found = |query| -> Vec<String> {
+            find_task_options(&options, &tasks, &labels, query)
+                .iter()
+                .map(|option| option.value.to_string())
+                .collect()
+        };
+        assert_eq!(found("\u{56fe}\u{7247} telegram"), ["t-1"]);
+        assert_eq!(found("billing pay-2"), ["t-2"]);
+        assert!(found("slwh").is_empty());
+        assert_eq!(found(" "), ["t-1", "t-2"]);
     }
 
     #[test]

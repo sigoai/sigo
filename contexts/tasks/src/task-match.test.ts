@@ -103,19 +103,30 @@ it("does not split a character where a description is cut", () => {
 });
 
 it("marks the same character wherever one that changes stands before it", () => {
-  // Every character that folding changes, after a letter that could join it, in front of the word.
+  // Every character, after a letter that could join it, in front of the word. Many share a title, because
+  // most of the time goes into starting a match.
   const query = parseTaskQuery("needle");
   const wrong: string[] = [];
+  let codes: number[] = [];
+  const check = () => {
+    let title = "";
+    const starts = codes.map((code) => {
+      title += `a\u30ab\u1100\u1161${String.fromCodePoint(code)} needle `;
+      return title.length - "needle ".length;
+    });
+    const match = query && matchTask(query, { identifier: null, number: null, title }, []);
+    const found = new Map(match?.title.map(({ start, end }) => [start, end]));
+    for (const [index, start] of starts.entries())
+      if (found.get(start) !== start + "needle".length)
+        wrong.push(codes[index]?.toString(16) ?? "");
+    codes = [];
+  };
   for (let code = 0xa0; code < 0x30000; code += 1) {
     if (code >= 0xd800 && code <= 0xdfff) continue;
-    const before = `a\u30ab\u1100\u1161${String.fromCodePoint(code)}`;
-    if (foldText(before) === before) continue;
-    const match =
-      query && matchTask(query, { identifier: null, number: null, title: `${before} needle` }, []);
-    const [range] = match?.title ?? [];
-    if (range?.start !== before.length + 1 || range.end !== before.length + 7)
-      wrong.push(code.toString(16));
+    codes.push(code);
+    if (codes.length === 256) check();
   }
+  check();
   expect(wrong).toEqual([]);
 });
 
