@@ -285,7 +285,7 @@ async function verifyCompletion(
   await expect(banner(owner)).toHaveCount(0);
   await openProjectActivity(owner);
   await expect(
-    activity(owner).getByRole("listitem").filter({ hasText: "Moved to Completed" }),
+    activity(owner).getByRole("listitem").filter({ hasText: "Moved to Completed" }).first(),
   ).toContainText("Mei");
 }
 
