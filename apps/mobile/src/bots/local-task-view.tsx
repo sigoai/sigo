@@ -11,6 +11,7 @@ import {
   type CoreTerminalRef,
   type LocalTask,
   type LocalTaskResultRow,
+  type MessageWait,
   type TaskMoment,
 } from "@sigo/bots/contract";
 import {
@@ -59,6 +60,8 @@ export interface LocalTaskPlace {
   readonly onCorrect: LocalTaskCards["answer"];
   readonly computer: string;
   readonly offline: boolean;
+  /** What keeps a message on this phone while it is offline. */
+  readonly waitsFor: MessageWait;
   /** Leads to the message field, with the first words of a message about the Task. */
   readonly onTell: (draft: string) => void;
   /** The message about a Task that a link leads to. */
@@ -82,7 +85,7 @@ export function LocalTaskView({
   readonly now: number;
   readonly place: LocalTaskPlace;
 }) {
-  const { computer, offline, target } = place;
+  const { computer, offline, target, waitsFor } = place;
   const { heavy } = useChatLook();
   const [editing, setEditing] = useState(false);
   const [notCanceled, setNotCanceled] = useState(false);
@@ -90,6 +93,7 @@ export function LocalTaskView({
   const confirm = useConfirmDestructive();
   const said = useTaskConversation(target, bot.id, place.conversation, task, {
     online: !offline,
+    waitsFor,
     newOperationId: randomUUID,
     reading: useForeground(),
   });

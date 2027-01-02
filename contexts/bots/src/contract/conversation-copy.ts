@@ -10,6 +10,10 @@ export const ARCHIVED_CONVERSATION_LINE = "Archived. Your next message brings it
 export const GONE_CONVERSATION_NOTICE =
   "The conversation in this link no longer exists. This is the Main conversation.";
 
+/** When what was not sent to a deleted conversation is in the field of Main again. */
+export const UNSENT_WORDS_BACK_NOTICE =
+  "The conversation was deleted before your message reached it. Your words are in the field below.";
+
 /** When the message that a link names is not in its conversation. */
 export const GONE_MESSAGE_NOTICE = "The message in this link no longer exists.";
 

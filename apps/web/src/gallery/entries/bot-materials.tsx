@@ -265,6 +265,7 @@ function BotMaterialsGallery() {
                 onCorrect={() => undefined}
                 computerName="Cloud computer"
                 offline={false}
+                waitsFor={{ kind: "computer" }}
                 livePreview={{ busyAttemptId: undefined, open: noop }}
                 onBack={noop}
                 onTell={noop}
@@ -301,6 +302,7 @@ function BotMaterialsGallery() {
                 onCorrect={() => undefined}
                 computerName="Cloud computer"
                 offline={false}
+                waitsFor={{ kind: "computer" }}
                 livePreview={{ busyAttemptId: undefined, open: noop }}
                 onBack={noop}
                 onTell={noop}

@@ -306,6 +306,7 @@ function OneBotPage(props: BotPageProps) {
             computerName={computerName}
             waitsFor={controller.waitsFor}
             onChangeModel={() => home.show({ page: "model" })}
+            onStartFresh={standing.askFreshStart}
             onShow={() => home.show({ page: "routines", routineId: routine.hit.routineId })}
           />
         ) : open.kind === "unknown" || open.kind === "gone" || (aside && owner.loading) ? (

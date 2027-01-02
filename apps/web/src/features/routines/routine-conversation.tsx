@@ -1,11 +1,14 @@
 import type { BotConversationStore } from "@sigo/bots/client";
 import {
   beforeItWaits,
-  isToldByMessage,
+  isStoppedReply,
   lastPictureMessage,
   messageDelivery,
   messageKey,
+  routineCards,
+  timelineItems,
   toldActivity,
+  withdrawnCard,
   withOutgoing,
   type BotDecisionAnswer,
   type BotDecisionCardView,
@@ -54,6 +57,7 @@ export function RoutineConversation({
   message,
   onShow,
   onChangeModel,
+  onStartFresh,
   computerName,
   waitsFor,
   skills,
@@ -77,6 +81,8 @@ export function RoutineConversation({
   readonly message?: FindLinkedMessage | undefined;
   readonly onShow: () => void;
   readonly onChangeModel: () => void;
+  /** Asks whether the Bot forgets the conversation of this card, which is full. */
+  readonly onStartFresh: (card: BotDecisionCardView) => void;
   readonly computerName: string;
   /** What keeps a message on this device while the computer is away. */
   readonly waitsFor: MessageWait;
@@ -126,6 +132,13 @@ export function RoutineConversation({
   const thread = cards.filter(
     (card) => card.botId === bot.id && card.conversationId === conversationId,
   );
+  const shownCards = routineCards(thread, items, hit.turnId);
+  const shown = timelineItems(items, {
+    cards: shownCards,
+    isCanceled: waiting.isCanceled,
+    routineTurn: hit.turnId,
+  });
+  const retryCard = (card: BotDecisionCardView) => onAnswer(card, { decision: "retry" });
   function cardView(card: BotDecisionCardView) {
     return (
       <BotAskCard
@@ -135,6 +148,8 @@ export function RoutineConversation({
         card={card}
         keys={false}
         pending={answering || !online}
+        onUseAnotherModel={onChangeModel}
+        onStartFresh={() => onStartFresh(card)}
         onAnswer={(answer) => onAnswer(card, answer)}
       />
     );
@@ -143,7 +158,7 @@ export function RoutineConversation({
   const act = messageAct({
     outgoing,
     waiting: waiting.act,
-    onRetryCard: (card) => onAnswer(card, { decision: "retry" }),
+    onRetryCard: retryCard,
     onChangeModel,
   });
   async function say(message: BotMessageInput) {
@@ -179,7 +194,7 @@ export function RoutineConversation({
               <span>{reason}</span>
             </div>
 
-            {withOutgoing(items, outgoing.messages).map((item) => {
+            {withOutgoing(shown, outgoing.messages).map((item) => {
               if (item.kind === "outgoing")
                 return (
                   <BotUserMessage
@@ -193,7 +208,8 @@ export function RoutineConversation({
                     reach={reach}
                   />
                 );
-              if (item.kind === "assistant_message")
+              if (item.kind === "assistant_message") {
+                const again = online && !answering ? withdrawnCard(item, thread) : undefined;
                 return (
                   <div
                     key={item.id}
@@ -202,10 +218,16 @@ export function RoutineConversation({
                     tabIndex={-1}
                     className="outline-none"
                   >
-                    <BotReplyBody item={item} botName={bot.name} reach={reach} />
+                    <BotReplyBody
+                      item={item}
+                      botName={bot.name}
+                      reach={reach}
+                      stopped={isStoppedReply(item, items[items.indexOf(item) + 1])}
+                      onTryAgain={again && (() => retryCard(again))}
+                    />
                   </div>
                 );
-              // A Routine that has nothing to report still says what it changed in Memory.
+              }
               if (item.kind === "activity_summary")
                 return (
                   <BotMemoryLines
@@ -215,8 +237,8 @@ export function RoutineConversation({
                   />
                 );
               if (item.kind === "decision_card") {
-                const card = thread.find((c) => c.id === item.cardId);
-                return card && !isToldByMessage(card) ? cardView(card) : null;
+                const card = shownCards.find((c) => c.id === item.cardId);
+                return card ? cardView(card) : null;
               }
               if (item.kind === "system_notice")
                 return (
@@ -224,11 +246,7 @@ export function RoutineConversation({
                     {item.text}
                   </p>
                 );
-              if (
-                (item.kind === "user_message" ||
-                  (item.kind === "canceled_message" && waiting.isCanceled(messageKey(item)))) &&
-                !(item.turnId === hit.turnId && !item.steered && !item.replyToCardId)
-              ) {
+              if (item.kind === "user_message" || item.kind === "canceled_message") {
                 const key = messageKey(item);
                 const delivery = messageDelivery(item, items, thread, waiting.find(key), progress);
                 return (
@@ -252,7 +270,7 @@ export function RoutineConversation({
               }
               return null;
             })}
-            {thread
+            {shownCards
               .filter(
                 (card) =>
                   !items.some((item) => item.kind === "decision_card" && item.cardId === card.id),

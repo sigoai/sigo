@@ -29,7 +29,12 @@ export function homeTasks(
         readArchivePage: async () => null,
       },
     },
-    place: { environmentId: "env_local", computer: "Studio", live: true },
+    place: {
+      environmentId: "env_local",
+      computer: "Studio",
+      live: true,
+      waitsFor: { kind: "computer" },
+    },
   };
 }
 

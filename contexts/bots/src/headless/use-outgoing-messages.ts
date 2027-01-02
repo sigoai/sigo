@@ -19,6 +19,7 @@ import {
   type UnansweredCard,
   type WaitingMessage,
   type WaitingMessages,
+  type WaitingOutcome,
 } from "../contract.ts";
 import type { BotActionTarget } from "./bot-actions.ts";
 import { deliverOutgoing, operationOf, useOutgoingDelivery } from "./outgoing-delivery.ts";
@@ -84,15 +85,15 @@ export function useOutgoingMessages(
   );
 
   /** What an action answers, and what it leads to. */
-  async function after(done: boolean): Promise<boolean> {
+  async function after(done: boolean): Promise<WaitingOutcome> {
     if (done) go();
-    return done;
+    return done ? "done" : "conflict";
   }
   const every = (ids: readonly string[], act: (one: string) => boolean) =>
     after(ids.map(act).every(Boolean));
   const waiting: WaitingMessages = {
     list: mine.flatMap((message) => listed(message, online, waitsFor)),
-    hold: outgoing.hold,
+    hold: async (operationId) => ((await outgoing.hold(operationId)) ? "done" : "conflict"),
     release(operationId) {
       outgoing.release(operationId);
       go();

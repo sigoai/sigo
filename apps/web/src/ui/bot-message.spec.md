@@ -37,7 +37,7 @@ What the owner wrote to a Bot, and what became of it. Board [BotMessage](../../.
 - `state`: sent / seen / next / limit / signIn / model / paused / offline / noConnection / time / turn / turns / room / earlier / earlierPointed / editing / canceled / notSent / noAnswer
 - `width`: wide / narrow
 
-In code: all but `limit`, `signIn`, `model`, `paused`, `turn` and `turns`, which SIGO-1582 and 1584 add. `next` has `Edit` and `Cancel` with SIGO-1582. A message that got no reply waits without `Edit` and `Cancel` until the computer was read and does not have it: it may have arrived.
+In code: all but `turn`, which does not happen (decision 0272, Not covered). A message that got no reply waits without `Edit` and `Cancel` until the computer was read and does not have it: it may have arrived.
 
 `earlier` is one of several that wait: only the newest has the line. `earlierPointed` has `Edit` and `Cancel` at its side, under the pointer and with the focus; the phone has a menu instead.
 

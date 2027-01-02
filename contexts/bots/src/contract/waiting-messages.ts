@@ -17,24 +17,31 @@ export interface WaitingMessage {
   readonly isRead?: true;
 }
 
+/** What became of an action on messages that wait. */
+export type WaitingOutcome =
+  | "done"
+  /** It came too late: the message is on its way, or another window changes it. */
+  | "conflict"
+  /** The computer did not answer, so it may have been done. */
+  | "unavailable";
+
 /**
- * The messages of one conversation that wait, in their order, and what their owner can do with them. An action answers
- * `false` when it came too late, because the message is on its way or another window changes it.
+ * The messages of one conversation that wait, in their order, and what their owner can do with them.
  */
 export interface WaitingMessages {
   readonly list: readonly WaitingMessage[];
   /** Those on the computer of the Bot that were canceled here, until `restore` or `settle`. */
   readonly canceled?: ReadonlySet<string> | undefined;
   /** It is being changed, so neither it nor what was written after it goes until `release`. */
-  readonly hold: (id: string) => Promise<boolean>;
+  readonly hold: (id: string) => Promise<WaitingOutcome>;
   readonly release: (id: string) => void;
   /** Puts other words in its place, and ends a `hold`. It goes as if it had been written now. */
-  readonly change: (id: string, text: string) => Promise<boolean>;
+  readonly change: (id: string, text: string) => Promise<WaitingOutcome>;
   /** Its row says `Canceled` until `restore` or `settle`. */
-  readonly cancel: (ids: readonly string[]) => Promise<boolean>;
-  readonly restore: (id: string) => Promise<boolean>;
+  readonly cancel: (ids: readonly string[]) => Promise<WaitingOutcome>;
+  readonly restore: (id: string) => Promise<WaitingOutcome>;
   /** Its owner went on, so what was canceled cannot come back. */
   readonly settle: () => void;
   /** They are still wanted, and go. */
-  readonly confirm: (ids: readonly string[]) => Promise<boolean>;
+  readonly confirm: (ids: readonly string[]) => Promise<WaitingOutcome>;
 }

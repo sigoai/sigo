@@ -136,8 +136,8 @@ impl From<sigo_web_surface_client::Snapshot> for WebSurfaceSnapshot {
     fn from(snapshot: sigo_web_surface_client::Snapshot) -> Self {
         use sigo_web_surface_client::Presentation;
         let theme = PreferredScheme::from(snapshot.theme);
-        let kept_messages = snapshot.kept_messages();
         Self {
+            kept_messages: snapshot.kept_messages(),
             host: snapshot.host.into(),
             presentation: match snapshot.presentation {
                 Presentation::Workbench => WebSurfacePresentation::Workbench,
@@ -172,7 +172,6 @@ impl From<sigo_web_surface_client::Snapshot> for WebSurfaceSnapshot {
             reduced_motion: snapshot.reduced_motion,
             service_origin: snapshot.service_origin,
             account_id: snapshot.account_id.into(),
-            kept_messages,
             last_focus_target: snapshot.last_focus_target,
             blocked_bridge_count: snapshot.blocked_bridge_count,
             blocked_navigation_count: snapshot.blocked_navigation_count,

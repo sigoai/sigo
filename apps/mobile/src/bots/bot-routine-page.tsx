@@ -46,6 +46,7 @@ function BotRoutinePage({
   blocked,
   onWrite,
   onModel,
+  onStartFresh,
   memory,
   link,
   answering,
@@ -67,6 +68,7 @@ function BotRoutinePage({
   readonly blocked: "model" | "paused" | "quota" | undefined;
   readonly onWrite: (words: string) => void;
   readonly onModel: () => void;
+  readonly onStartFresh: (card: BotDecisionCardView) => void;
   readonly memory: ComponentProps<typeof BotRoutineConversation>["memory"];
   readonly link: BotPlace | undefined;
   readonly answering: boolean;
@@ -125,6 +127,7 @@ function BotRoutinePage({
             draftTarget={draftTarget}
             waitsFor={waitsFor}
             onChangeModel={onModel}
+            onStartFresh={onStartFresh}
             memory={memory}
             link={
               link?.decision ===
@@ -165,6 +168,7 @@ export function useBotRoutinePages({
   write,
   answerCard,
   undoMemory,
+  onStartFresh,
   link,
   problem,
 }: {
@@ -181,6 +185,7 @@ export function useBotRoutinePages({
   readonly write: (words?: string) => void;
   readonly answerCard: (card: BotDecisionCardView, answer: BotDecisionAnswer) => Promise<void>;
   readonly undoMemory: (receipt: MemoryReceipt) => Promise<void>;
+  readonly onStartFresh: (card: BotDecisionCardView) => void;
   /** A place in the conversation of a Routine that a link leads to. */
   readonly link: BotPlace | undefined;
   readonly problem: BotChatProblem | null;
@@ -256,6 +261,10 @@ export function useBotRoutinePages({
         onModel={() => {
           showRoutine(undefined);
           home.open({ page: "model" });
+        }}
+        onStartFresh={(card) => {
+          showRoutine(undefined);
+          onStartFresh(card);
         }}
         link={link}
         memory={{
