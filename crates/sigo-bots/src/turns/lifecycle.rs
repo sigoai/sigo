@@ -390,11 +390,10 @@ impl TurnEngine {
         let bots_json: Vec<Value> = bots.iter().map(bot_summary_to_json).collect();
 
         let conversation = if let Some(target_id) = bot_id {
-            let Some(bot) = self.core.bot_store.get_bot(target_id).await? else {
+            let Some((bot, cards)) = self.core.turn_store.bot_with_cards(target_id).await? else {
                 return Err(TurnSnapshotError::BotNotFound);
             };
             let documents = self.load_documents(target_id, &bot).await?;
-            let cards = self.core.turn_store.list_decision_cards(target_id).await?;
             let readiness = self.model_readiness_value(target_id).await;
 
             let mut conv = serde_json::json!({
