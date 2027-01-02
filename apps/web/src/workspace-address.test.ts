@@ -2,6 +2,7 @@ import { readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { pageRouteRoots } from "@sigo/commands";
 import { workspaceAddressSchema } from "@sigo/workspaces/contract";
 import { expect, test } from "vitest";
 
@@ -15,7 +16,7 @@ test("Every top-level page is reserved for the Service", () => {
   const pages = [...readdirSync(join(src, "../public")), ...readdirSync(join(src, ".."))]
     .filter((name) => name.endsWith(".html"))
     .map((name) => name.slice(0, -5));
-  for (const name of [...routes, ...pages, "pricing", "docs", "blog", "workspaces", "explainers"]) {
+  for (const name of [...routes, ...pages, ...pageRouteRoots, "pricing", "docs", "blog"]) {
     expect(workspaceAddressSchema.safeParse(name).success).toBe(false);
   }
 });
