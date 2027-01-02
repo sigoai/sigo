@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 
 import type { BotDecisionCardView, LocalTask } from "../contract.ts";
 import { newBotCard } from "../testing/index.ts";
-import { askReply, waitingAsks, type BotAsk } from "./bot-asks.ts";
+import { askReply, asksInCard, waitingAsks, type BotAsk } from "./bot-asks.ts";
 import type { LocalTaskCard } from "./local-task-cards.ts";
 
 const base = { botId: "iris", status: "pending", version: 1, updatedAt: 0 } as const;
@@ -126,6 +126,24 @@ test("the Task that the person went to is asked before older ones", () => {
 test("a turn without an answer is no next step any more once the Bot answers again", () => {
   expect(keys(waitingAsks([lostTurn(1)], [], { answering: false }))).toEqual(["turn"]);
   expect(waitingAsks([lostTurn(1)], [], { answering: true })).toEqual([]);
+});
+
+test("a message says itself that it has no answer, unless only the page of a Task shows it", () => {
+  const unanswered = (id: string, inTaskConversation: boolean): BotDecisionCardView => ({
+    ...base,
+    id,
+    createdAt: 1,
+    inTaskConversation,
+    kind: "error",
+    payload: {
+      title: "No answer",
+      cause: "model",
+      summary: "It did not answer.",
+      retryItemId: "item",
+    },
+  });
+  const cards = [unanswered("main", false), unanswered("task", true)];
+  expect(keys(asksInCard(cards, [], { answering: false }))).toEqual(["task"]);
 });
 
 test("the words in the field go to what is asked above it", () => {
