@@ -1,3 +1,4 @@
+import type { BotDecisionCardView } from "@sigo/bots/contract";
 import { RoutineWaitReason, type DaemonRpcClient } from "@sigo/daemon-protocol";
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { createTestQueryClient } from "@sigo/state/testing";
@@ -187,6 +188,7 @@ it("reads and replies in the original hit without sending a draft after reconnec
           botId: "iris",
         }}
         onChangeModel={vi.fn()}
+        onStartFresh={vi.fn()}
         memory={{ documents: [], onOpen: vi.fn(), onUndo: undefined }}
         waitsFor={{ kind: "computer" }}
         bot={bot}
@@ -300,4 +302,76 @@ it("reads and replies in the original hit without sending a draft after reconnec
     ),
   );
   act(() => again.unmount());
+});
+
+it("offers to ask again for an answer that was withdrawn, and a fresh start once it is full", async () => {
+  const { BotRoutineConversation } = await import("./bot-routine-conversation.tsx");
+  const { createBotConversationStore } = await import("@sigo/bots/client");
+  const scope = { botId: "iris", conversationId: "thread", createdAt: 90000 };
+  const error = (id: string, payload: object) =>
+    ({
+      ...scope,
+      id,
+      kind: "error",
+      status: "pending",
+      version: 1,
+      updatedAt: 90000,
+      payload: { title: id, summary: "It stopped.", ...payload },
+    }) as BotDecisionCardView;
+  const withdrawn = error("withdrawn", { cause: "model", retryItemId: "asked", turnId: "turn" });
+  const full = error("full", { cause: "context_full" });
+  const rpc = createFakeRpcClient(() => ({
+    items: [
+      {
+        ...scope,
+        id: "answer",
+        kind: "assistant_message",
+        seq: 1,
+        payloadJson: JSON.stringify({
+          turnId: "turn",
+          parts: [{ id: "text", kind: "withdrawn", text: "The old answer" }],
+        }),
+      },
+    ],
+  }));
+  const [onAnswer, onStartFresh] = [vi.fn(), vi.fn()];
+  const root = render(
+    <QueryClientProvider client={createTestQueryClient()}>
+      <BotRoutineConversation
+        target={{ ...outsideTarget(bot), rpc }}
+        conversation={createBotConversationStore(bot.id)}
+        draftTarget={{ serviceOrigin: "https://s.example", environmentId: "env", botId: "iris" }}
+        onChangeModel={vi.fn()}
+        onStartFresh={onStartFresh}
+        memory={{ documents: [], onOpen: vi.fn(), onUndo: undefined }}
+        waitsFor={{ kind: "computer" }}
+        bot={bot}
+        computer="Studio"
+        now={100000}
+        cards={[withdrawn, full]}
+        online
+        onShow={vi.fn()}
+        onAnswer={onAnswer}
+        answering={false}
+        name="Morning digest"
+        hit={{
+          ...hit,
+          triggerKind: "schedule",
+          state: { kind: "reported", report: "Yesterday" },
+          manual: false,
+          tainted: false,
+          pushSuppressedReason: null,
+          finishedAt: 91000,
+        }}
+      />
+    </QueryClientProvider>,
+  );
+  await vi.waitFor(() => expect(textOf(root.container)).toContain("The old answer"));
+  await press(root, "Try again");
+  expect(onAnswer).toHaveBeenCalledWith(withdrawn, { decision: "retry" });
+  // The answer says it, so no card does.
+  expect(textOf(root.container)).not.toContain("Iris did not get an answer");
+  await press(root, "Start fresh\u2026");
+  expect(onStartFresh).toHaveBeenCalledWith(full);
+  act(() => root.unmount());
 });

@@ -167,7 +167,6 @@ export function BotChatTimeline({
           online={live}
         />
       );
-    if (item.kind === "canceled_message" && !waiting.isCanceled(messageKey(item))) return null;
     if (item.kind === "user_message" || item.kind === "canceled_message") {
       const delivery = messageDelivery(
         item,

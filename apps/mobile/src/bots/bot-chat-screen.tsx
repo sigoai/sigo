@@ -140,8 +140,7 @@ export function BotChatScreen({
     live,
   });
   const lend = useBotLend({
-    service,
-    environmentId,
+    ...target,
     bot: { id: botId, name: name ?? "The Bot" },
     computer: environmentName,
     live,
@@ -174,6 +173,7 @@ export function BotChatScreen({
   const place = useBotPlace(link, { conv, live, home, say });
   const routines = useBotRoutinePages({
     link: place.inRoutine,
+    onStartFresh: page.ways.onStartFresh,
     view,
     setView,
     conv,
@@ -250,7 +250,7 @@ export function BotChatScreen({
             computerName={environmentName}
             items={botTimelineItems(
               state.items,
-              cardsById,
+              { cards: cardsById.values(), isCanceled: waiting.isCanceled },
               replyIsKept ? undefined : activeTurn?.turnId,
               progress,
               aside ? [] : routines.reports,
