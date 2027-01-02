@@ -7,8 +7,8 @@
 use std::cmp::Reverse;
 
 use rusqlite::{Connection, params};
-use sigo_store::{StoreError, row_id};
-use sigo_types::id::{BotId, ConversationId, ToolCallId, TurnId};
+use sigo_store::{StoreError, row_id, row_optional_id};
+use sigo_types::id::{BotId, ConversationId, TaskId, ToolCallId, TurnId};
 
 use super::reading::{UNTRUSTED_ITEM, column, said};
 use crate::turn_machine::OwnerScope;
@@ -131,6 +131,8 @@ pub(crate) struct FoundPlace {
     /// Empty unless it is a Side conversation.
     pub title: String,
     pub archived: bool,
+    /// The Task that a Task conversation is about.
+    pub task: Option<TaskId>,
     /// The message, or the first one of the turn whose tool gave the text back.
     pub seq: Option<u32>,
 }
@@ -219,7 +221,7 @@ fn found_text(conn: &Connection, row: Row, words: &SearchWords) -> Result<FoundT
         Row::Item(id) => (
             format!(
                 "SELECT c.id, c.scope, COALESCE(c.title, ''), c.archived_at IS NOT NULL, i.seq,
-                    i.created_at, {UNTRUSTED_ITEM}, i.kind, i.payload_json
+                    i.created_at, {UNTRUSTED_ITEM}, i.kind, i.payload_json, c.task_id
                  FROM bot_conversation_items i JOIN bot_conversations c ON c.id = i.conversation_id
                  WHERE i.rowid = ?1 AND c.kind = 'owner'"
             ),
@@ -228,11 +230,12 @@ fn found_text(conn: &Connection, row: Row, words: &SearchWords) -> Result<FoundT
         Row::Summary(id) => (
             "SELECT c.id, c.scope, COALESCE(c.title, ''), c.archived_at IS NOT NULL,
                 (SELECT MIN(i.seq) FROM bot_conversation_items i
-                 WHERE i.conversation_id = c.id AND i.turn_id = s.turn_id),
+                 WHERE i.conversation_id = c.id AND i.turn_id = s.turn_id
+                   AND i.kind IN ('user_message', 'assistant_message')),
                 s.created_at,
                 c.scope IN ('routine', 'task')
                     OR COALESCE((SELECT t.tainted FROM bot_turns t WHERE t.id = s.turn_id), 1),
-                s.tool_name, s.summary
+                s.tool_name, s.summary, c.task_id
              FROM bot_tool_summaries s JOIN bot_conversations c ON c.id = s.conversation_id
              WHERE s.rowid = ?1 AND c.kind = 'owner'"
                 .to_owned(),
@@ -262,6 +265,7 @@ fn found_text(conn: &Connection, row: Row, words: &SearchWords) -> Result<FoundT
                     .ok_or(rusqlite::Error::InvalidQuery)?,
                 title: found.get(2)?,
                 archived: found.get(3)?,
+                task: row_optional_id(found, 9)?,
                 seq: found.get(4)?,
             },
             by,
