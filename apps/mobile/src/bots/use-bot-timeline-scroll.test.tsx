@@ -8,7 +8,7 @@ import type {
 import { createRoot } from "test-renderer";
 import { describe, expect, it, vi } from "vitest";
 
-import { TIMELINE_MVCP, useBotTimelineScroll } from "./use-bot-timeline-scroll.ts";
+import { useBotTimelineScroll } from "./use-bot-timeline-scroll.ts";
 
 function scrollEvent(
   y: number,
@@ -54,7 +54,6 @@ function mountHook() {
 describe("useBotTimelineScroll", () => {
   it("tracks inverted top-edge scroll state for the Android app bar", () => {
     const hook = mountHook();
-    expect(hook.state.maintainVisibleContentPosition).toBe(TIMELINE_MVCP);
     expect(hook.state.topScrolled).toBe(false);
 
     // At the bottom of an overflowing inverted list (y = 0), older messages sit behind the visual top bar.
@@ -99,7 +98,13 @@ describe("useBotTimelineScroll", () => {
     expect(hook.state.maintainVisibleContentPosition).toEqual({ minIndexForVisible: 1 });
 
     act(() => hook.state.jumpToLatest());
-    expect(hook.state.maintainVisibleContentPosition).toBe(TIMELINE_MVCP);
+    expect(hook.state.maintainVisibleContentPosition).toBeUndefined();
+    hook.unmount();
+  });
+
+  it("holds no row at the end, where a second row would stop the native scroll to the newest one", () => {
+    const hook = mountHook();
+    expect(hook.state.maintainVisibleContentPosition).toBeUndefined();
     hook.unmount();
   });
 
