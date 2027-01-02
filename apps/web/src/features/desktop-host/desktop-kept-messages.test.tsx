@@ -23,7 +23,7 @@ beforeEach(() => forgetBotOutgoing({ kind: "service", origin }));
 
 test("native knows how many messages a sign-out deletes, for every Bot", () => {
   const reportKeptMessages = vi.fn();
-  const desktopHost = { serviceOrigin: new URL(origin), reportKeptMessages };
+  const desktopHost = { serviceOrigin: new URL(origin), client: { reportKeptMessages } };
   const iris = botOutgoing(origin, "env-1", "iris");
   iris.add(message("one"));
   render(<DesktopKeptMessages desktopHost={desktopHost as unknown as DesktopHost} />);

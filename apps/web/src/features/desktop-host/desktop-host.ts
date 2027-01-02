@@ -99,7 +99,6 @@ export interface DesktopHost {
   notifyWebSurfaceReady(route: string, mountedTabs: number): void;
   reportExplainerSummary(input: DesktopBridgeExplainerSummaryInput): void;
   reportWaitingMentions(waiting: boolean): void;
-  reportKeptMessages(count: number): void;
   readonly update: DesktopUpdate;
   respondPaletteSearch(input: DesktopBridgePaletteSearchResponseInput): void;
   onNavigate(listener: (event: DesktopBridgeNavigateEvent) => void): () => void;
@@ -329,9 +328,6 @@ export function createDesktopHost(transport: DesktopBridgeTransport): DesktopHos
     },
     reportWaitingMentions(waiting) {
       client.reportWaitingMentions(waiting);
-    },
-    reportKeptMessages(count) {
-      client.reportKeptMessages(count);
     },
     update,
     respondPaletteSearch(input) {
