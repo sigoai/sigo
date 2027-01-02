@@ -14,6 +14,8 @@ pub mod error;
 pub mod host_health;
 pub mod id;
 pub mod image;
+#[cfg(feature = "serde")]
+pub mod page_address;
 pub mod patch;
 pub mod peer;
 pub mod report_command;

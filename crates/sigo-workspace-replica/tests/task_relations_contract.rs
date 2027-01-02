@@ -112,6 +112,7 @@ impl Replica {
         };
         let workspace = Workspace {
             id: "ws".parse().unwrap(),
+            address: None,
             name: "Payments".to_owned(),
             key: "PAY".to_owned(),
             color: "tile-1".to_owned(),

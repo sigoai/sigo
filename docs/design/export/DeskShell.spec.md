@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:fc074b17492c7517`
+- Source hash: `sha256:a2fe7248851c89bf`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -32,6 +32,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `scratchRunning` | data | — | — |
 | `bots` | enum | signedOut / empty / populated / localOffline / quotaExhausted / unavailable / needsFix | "populated" |
 | `inboxUnavailable` | boolean | true / false | false |
+| `pinned` | enum | none / mixed / many / offline / all | "none" |
 | `computers` | enum | this / other / all | "this" |
 | `reach` | enum | online / offline / notApproved / noneApproved / allOffline | "online" |
 | `machines` | enum | none / online / opened / offline / empty | "none" |
@@ -99,6 +100,9 @@ Manifest records (`docs/design/manifest.json`):
 | keys=command, platform=desktop | desktop | partial | 0 |
 | tabs=several / one / many / list, platform=desktop | desktop | partial | 1 |
 | agentSort=need / space, platform=desktop | desktop | partial | 1 |
+| pinned=none, platform=desktop | desktop | partial | 0 |
+| pinned=mixed / many / offline / all, platform=desktop | desktop | not-started | 0 |
+| pinned=mixed / offline, platform=web | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskShell` into `docs/design/export/DeskShell/`, 2×, not committed):
 
@@ -258,6 +262,20 @@ State screenshots (run `pnpm design:render DeskShell` into `docs/design/export/D
 | platform=desktop, agentSort=need | light | `DeskShell/platform-desktop__agentSort-need.light.png` |
 | platform=desktop, agentSort=space | dark | `DeskShell/platform-desktop__agentSort-space.dark.png` |
 | platform=desktop, agentSort=space | light | `DeskShell/platform-desktop__agentSort-space.light.png` |
+| platform=desktop, pinned=none | dark | `DeskShell/platform-desktop__pinned-none.dark.png` |
+| platform=desktop, pinned=none | light | `DeskShell/platform-desktop__pinned-none.light.png` |
+| platform=desktop, pinned=mixed | dark | `DeskShell/platform-desktop__pinned-mixed.dark.png` |
+| platform=desktop, pinned=mixed | light | `DeskShell/platform-desktop__pinned-mixed.light.png` |
+| platform=desktop, pinned=many | dark | `DeskShell/platform-desktop__pinned-many.dark.png` |
+| platform=desktop, pinned=many | light | `DeskShell/platform-desktop__pinned-many.light.png` |
+| platform=desktop, pinned=offline | dark | `DeskShell/platform-desktop__pinned-offline.dark.png` |
+| platform=desktop, pinned=offline | light | `DeskShell/platform-desktop__pinned-offline.light.png` |
+| platform=desktop, pinned=all | dark | `DeskShell/platform-desktop__pinned-all.dark.png` |
+| platform=desktop, pinned=all | light | `DeskShell/platform-desktop__pinned-all.light.png` |
+| platform=web, pinned=mixed | dark | `DeskShell/platform-web__pinned-mixed.dark.png` |
+| platform=web, pinned=mixed | light | `DeskShell/platform-web__pinned-mixed.light.png` |
+| platform=web, pinned=offline | dark | `DeskShell/platform-web__pinned-offline.dark.png` |
+| platform=web, pinned=offline | light | `DeskShell/platform-web__pinned-offline.light.png` |
 
 ## Shared components
 
@@ -357,6 +375,8 @@ Only semantic elements, control flow (if / each) and component references are ke
               - if `{{r.hasMenu}}`
                 - div role=“menu” aria-label=“{{r.name}}”
                   - each `{{rowMenu}}` as `rm`
+                    - if `{{rm.rule}}`
+                      - div role=“separator”
                     - button role=“menuitem” type=“button”
                       - svg
                       - “{{rm.label}}”
@@ -620,8 +640,24 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Workspaces”
 - “Projects”
 - “Make the sidebar remember which folders are open”
-- “Lent to”
+- “Move the workspace sync contract to version 3 and migrate old data”
+- “Iris”
+- “Instant payouts”
+- “M13 3L6 13.500h6L10.500 21 18 10.500h-6z”
+- “Metrics API”
+- “Move all card payments to the new ledger before January ends”
+- “M4 6.5h16v11H4zM4 10.5h16”
+- “Payments”
 - “PR acceptance”
+- “Review MR 769”
+- “First customers”
+- “M6 21V4M6 5h12l-3 4 3 4H6”
+- “Side project”
+- “Sentry on-call”
+- “Checkout error 8F21”
+- “Check GitHub Runner”
+- “Add an index to the orders table”
+- “Lent to”
 - “Hide helpers”
 - “Show helpers”
 - “tree-add tree-add-on”
@@ -637,13 +673,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Explain the layout machine”
 - “Trim the desktop bundle”
 - “Reading powermetrics needs sudo.”
-- “Review MR 769”
-- “Check GitHub Runner”
-- “Metrics API”
-- “Add an index to the orders table”
-- “Iris”
-- “Checkout error 8F21”
-- “Sentry on-call”
 - “Run e2e regression”
 - “e2e shard 2”
 - “Compare API docs”
@@ -672,13 +701,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Update Sigo on vps-tokyo”
 - “Update Sigo”
 - “vps-tokyo has a newer Sigo. Update Sigo on this computer”
+- “New in”
 - “This computer”
 - “this computer”
 - “Not approved”
 - “Try”
 - “choose it to ask”
 - “offline for 3 days”
-- “New in”
 - “Paused”
 - “New Bot”
 - “New Bot, sign in first”
@@ -692,6 +721,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Working”
 - “Idle”
 - “Without a tab”
+- “, on”
+- “Pinned”
 - “Bots”
 - “Agents that work on their own.”
 - “Sign in to create Bots”
@@ -706,16 +737,15 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Whoever works in your Spaces.”
 - “Group by: Space”
 - “Group by: State”
-- “Pinned”
 - “Add phone…”
 - “Account”
 - “Sign out”
 - “M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9”
-- “Unpin”
-- “Pin”
 - “Mark as unread”
 - “Cancel reminder”
 - “Remind in 1 hour”
+- “Unpin”
+- “Pin”
 - “Mute (push only)”
 - “thing needs you”
 - “things need you”

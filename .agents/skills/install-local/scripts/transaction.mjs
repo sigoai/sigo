@@ -137,3 +137,56 @@ export function lockRuntimeStore(runtimeStore) {
   }
   return () => lock.close();
 }
+
+/**
+ * Puts every `[source, target]` of `replacements` in place and restarts the Host daemon. When the new
+ * one does not serve, everything goes back, and the databases too if the previous daemon cannot use
+ * them anymore. `restoredState` also replaces the databases.
+ *
+ * `daemon.serves("new" | "previous", action)` runs the action and tells whether that daemon then serves.
+ */
+export async function exchange({
+  replacements,
+  daemon,
+  stateDir,
+  previousState,
+  restoredState,
+  asideRoot,
+  log,
+}) {
+  let asides = 0;
+  const putBack = (snapshot) => {
+    const time = new Date().toISOString().replaceAll(":", "-");
+    asides += 1;
+    const aside = join(asideRoot, `replaced-state-${time}-${asides}`);
+    daemon.stop();
+    restoreState(snapshot, stateDir, aside);
+    log(`The databases that were replaced are in ${aside}`);
+  };
+
+  const replaced = [];
+  try {
+    for (const [source, target] of replacements) replaced.push(replacePath(source, target));
+    if (restoredState) putBack(restoredState);
+    if (!daemon.isOff && !(await daemon.serves("new", restoredState ? "start" : "restart"))) {
+      throw new Error("The new Host daemon did not start. See `sigo daemon logs`.");
+    }
+  } catch (error) {
+    log("\n==> Going back to the Sigo that was installed");
+    const isComplete = replaced.length === replacements.length;
+    for (const change of replaced.toReversed()) change.undo();
+    // Before the last replacement nothing touched the daemon or the databases.
+    if (isComplete) {
+      const isBack =
+        !restoredState && (daemon.isOff || (await daemon.serves("previous", "restart")));
+      if (!isBack) {
+        putBack(previousState);
+        if (!daemon.isOff && !(await daemon.serves("previous", "start"))) {
+          log("The previous Host daemon does not serve either. Run `sigo doctor`.");
+        }
+      }
+    }
+    throw error;
+  }
+  for (const change of replaced) change.commit();
+}

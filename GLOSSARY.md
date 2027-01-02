@@ -310,7 +310,8 @@ Inspecting the last few lines of a terminal and sending a key or reply to its ac
 Per-environment user triage state shared across trusted devices (Task rows keep the same marks per person across their Workspaces): read, snoozed (`Remind in 1 hour`), muted, and pinned. Marking as unread reverses read so a recently viewed agent returns to `Done`.
 
 **Pin**:
-Keeping an actively tracked agent fixed in the pinned section at the top of `Inbox` while preserving its live agent state and removing it from the lower state group. Independent of mute and snooze, cleared when the terminal ends, and owned by Sigo rather than core.
+A person's choice to keep a Bot, Space, agent or Project in `Pinned`, the first group of the sidebar. It moves the row there and changes nothing about the thing itself: its state, mute and snooze stay. Whoever owns the thing keeps its pin, and the pin goes away with it; only the order of the pins belongs to a device ([ADR-0135](./docs/adr/0135-a-pin-is-kept-by-the-owner-of-what-is-pinned.md), not implemented yet: today agents are pinned inside `Agents`, and Projects in a group of their own).
+_Avoid_: Favorite, star, bookmark, Pin to sidebar
 
 **Snoozed**:
 The group at the end of `Inbox`, collapsed by default, holding rows temporarily deferred by a snooze mark (such as `Remind in 1 hour`). A snoozed row leaves its active priority group until its snooze expires, is cleared, or a new urgent event wakes it.
@@ -346,8 +347,8 @@ A restriction of the Command palette to a kind of Palette item or a container, s
 _Avoid_: Filter, mode, prefix (for the restriction itself)
 
 **Favorite**:
-A Palette item the user keeps in the Favorites group of the empty Command palette on this device. Unrelated to an Inbox Pin.
-_Avoid_: Pin, star, bookmark (in the Command palette)
+A Palette item the user keeps in the Favorites group of the empty Command palette on this device. To be removed: a **Pin** takes its place ([ADR-0135](./docs/adr/0135-a-pin-is-kept-by-the-owner-of-what-is-pinned.md)).
+_Avoid_: Any new use
 
 **Palette memory**:
 What the Command palette learns on one device to rank Palette items: what was opened recently and often, and which item was chosen for a given query. Never synced off the device.
@@ -408,12 +409,12 @@ A Workspace's rule that its Members prove, through a Lark app its Owner set up, 
 _Avoid_: SSO (in UI), organization login, Lark as a **Chat app** (which a person connects to their own Bot)
 
 **Workspace address**:
-The last part of a Workspace's **Sign-in link**, such as `acme`, unique across that service and changeable by its Owner. Connecting Lark makes it from the Workspace name. Web never says "address": it asks for the Workspace name and shows the whole link. Distinct from the **Workspace key**, which prefixes Task numbers and is unique only among one Owner's Workspaces ([ADR-0128](./docs/adr/0128-lark-verification-guards-a-workspace.md)).
-_Avoid_: Workspace address (in Web UI), Workspace key, slug (in UI), domain
+The name of a Workspace in links, such as `edgex` in `sigo.sh/edgex/tasks/EDG-1`. Every Workspace has one. It is unique across that service and changeable by its Owner, and a former address keeps leading to the same Workspace. The UI calls it `Workspace URL`. Distinct from the **Workspace key**, which prefixes Task numbers and is unique only among one Owner's Workspaces ([ADR-0135](./docs/adr/0135-the-path-names-the-page.md), not implemented yet).
+_Avoid_: Workspace address (in UI), Workspace key, slug, domain
 
 **Sign-in link**:
-The link that signs colleagues in to one Workspace with Lark, such as `sigo.sh/lark/acme`. It gives no access by itself, unlike an Invite link: Lark verification and automatic joining decide who enters.
-_Avoid_: Workspace address (in Web UI), login URL, Invite link
+The link that signs colleagues in to one Workspace with Lark, such as `sigo.sh/lark/acme`. It ends in the **Workspace address** and gives no access by itself, unlike an Invite link: Lark verification and automatic joining decide who enters.
+_Avoid_: Workspace URL, login URL, Invite link
 
 **Ownership transfer**:
 The Owner's offer to make one existing Member the Owner. The Workspace keeps its plan, and the recipient of a paid Workspace confirms a payment method before accepting; the previous Owner then stays as a Member.

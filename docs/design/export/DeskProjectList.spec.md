@@ -3,7 +3,7 @@
 # Desktop · Projects (DeskProjectList)
 
 - Source: [DeskProjectList.dc.html](../DeskProjectList.dc.html)
-- Source hash: `sha256:5dde4718f159c7eb`
+- Source hash: `sha256:c851af51a80f012e`
 - Page title: Desktop · Projects
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -165,7 +165,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Needs you”
 - “Working”
 - “Unpin”
-- “Pin to sidebar”
+- “Pin”
 - “Open”
 - “M7 17L17 7M8 7h9v9”
 - “Copy link”

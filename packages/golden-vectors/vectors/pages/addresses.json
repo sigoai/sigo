@@ -1,0 +1,256 @@
+{
+  "defaultService": "https://api.sigo.sh",
+  "pages": [
+    {
+      "page": {
+        "kind": "home"
+      },
+      "address": "/"
+    },
+    {
+      "page": {
+        "kind": "task",
+        "address": "edgex",
+        "taskId": "EDG-1",
+        "comment": "c/1 %",
+        "workspaceSettings": "general"
+      },
+      "address": "/edgex/tasks/EDG-1?comment=c%2F1+%25&workspaceSettings=general"
+    },
+    {
+      "page": {
+        "kind": "tasks",
+        "address": "ab",
+        "view": "true",
+        "label": "42",
+        "status": "a/b %",
+        "service": "https://other.example:8443"
+      },
+      "address": "/ab/tasks?view=true&label=42&status=a%2Fb+%25&service=https%3A%2F%2Fother.example%3A8443"
+    },
+    {
+      "page": {
+        "kind": "workspace",
+        "address": "edgeX"
+      },
+      "address": "/edgeX"
+    },
+    {
+      "page": {
+        "kind": "workspaces"
+      },
+      "address": "/workspaces"
+    },
+    {
+      "page": {
+        "kind": "projects",
+        "address": "edgex"
+      },
+      "address": "/edgex/projects"
+    },
+    {
+      "page": {
+        "kind": "project",
+        "address": "edgex",
+        "project": "ship-it-0123456789ab"
+      },
+      "address": "/edgex/projects/ship-it-0123456789ab"
+    },
+    {
+      "page": {
+        "kind": "documents",
+        "address": "edgex"
+      },
+      "address": "/edgex/documents"
+    },
+    {
+      "page": {
+        "kind": "document",
+        "address": "edgex",
+        "document": "guide-0123456789ab",
+        "comment": "true"
+      },
+      "address": "/edgex/documents/guide-0123456789ab?comment=true"
+    },
+    {
+      "page": {
+        "kind": "sharedExplainers",
+        "address": "edgex"
+      },
+      "address": "/edgex/explainers"
+    },
+    {
+      "page": {
+        "kind": "sharedExplainer",
+        "address": "edgex",
+        "explainerId": "42"
+      },
+      "address": "/edgex/explainers/42"
+    },
+    {
+      "page": {
+        "kind": "explainers"
+      },
+      "address": "/explainers"
+    },
+    {
+      "page": {
+        "kind": "explainer",
+        "explainerId": "true"
+      },
+      "address": "/explainers/true"
+    },
+    {
+      "page": {
+        "kind": "computer",
+        "environmentId": "e/1 %"
+      },
+      "address": "/computers/e%2F1%20%25"
+    },
+    {
+      "page": {
+        "kind": "space",
+        "environmentId": "env-1",
+        "coreId": "machine/1",
+        "spaceId": "s 2",
+        "tab": "true"
+      },
+      "address": "/computers/env-1/spaces/machine%2F1/s%202?tab=true"
+    },
+    {
+      "page": {
+        "kind": "terminal",
+        "environmentId": "env-1",
+        "coreId": "core",
+        "terminalId": "t%2F7"
+      },
+      "address": "/computers/env-1/terminals/core/t%252F7"
+    },
+    {
+      "page": {
+        "kind": "bot",
+        "environmentId": "env-1",
+        "botId": "iris"
+      },
+      "address": "/computers/env-1/bots/iris"
+    },
+    {
+      "page": {
+        "kind": "newBot",
+        "environmentId": "env-1"
+      },
+      "address": "/computers/env-1/bots/new"
+    },
+    {
+      "page": {
+        "kind": "localTask",
+        "environmentId": "env-1",
+        "botId": "iris",
+        "taskId": "123"
+      },
+      "address": "/computers/env-1/bots/iris/tasks/123"
+    },
+    {
+      "page": {
+        "kind": "connector",
+        "environmentId": "env-1",
+        "connectionId": "true"
+      },
+      "address": "/computers/env-1/connectors/true"
+    },
+    {
+      "page": {
+        "kind": "task",
+        "address": "edgex",
+        "taskId": "01ad8a7c-4d3c-79f3-9e7f-77650bd05851",
+        "settings": "account"
+      },
+      "address": "/edgex/tasks/01ad8a7c-4d3c-79f3-9e7f-77650bd05851?settings=account"
+    },
+    {
+      "page": {
+        "kind": "task",
+        "address": "EdgeX",
+        "taskId": "edg-1"
+      },
+      "address": "/EdgeX/tasks/edg-1"
+    },
+    {
+      "page": {
+        "kind": "space",
+        "environmentId": "true",
+        "coreId": "23",
+        "spaceId": "a+b%2F/空间",
+        "tab": "44"
+      },
+      "address": "/computers/true/spaces/23/a%2Bb%252F%2F%E7%A9%BA%E9%97%B4?tab=44"
+    },
+    {
+      "page": {
+        "kind": "task",
+        "address": "edgex",
+        "taskId": "%2F/%?#"
+      },
+      "address": "/edgex/tasks/%252F%2F%25%3F%23"
+    },
+    {
+      "page": {
+        "kind": "space",
+        "environmentId": "e",
+        "coreId": "machine-1",
+        "spaceId": "a!'()~*"
+      },
+      "address": "/computers/e/spaces/machine-1/a!%27()~*"
+    },
+    {
+      "page": {
+        "kind": "sharedExplainer",
+        "address": "edgex",
+        "explainerId": "a/%2F"
+      },
+      "address": "/edgex/explainers/a%2F%252F"
+    }
+  ],
+  "unknown": [
+    "",
+    "relative",
+    "//edgex",
+    "/computers",
+    "/computers/env-1/spaces/core",
+    "/computers/env-1/bots/new/tasks/t1",
+    "/workspaces/extra",
+    "/explainers/extra/other",
+    "/edgex/nope",
+    "/edgex/tasks/",
+    "/edgex/tasks/EDG-1/extra",
+    "/edgex/tasks/EDG-1?view=all",
+    "/edgex/tasks/EDG-1?comment=a&comment=b",
+    "/edgex/tasks/EDG-1?kind=document&document=foo",
+    "/edgex/tasks/EDG-1?address=other",
+    "/edgex/tasks/EDG-1?taskId=other",
+    "/edgex/tasks/EDG-1?comment=%ff",
+    "/edgex/tasks/EDG-1?comment=%",
+    "/edgex/tasks/%zz",
+    "/computers/%c0%af",
+    "/computers/env-1?workspaceSettings=general",
+    "/edgex%2Ftasks/EDG-1",
+    "/edgex/tasks/EDG-1?comment=",
+    "/edgex/tasks/EDG-1?service=a&service=b",
+    "/edgex/tasks/EDG-1?service=",
+    "/x/tasks",
+    "/edgex/tasks/..",
+    "/edgex/tasks/%2e",
+    "/edgex/tasks/%00",
+    "/edgex/tasks/EDG-1?comment=c%00",
+    "/?task=EDG-1",
+    "/?kind=workspace&address=edgex",
+    "/edgex/tasks/EDG-1?comment=a&%63omment=b",
+    "/edgex/tasks/EDG-1?comment=a?b",
+    "/edgex/tasks/EDG-1#foo",
+    "/computers/env-1/bots/%6Eew/tasks/t1",
+    "/COMPUTERS",
+    "/WORKSPACES/tasks",
+    "/explainers/",
+    "/edgex/tasks/EDG-1?comment=abc&bad=foo"
+  ]
+}

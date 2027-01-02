@@ -114,6 +114,7 @@ test.each([
   ["packages/golden-vectors/vectors/environment/link-origin.json", ["sigo-service-client"]],
   ["packages/golden-vectors/vectors/desktop-bridge/envelopes.json", ["sigo-protocol"]],
   ["packages/golden-vectors/vectors/text/hidden-characters.json", ["sigo-types"]],
+  ["packages/golden-vectors/vectors/pages/addresses.json", ["sigo-types"]],
 ])("local and CI checks include the readers of %s", (file, readers) => {
   const local = rustAffected({ cwd: REPO_ROOT, files: [file] });
   const ci = computeAffectedRustCrates({

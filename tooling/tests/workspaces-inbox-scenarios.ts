@@ -45,7 +45,7 @@ export async function inviteeJoinsFromInboxScenario(
 
     const created = await deps.api(service, owner.sessionToken, "/v1/workspaces", {
       method: "POST",
-      body: { name: "Payments", key: "PAY", color: "tile-1" },
+      body: { name: "Payments", key: "PAY", address: "payments", color: "tile-1" },
     });
     expect(created.ok).toBe(true);
     const { id: workspaceId } = (await created.json()) as { id: string };
@@ -207,7 +207,7 @@ export async function nonMemberRequestsAccessScenario(
 
     const created = await deps.api(service, owner.sessionToken, "/v1/workspaces", {
       method: "POST",
-      body: { name: "Payments", key: "PAY", color: "tile-1" },
+      body: { name: "Payments", key: "PAY", address: "payments", color: "tile-1" },
     });
     expect(created.ok).toBe(true);
     const { id: workspaceId } = (await created.json()) as { id: string };
@@ -399,7 +399,7 @@ export async function ownerTransfersOwnershipScenario(
 
     const created = await deps.api(service, owner.sessionToken, "/v1/workspaces", {
       method: "POST",
-      body: { name: "Payments", key: "PAY", color: "tile-1" },
+      body: { name: "Payments", key: "PAY", address: "payments", color: "tile-1" },
     });
     expect(created.ok).toBe(true);
     const { id: workspaceId } = (await created.json()) as { id: string };

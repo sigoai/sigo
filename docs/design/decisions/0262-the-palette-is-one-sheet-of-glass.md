@@ -7,6 +7,8 @@ date: 2026-12-31
 
 # 0262 The Command palette is one sheet of glass with its actions at the foot
 
+> Amended by [0278](./0278-what-a-person-pins-is-on-top-of-the-sidebar.md) (2027-01-02, not built yet): the empty palette has no `Favorites`.
+
 > 2026-12-31, asked for by the owner: the palette did not feel native, and should have the finish of Raycast.
 
 ## Background

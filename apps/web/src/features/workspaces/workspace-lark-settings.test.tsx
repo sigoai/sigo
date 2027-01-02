@@ -39,7 +39,7 @@ test("Desktop opens the Workspace's Lark settings in a browser and refreshes on 
       </QueryClientProvider>
     </DesktopHostContext>
   );
-  const { rerender } = render(view({ callback, app: null }));
+  const { rerender } = render(view({ callback, app: null, address: "payments" }));
   expect(screen.getByText(callback)).toBeVisible();
   expect(screen.queryByLabelText("App Secret")).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Open in browser" }));
@@ -102,7 +102,7 @@ async function confirmCompany(
         transport={{ origin, fetch }}
         id="payments"
         name="Payments"
-        settings={{ callback, app }}
+        settings={{ callback, app, address: "payments" }}
         refresh={refresh}
       />
     </QueryClientProvider>
@@ -194,6 +194,7 @@ test("The Owner sees who relies on Lark before scheduling removal and can cancel
         name="Payments"
         settings={{
           callback: origin + "/api/auth/callback/lark",
+          address: "payments",
           app: { company: "Acme", appId: "cli_example" },
         }}
         refresh={() => {}}

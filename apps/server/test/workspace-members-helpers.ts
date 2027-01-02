@@ -31,7 +31,7 @@ export async function createWorkspace(svc: TestService, owner: TestAccount, key 
   const response = await svc.fetch("/v1/workspaces", {
     method: "POST",
     headers: headers(owner.sessionToken),
-    body: JSON.stringify({ name: "Payments", key, color: "tile-1" }),
+    body: JSON.stringify({ name: "Payments", key, address: key.toLowerCase(), color: "tile-1" }),
   });
   assert.equal(response.status, 201);
   return json(response);

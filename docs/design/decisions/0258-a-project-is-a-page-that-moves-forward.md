@@ -7,6 +7,8 @@ date: 2026-12-31
 
 # 0258 A Project is a page that moves toward its goal with your own Bot
 
+> Amended by [0278](./0278-what-a-person-pins-is-on-top-of-the-sidebar.md) (2027-01-02, not built yet): pinned Projects are in one group with pinned Bots, Spaces and agents.
+
 > 2026-12-31, taken through again on 2027-01-02 against ADR-0133. The owner decided the points under "Decided by the owner". On 2027-01-02 the owner delegated every open question to the agent; those decisions are under "Decided by the agent on delegation"; the owner confirmed them as a whole and has not reviewed each one. **The boards are not redrawn yet:** "Boards to change" lists what they still show of the earlier proposal. Desktop only. Nothing of it is built: it depends on [ADR-0131](../../adr/0131-a-bot-moves-a-project-forward.md) and [ADR-0115](../../adr/0115-a-workspace-task-is-worked-on-a-computer.md), of which ADR-0115 is still proposed. Amends [0123](./0123-projects.md), [0208](./0208-one-review-card-and-the-failed-question.md) and the tab `Tasks` of [0255](./0255-a-bot-says-who-it-is.md).
 
 ## Background

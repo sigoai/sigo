@@ -61,6 +61,8 @@ impl WorkspaceRole {
 #[serde(rename_all = "camelCase")]
 pub struct Workspace {
     pub id: WorkspaceId,
+    /// Replicas saved before Workspace URLs have no address until the next catalog refresh.
+    pub address: Option<String>,
     pub name: String,
     pub key: String,
     pub color: String,
@@ -85,6 +87,7 @@ pub struct WorkspaceMember {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CreateWorkspaceInput {
+    pub address: String,
     pub name: String,
     pub key: String,
     pub color: String,
@@ -93,6 +96,8 @@ pub struct CreateWorkspaceInput {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateWorkspaceInput {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]

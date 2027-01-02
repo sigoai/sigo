@@ -321,7 +321,12 @@ describe("Service credential classes: Account JWT, session, PAT, anonymous, and 
         Origin: DESKTOP_WEB_SURFACE_ORIGIN,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ name: "JWT Workspace", key: "JWTA", color: "tile-2" }),
+      body: JSON.stringify({
+        name: "JWT Workspace",
+        key: "JWTA",
+        address: "jwt-workspace",
+        color: "tile-2",
+      }),
     });
     assert.equal(createWsRes.status, 201, await createWsRes.clone().text());
     assert.equal(
@@ -689,7 +694,12 @@ describe("Service credential classes: Account JWT, session, PAT, anonymous, and 
         Origin: DESKTOP_WEB_SURFACE_ORIGIN,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ name: "WS Workspace", key: "WSOK", color: "tile-2" }),
+      body: JSON.stringify({
+        name: "WS Workspace",
+        key: "WSOK",
+        address: "ws-workspace",
+        color: "tile-2",
+      }),
     });
     assert.equal(createWs.status, 201);
     const { id: workspaceId } = (await createWs.json()) as { id: string };

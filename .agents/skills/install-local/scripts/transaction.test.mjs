@@ -9,12 +9,13 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { afterEach, beforeEach, test } from "vitest";
 
 import {
+  exchange,
   localVersion,
   lockRuntimeStore,
   readRuntimeLink,
@@ -112,4 +113,110 @@ test("only one installer holds the runtime store", () => {
   assert.throws(() => lockRuntimeStore(root), /updating itself/);
   unlock();
   lockRuntimeStore(root)();
+});
+
+/** An installed Sigo with a database, a build to replace it, and a Host daemon that answers as told. */
+async function installation({ answers = [], isOff = false } = {}) {
+  const path = (name) => join(root, name);
+  for (const name of ["state", "earlier"]) {
+    mkdirSync(path(name));
+    const database = new DatabaseSync(join(path(name), "bots.sqlite"));
+    database.exec("CREATE TABLE notes (text)");
+    database.prepare("INSERT INTO notes VALUES (?)").run(name);
+    database.close();
+  }
+  await snapshotState(path("state"), path("previous-state"));
+  // As on a Mac, the app and the runtime are in different directories.
+  const targets = { app: path("applications/app"), sigo: path("runtime/sigo") };
+  for (const [name, target] of Object.entries(targets)) {
+    mkdirSync(dirname(target));
+    writeFileSync(target, "installed");
+    writeFileSync(path(`new-${name}`), "new");
+  }
+  const calls = [];
+  const options = {
+    replacements: [
+      [path("new-app"), targets.app],
+      [path("new-sigo"), targets.sigo],
+    ],
+    daemon: {
+      isOff,
+      stop: () => calls.push("stop"),
+      serves: async (which, action) => {
+        calls.push(`${which} ${action}`);
+        const database = new DatabaseSync(join(path("state"), "bots.sqlite"));
+        database.prepare("INSERT INTO notes VALUES (?)").run(`written by ${which}`);
+        database.close();
+        return answers.shift();
+      },
+    },
+    stateDir: path("state"),
+    previousState: path("previous-state"),
+    asideRoot: root,
+    log: () => {},
+  };
+  return {
+    options,
+    calls,
+    installed: () => Object.values(targets).map((target) => readFileSync(target, "utf8")),
+    data: () => notes(join(path("state"), "bots.sqlite")),
+  };
+}
+
+test("a build whose Host daemon serves stays", async () => {
+  const { options, calls, installed, data } = await installation({ answers: [true] });
+  await exchange(options);
+  assert.deepEqual(installed(), ["new", "new"]);
+  assert.deepEqual(calls, ["new restart"]);
+  assert.deepEqual(data(), ["state", "written by new"]);
+});
+
+test("a build whose Host daemon does not serve goes back and keeps the data", async () => {
+  const { options, calls, installed, data } = await installation({ answers: [false, true] });
+  await assert.rejects(exchange(options), /did not start/);
+  assert.deepEqual(installed(), ["installed", "installed"]);
+  assert.deepEqual(calls, ["new restart", "previous restart"]);
+  assert.deepEqual(data(), ["state", "written by new", "written by previous"]);
+});
+
+test("the databases go back when the previous Host daemon cannot use them anymore", async () => {
+  const { options, calls, installed, data } = await installation({ answers: [false, false, true] });
+  await assert.rejects(exchange(options), /did not start/);
+  assert.deepEqual(installed(), ["installed", "installed"]);
+  assert.deepEqual(calls, ["new restart", "previous restart", "stop", "previous start"]);
+  assert.deepEqual(data(), ["state", "written by previous"]);
+});
+
+test("restoring data replaces the databases, and a failure brings the newer ones back", async () => {
+  const { options, calls, installed, data } = await installation({ answers: [false, true] });
+  await assert.rejects(
+    exchange({ ...options, restoredState: join(root, "earlier") }),
+    /did not start/,
+  );
+  assert.deepEqual(installed(), ["installed", "installed"]);
+  assert.deepEqual(calls, ["stop", "new start", "stop", "previous start"]);
+  assert.deepEqual(data(), ["state", "written by previous"]);
+});
+
+test("restoring data keeps the earlier databases when the Host daemon serves", async () => {
+  const { options, installed, data } = await installation({ answers: [true] });
+  await exchange({ ...options, restoredState: join(root, "earlier") });
+  assert.deepEqual(installed(), ["new", "new"]);
+  assert.deepEqual(data(), ["earlier", "written by new"]);
+});
+
+test("a replacement that fails leaves the Host daemon and the data alone", async () => {
+  const { options, calls, installed, data } = await installation();
+  rmSync(join(root, "new-sigo"));
+  await assert.rejects(exchange(options), /ENOENT/);
+  assert.deepEqual(installed(), ["installed", "installed"]);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(data(), ["state"]);
+});
+
+test("a Host daemon that is turned off stays off", async () => {
+  const { options, calls, installed } = await installation({ isOff: true });
+  await exchange(options);
+  assert.deepEqual(installed(), ["new", "new"]);
+  assert.deepEqual(calls, []);
 });

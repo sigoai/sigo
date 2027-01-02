@@ -10,6 +10,8 @@ A Project stays a goal with an end, stored in the Workspace's `WorkspaceStore` n
 
 > Amended 2027-01-02 by [ADR-0131](./0131-a-bot-moves-a-project-forward.md) (accepted, not built): `Backlog` goes away and a migration makes such a Project a planned one; a Project also moves to `In progress` with `Start`; progress is the outcomes that are met; the Project lead and the Owners of the Workspace finish, pause, cancel, reopen, delete and restore a Project, no longer every Member; the brief and its collab room are removed. Until ADR-0131 is built, this ADR says what the code does.
 
+> Amended 2027-01-02 by [ADR-0135](./0135-the-path-names-the-page.md) (accepted, not built): a Project link is `/<address>/projects/<slug>-<shortId>`.
+
 ## Decision
 
 - **Status** is one of `Backlog`, `Planned`, `In progress`, `Paused`, `Completed`, `Canceled`, fixed and not customizable. The only automatic move is `Backlog` or `Planned` to `In progress` when one of its Tasks first enters the started category; the Activity records it as done by Sigo. A `Paused` Project never moves by itself, and nothing completes a Project by itself: when every Task is done, the lead is offered `Complete project`.

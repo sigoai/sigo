@@ -54,7 +54,7 @@ export async function startDesktopWorkspace(root: string, stops: Stops) {
   const created = await site.service.fetch("/v1/workspaces", {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
+    body: JSON.stringify({ name: "Payments", key: "PAY", address: "payments", color: "tile-1" }),
   });
   expect(created.status).toBe(201);
   const workspace = workspaceSchema.parse(await created.json());

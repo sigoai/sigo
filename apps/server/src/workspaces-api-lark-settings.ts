@@ -10,13 +10,7 @@ import {
   startLarkSetup,
 } from "@sigo/accounts/server";
 import { workspaceLarkApps as bindings, workspaces } from "@sigo/workspaces/schema";
-import {
-  claimWorkspaceAddress,
-  nameWorkspaceAddress,
-  workspaceAddress,
-  liveOwnedWorkspaceExists,
-  type LarkPort,
-} from "@sigo/workspaces/server";
+import { workspaceAddress, liveOwnedWorkspaceExists, type LarkPort } from "@sigo/workspaces/server";
 import { and, isNull, eq, notExists, sql } from "drizzle-orm";
 
 import { verificationReview } from "./lark-verification.ts";
@@ -60,21 +54,14 @@ export function larkSettings(
       return false;
     }
   };
-  // The app is connected by now. Without a name the Owner sets up the sign-in link by hand.
-  const nameLink = async (id: string, company: string) => {
-    try {
-      await nameWorkspaceAddress(db, id, owner, company);
-    } catch (error) {
-      console.error("The sign-in link has no name", error);
-    }
-  };
   return {
     async read({ id, attempt }) {
       if (attempt) return larkSetupStatus(db, owner, id, attempt);
       const [row] = await binding(id);
       const callback = new URL(LARK_CALLBACK_PATH, config.serviceOrigin).href;
       const address = await workspaceAddress(db, id);
-      return { callback, app: row ? await larkApp(db, row.id) : null, ...(address && { address }) };
+      if (!address) return;
+      return { callback, app: row ? await larkApp(db, row.id) : null, address };
     },
     async cancel({ id, attempt }) {
       await cancelLarkSetup(db, owner, id, attempt);
@@ -150,12 +137,7 @@ export function larkSettings(
           ),
       );
       if (error) return { error, status: 409 };
-      await nameLink(target, company);
       return { saved: true, ...(autoJoin && { autoJoin: await openToCompany(target) }) };
-    },
-    async address({ id, address }) {
-      const saved = await claimWorkspaceAddress(db, id, owner, address);
-      return saved ? { address } : { code: "LARK_ADDRESS_TAKEN" };
     },
     async review({ id }) {
       return verificationReview(db, id);

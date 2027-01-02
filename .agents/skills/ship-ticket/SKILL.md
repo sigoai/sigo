@@ -1,6 +1,6 @@
 ---
 name: ship-ticket
-description: Maintainer-only skill. Work one SIGO Task from `sigo task start` to its checked report, with the verification and reviews that the change needs. Also the prompt of a child session of `ticket-pipeline`.
+description: Maintainer-only skill. Work one SIGO Task from `sigo task start` to its checked report, with the verification and reviews that the change needs. Also what each subagent of `/implement-spec` follows.
 disable-model-invocation: true
 ---
 
@@ -55,14 +55,14 @@ Review the whole working diff before the commit:
 1. **Standards**: `coding-standards`, `GLOSSARY.md`, design decisions.
 2. **Spec**: each requirement and checklist item against the diff and its tests. Nothing outside of the Task.
 3. **[Blast radius](../blast-radius/SKILL.md)**: when the diff touches persisted data, a protocol or sync contract, a trust boundary, a cross-context export, or shared terminal behavior. `UNPROVEN` on a contract stops the commit.
-4. **[Interrogate](../interrogate/SKILL.md)**: when the diff changes runtime behavior. Skip it in a child session of `ticket-pipeline`, whose orchestrator runs it.
+4. **[Interrogate](../interrogate/SKILL.md)**: when the diff changes runtime behavior. Skip it as a subagent of `/implement-spec`, whose orchestrator runs it over the whole.
 
 Fix each confirmed finding with its repro as the red test, then rerun the checks of step 3.
 
 ## 5. Commit and Hand Over
 
 - Commit with the [commit](../commit/SKILL.md) skill, with `(SIGO-<n>)` at the end of the subject.
-- Work lands through a pull request. In a child session the orchestrator opens it. Otherwise ask once whether to push and open one, unless the maintainer has said so, and use the [push](../push/SKILL.md) skill.
+- Work lands through a pull request. As a subagent of `/implement-spec`, leave the push and the pull request to the orchestrator. Otherwise ask once whether to push and open one, unless the maintainer has said so, and use the [push](../push/SKILL.md) skill.
 - A changed design board is published to the canvas after the merge ([design-board](../design-board/SKILL.md)).
 - Stop what you started, then run `bash .agents/skills/worktree/worktree-manager.sh processes` in a linked worktree until it lists nothing that you started.
 

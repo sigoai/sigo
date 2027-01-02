@@ -283,7 +283,7 @@ test("compiled Workspace replica pauses live subscriptions when idle, catches up
     const payRes = await service.fetch("/v1/workspaces", {
       method: "POST",
       headers: ownerHeaders,
-      body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
+      body: JSON.stringify({ name: "Payments", key: "PAY", address: "payments", color: "tile-1" }),
     });
     expect(payRes.status).toBe(201);
     const payments = workspaceSchema.parse(await payRes.json());
@@ -300,7 +300,12 @@ test("compiled Workspace replica pauses live subscriptions when idle, catches up
     const opsRes = await service.fetch("/v1/workspaces", {
       method: "POST",
       headers: otherHeaders,
-      body: JSON.stringify({ name: "Operations", key: "OPS", color: "tile-2" }),
+      body: JSON.stringify({
+        name: "Operations",
+        key: "OPS",
+        address: "operations",
+        color: "tile-2",
+      }),
     });
     expect(opsRes.status).toBe(201);
     const ops = workspaceSchema.parse(await opsRes.json());
@@ -478,7 +483,7 @@ test("compiled Workspace outbox delivers pending writes without live subscriptio
     const payRes = await service.fetch("/v1/workspaces", {
       method: "POST",
       headers,
-      body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
+      body: JSON.stringify({ name: "Payments", key: "PAY", address: "payments", color: "tile-1" }),
     });
     expect(payRes.status).toBe(201);
     const payments = workspaceSchema.parse(await payRes.json());

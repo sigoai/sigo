@@ -45,7 +45,7 @@ describe("Workspace attachment R2 endpoints", () => {
         Authorization: `Bearer ${owner.sessionToken}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
+      body: JSON.stringify({ name: "Payments", key: "PAY", address: "payments", color: "tile-1" }),
     });
     const workspace = (await created.json()) as { id: string };
     await addWorkspaceMember(d1, workspace.id, member, { invitedBy: owner });
@@ -90,7 +90,7 @@ describe("Workspace attachment R2 endpoints", () => {
         Authorization: `Bearer ${owner.sessionToken}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
+      body: JSON.stringify({ name: "Payments", key: "PAY", address: "payments", color: "tile-1" }),
     });
     expect(createdWs.status).toBe(201);
     const workspace = (await createdWs.json()) as { id: string };
@@ -327,7 +327,7 @@ async function openWorkspace() {
   const created = await service.dispatchApi("/v1/workspaces", {
     method: "POST",
     headers: { Authorization: `Bearer ${owner.sessionToken}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ name: "Payments", key: "PAY", color: "tile-1" }),
+    body: JSON.stringify({ name: "Payments", key: "PAY", address: "payments", color: "tile-1" }),
   });
   const { id: workspaceId } = (await created.json()) as { id: string };
   await addWorkspaceMember(d1, workspaceId, member, { invitedBy: owner });

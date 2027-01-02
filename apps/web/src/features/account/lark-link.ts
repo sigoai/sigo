@@ -1,8 +1,7 @@
 import { pageOrigin } from "./page-location.ts";
 import { isOfficial } from "./service-choice.ts";
 
-// The sign-in link of a Workspace: `sigo.sh/lark/acme`. People know it as the Workspace name after a fixed
-// start. Code calls that last part the Workspace address.
+// The sign-in link ends in the Workspace address set in General, as in `sigo.sh/lark/acme`.
 
 const PATH = "/lark/";
 
