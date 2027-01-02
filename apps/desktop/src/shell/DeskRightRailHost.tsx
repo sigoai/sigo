@@ -108,8 +108,14 @@ export function DeskRightRailHost(props: DeskRightRailHostProps) {
         props.mode() === "overlay" ? (
           <View
             testID="desk-right-rail-overlay"
-            class="absolute right-0 bottom-0 z-30 pr-2 pb-2"
-            style={{ top: PANES_TOP, left: props.pageLeft(), pointerEvents: "box-none" }}
+            class="absolute right-0 bottom-0 z-30"
+            style={{
+              top: PANES_TOP,
+              left: props.pageLeft(),
+              paddingRight: CARD_GAP,
+              paddingBottom: CARD_GAP,
+              pointerEvents: "box-none",
+            }}
             onKeyDown={(event) => {
               if (event.key === "Escape") props.onClose();
             }}
@@ -117,7 +123,7 @@ export function DeskRightRailHost(props: DeskRightRailHostProps) {
             <PageVeil
               testID="desk-right-rail-veil"
               label="Close Files"
-              class="top-0 left-0 right-2 bottom-2"
+              class="top-0 left-0 right-1 bottom-1"
               onPress={props.onClose}
             />
             <ResizablePanelGroup

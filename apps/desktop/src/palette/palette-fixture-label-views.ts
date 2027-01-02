@@ -88,7 +88,7 @@ export function buildExtendedDeskPaletteFixtureScene(
                   "terminal",
                   agent("codex"),
                   plain("codex — Review MR 769"),
-                  "Working · edgex-web",
+                  "Working · shop-web",
                   {
                     kindLabel: "Terminal",
                     statusDot: "active",

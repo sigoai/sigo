@@ -89,10 +89,14 @@ function branchesOf(schema) {
   return [schema];
 }
 
-/** Names a branch by its literal fields (`kind=create`), falling back to its type. */
+/**
+ * Names a branch by its required literal fields (`kind=create`), falling back to its type. An optional
+ * literal is a flag that values may leave out, so it tells no branches apart.
+ */
 function branchName(branch) {
+  const required = new Set(branch.required ?? []);
   const literals = Object.entries(branch.properties ?? {})
-    .filter(([, field]) => isSchema(field) && Object.hasOwn(field, "const"))
+    .filter(([key, field]) => required.has(key) && isSchema(field) && Object.hasOwn(field, "const"))
     .map(([key, field]) => `${key}=${JSON.stringify(field.const)}`);
   if (literals.length > 0) return literals.join(",");
   return String(branch.type ?? "any");

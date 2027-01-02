@@ -71,7 +71,7 @@ export function DeskSidebarDrawer(props: DeskSidebarDrawerProps) {
         accessibilityLabel="Workbench navigation"
         class={`absolute flex-col bg-surface-ground select-none px-2.5 ${
           isOverlay()
-            ? "inset-y-2 left-2 z-10 pb-2 rounded-(--radius-card) corner-squircle border border-line-overlay shadow-xl"
+            ? "inset-y-1 left-1 z-10 pb-2 rounded-(--radius-card) corner-squircle border border-line-overlay shadow-xl"
             : "inset-y-0 right-0 pb-2.5"
         }`}
         style={{ width: SIDEBAR_OPEN_WIDTH }}
@@ -102,7 +102,7 @@ export function DeskSidebarDrawer(props: DeskSidebarDrawerProps) {
           <PageVeil
             testID="desk-sidebar-overlay-veil"
             label="Hide sidebar"
-            class="inset-2"
+            class="inset-1"
             onPress={() => props.onDismissOverlay?.()}
           />
         ) : null

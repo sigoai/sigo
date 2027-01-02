@@ -48,13 +48,13 @@ export function FilesRail({ onRetry }: { readonly onRetry: () => void }) {
     <aside
       aria-label="Files"
       data-slot="files-rail"
-      className="flex h-full flex-col pr-2 pb-2 text-fg"
+      className="flex h-full flex-col pr-(--card-gap) pb-(--card-gap) text-fg"
     >
       <div className="ring-hairline flex min-h-0 flex-1 flex-col overflow-hidden rounded-card bg-surface-card ring-line">
         <div
           role="region"
           aria-label={tab === "files" ? "Files" : "Changes"}
-          className="flex min-h-0 flex-1 flex-col pt-2"
+          className="flex min-h-0 flex-1 flex-col pt-1"
         >
           {root && (
             <div className="flex h-7 flex-none items-center gap-1.5 pr-2 pl-4 text-body">

@@ -171,14 +171,14 @@ class Component extends DCLogic {
     } : null;
     const FOLDER = 'M3.500 7.500a2 2 0 0 1 2-2h4l2 2.500h7a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z', LAPTOP = 'M6.500 5.500h11a1.500 1.500 0 0 1 1.500 1.500v8.500H5V7a1.500 1.500 0 0 1 1.500-1.500zM3 18.500h18', SERVER = 'M5.500 4.500h13a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM5.500 13h13a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM8 8h0M8 16.500h0', DRIVE = 'M6 6h12l3 7.500V17a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 17v-3.500zM3 13.500h18M17 16h0', HOME = 'M4 11.500 12 5l8 6.500M6 10v8.500a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V10';
     const row = (name, icon, more) => ({ head: '', note: '', space: '', into: false, off: 'false', name, icon, style: rowStyle + ' padding: 0 4px; height: ' + (ios ? 48 : 52) + 'px;', ...more });
-    const inside = (...names) => names.map((name) => ['sigo', 'edgex-web', 'acme-app', 'service-api', 'relay'].includes(name) ? row(name, '', { space: name, into: true }) : row(name, FOLDER, { into: true }));
+    const inside = (...names) => names.map((name) => ['sigo', 'shop-web', 'acme-app', 'service-api', 'relay'].includes(name) ? row(name, '', { space: name, into: true }) : row(name, FOLDER, { into: true }));
     const lately = [['sigo', 'MacBook Pro'], ['blog', 'MacBook Pro'], ['service-api', 'vps-tokyo']].map(([name, note]) => name === 'blog' ? row(name, FOLDER, { note }) : row(name, '', { space: name, note }));
     const start = [{ head: 'Choose a folder on' }, row('MacBook Pro', LAPTOP, { into: true }), row('Mac mini', LAPTOP, { into: true }), row('vps-tokyo', SERVER, { into: true }), { head: 'Recent' }, ...lately];
     const field = { field: true, typed: '', hint: 'Find or type a path' }, up = { back: 'Back', add: true, ...field };
     const FOLDERS = {
       newSpace: { title: 'New Space', rows: start },
       opening: { title: 'New Space', rows: start.map((r) => r.head ? r : { ...r, off: 'true', ...(r.name === 'blog' ? { note: 'Opening…' } : { style: r.style + ' opacity: .4;' }) }) },
-      browse: { ...up, title: 'work', path: 'MacBook Pro · ~/work', rows: inside('acme-app', 'blog', 'edgex-web', 'playground', 'sigo'), go: 'Open work' },
+      browse: { ...up, title: 'work', path: 'MacBook Pro · ~/work', rows: inside('acme-app', 'blog', 'shop-web', 'playground', 'sigo'), go: 'Open work' },
       linux: { ...up, title: 'srv', path: 'vps-tokyo · /srv', rows: inside('backups', 'relay', 'service-api', 'www'), go: 'Open srv' },
       windows: { back: 'Back', ...field, title: 'Office PC', path: '', rows: [row('Home folder', HOME, { note: 'C:\\Users\\zio', into: true }), row('C:', DRIVE, { note: 'Windows', into: true }), row('D:', DRIVE, { note: 'Data', into: true }), row('Ubuntu', SERVER, { note: 'WSL', into: true })] },
       newFolder: { back: 'Cancel', title: 'New folder', path: 'MacBook Pro · ~/work', rows: [], name: 'weather-app', icon: FOLDER, go: 'Create and open' },
@@ -197,7 +197,7 @@ class Component extends DCLogic {
       problem: { offline: { text: 'vps-tokyo is offline.', color: 'var(--fg-muted)', button: 'Use MacBook Pro' }, noConnection: { text: 'No connection. What you wrote is saved.', color: 'var(--fg-muted)', button: '' }, notSent: { text: 'Not sent. MacBook Pro did not reply.', color: 'var(--danger)', button: 'Try again' } }[state] ?? null,
       send: bare ? 'Open terminal' : busy ? 'Starting' : 'Start', blocked: String(blocked || busy),
       menuLabel: 'Where it runs',
-      menu: is('spaces') ? [...[['sigo', 'MacBook Pro'], ['edgex-web', 'MacBook Pro'], ['acme-app', 'MacBook Pro'], ['explainers', 'Mac mini'], ['service-api', 'vps-tokyo']].map(([space, note]) => pick({ space, name: space, note }, space === 'sigo')), { line: true }, pick({ name: 'New Space…', icon: 'M12 5v14M5 12h14' }, false)] : null,
+      menu: is('spaces') ? [...[['sigo', 'MacBook Pro'], ['shop-web', 'MacBook Pro'], ['acme-app', 'MacBook Pro'], ['explainers', 'Mac mini'], ['service-api', 'vps-tokyo']].map(([space, note]) => pick({ space, name: space, note }, space === 'sigo')), { line: true }, pick({ name: 'New Space…', icon: 'M12 5v14M5 12h14' }, false)] : null,
       wave: [6, 10, 16, 9, 22, 14, 26, 18, 8, 12, 24, 20, 10, 16, 28, 14, 8, 18, 22, 12, 6, 14, 20, 10, 6].map((h) => 'width: 3px; height: ' + h + 'px; flex: none; border-radius: 999px; background: var(--fg-subtle);'),
       s: {
         small: 'font-size: ' + small + 'px; line-height: 20px;', write: ios ? '19px; line-height: 27px' : '18px; line-height: 26px',

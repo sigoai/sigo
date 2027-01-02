@@ -54,7 +54,7 @@ describe("the Spaces of a computer", () => {
   it("says of each Space what its agents do, the one that waits first", () => {
     expect(listed(MACBOOK)[0]?.rows.map(({ name, mark }) => [name, mark])).toEqual([
       ["sigo", "needs"],
-      ["edgex-web", "working"],
+      ["shop-web", "working"],
       ["acme-app", undefined],
     ]);
   });
@@ -62,7 +62,7 @@ describe("the Spaces of a computer", () => {
   it("puts worktrees under their Space, a Remote machine apart, and what no Space shows last", () => {
     const groups = listed(WORKTREES);
     expect(names(groups)).toEqual([
-      ["MacBook Pro", ["edgex-web", "airdrop-pack", "mysterybox", "acme-app", "Not in a Space"]],
+      ["MacBook Pro", ["shop-web", "airdrop-pack", "mysterybox", "acme-app", "Not in a Space"]],
       ["vps-tokyo", ["service-api"]],
     ]);
     expect(groups[0]?.rows.map(({ kind, behind }) => [kind, behind])).toEqual([
@@ -101,7 +101,7 @@ it("knows the Space of each terminal", () => {
       retry: () => undefined,
     },
   });
-  expect(spaces.map(({ name }) => name)).toEqual(["sigo", "edgex-web", "acme-app"]);
+  expect(spaces.map(({ name }) => name)).toEqual(["sigo", "shop-web", "acme-app"]);
   const [first] = MACBOOK.entries;
   const at = first!.reference;
   expect(

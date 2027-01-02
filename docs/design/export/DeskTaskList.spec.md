@@ -3,7 +3,7 @@
 # Desktop · Task list (DeskTaskList)
 
 - Source: [DeskTaskList.dc.html](../DeskTaskList.dc.html)
-- Source hash: `sha256:49adf65709722cf2`
+- Source hash: `sha256:20bbbfd74c986c40`
 - Page title: Desktop · Task list
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | all / mine / updates / updates-empty / empty / first-load / loading / loadError / update-required / update-downloading / update-ready / server-behind / offline / offline-pending / unavailable / noWorkspaces / guest / pending-number / undo-toast / members / switcher / switcherDeleted / row / filter-menu / status-filter / assignee-filter / filter-any / filter-closed / filter-empty / project-filter / project-group / label-group / nested / long-numbers / progress-tip / parent-deleted / scrolled-end / label-picker / assignee-picker / labels-more / label-not-added / labels-undo-refused / bulk / bulk-labels / bulk-assign / bulk-confirm / display / sub-tasks-display / list-drag / board / board-scrolled / display-board / swimlanes / label-board / label-board-drag / drag-manual / drag-sorted / drag-multi / drag-denied / keyboard-lift / keyboard-moved / move-menu / view / view-changed / view-menu / view-more / view-new / view-label-gone / view-gone | "all" |
+| `state` | enum | all / mine / updates / updates-empty / empty / first-load / loading / loadError / update-required / update-downloading / update-ready / server-behind / offline / offline-pending / unavailable / noWorkspaces / guest / pending-number / undo-toast / members / switcher / switcherDeleted / row / filter-menu / status-filter / assignee-filter / filter-any / filter-closed / filter-empty / filter-sub-tasks / project-filter / project-group / label-group / nested / long-numbers / progress-tip / parent-deleted / scrolled-end / label-picker / assignee-picker / labels-more / label-not-added / labels-undo-refused / bulk / bulk-labels / bulk-assign / bulk-confirm / display / sub-tasks-display / list-drag / board / board-scrolled / display-board / swimlanes / label-board / label-board-drag / drag-manual / drag-sorted / drag-multi / drag-denied / keyboard-lift / keyboard-moved / move-menu / view / view-changed / view-menu / view-more / view-new / view-label-gone / view-gone | "all" |
 | `width` | enum | wide / narrow / small | "wide" |
 
 Manifest records (`docs/design/manifest.json`):
@@ -93,6 +93,8 @@ Manifest records (`docs/design/manifest.json`):
 | state=bulk-confirm, platform=web | web | partial | 1 |
 | state=update-required / update-downloading / update-ready / server-behind, platform=desktop | desktop | implemented | 0 |
 | state=update-required / server-behind, platform=web | web | implemented | 0 |
+| state=filter-sub-tasks, platform=desktop, width=wide / narrow | desktop | partial | 0 |
+| state=filter-sub-tasks, platform=web, width=wide / narrow | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/export/DeskTaskList/`, 2×, not committed):
 
@@ -470,6 +472,14 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 | platform=web, state=update-required | light | `DeskTaskList/platform-web__state-update-required.light.png` |
 | platform=web, state=server-behind | dark | `DeskTaskList/platform-web__state-server-behind.dark.png` |
 | platform=web, state=server-behind | light | `DeskTaskList/platform-web__state-server-behind.light.png` |
+| platform=desktop, state=filter-sub-tasks, width=wide | dark | `DeskTaskList/platform-desktop__state-filter-sub-tasks__width-wide.dark.png` |
+| platform=desktop, state=filter-sub-tasks, width=wide | light | `DeskTaskList/platform-desktop__state-filter-sub-tasks__width-wide.light.png` |
+| platform=desktop, state=filter-sub-tasks, width=narrow | dark | `DeskTaskList/platform-desktop__state-filter-sub-tasks__width-narrow.dark.png` |
+| platform=desktop, state=filter-sub-tasks, width=narrow | light | `DeskTaskList/platform-desktop__state-filter-sub-tasks__width-narrow.light.png` |
+| platform=web, state=filter-sub-tasks, width=wide | dark | `DeskTaskList/platform-web__state-filter-sub-tasks__width-wide.dark.png` |
+| platform=web, state=filter-sub-tasks, width=wide | light | `DeskTaskList/platform-web__state-filter-sub-tasks__width-wide.light.png` |
+| platform=web, state=filter-sub-tasks, width=narrow | dark | `DeskTaskList/platform-web__state-filter-sub-tasks__width-narrow.dark.png` |
+| platform=web, state=filter-sub-tasks, width=narrow | light | `DeskTaskList/platform-web__state-filter-sub-tasks__width-narrow.light.png` |
 
 ## Shared components
 
@@ -562,10 +572,11 @@ Only semantic elements, control flow (if / each) and component references are ke
         - if `{{filterMenu}}`
           - div role=“menu” aria-label=“Filter”
             - each `{{filterMenu}}` as `m`
-              - button role=“menuitem” type=“button”
+              - button role=“{{m.role}}” type=“button”
                 - svg
                 - “{{m.name}}”
-                - svg
+                - if `{{m.submenu}}`
+                  - svg
         - “{{openCount}}”
         - div role=“radiogroup” aria-label=“Layout”
           - each `{{layouts}}` as `v`
@@ -578,14 +589,16 @@ Only semantic elements, control flow (if / each) and component references are ke
       - div role=“toolbar” aria-label=“Filters”
         - each `{{filters}}` as `f`
           - div role=“group” aria-label=“{{f.aria}}”
-            - button aria-expanded=“{{f.expanded}}” type=“button”
-              - “{{f.label}}”
-              - each `{{f.values}}` as `v`
-                - if `{{v.match}}` “{{v.match}}”
-                - if `{{v.dot}}`
-                - if `{{v.s}}`
-                  - svg
-                - “{{v.name}}”
+            - if `{{f.toggle}}` “{{f.label}}”
+            - if `{{f.valued}}`
+              - button aria-expanded=“{{f.expanded}}” type=“button”
+                - “{{f.label}}”
+                - each `{{f.values}}` as `v`
+                  - if `{{v.match}}` “{{v.match}}”
+                  - if `{{v.dot}}`
+                  - if `{{v.s}}`
+                    - svg
+                  - “{{v.name}}”
             - button aria-label=“Clear the {{f.label}} filter” type=“button”
               - svg
           - if `{{f.statusOpen}}`
@@ -1084,12 +1097,14 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “any of”
 - “none of”
 - “Deleted label”
+- “Has sub-tasks”
 - “M8 2.250a5.750 5.750 0 1 0 0 11.500a5.750 5.750 0 0 0 0-11.500M8 5v3l2 1.500”
 - “M8 3a2.600 2.600 0 1 1 0 5.200A2.600 2.600 0 0 1 8 3zM3.200 13.500a4.800 4.800 0 0 1 9.600 0”
 - “M2.500 3.500v4l6 6 5-5-6-6h-4z”
 - “M2.500 4.500h11v7h-11zM2.500 7h11”
 - “M3 13v-3M8 13V7M13 13V3”
 - “M3.500 3.500h9a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1zM2.500 7h11M5.500 2v3M10.500 2v3”
+- “M3 3.500h10M5.500 3.500v9M5.500 8h7.500M5.500 12.500h7.500”
 - “Facts”
 - “Sub-tasks”
 - “Sort by”

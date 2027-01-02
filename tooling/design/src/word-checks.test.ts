@@ -54,6 +54,7 @@ describe("sample-data", () => {
       "sample-data: DeskPage.dc.html (default.fixed.png) uses “home-mini”, which is not in the sample data: take the names from docs/design/rules/sample-data.md (rule W9)",
     ]);
     expect(problemsOf("<pre>Record as unverified, move to done</pre>")).toHaveLength(1);
+    expect(problemsOf("<p>edgex-web</p>")).toHaveLength(1);
     expect(problemsOf("<p>Mac mini</p>")).toEqual([]);
   });
 });

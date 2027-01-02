@@ -38,10 +38,10 @@ async function expectBeside(page: Page, pageWidth: number, homeWidth: number) {
   await expect(botPage(page)).toHaveAttribute("data-placement", "beside");
   await expect
     .poll(async () => (await box(conversation(page))).width)
-    .toBeCloseTo(pageWidth - homeWidth - 24, 0);
+    .toBeCloseTo(pageWidth - homeWidth - 12, 0);
   const [left, right] = [await box(conversation(page)), await box(home(page))];
   expect(right.width).toBeCloseTo(homeWidth, 0);
-  expect(right.left - (left.left + left.width)).toBeCloseTo(8, 0);
+  expect(right.left - (left.left + left.width)).toBeCloseTo(4, 0);
   expect([right.top, right.height]).toEqual([left.top, left.height]);
 }
 
@@ -92,10 +92,10 @@ test.describe("Bot page", () => {
     const pageWidth = 1440 - SIDEBAR;
     await expect(botPage(page)).toHaveAttribute("data-panel", "closed");
     expect(await box(conversation(page))).toEqual({
-      left: SIDEBAR + 8,
-      top: 8,
-      width: pageWidth - 16,
-      height: 884,
+      left: SIDEBAR + 4,
+      top: 4,
+      width: pageWidth - 8,
+      height: 892,
     });
     await expect(home(page)).toBeHidden();
 
@@ -114,7 +114,7 @@ test.describe("Bot page", () => {
     await expect(home(page)).toBeHidden();
     await expect
       .poll(async () => (await box(conversation(page))).width)
-      .toBeCloseTo(pageWidth - 16, 0);
+      .toBeCloseTo(pageWidth - 8, 0);
     // The Files command has nothing to show on this page.
     await expect(page.locator("[data-right-rail-toggle]")).toHaveCount(0);
   });
@@ -123,20 +123,20 @@ test.describe("Bot page", () => {
     page,
   }) => {
     await botHomeToggle(page).click();
-    // 836 = 8 + 480 + 8 + 332 + 8: the narrowest page with both side by side.
-    await page.setViewportSize({ width: 1100, height: 900 });
+    // 824 = 4 + 480 + 4 + 332 + 4: the narrowest page with both side by side.
+    await page.setViewportSize({ width: 1088, height: 900 });
     const pageWidth = (await box(botPage(page))).width;
-    expect(pageWidth).toBe(1100 - SIDEBAR);
-    await expectBeside(page, 836, 332);
+    expect(pageWidth).toBe(1088 - SIDEBAR);
+    await expectBeside(page, 824, 332);
     expect((await box(conversation(page))).width).toBe(480);
 
-    await page.setViewportSize({ width: 1099, height: 900 });
+    await page.setViewportSize({ width: 1087, height: 900 });
     await expect(botPage(page)).toHaveAttribute("data-placement", "over");
-    await expect.poll(async () => (await box(conversation(page))).width).toBe(835 - 16);
+    await expect.poll(async () => (await box(conversation(page))).width).toBe(823 - 8);
     const [card, over] = [await box(conversation(page)), await box(home(page))];
     expect(over.width).toBe(332);
     expect(over.top - card.top).toBe(44);
-    expect(card.left + card.width - (over.left + over.width)).toBe(8);
+    expect(card.left + card.width - (over.left + over.width)).toBe(4);
   });
 
   test("over the conversation, the veil and Esc close it and give the keyboard to the name of the Bot", async ({
@@ -148,7 +148,7 @@ test.describe("Bot page", () => {
     await page.getByRole("button", { name: "Choose a model" }).press("Enter");
     await expect(botPage(page)).toHaveAttribute("data-placement", "over");
     expect((await box(home(page))).width).toBe(332);
-    expect((await box(conversation(page))).width).toBe(390 - 16);
+    expect((await box(conversation(page))).width).toBe(390 - 8);
     // Nothing of the conversation, such as Jump to latest, floats over it.
     await expect(conversation(page)).toHaveCSS("isolation", "isolate");
     // The keyboard is in Bot home, and what lies behind it is out of reach.
@@ -352,7 +352,7 @@ test.describe("Bot page", () => {
     });
     await expect(botPage(page)).toHaveAttribute("data-panel", "none");
     await expect(botHomeToggle(page)).toHaveCount(0);
-    await expect.poll(async () => (await box(conversation(page))).width).toBe(1440 - SIDEBAR - 16);
+    await expect.poll(async () => (await box(conversation(page))).width).toBe(1440 - SIDEBAR - 8);
 
     // It was only out of place there: the next Bot has it open again.
     await botRow(page, irisId).click();

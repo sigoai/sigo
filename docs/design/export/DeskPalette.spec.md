@@ -3,7 +3,7 @@
 # Desktop · ⌘K command palette (DeskPalette)
 
 - Source: [DeskPalette.dc.html](../DeskPalette.dc.html)
-- Source hash: `sha256:9af519c8f4b49f4e`
+- Source hash: `sha256:44f308a935e9d9c4`
 - Page title: Desktop · Search
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -217,7 +217,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “pnpm dev:web”
 - “Offline”
 - “Open now”
-- “Auth refactor in edgex-web”
+- “Auth refactor in shop-web”
 - “CRIT-12 Auth expires during checkout”
 - “Task”
 - “Rename”

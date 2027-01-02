@@ -17,7 +17,7 @@ body{margin:0}
 </helmet>
 <div class="{{themeClass}}" style="position: relative; width: 100%; height: 100%; pointer-events: none; color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 20px; -webkit-font-smoothing: antialiased">
   <!-- Title row of the card (decisions 0076, 0168): 44px, level with the window controls; Workspace switcher, Tasks / Projects / Documents / Designs tabs (decision 0123), the people in it, and one filled button for the selected tab (rule M5). Inviting is in the menu of people, where they are. Shared by DeskTaskList, DeskTaskDetail, DeskWorkspaceDocuments, DeskProjectList and DeskProjectHome; the host board draws the window ground and the card, whose content starts under this row -->
-  <header style="pointer-events: auto; position: absolute; top: 8px; right: 8px; left: {{left}}; height: 44px; display: flex; align-items: center; gap: 6px; padding: 0 10px 0 {{lead}}">
+  <header style="pointer-events: auto; position: absolute; top: 4px; right: 4px; left: {{left}}; height: 44px; display: flex; align-items: center; gap: 6px; padding: 0 10px 0 {{lead}}">
     <!-- Workspace switcher (decisions 0069 / 0076): opens a menu of every Workspace, Recently deleted (Owners only), New Workspace and Workspace settings -->
     <button type="button" aria-haspopup="menu" aria-expanded="{{switcherExpanded}}" aria-label="{{switcherLabel}}" style="{{switcherBtn}}">
       <span aria-hidden="true" style="{{workspaceTile}}">{{workspaceInitial}}</span>
@@ -71,7 +71,7 @@ body{margin:0}
   <!-- Menus anchored to the top bar render outside the card (it clips overflow) and sit above it (decision 0076) -->
   <!-- Workspace switcher menu (decision 0069): a color tile, the name and the key, with a lock when only you are in it; a check marks the open one; All Workspaces shows the Tasks of every Workspace in one list -->
   <sc-if value="{{switcherOpen}}" hint-placeholder-val="{{ false }}">
-    <div role="menu" aria-label="Workspaces" style="pointer-events: auto; position: absolute; top: 48px; left: {{menuLeft}}; width: 264px; box-sizing: border-box; padding: 4px; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay); color: var(--fg-on-popover)">
+    <div role="menu" aria-label="Workspaces" style="pointer-events: auto; position: absolute; top: 44px; left: {{menuLeft}}; width: 264px; box-sizing: border-box; padding: 4px; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay); color: var(--fg-on-popover)">
       <sc-for list="{{workspaceMenu}}" as="b" hint-placeholder-count="3">
         <button type="button" role="menuitemradio" aria-checked="{{b.checked}}" aria-label="{{b.label}}" style="{{b.style}}">
           <span aria-hidden="true" style="{{b.tile}}"></span>
@@ -111,7 +111,7 @@ body{margin:0}
 
   <!-- Members menu (ADR-0033): everyone with their role, then Invite people and Workspace settings; only Owners change roles -->
   <sc-if value="{{membersOpen}}" hint-placeholder-val="{{ false }}">
-    <div role="menu" aria-label="Workspace members" style="pointer-events: auto; position: absolute; top: 48px; {{membersPlace}} width: 248px; box-sizing: border-box; padding: 4px; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay); color: var(--fg-on-popover)">
+    <div role="menu" aria-label="Workspace members" style="pointer-events: auto; position: absolute; top: 44px; {{membersPlace}} width: 248px; box-sizing: border-box; padding: 4px; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay); color: var(--fg-on-popover)">
       <div style="padding: 6px 8px 2px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--fg-subtle)">{{membersHeading}}</div>
       <sc-for list="{{members}}" as="m" hint-placeholder-count="3">
         <div role="menuitem" style="height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: var(--radius-inner); font-size: 13px; line-height: 18px">
@@ -180,7 +180,7 @@ class Component extends DCLogic {
 
     return {
       // narrow: the sidebar is folded, and its button and the window controls stand before the switcher (rule M15)
-      left: narrow ? '8px' : '264px', lead: narrow ? (this.props.platform === 'web' ? '46px' : '118px') : '14px', menuLeft: narrow ? '124px' : '276px',
+      left: narrow ? '4px' : '264px', lead: narrow ? (this.props.platform === 'web' ? '46px' : '118px') : '14px', menuLeft: narrow ? '124px' : '276px',
       themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
       workspaceName: workspace.name,
       switcherOpen, workspaceMenu, showDeleted, deletedMenu,

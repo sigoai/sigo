@@ -18,7 +18,7 @@ body{margin:0}
 .xs button{margin:0;border:0;font:inherit}
 .xs-shell{position:absolute;inset:0;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr);isolation:isolate}
 .xs-ground{position:absolute;inset:0 0 0 264px;background:var(--surface-ground)}
-.xs-card{position:absolute;z-index:2;inset:8px 8px 8px 264px;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;border-radius:var(--radius-card);background:var(--surface-pane);box-shadow:0 0 0 .5px var(--line)}
+.xs-card{position:absolute;z-index:2;inset:4px 4px 4px 264px;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;border-radius:var(--radius-card);background:var(--surface-pane);box-shadow:0 0 0 .5px var(--line)}
 .xs-bar{height:44px;flex:none;box-sizing:border-box;display:flex;align-items:center;gap:4px;padding:0 10px}
 .xs-bar h1{margin:0 6px 0 4px;font-size:14px;line-height:20px;font-weight:600;white-space:nowrap}
 .xs-place{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--fg-subtle)}
@@ -130,7 +130,7 @@ class Component extends DCLogic {
     const card = (sample, name, where, o) => ({ sample, name, where, paper: theme, plain: !sample, unread: false, letter: '', needs: false, working: false, seen: '', menu: false, ...o });
     const styled = (c) => ({ ...c, nameStyle: 'font-weight: ' + (c.unread ? 600 : 400) + ';' });
     const terminal = card('terminal', 'How a terminal reaches your phone', 'sigo, 29m', { unread: true });
-    const build = card('build', 'Why the build takes 9 minutes', 'edgex-web, 1h', { unread: true, menu: is('card-menu') });
+    const build = card('build', 'Why the build takes 9 minutes', 'shop-web, 1h', { unread: true, menu: is('card-menu') });
     const mine = [
       terminal, build,
       card('plan', 'Moving the Host daemon to Rust', 'sigo, 1d', { seen: 'Payments' }),
@@ -150,7 +150,7 @@ class Component extends DCLogic {
     const parts = (...p) => p.map((text, i) => ({ text, hit: i % 2 === 1, rest: i % 2 === 0 }));
     const row = (sample, title, where, o) => ({ sample, title, where, snippet: null, restore: false, cls: 'el-row', ...o });
     const rows = {
-      older: [row('retry', parts('How retries are counted'), 'service-api, Oct 28'), row('checkout', parts('Where people leave the checkout'), 'edgex-web, Oct 21'), row('refund', parts('What a partial refund does'), 'service-api, Oct 3'), row('route', parts('How Tasks are given to Bots'), 'sigo, Sep 19')],
+      older: [row('retry', parts('How retries are counted'), 'service-api, Oct 28'), row('checkout', parts('Where people leave the checkout'), 'shop-web, Oct 21'), row('refund', parts('What a partial refund does'), 'service-api, Oct 3'), row('route', parts('How Tasks are given to Bots'), 'sigo, Sep 19')],
       search: [
         row('terminal', parts('How a terminal reaches your phone'), 'sigo, 29m', { cls: 'el-row on', snippet: parts('Only one device ', 'control', 's the terminal at a time, and that device decides how many columns it has.') }),
         row('sign-in', parts('What happens when you sign in'), 'sigo, Dec 12', { snippet: parts('A trusted device can ', 'control', ' your terminals. A signed-in one cannot yet.') }),

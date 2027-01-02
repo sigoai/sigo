@@ -24,12 +24,12 @@ function space(spaceId: string, title: string, extra: Partial<PaletteItem> = {})
 
 const berth = space("sp-berth", "berth");
 const cedar = space("sp-cedar", "cedar");
-const edgex = space("sp-edgex", "edgex-web");
+const shop = space("sp-shop", "shop-web");
 const mobile = space("sp-mobile", "sigo-mobile", {
   accessories: { unavailable: "Computer offline" },
 });
 const sigo = space("sp-sigo", "sigo");
-const items = [berth, cedar, edgex, mobile, sigo];
+const items = [berth, cedar, shop, mobile, sigo];
 
 /** Memory with visits in the given order, oldest first, one minute apart. */
 function visited(...visits: PaletteItem[]) {
@@ -44,7 +44,7 @@ function visited(...visits: PaletteItem[]) {
   );
 }
 
-function ordered(query: string, memory = visited(cedar, berth, edgex, sigo)) {
+function ordered(query: string, memory = visited(cedar, berth, shop, sigo)) {
   const ranked = rankPaletteItems(items, {
     query,
     now: NOW,
@@ -64,7 +64,7 @@ describe("orderSpacesScope", () => {
   it("lists Spaces most recently used first and the current Space last, labelled Current", () => {
     const results = ordered("");
     expect(results.map(({ item }) => item.title)).toEqual([
-      "edgex-web",
+      "shop-web",
       "berth",
       "cedar",
       "sigo-mobile",
@@ -84,7 +84,7 @@ describe("orderSpacesScope", () => {
   });
 
   it("preselects the previous Space, or the next one that can still be opened", () => {
-    expect(spacesScopePreselected(ordered(""))).toBe(itemRefKey(edgex.ref));
+    expect(spacesScopePreselected(ordered(""))).toBe(itemRefKey(shop.ref));
     const offlineFirst = ordered("", visited(berth, mobile, sigo));
     expect(offlineFirst[0]?.item.title).toBe("sigo-mobile");
     expect(spacesScopePreselected(offlineFirst)).toBe(itemRefKey(berth.ref));

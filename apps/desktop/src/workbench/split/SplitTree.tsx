@@ -62,6 +62,9 @@ function dividerKey(div: StageDividerRectVm): string {
   return `${div.splitId}\0${div.dividerIndex}`;
 }
 
+/** Mirrors `sigo_layout_machine::DIVIDER_HIT_SLOP`: a divider reaches over the panes beside it. */
+const DIVIDER_HIT_SLOP = 2;
+
 function PaneStageSlot(props: {
   readonly paneId: string;
   readonly layout: Accessor<LayoutShellSnapshot>;
@@ -160,6 +163,8 @@ function DividerStageSlot(props: {
   const splitId = computed(() => divider()?.splitId ?? "");
   const axis = computed<"row" | "column">(() => (divider()?.axis === "column" ? "column" : "row"));
   const dividerIndex = computed(() => divider()?.dividerIndex ?? 0);
+  const slopX = () => (axis() === "row" ? DIVIDER_HIT_SLOP : 0);
+  const slopY = () => (axis() === "column" ? DIVIDER_HIT_SLOP : 0);
   const visible = computed(() => Boolean(divider()) && !props.stageHidden?.());
 
   return (
@@ -170,10 +175,10 @@ function DividerStageSlot(props: {
       dividerIndex={dividerIndex()}
       style={{
         position: "absolute",
-        left: divider()?.x ?? 0,
-        top: divider()?.y ?? 0,
-        width: divider()?.width ?? 0,
-        height: divider()?.height ?? 0,
+        left: (divider()?.x ?? 0) - slopX(),
+        top: (divider()?.y ?? 0) - slopY(),
+        width: (divider()?.width ?? 0) + 2 * slopX(),
+        height: (divider()?.height ?? 0) + 2 * slopY(),
         visibility: visible() ? "visible" : "hidden",
         pointerEvents: visible() ? "auto" : "none",
       }}

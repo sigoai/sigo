@@ -100,7 +100,7 @@ class Component extends DCLogic {
     const asks = 'Does not ask before it acts, so guardrails will not see what it does.';
     const pick = !is('candidates', 'candidateGone', 'candidatesNone', 'candidatesOffline') ? null : is('candidatesNone') ? { title: 'No terminal here can be lent', about: 'No agent that can be lent is at work on MacBook Pro. Start one and lend it, or tell PR acceptance what to do and it starts one itself.', rows: null, others: '' }
       : { title: 'Which terminal should PR acceptance look after?', about: 'PR acceptance answers that agent for you. The agent keeps your access; Sigo does not sandbox it.',
-        rows: [row('claude', 'SIGO-13 wrap-up', 'sigo · Needs you'), row('codex', 'Review MR 769', 'edgex-web · Working', { warn: asks }), row('claude', 'Audit terminal shortcuts', 'sigo · Done', is('candidateGone') ? { problem: 'Not lent. This terminal has ended.' } : {})],
+        rows: [row('claude', 'SIGO-13 wrap-up', 'sigo · Needs you'), row('codex', 'Review MR 769', 'shop-web · Working', { warn: asks }), row('claude', 'Audit terminal shortcuts', 'sigo · Done', is('candidateGone') ? { problem: 'Not lent. This terminal has ended.' } : {})],
         others: 'Metrics API cannot be lent here. It is on vps-tokyo, and PR acceptance looks after terminals on MacBook Pro only.' };
     const editing = is('edit', 'editConflict');
     const task = pick || settled ? null : {

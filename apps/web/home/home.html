@@ -11,7 +11,7 @@
     <meta property="og:title" content="Sigo: AI workbench for coding agents" />
     <meta
       property="og:description"
-      content="Run agents on your computers. Answer them from anywhere."
+      content="Agents work. You answer. Real terminals on your own computers, from your phone."
     />
     <meta property="og:image" content="https://sigo.sh/home/share.png" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -51,13 +51,10 @@
         </header>
         <div class="wh-sky" aria-hidden="true"><canvas></canvas></div>
         <main class="wh-words">
-          <h1 id="wh-title" class="wh-h1">
-            <span>Run agents on your computers.</span> <span>Answer them from anywhere.</span>
-          </h1>
+          <h1 id="wh-title" class="wh-h1"><span>Agents work.</span> <span>You answer.</span></h1>
           <div class="wh-says">
-            <p>Real terminals, on computers you own.</p>
-            <p>When an agent needs you, answer from your phone.</p>
-            <p>Encrypted between your devices. The relay cannot read it.</p>
+            <p>Real terminals on your own computers. Answer from your phone.</p>
+            <p>Encrypted between your devices.</p>
           </div>
           <div class="wh-cta">
             <a class="mac wh-btn" href="/download/mac">Download for Mac</a>
@@ -96,15 +93,68 @@
           </button>
         </main>
       </section>
-      <section class="wh-look wh-pad" aria-label="The Sigo workbench">
-        <div class="wh-window">
-          <img
-            src="/home/workbench.webp"
-            width="1440"
-            height="900"
-            loading="lazy"
-            alt="The Sigo workbench: agents grouped by state on the left, and one agent asking a question in its terminal"
-          />
+      <section class="wh-look wh-pad" aria-label="Sigo on a computer and on a phone">
+        <div class="wh-stage">
+          <div class="wh-window">
+            <img
+              src="/home/workbench.webp"
+              width="1440"
+              height="900"
+              loading="lazy"
+              alt="The Sigo workbench: agents grouped by state on the left, and one agent asking a question in its terminal"
+            />
+          </div>
+          <div class="wh-phone sd-dark">
+            <div class="wh-screen">
+              <img
+                src="/home/phone.webp"
+                width="390"
+                height="844"
+                loading="lazy"
+                alt="The same question in Sigo on a phone, with its answers as buttons"
+              />
+            </div>
+            <svg class="wh-shell" viewBox="-19 -16 428 876" aria-hidden="true">
+              <defs>
+                <linearGradient id="wh-metal" x1="0" y1="0" x2="1" y2="0">
+                  <stop class="wh-metal-dim" offset="0" />
+                  <stop class="wh-metal-lit" offset=".012" />
+                  <stop class="wh-metal-mid" offset=".03" />
+                  <stop class="wh-metal-mid" offset=".97" />
+                  <stop class="wh-metal-lit" offset=".988" />
+                  <stop class="wh-metal-dim" offset="1" />
+                </linearGradient>
+              </defs>
+              <g class="wh-metal-key">
+                <rect x="-18" y="150" width="6" height="32" rx="2" />
+                <rect x="-18" y="212" width="6" height="62" rx="2" />
+                <rect x="-18" y="290" width="6" height="62" rx="2" />
+                <rect x="402" y="236" width="6" height="100" rx="2" />
+              </g>
+              <path
+                fill="url(#wh-metal)"
+                fill-rule="evenodd"
+                d="M52-16H338A68 68 0 0 1 406 52V792A68 68 0 0 1 338 860H52A68 68 0 0 1-16 792V52A68 68 0 0 1 52-16ZM52-11.5A63.5 63.5 0 0 0-11.5 52V792A63.5 63.5 0 0 0 52 855.5H338A63.5 63.5 0 0 0 401.5 792V52A63.5 63.5 0 0 0 338-11.5Z"
+              />
+              <path
+                fill-rule="evenodd"
+                d="M52-12H338A64 64 0 0 1 402 52V792A64 64 0 0 1 338 856H52A64 64 0 0 1-12 792V52A64 64 0 0 1 52-12ZM52 1.5A50.5 50.5 0 0 0 1.5 52V792A50.5 50.5 0 0 0 52 842.5H338A50.5 50.5 0 0 0 388.5 792V52A50.5 50.5 0 0 0 338 1.5Z"
+              />
+              <rect class="wh-island" x="133" y="11" width="124" height="36" rx="18" />
+              <g class="wh-status">
+                <text x="66" y="35" text-anchor="middle">9:41</text>
+                <path
+                  d="M301 30.5h3v4.5h-3zM305.5 28h3v7h-3zM310 25.5h3v9.5h-3zM314.5 23h3v12h-3z"
+                />
+                <path
+                  d="M331.5 23.5c3.2 0 6.1 1.2 8.3 3.3l-1.8 1.9a9.4 9.4 0 0 0-13 0l-1.8-1.9a12 12 0 0 1 8.3-3.3Zm0 4.4c2 0 3.9.8 5.3 2.1l-1.9 1.9a4.9 4.9 0 0 0-6.8 0l-1.9-1.9a7.7 7.7 0 0 1 5.3-2.1Zm0 4.2c.9 0 1.7.3 2.3.9l-2.3 2.4-2.3-2.4c.6-.6 1.4-.9 2.3-.9Z"
+                />
+                <rect class="wh-cell" x="346.5" y="23.5" width="22" height="11" rx="3.5" />
+                <rect x="348.5" y="25.5" width="18" height="7" rx="2" />
+                <path d="M370 27.2v3.6c.8-.3 1.3-1 1.3-1.8s-.5-1.5-1.3-1.8Z" />
+              </g>
+            </svg>
+          </div>
         </div>
       </section>
       <footer class="wh-foot wh-pad">

@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import { workspaceAddressFrom } from "../src/contract/workspace-address.ts";
 
 test.each([
-  ["edgeX", "edgex"],
+  ["shopX", "shopx"],
   ["Payments Team", "payments-team"],
   ["  R&D / Tools!  ", "r-d-tools"],
   ["Ann's Café", "anns-cafe"],
@@ -12,7 +12,7 @@ test.each([
   expect(workspaceAddressFrom(name)).toBe(address);
 });
 
-test.each([["支付"], ["edgeX 支付"], ["Команда"], ["ab"], ["Login"], ["!!!"], ["a".repeat(64)]])(
+test.each([["支付"], ["shopX 支付"], ["Команда"], ["ab"], ["Login"], ["!!!"], ["a".repeat(64)]])(
   "%s has no address of its own",
   (name) => {
     expect(workspaceAddressFrom(name)).toBeUndefined();

@@ -38,7 +38,7 @@ The owner still found the sidebar messy, most of all inside Spaces, with type th
 - **Spaces sit one level in.** Space rows indent 12px (mark slot starts 20px into the row), worktree rows follow (text from 46px, guide under the Space mark). Tree lines from the computer (Q3) were left out: they need their own column and add lines to a calm area.
 - **Names truncate.** Space and computer names end in an ellipsis; the branch label gives way first; an empty branch label takes no gap; the tooltip carries the full name, branch and behind count. The indent costs 12px of name width, about two letters.
 - **Space mark.** An outline folder in `fg-subtle`, drawn at the same stroke as the worktree branch glyph, replaces the letter tile. The title bar of a collapsed sidebar shows the same folder before the Space name, instead of a colored letter tile.
-- **Behind-remote count.** Leaves the row. It is in the row tooltip ("edgex-web · 4 commits behind remote") and the Space menu.
+- **Behind-remote count.** Leaves the row. It is in the row tooltip ("shop-web · 4 commits behind remote") and the Space menu.
 - **Branch.** Unchanged from 0149: shown only when it is not the default branch.
 
 ## Not changed

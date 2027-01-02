@@ -31,7 +31,7 @@ export function FilePane({
       data-slot="file-pane"
       className="flex min-h-0 min-w-0 flex-1 flex-col text-fg"
     >
-      <div className="flex h-11 flex-none items-center gap-1 ps-1.5 pe-2">
+      <div className="flex h-9 flex-none items-center gap-1 ps-1.5 pe-2">
         {wrapTitle(
           <span
             data-slot="pane-title"

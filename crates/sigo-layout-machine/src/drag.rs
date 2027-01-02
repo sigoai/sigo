@@ -391,7 +391,7 @@ mod tests {
 
     #[test]
     fn outer_24px_edges_take_priority_over_pane_zones_on_all_four_sides() {
-        let geom = two_pane_row(1008.0, 600.0);
+        let geom = two_pane_row(1004.0, 600.0);
 
         let left = resolve_pane_drop_zone(&geom, &PaneId::from_static("p1"), 2, 12.0, 300.0, None)
             .unwrap();
@@ -404,7 +404,7 @@ mod tests {
         assert!(left.is_outer);
         assert!(!left.is_swap);
         assert!((left.highlight_rect.x - 0.0).abs() < 1e-6);
-        assert!((left.highlight_rect.width - 1008.0 / 3.0).abs() < 1e-6);
+        assert!((left.highlight_rect.width - 1004.0 / 3.0).abs() < 1e-6);
 
         let right =
             resolve_pane_drop_zone(&geom, &PaneId::from_static("p1"), 2, 995.0, 300.0, None)
@@ -441,14 +441,14 @@ mod tests {
 
     #[test]
     fn target_pane_25_percent_edges_and_center_swap() {
-        let geom = two_pane_row(1008.0, 600.0);
-        // p2 rect is x=508..1008 (w=500, 25%=125), y=0..600 (h=600, 25%=150).
+        let geom = two_pane_row(1004.0, 600.0);
+        // p2 rect is x=504..1004 (w=500, 25%=125), y=0..600 (h=600, 25%=150).
 
         let left = resolve_pane_drop_zone(
             &geom,
             &PaneId::from_static("p1"),
             2,
-            508.0 + 40.0,
+            504.0 + 40.0,
             300.0,
             None,
         )
@@ -467,7 +467,7 @@ mod tests {
             &geom,
             &PaneId::from_static("p1"),
             2,
-            1008.0 - 40.0,
+            1004.0 - 40.0,
             300.0,
             None,
         )
@@ -514,16 +514,16 @@ mod tests {
         assert!(center.is_swap);
         assert_eq!(
             center.highlight_rect,
-            StageRect::new(514.0, 6.0, 488.0, 588.0)
+            StageRect::new(510.0, 6.0, 488.0, 588.0)
         );
     }
 
     #[test]
     fn splits_smaller_than_96px_degrade_to_center_swap() {
-        // Stage width 368 => each pane is 180px wide. (180 - 8)/2 = 86px < 96px -> no H split.
-        // Stage height 180 => (180 - 8)/2 = 86px < 96px -> no V split.
-        let geom = two_pane_row(368.0, 180.0);
-        // p2 rect is x=188..368 (w=180), y=0..180 (h=180).
+        // Stage width 364 => each pane is 180px wide. (180 - 4)/2 = 88px < 96px -> no H split.
+        // Stage height 180 => (180 - 4)/2 = 88px < 96px -> no V split.
+        let geom = two_pane_row(364.0, 180.0);
+        // p2 rect is x=184..364 (w=180), y=0..180 (h=180).
         // Point near p2's left edge (outside outer 24px band): x=200, y=90.
         let res = resolve_pane_drop_zone(&geom, &PaneId::from_static("p1"), 2, 200.0, 90.0, None)
             .unwrap();
@@ -551,8 +551,8 @@ mod tests {
 
     #[test]
     fn hysteresis_8px_prevents_flicker_across_pane_zone_boundary() {
-        let geom = two_pane_row(1008.0, 600.0);
-        // p2 rect: x=508..1008 (w=500), left 25% boundary is at x = 508 + 125 = 633.
+        let geom = two_pane_row(1004.0, 600.0);
+        // p2 rect: x=504..1004 (w=500), left 25% boundary is at x = 504 + 125 = 629.
         let initial =
             resolve_pane_drop_zone(&geom, &PaneId::from_static("p1"), 2, 622.0, 300.0, None)
                 .unwrap();
@@ -564,24 +564,24 @@ mod tests {
             }
         );
 
-        // Move 7px past boundary (x=640) -> stays Left due to 8px hysteresis.
+        // Move 7px past boundary (x=636) -> stays Left due to 8px hysteresis.
         let sticky = resolve_pane_drop_zone(
             &geom,
             &PaneId::from_static("p1"),
             2,
-            640.0,
+            636.0,
             300.0,
             Some(&initial.target),
         )
         .unwrap();
         assert_eq!(sticky.target, initial.target);
 
-        // Move 9px past boundary (x=642) -> transitions to Center.
+        // Move 9px past boundary (x=638) -> transitions to Center.
         let switched = resolve_pane_drop_zone(
             &geom,
             &PaneId::from_static("p1"),
             2,
-            642.0,
+            638.0,
             300.0,
             Some(&initial.target),
         )
@@ -594,24 +594,24 @@ mod tests {
             }
         );
 
-        // Moving back 7px into Left strip (x=626) -> stays Center due to 8px hysteresis.
+        // Moving back 7px into Left strip (x=622) -> stays Center due to 8px hysteresis.
         let sticky_center = resolve_pane_drop_zone(
             &geom,
             &PaneId::from_static("p1"),
             2,
-            626.0,
+            622.0,
             300.0,
             Some(&switched.target),
         )
         .unwrap();
         assert_eq!(sticky_center.target, switched.target);
 
-        // Moving back 9px into Left strip (x=624) -> transitions back to Left.
+        // Moving back 9px into Left strip (x=620) -> transitions back to Left.
         let back_left = resolve_pane_drop_zone(
             &geom,
             &PaneId::from_static("p1"),
             2,
-            624.0,
+            620.0,
             300.0,
             Some(&switched.target),
         )
@@ -621,7 +621,7 @@ mod tests {
 
     #[test]
     fn hysteresis_8px_holds_outer_edge_until_past_32px() {
-        let geom = two_pane_row(1008.0, 600.0);
+        let geom = two_pane_row(1004.0, 600.0);
         let initial =
             resolve_pane_drop_zone(&geom, &PaneId::from_static("p1"), 2, 750.0, 20.0, None)
                 .unwrap();
@@ -665,7 +665,7 @@ mod tests {
 
     #[test]
     fn dropping_on_source_pane_or_single_pane_returns_none() {
-        let geom = two_pane_row(1008.0, 600.0);
+        let geom = two_pane_row(1004.0, 600.0);
         // Inside p1 (source pane), outside outer 24px edges.
         assert!(
             resolve_pane_drop_zone(&geom, &PaneId::from_static("p1"), 2, 250.0, 300.0, None)

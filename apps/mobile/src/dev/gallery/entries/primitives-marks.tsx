@@ -39,7 +39,7 @@ const SERVICES = [
 /** The Spaces of the board, in the order of its sidebar. */
 const SPACES = [
   "sigo",
-  "edgex-web",
+  "shop-web",
   "acme-app",
   "explainers",
   "media",

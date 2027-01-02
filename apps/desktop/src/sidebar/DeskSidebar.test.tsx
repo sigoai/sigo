@@ -61,8 +61,8 @@ test("sidebar rendered: helpers show below their agent, whose button folds them 
   await app.waitFor(agent("e2e"));
   await app.press(agent("review"));
   expect(app.shows("label:Last action: openTarget local:core:review")).toBe(true);
-  await app.press(space("edgex-web"));
-  await app.waitFor("label:Last action: openSpace local:core-fixture:edgex-web");
+  await app.press(space("shop-web"));
+  await app.waitFor("label:Last action: openSpace local:core-fixture:shop-web");
   await app.press("id:sidebar-add-computer:mini");
   await app.waitFor("label:Last action: createSpace mini");
 });

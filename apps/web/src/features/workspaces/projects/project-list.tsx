@@ -54,7 +54,7 @@ function ProjectRow({
   const pin = useProjectPin(project.id, pinned);
   const copyLink = useCopyProjectLink(project);
   const navigate = useNavigate();
-  const goal = projectGoalSentences(project.summary).containing(0)?.segment;
+  const goal = projectGoalSentences(project.summary)[0];
   const overdue = isProjectOverdue(project, today);
   return (
     <ContextMenu>

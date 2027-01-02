@@ -33,7 +33,7 @@ export function FilesRailHeader(props: FilesRailHeaderProps) {
 
   return (
     <>
-      <View testID="files-rail-header" class="h-[44px] shrink-0 flex-row items-center pl-3 pr-0.5">
+      <View testID="files-rail-header" class="h-9 shrink-0 flex-row items-center pl-3 pr-0.5">
         <Text class="max-w-[130px] shrink-0 text-(--text-body) font-semibold text-fg truncate select-none">
           {() => props.slice().rootName || "Files"}
         </Text>

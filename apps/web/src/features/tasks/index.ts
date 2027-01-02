@@ -117,11 +117,7 @@ export {
 } from "./task-glyphs.tsx";
 export type { ActiveRowPickerKind } from "./task-list-row-state.ts";
 export { TaskListRow, type TaskListRowProps } from "./task-list-row.tsx";
-export {
-  hasActiveTaskFilters,
-  TaskListToolbar,
-  type TaskListToolbarProps,
-} from "./task-list-toolbar.tsx";
+export { TaskListToolbar, type TaskListToolbarProps } from "./task-list-toolbar.tsx";
 export type { TaskViewLink } from "./use-task-view.ts";
 export { TaskListView, type TaskListViewProps } from "./task-list-view.tsx";
 export {

@@ -8,14 +8,15 @@ import { BOT_HOME_TABS, type BotHomeTab } from "./bot-home-view.ts";
 // Whether Bot home is open, on which tab, and how wide it is, on this device and for all Bots (decision 0203).
 
 /** Between the two cards of the Bot page, and between a card and the edge of the page. */
-export const BOT_PAGE_GAP = 8;
+export const BOT_PAGE_GAP = 4;
 export const BOT_HOME_MIN_WIDTH = 272;
 export const BOT_HOME_MAX_WIDTH = 472;
 
-/** The stored width counts the gap beside the card, as it did when a rail held both (ADR-0071). */
-const DEFAULT_STORED_WIDTH = 332 + BOT_PAGE_GAP;
-const MIN_STORED_WIDTH = BOT_HOME_MIN_WIDTH + BOT_PAGE_GAP;
-const MAX_STORED_WIDTH = BOT_HOME_MAX_WIDTH + BOT_PAGE_GAP;
+/** The stored width counts 8px beside the card, as it did when a rail held both (ADR-0071). It does not follow the gap. */
+const STORED_EXTRA = 8;
+const DEFAULT_STORED_WIDTH = 332 + STORED_EXTRA;
+const MIN_STORED_WIDTH = BOT_HOME_MIN_WIDTH + STORED_EXTRA;
+const MAX_STORED_WIDTH = BOT_HOME_MAX_WIDTH + STORED_EXTRA;
 
 const openStore = createPersistedStore({
   key: { name: "sigo:bot-home-rail-open", medium: "localStorage", retention: "device" },
@@ -94,11 +95,11 @@ export function setBotHomeTab(tab: BotHomeTab): void {
 /** The width of the card, without the gap. */
 export function useBotHomeWidth(): number {
   const stored = useStore(widthStore, (width) => width);
-  return (useStore(unstored, ({ width }) => width) ?? stored) - BOT_PAGE_GAP;
+  return (useStore(unstored, ({ width }) => width) ?? stored) - STORED_EXTRA;
 }
 
 export function setBotHomeWidth(cardWidth: number): void {
-  const width = Math.round(cardWidth) + BOT_PAGE_GAP;
+  const width = Math.round(cardWidth) + STORED_EXTRA;
   const { width: _replaced, ...rest } = unstored.getState();
   try {
     widthStore.setState(width);

@@ -32,7 +32,7 @@ it("puts names that start with the query first, and what needs the person before
       item("Computer slowdown check", "needs"),
       item("Sentry on-call", "working"),
       item("SIGO-13 wrap-up", "needs"),
-      item("edgex-web"),
+      item("acme-app"),
     ],
     " s ",
   );

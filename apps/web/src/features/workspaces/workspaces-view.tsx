@@ -299,7 +299,7 @@ function SignedInWorkspacesView({
       <section
         id="workspace-content-panel"
         aria-label={activeWorkspace ? `${activeWorkspace.name} ${activeTab}` : "Workspaces"}
-        className="ring-hairline mr-2 mb-2 ml-3 flex min-h-0 flex-1 flex-col overflow-hidden rounded-panel bg-surface-card text-body text-fg-muted shadow-rest ring-line-hair"
+        className="ring-hairline isolate mr-2 mb-2 ml-3 flex min-h-0 flex-1 flex-col overflow-hidden rounded-panel bg-surface-card text-body text-fg-muted shadow-rest ring-line-hair"
       >
         {workspaces.isPending && !paused && !activeWorkspace && <WorkspacesLoading />}
         {status && (
@@ -350,7 +350,7 @@ function SignedInWorkspacesView({
           />
         )}
       </section>
-      {/* A list goes on behind it. */}
+      {/* Keep the entire content panel, including its controls, below the floating card. */}
       <WorkspaceWaiting
         floats={activeTab === "Tasks" && !resource}
         openTaskKey={resource?.kind === "task" ? resource.id : undefined}

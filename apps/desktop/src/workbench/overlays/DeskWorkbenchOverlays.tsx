@@ -203,7 +203,7 @@ export function DeskWorkbenchOverlays(props: DeskWorkbenchOverlaysProps) {
         <>
           {props.layout ? (
             <View
-              class="absolute top-0 right-2 bottom-2"
+              class="absolute top-0 right-1 bottom-1"
               style={{ left: pageLeft(), pointerEvents: "box-none" }}
             >
               <UndoCloseToast layout={props.layout} />
@@ -211,7 +211,7 @@ export function DeskWorkbenchOverlays(props: DeskWorkbenchOverlaysProps) {
           ) : null}
           {props.updaterSnapshot ? (
             <View
-              class="absolute top-0 right-2 bottom-2"
+              class="absolute top-0 right-1 bottom-1"
               style={{ left: pageLeft(), pointerEvents: "box-none" }}
             >
               <UpdateStandingNotice updater={props.updaterSnapshot} />
