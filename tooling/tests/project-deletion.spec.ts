@@ -226,7 +226,8 @@ test("Deleted Project link, restore permissions, Undo, and associated content", 
       const restored = page
         .getByRole("complementary", { name: "Activity" })
         .getByRole("listitem")
-        .filter({ hasText: "Restored the Project" });
+        .filter({ hasText: "Restored the Project" })
+        .first();
       await expect(restored).toContainText("Leen");
       await page.keyboard.press(`${mod}+z`);
       await expect(deleted).toBeVisible();
