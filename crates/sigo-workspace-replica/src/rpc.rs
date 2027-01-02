@@ -34,6 +34,14 @@ use sigo_protocol::workspaces::v1::ReplicaScopeCredential;
 use sigo_service_client::ServiceOrigin;
 use sigo_types::id::{AccountId, WorkspaceId};
 
+/// A CLI from before `descriptions` does not send it, and searches descriptions too without saying so.
+fn task_search(text: String, descriptions: Option<bool>) -> Option<TaskSearch> {
+    (!text.is_empty()).then_some(TaskSearch {
+        text,
+        descriptions: descriptions.unwrap_or(true),
+    })
+}
+
 fn credential(value: Option<ReplicaScopeCredential>) -> Credential {
     let value = value.unwrap_or_default();
     Credential {
@@ -154,10 +162,7 @@ where
             status: (!filters.status.is_empty()).then_some(filters.status),
             priority: None,
             assignee: (!filters.assignee.is_empty()).then_some(filters.assignee),
-            search: (!filters.search.is_empty()).then_some(TaskSearch {
-                text: filters.search,
-                descriptions: filters.descriptions,
-            }),
+            search: task_search(filters.search, filters.descriptions),
             parent: (!filters.parent_task_id.is_empty())
                 .then(|| filters.parent_task_id.parse())
                 .transpose()
@@ -452,5 +457,28 @@ where
             .await
             .map_err(into_trailer)?;
         Ok(ForgetResponse {})
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use prost::Message as _;
+    use sigo_protocol::workspaces::v1::TaskListFilters;
+
+    use super::task_search;
+
+    /// Whether descriptions are searched for a request with these bytes.
+    fn searches_descriptions(request: &[u8]) -> Option<bool> {
+        let filters = TaskListFilters::decode(request).unwrap();
+        task_search(filters.search, filters.descriptions).map(|search| search.descriptions)
+    }
+
+    #[test]
+    fn a_cli_from_before_the_field_still_searches_descriptions() {
+        // Field 4, `search`, with "bug". Then field 9, `descriptions`, as the CLI sends it now.
+        assert_eq!(searches_descriptions(b"\x22\x03bug"), Some(true));
+        assert_eq!(searches_descriptions(b"\x22\x03bug\x48\x00"), Some(false));
+        assert_eq!(searches_descriptions(b"\x22\x03bug\x48\x01"), Some(true));
+        assert_eq!(searches_descriptions(b""), None);
     }
 }

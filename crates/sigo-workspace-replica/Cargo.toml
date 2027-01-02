@@ -30,6 +30,7 @@ sigo-platform = { workspace = true, features = ["host"] }
 
 [dev-dependencies]
 proptest.workspace = true
+prost.workspace = true
 sigo-types = { workspace = true, features = ["test-support"] }
 futures-util.workspace = true
 tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread"] }

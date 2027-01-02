@@ -284,10 +284,12 @@ async fn task_list(
                         .as_ref()
                         .map(|search| search.text.clone())
                         .unwrap_or_default(),
-                    descriptions: filters
-                        .search
-                        .as_ref()
-                        .is_some_and(|search| search.descriptions),
+                    descriptions: Some(
+                        filters
+                            .search
+                            .as_ref()
+                            .is_some_and(|search| search.descriptions),
+                    ),
                     parent_task_id: filters
                         .parent
                         .as_ref()

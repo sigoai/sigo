@@ -242,8 +242,9 @@ message TaskListFilters {
   string label = 7;
   // Only what an agent can take now.
   bool ready = 8;
-  // With a search, also the Tasks that are found only in their description.
-  bool descriptions = 9;
+  // With a search, whether to list the Tasks that are found only in their description too. Absent from a CLI that is
+  // older than the field, which expects them.
+  optional bool descriptions = 9;
 }
 
 message ListTasksRequest {
