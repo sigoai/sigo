@@ -6,6 +6,7 @@ use crate::web_surface::WebSurfaceController;
 use serde_json::{Value, json};
 use sigo_account_client::{BridgeDensityPreference, BridgeThemePreference};
 use sigo_types::id::TabId;
+use sigo_types::page_address::{Page, build_page_address};
 
 pub(super) async fn dispatch(
     id: Value,
@@ -57,11 +58,10 @@ pub(super) async fn dispatch(
         }
         "webview.hide" => RpcResponse::ok(id, json!(web_surface.hide())),
         "webview.openExplainerPeek" => {
-            let route = params
-                .get("route")
-                .and_then(Value::as_str)
-                .unwrap_or("/explainers")
-                .to_owned();
+            let route = params.get("route").and_then(Value::as_str).map_or_else(
+                || build_page_address(&Page::Explainers.into(), None),
+                str::to_owned,
+            );
             let title = params
                 .get("title")
                 .and_then(Value::as_str)

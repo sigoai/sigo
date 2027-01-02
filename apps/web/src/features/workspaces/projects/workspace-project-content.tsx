@@ -88,7 +88,6 @@ function LoadedProjects({ reference, newOpen, closeNew, openNew }: WorkspaceProj
   const waitingForConnection = isFirstLoad && isOffline;
   const loading = isHydrating || (isFirstLoad && !waitingForConnection);
 
-  // The address of the window is the one of the tab in front.
   const inFront = use(TabInFrontContext);
   useEffect(() => {
     if (inFront && reference && canonical && canonical !== reference) {

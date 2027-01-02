@@ -2,7 +2,10 @@ import { createContext, use, useEffect, useState } from "react";
 
 import { DESKTOP_SURFACE_VISIBILITY_EVENT, isDesktopSurfaceVisible } from "./surface-visibility.ts";
 
-/** Whether the tab that holds a page is in front. A browser page is not in such a tab, so it always is. */
+/**
+ * Whether the tab that holds a page is in front. A browser page is not in such a tab, so it always is. The address of
+ * the window is the one of the tab in front, so only the page there may correct it.
+ */
 export const TabInFrontContext = createContext(true);
 
 /**

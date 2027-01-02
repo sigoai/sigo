@@ -196,13 +196,8 @@ function WorkspaceDocumentsLoaded({
   const fallbackDocument = treeNodes[0]?.document;
   const selectedDocument = trashOpen ? undefined : (linkedDocumentAny ?? fallbackDocument);
 
-  const canonicalize = useEffectEvent(
-    (workspaceId: string, document: WorkspaceDocumentListItem) => {
-      onCanonicalizeDocument(workspaceId, document);
-    },
-  );
+  const canonicalize = useEffectEvent(onCanonicalizeDocument);
 
-  // The address of the window is the one of the tab in front.
   const inFront = use(TabInFrontContext);
 
   // Replace a stale slug or UUID with the current Document reference.

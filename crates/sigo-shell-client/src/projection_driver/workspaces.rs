@@ -4,7 +4,7 @@ use super::{AccountSession, ProjectionDriver};
 use crate::{SidebarWorkspaceItemSlice, page_routes::workspace_route};
 use sigo_environment_client::{BackoffConfig, jitter_seed};
 use sigo_service_client::{ServiceClient, ServiceOrigin};
-use sigo_types::{BoxFuture, secret::SecretString};
+use sigo_types::{BoxFuture, page_address::parse_page_address, secret::SecretString};
 use std::error::Error;
 use std::time::Duration;
 use tokio::sync::watch;
@@ -24,8 +24,8 @@ pub trait SessionSource: Send + Sync {
 }
 
 impl ProjectionDriver {
-    /// Opens a session at each sign-in and reads the Workspaces with it. A new sign-in or a
-    /// sign-out ends the tries of the one before.
+    /// Opens a session at each sign-in and reads the Workspaces with it, and again when a page
+    /// shows one that is not listed. A new sign-in or a sign-out ends the tries of the one before.
     pub(super) async fn follow_workspaces(
         &self,
         source: &dyn SessionSource,
@@ -35,10 +35,13 @@ impl ProjectionDriver {
         loop {
             let active = *signed_in.borrow_and_update();
             let read = async {
-                if active {
-                    self.read_workspaces_until_answered(source, sessions).await;
+                if !active {
+                    return std::future::pending().await;
                 }
-                std::future::pending::<()>().await;
+                loop {
+                    self.read_workspaces_until_answered(source, sessions).await;
+                    self.retries.workspaces.notified().await;
+                }
             };
             tokio::select! {
                 // An answer for an account that just left must not be listed.
@@ -46,6 +49,28 @@ impl ProjectionDriver {
                 changed = signed_in.changed() => if changed.is_err() { break },
                 () = read => {}
             }
+        }
+    }
+
+    /// Reads the list again when the page belongs to a Workspace that is not in it: one that was
+    /// made, joined or given another address since.
+    pub(super) fn list_workspace_of(&self, route: &str) {
+        let address_of = |route: &str| {
+            let page = parse_page_address(route).ok()?.page;
+            page.workspace_address().map(str::to_ascii_lowercase)
+        };
+        let Some(address) = address_of(route) else {
+            return;
+        };
+        // Without a list the first read is still on its way.
+        let bots = self.projection.subscribe_sidebar_bots().borrow_clone();
+        let is_missing = bots.workspaces.is_some_and(|listed| {
+            !listed
+                .iter()
+                .any(|it| address_of(&it.route).as_ref() == Some(&address))
+        });
+        if is_missing {
+            self.retries.workspaces.notify_one();
         }
     }
 
@@ -231,5 +256,48 @@ mod tests {
     async fn an_account_without_workspaces_is_known_to_have_none() {
         let names = names_after_sign_in(0, vec![(200, "[]".into())]).await;
         assert_eq!(names, Vec::<String>::new());
+    }
+
+    #[tokio::test]
+    async fn a_page_of_a_workspace_that_is_not_listed_reads_the_list_again() {
+        let at = |address: &str| {
+            let list = PAYMENTS.replace("\"key\"", &format!("\"address\":\"{address}\",\"key\""));
+            (200, list)
+        };
+        let projection = WorkbenchProjection::new();
+        projection.set_shell_flags("connected", true, false);
+        let mut bots = projection.subscribe_sidebar_bots();
+        let source = Sessions {
+            origin: service(vec![at("payments"), at("billing")]).await,
+            failures: 0,
+            asked: AtomicUsize::new(0),
+        };
+        let (_signed_in, mut account) = watch::channel(true);
+        let (sessions, _session) = watch::channel(None);
+        let driver = ProjectionDriver::new(projection);
+        let listed = async {
+            let mut next = async |route: &str| {
+                let is_listed = |slice: crate::SidebarBotsSlice| {
+                    slice
+                        .workspaces
+                        .is_some_and(|all| all.iter().any(|it| it.route == route))
+                };
+                while !is_listed(bots.borrow_and_update_clone()) {
+                    bots.changed().await.unwrap();
+                }
+            };
+            next("/payments/tasks").await;
+            // Known pages and pages of no Workspace ask nothing.
+            driver.list_workspace_of("/Payments/projects");
+            driver.list_workspace_of("/computers/env-1/bots/iris");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            assert_eq!(source.asked.load(Ordering::Relaxed), 1);
+            driver.list_workspace_of("/billing/tasks/PAY-1");
+            next("/billing/tasks").await;
+        };
+        tokio::select! {
+            () = driver.follow_workspaces(&source, &mut account, &sessions) => {}
+            result = tokio::time::timeout(LIMIT, listed) => result.expect("the list is read again"),
+        }
     }
 }

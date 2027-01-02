@@ -232,7 +232,7 @@ test("changes a comment, undoes it, and follows a link into a folded thread @des
     // A link opens the Task at the reply that the fold hides, and the page stays there.
     await client.webviewOpenTab({
       tabId: "link",
-      route: `${page.route}&taskComment=settled.deep`,
+      route: `${page.route}?comment=settled.deep`,
       title: "PAY-1",
     });
     await expect(async () => {
@@ -258,10 +258,10 @@ test("changes a comment, undoes it, and follows a link into a folded thread @des
       via: "Codex",
     });
     await say("after", "Noted.", { subject: { kind: "task", id: "news" } });
-    const [workspaceRoute = ""] = page.route.split("&");
+    const tasksRoute = page.route.slice(0, page.route.lastIndexOf("/"));
     await client.webviewOpenTab({
       tabId: "updates",
-      route: `${workspaceRoute}&taskView=updates`,
+      route: `${tasksRoute}?view=updates`,
       title: "Payments",
     });
     const rows = `[...document.querySelectorAll('[data-slot="task-row"]')].map((row) => row.querySelector("a").textContent)`;
@@ -331,7 +331,7 @@ test("changes a comment, undoes it, and follows a link into a folded thread @des
         .poll(() => client.call("test.ui.visibleIds", {}).then((ids) => JSON.stringify(ids)))
         .not.toContain(dot);
     await dotIsGone();
-    await client.webviewOpenTab({ tabId: "updates", route: workspaceRoute, title: "Payments" });
+    await client.webviewOpenTab({ tabId: "updates", route: tasksRoute, title: "Payments" });
     await expect.poll(() => read(`${article("fresh")} === null`)).toBe(true);
     await say("call", `${you} the refund works.`, {
       subject: { kind: "task", id: "news" },

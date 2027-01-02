@@ -368,7 +368,7 @@ test("host: desktop loads Workspace list & Task data with bridged JWT and refres
 
     // Workspace and Task remain rendered without interruption or login redirect.
     await expect(page.getByText("Verify proactive JWT renewal")).toBeVisible();
-    expect(new URL(page.url()).pathname).toBe("/");
+    expect(new URL(page.url()).pathname).toBe(`/${workspace.address}/tasks`);
     expect(await bridge.readTokenStorageAudit()).toEqual([]);
     await page.getByRole("button", { name: /Desktop Bridge WS/ }).click();
     await page.getByRole("menuitem", { name: "Workspace settings" }).click();

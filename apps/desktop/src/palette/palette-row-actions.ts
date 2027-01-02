@@ -16,7 +16,6 @@ import { copyText, toastFailure } from "../ui/index.ts";
 import { copyTerminalId } from "../workbench/copy-terminal-id.ts";
 import { openWorktreePicker } from "../workbench/worktree/open-worktree-picker.ts";
 import { executePaletteRowActivation, focusTerminalIntent } from "./palette-actions.ts";
-import type { KnownWorkspaces } from "./palette-item-ref.ts";
 import {
   isItemFavorited,
   itemRefForPaletteRow,
@@ -111,13 +110,12 @@ function terminalActions(
 export function actionsForPaletteRow(
   row: PaletteResultRowVm | undefined,
   favorites: Favorites,
-  workspaces: KnownWorkspaces,
   spaces?: SidebarSpacesSliceVm,
   coreId?: string,
 ): readonly PaletteActionRowVm[] {
   if (!row || row.itemKind === SEARCH_ALL_KIND) return [];
   const ref = FAVORITE_KINDS.has(row.itemKind)
-    ? itemRefForPaletteRow(row, workspaces, coreId || LOCAL_CORE_ID)
+    ? itemRefForPaletteRow(row, coreId || LOCAL_CORE_ID)
     : null;
   const favorite: readonly PaletteActionRowVm[] = ref
     ? [
@@ -157,7 +155,6 @@ export interface PaletteItemActionParams {
   readonly row: PaletteResultRowVm;
   readonly layout: LayoutShellSnapshot | undefined;
   readonly spaces: SidebarSpacesSliceVm | undefined;
-  readonly workspaces: KnownWorkspaces;
   readonly favorites: Favorites;
   readonly onReset: () => void;
   readonly onCloseActions: () => void;
@@ -217,8 +214,8 @@ function onSpace(act: (space: SpaceRef) => void) {
 const ITEM_ACTIONS: Readonly<Record<PaletteActionId, (params: PaletteItemActionParams) => void>> = {
   "item.open": (params) => openRow(params),
   "command.run": (params) => openRow(params),
-  "item.favorite": ({ row, layout, workspaces, favorites, onCloseActions }) => {
-    const ref = itemRefForPaletteRow(row, workspaces, layout?.coreId || LOCAL_CORE_ID);
+  "item.favorite": ({ row, layout, favorites, onCloseActions }) => {
+    const ref = itemRefForPaletteRow(row, layout?.coreId || LOCAL_CORE_ID);
     if (ref) {
       const next = togglePaletteFavorite(favorites, ref);
       void SigoShortcuts.savePaletteFavorites({ ...next, items: [...next.items] });

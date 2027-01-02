@@ -66,7 +66,6 @@ export function itemRefForRoute(
  */
 export function itemRefForPaletteRow(
   item: PaletteItemTarget,
-  workspaces: KnownWorkspaces,
   coreInFront = LOCAL_CORE_ID,
 ): ItemRef | null {
   const environmentId = item.environmentId || LOCAL_ENVIRONMENT_ID;
@@ -85,7 +84,7 @@ export function itemRefForPaletteRow(
     case "bot-conversation":
       return { kind: "bot-conversation", environmentId, botId: item.targetId };
     default:
-      return itemRefForRoute(item.targetRoute, workspaces);
+      return itemRefForRoute(item.targetRoute, []);
   }
 }
 

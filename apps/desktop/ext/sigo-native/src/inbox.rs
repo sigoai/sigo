@@ -559,7 +559,7 @@ mod tests {
             &crate::shortcuts::ShortcutsController::from_env(runtime),
             crate::updater::UpdaterStore::disabled(store.clone(), runtime),
         );
-        let projection = ShellProjectionController::with_projection(
+        let projection = ShellProjectionController::new(
             projection,
             store,
             account,

@@ -89,7 +89,7 @@ function mini(
   };
 }
 const idsFor = (id: string, spaces?: SidebarSpacesSliceVm) =>
-  actionsForPaletteRow(rowOf(id), none, [], spaces).map((action) => action.id);
+  actionsForPaletteRow(rowOf(id), none, spaces).map((action) => action.id);
 
 test("each kind of row lists only what can be done with it", () => {
   expect(idsFor("terminal:t2", makeFixtureSidebarSpaces())).toEqual([
@@ -113,7 +113,7 @@ test("each kind of row lists only what can be done with it", () => {
   expect(idsFor("project:pr-1")).toEqual(["item.open"]);
   expect(idsFor("bot-conversation:iris")).toEqual(["item.open"]);
   expect(
-    actionsForPaletteRow({ ...rowOf("command:new-space"), disabled: true }, none, []).map(
+    actionsForPaletteRow({ ...rowOf("command:new-space"), disabled: true }, none).map(
       ({ id }) => id,
     ),
   ).toEqual(["item.favorite"]);
@@ -143,7 +143,7 @@ test("a Git Space on this computer lists Finder and worktrees", () => {
     targetId: space.spaceId,
   };
   expect(
-    actionsForPaletteRow(row, none, [], makeFixtureSidebarSpaces()).map((action) => action.title),
+    actionsForPaletteRow(row, none, makeFixtureSidebarSpaces()).map((action) => action.title),
   ).toEqual([
     "Open",
     "New terminal here",
@@ -162,7 +162,7 @@ test("a Space of a Remote machine lists no worktrees, and an offline one no rena
     const spaces = { ...slice, computers: [{ ...computer, spaces: [{ ...space, ...over }] }] };
     const { environmentId, coreId, spaceId } = space;
     const row = { ...rowOf("space:sp-mini"), environmentId, coreId, targetId: spaceId };
-    return actionsForPaletteRow(row, none, [], spaces).map((action) => action.id);
+    return actionsForPaletteRow(row, none, spaces).map((action) => action.id);
   };
   const remote = idsOf({ isRemoteMachine: true, machineName: "gpu-box" });
   expect(remote).toContain("space.rename");
@@ -176,7 +176,6 @@ test("a pane can be closed only when its core is in front", () => {
     actionsForPaletteRow(
       { ...rowOf("terminal:t2"), environmentId: "local", coreId },
       none,
-      [],
       spaces,
     ).map((action) => action.id);
   expect(idsOn(spaces.activeCoreId)).toContain("terminal.close");
@@ -198,7 +197,7 @@ test("a worktree listed under its parent has no row to rename", () => {
     coreId: space.coreId,
     targetId: "sp-tree",
   };
-  const ids = actionsForPaletteRow(row, none, [], nested).map((action) => action.id);
+  const ids = actionsForPaletteRow(row, none, nested).map((action) => action.id);
   expect(ids).toContain("space.copy-path");
   expect(ids).not.toContain("space.rename");
 });

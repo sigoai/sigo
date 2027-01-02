@@ -165,15 +165,13 @@ test("going somewhere again moves its row and never adds a second one", () => {
 test("a palette row and the place it opens have one key", () => {
   const now = front({ space: "sp-2", terminal: "t2" });
   const row = { targetRoute: "", environmentId: "env-1", coreId: "core-1", inboxTarget: null };
-  expect(now.place).toEqual(
-    itemRefForPaletteRow({ ...row, itemKind: "space", targetId: "sp-2" }, []),
-  );
+  expect(now.place).toEqual(itemRefForPaletteRow({ ...row, itemKind: "space", targetId: "sp-2" }));
   expect(now.terminal).toEqual(
-    itemRefForPaletteRow({ ...row, itemKind: "terminal", targetId: "t2" }, []),
+    itemRefForPaletteRow({ ...row, itemKind: "terminal", targetId: "t2" }),
   );
   const route = "/computers/env-1/bots/iris";
   expect(front({ page: route }).place).toEqual(
-    itemRefForPaletteRow({ ...row, itemKind: "bot", targetId: "iris", targetRoute: route }, []),
+    itemRefForPaletteRow({ ...row, itemKind: "bot", targetId: "iris", targetRoute: route }),
   );
 });
 

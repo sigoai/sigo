@@ -300,7 +300,7 @@ test.describe("native NSH desktop updates @desktop-native", () => {
 
     session = await launchNativeDesktop(root, { env: updateEnv(dataDir, feed) });
     await session.client.updaterRecordWindowContext({
-      route: "/computers/local",
+      route: "/",
       activeTab: "BBBB-tab",
       windowBounds: { x: 41, y: 53, width: 1000, height: 740 },
     });
@@ -324,7 +324,7 @@ test.describe("native NSH desktop updates @desktop-native", () => {
     expect(await session.client.updaterRestoredHandoff()).toEqual({
       targetVersion: "0.2.0",
       releaseNotesUrl: "https://github.com/sigoai/sigo/releases/tag/desktop-v0.2.0",
-      route: "/computers/local",
+      route: "/",
       activeTab: "BBBB-tab",
       windowBounds: { x: 41, y: 53, width: 1000, height: 740 },
       silent: false,

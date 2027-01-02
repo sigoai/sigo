@@ -1,4 +1,4 @@
-import type { Page, parsePageAddress } from "@sigo/commands";
+import type { Page, ParsedPage } from "@sigo/commands";
 import { useLocation } from "@tanstack/react-router";
 import { z } from "zod";
 
@@ -14,7 +14,7 @@ export type SharedPage = Extract<
   { address: string } | { kind: "workspaces" | "explainers" | "explainer" }
 >;
 
-export function isSharedPage(page: ReturnType<typeof parsePageAddress>): page is SharedPage {
+export function isSharedPage(page: ParsedPage): page is SharedPage {
   return (
     "address" in page ||
     page.kind === "workspaces" ||

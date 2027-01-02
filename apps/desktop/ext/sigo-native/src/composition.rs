@@ -189,7 +189,7 @@ fn build_application() -> Result<Arc<CompositionRoot>, ShellError> {
         &layout,
         crate::presence::system_sources(power_events.subscribe()),
     );
-    let projection = ShellProjectionController::with_projection(
+    let projection = ShellProjectionController::new(
         projection,
         store.clone(),
         account.clone(),
@@ -198,7 +198,7 @@ fn build_application() -> Result<Arc<CompositionRoot>, ShellError> {
         computers.clone(),
     );
     projection.follow_sidebar_chrome(&runtime, &sidebar_chrome);
-    projection.start(&runtime, explainer_ready.clone());
+    projection.start(&runtime, explainer_ready.clone(), web_surface.subscribe());
     let inbox = InboxController::new(
         workbench.clone(),
         layout.clone(),

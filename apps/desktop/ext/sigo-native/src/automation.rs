@@ -696,6 +696,7 @@ mod tests {
         );
         let chat = ChatController::new(workbench.clone());
         let projection = ShellProjectionController::new(
+            sigo_shell_client::WorkbenchProjection::new(),
             store.clone(),
             account.clone(),
             workbench.clone(),

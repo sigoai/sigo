@@ -57,7 +57,7 @@ function refOf(
     targetRoute: "",
     inboxTarget: null,
   };
-  return itemRefForPaletteRow(target, []);
+  return itemRefForPaletteRow(target);
 }
 
 export function itemsInFront(input: PlaceInput): ItemsInFront {

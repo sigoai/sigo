@@ -253,8 +253,11 @@ const queryKeys = new Set([
   "connectors",
 ]);
 
+/** What an address names. */
+export type ParsedPage = Page | { kind: "unknown" };
+
 /** Parse a site-relative path and query. Split before decoding so an id can contain a slash. */
-export function parsePageAddress(input: string): Page | { kind: "unknown" } {
+export function parsePageAddress(input: string): ParsedPage {
   const unknown = { kind: "unknown" } as const;
   const [path, search = "", extra] = input.split("?");
   if (!path?.startsWith("/") || extra !== undefined || input.includes("#") || /\p{Cs}/u.test(input))

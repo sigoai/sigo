@@ -9,7 +9,7 @@ use sha2::{Digest as _, Sha256};
 use url::Url;
 
 use sigo_shell_client::state::validate_link_url;
-use sigo_types::page_address::{Page, parse_page_address};
+use sigo_types::page_address::parse_page_address;
 
 /// Bundled custom scheme for Sigo's embedded Web surface (`ADR-0087 §5`, `SIGO-1061`).
 pub(crate) const BUNDLED_SCHEME: &str = "sigo-app";
@@ -400,24 +400,11 @@ pub(crate) fn resolve_asset_path(root: &Path, url: &str) -> Result<ResolvedAsset
 /// Whether the path is the address of a page. The IDs in it are data, so a dot or an encoded slash
 /// there names no file.
 fn is_page(raw_path: &str) -> bool {
-    parse_page_address(&format!(
-        "/{}",
-        raw_path.strip_prefix('/').unwrap_or(raw_path)
-    ))
-    .is_ok_and(|address| {
-        !matches!(
-            address.page,
-            Page::Workspace { address }
-                | Page::Tasks { address, .. }
-                | Page::Task { address, .. }
-                | Page::Projects { address }
-                | Page::Project { address, .. }
-                | Page::Documents { address }
-                | Page::Document { address, .. }
-                | Page::SharedExplainers { address }
-                | Page::SharedExplainer { address, .. }
-                if address.as_str().eq_ignore_ascii_case("api")
-        )
+    let path = format!("/{}", raw_path.strip_prefix('/').unwrap_or(raw_path));
+    parse_page_address(&path).is_ok_and(|address| {
+        // `/api` belongs to the Service and never answers with a page.
+        let workspace = address.page.workspace_address();
+        !workspace.is_some_and(|it| it.eq_ignore_ascii_case("api"))
     })
 }
 

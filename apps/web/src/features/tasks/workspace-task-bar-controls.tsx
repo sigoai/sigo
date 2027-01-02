@@ -141,7 +141,6 @@ function WorkspaceTasksCardLoaded({
     onCanonicalizeTask?.(workspaceId, taskKey);
   });
 
-  // The address of the window is the one of the tab in front.
   const inFront = use(TabInFrontContext);
 
   // Canonicalize former Workspace keys (`OLD-41` -> `PAY-41`), lowercase identifiers (`pay-41` -> `PAY-41`),

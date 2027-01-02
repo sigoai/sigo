@@ -1,4 +1,4 @@
-import type { parsePageAddress } from "@sigo/commands";
+import type { ParsedPage } from "@sigo/commands";
 import type { AgentFolds, AgentState, AgentTail } from "@sigo/commands/agent-groups";
 import type {
   ComputerGroupSliceVm,
@@ -29,7 +29,7 @@ export interface SidebarBotMark {
 /** What a folded level hides (rule M4). */
 export type SidebarTail = AgentTail;
 
-export type PageInFront = ReturnType<typeof parsePageAddress>;
+export type PageInFront = ParsedPage;
 
 /**
  * What is in front, by row. It is not part of the rows: a click changes it and none of them, so

@@ -225,6 +225,35 @@ pub struct PageAddress {
     pub workspace_settings: Option<String>,
 }
 
+impl Page {
+    /// The address of the Workspace that the page belongs to.
+    #[must_use]
+    pub fn workspace_address(&self) -> Option<&str> {
+        match self {
+            Self::Workspace { address }
+            | Self::Tasks { address, .. }
+            | Self::Task { address, .. }
+            | Self::Projects { address }
+            | Self::Project { address, .. }
+            | Self::Documents { address }
+            | Self::Document { address, .. }
+            | Self::SharedExplainers { address }
+            | Self::SharedExplainer { address, .. } => Some(address),
+            Self::Home
+            | Self::Workspaces
+            | Self::Explainers
+            | Self::Explainer { .. }
+            | Self::Computer { .. }
+            | Self::Space { .. }
+            | Self::Terminal { .. }
+            | Self::Bot { .. }
+            | Self::NewBot { .. }
+            | Self::LocalTask { .. }
+            | Self::Connector { .. } => None,
+        }
+    }
+}
+
 impl From<Page> for PageAddress {
     fn from(page: Page) -> Self {
         Self {

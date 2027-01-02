@@ -13,7 +13,6 @@ export function useWorkspaceLocation(
 ) {
   const navigate = useNavigate();
   const address = workspace?.address;
-  // The address of the window is the one of the tab in front.
   const inFront = use(TabInFrontContext);
   useEffect(() => {
     if (
