@@ -597,6 +597,7 @@ impl TurnEngine {
         };
 
         let trimmed = reply_text.trim();
+        let held = self.hold_session(turn_id, cli_session.as_ref()).await;
         if let Ok(Some((items, expired_cards, bot))) = self
             .core
             .turn_store
@@ -627,6 +628,7 @@ impl TurnEngine {
                 self.remember_session(bot_id, cli_session, last, finished_at)
                     .await;
             }
+            drop(held);
 
             if self.finished.receiver_count() > 0 {
                 let _ = self.finished.send(super::FinishedTurn {
@@ -705,6 +707,20 @@ impl TurnEngine {
         }
     }
 
+    /// Holds the session that a turn leaves behind from before the turn is settled until its cursor is
+    /// saved. In between, the conversation has neither a turn that runs nor a cursor, and a preparation
+    /// would end the process that holds the session.
+    async fn hold_session(
+        &self,
+        turn: &TurnId,
+        session: Option<&FinishedCliSession<'_>>,
+    ) -> Option<tokio::sync::OwnedMutexGuard<()>> {
+        session?;
+        let conversation = self.turn_progress(turn).await.ok()?.conversation_id;
+        let lock = super::shared_lock(&self.sessions, &conversation);
+        Some(lock.lock_owned().await)
+    }
+
     /// Saves the session of a turn that is settled, as the one that holds the conversation through the
     /// item `last`. Not when a checkpoint was committed since the step started: it replaced the context
     /// that this session holds.
@@ -760,6 +776,7 @@ impl TurnEngine {
             None => (Vec::new(), None),
         };
 
+        let held = self.hold_session(turn_id, cli_session.as_ref()).await;
         if let Ok(Some((items, cards, bot))) = self
             .core
             .turn_store
@@ -785,6 +802,7 @@ impl TurnEngine {
                 self.remember_session(bot_id, cli_session, last, finished_at)
                     .await;
             }
+            drop(held);
             let written = items.iter().find(|item| item.kind == "assistant_message");
             if let Some(written) = written {
                 let rev = self.next_revision();
