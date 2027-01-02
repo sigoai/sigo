@@ -188,13 +188,13 @@ export function formatTaskDetailDate(timestampMs: number): string {
   return `${monthName} ${String(date.getUTCDate())}`;
 }
 
-/** Formats an elapsed timestamp for the Task detail `Updated` property (`Just now`, `9m ago`, `1d ago`). */
+/** Formats an elapsed timestamp for the Task detail `Updated` property (`just now`, `9m ago`, `1d ago`). */
 export function formatTaskDetailRelativeTime(
   timestampMs: number,
   now: number = Date.now(),
 ): string {
   const diffSec = Math.max(0, Math.floor((now - timestampMs) / 1000));
-  if (diffSec < 60) return "Just now";
+  if (diffSec < 60) return "just now";
   const diffMin = Math.floor(diffSec / 60);
   if (diffMin < 60) return `${String(diffMin)}m ago`;
   const diffHr = Math.floor(diffMin / 60);

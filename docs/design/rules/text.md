@@ -11,9 +11,9 @@ What holds **now** for the size of text in the Web app, and on the Desktop and W
 | Size    | Token      | What it is                                                                                                                                    |
 | ------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | 22 / 28 | `headline` | The title of a page                                                                                                                           |
-| 18 / 24 | `title-lg` | The title of a settings page, an empty page and a new conversation, and what is typed into Search                                             |
+| 18 / 24 | `title-lg` | The title of a settings page, an empty page and a new conversation, what is typed into Search, and a heading in the description of a Task     |
 | 16 / 22 | `title`    | The title of a card, a dialog or a section                                                                                                    |
-| 15 / 24 | `body-xl`  | Messages in a conversation, and the text a person writes there                                                                                |
+| 15 / 24 | `body-xl`  | Messages in a conversation, the text a person writes there, and the description and result of a Task                                          |
 | 14 / 20 | `body-lg`  | The title of a row in a list, text in a form or a dialog                                                                                      |
 | 13 / 18 | `body`     | The title of a card on a Kanban, menus, tables, navigation, body text, the main action of a bar or a dialog. Text that names no size          |
 | 12 / 16 | `label`    | Identifiers, labels, dates, times, other buttons, tabs in a toolbar, descriptions, group headings in a menu. Text that wraps takes 18px lines |

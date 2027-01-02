@@ -771,7 +771,7 @@ async function verifyInlineSubTasks(browser: Browser, platform: ProjectPlatform)
     await expect(
       page.getByRole("heading", { level: 1, name: "Check the Apple Pay sheet" }),
     ).toBeVisible();
-    await page.getByRole("button", { name: /Sub-task of PAY-1 Safari checkout fixes/ }).click();
+    await page.getByRole("button", { name: /Sub-task of Safari checkout fixes/ }).click();
     await expect(page).toHaveURL(/\/tasks\/PAY-1/);
     const parentHeading = page.getByRole("heading", {
       level: 1,

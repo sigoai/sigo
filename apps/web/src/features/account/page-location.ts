@@ -68,6 +68,14 @@ export function reloadPage(): void {
 
 const historyStateSchema = z.record(z.string(), z.unknown());
 
+/** Names the entry of the browser history that is open, so that Back leads to the same name again. */
+export function pageEntryKey(): string | undefined {
+  if (typeof window === "undefined") return undefined;
+  const state = historyStateSchema.safeParse(window.history.state);
+  const key = state.success ? state.data.__TSR_key : undefined;
+  return typeof key === "string" ? key : undefined;
+}
+
 /** Discard credentials from earlier Desktop handoffs before creating browser history for the router. */
 export function clearRetiredDesktopHandoff(): void {
   if (!/^\/desktop\/connected\/?$/.test(window.location.pathname)) return;

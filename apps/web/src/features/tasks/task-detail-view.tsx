@@ -1,16 +1,10 @@
 import {
-  findTaskStatusByRole,
   indexLiveTaskChildren,
   resolveTaskStatus,
   selectSubTaskProgress,
   type TaskRow,
 } from "@sigo/tasks/contract";
-import {
-  useTaskDeliveries,
-  useTaskUpdates,
-  useWorkspaceTaskStatuses,
-  useWorkspaceTasks,
-} from "@sigo/tasks/headless";
+import { useTaskUpdates, useWorkspaceTaskStatuses, useWorkspaceTasks } from "@sigo/tasks/headless";
 import { useRef, useState } from "react";
 
 import {
@@ -19,8 +13,9 @@ import {
 } from "../workspaces/projects/workspace-projects.ts";
 import { useVersionsEscape } from "../workspaces/versions/use-versions-escape.ts";
 import { SubTasksSection } from "./sub-tasks-section.tsx";
+import { taskActivityRoster } from "./task-activity-people.tsx";
 import { TaskActivityTimeline } from "./task-activity-timeline.tsx";
-import { TaskAncestorBreadcrumbs, TaskParentLine } from "./task-ancestor-navigation.tsx";
+import { TaskParentLine } from "./task-ancestor-navigation.tsx";
 import { TaskDescriptionSection } from "./task-description-section.tsx";
 import { TaskDetailHeader } from "./task-detail-header.tsx";
 import { TaskDetailPropertiesSidebar, type DetailPickerKind } from "./task-detail-properties.tsx";
@@ -40,9 +35,16 @@ import { TaskUndoToast } from "./task-undo-toast.tsx";
 import { useTaskWorkConfirmation } from "./task-work-confirmation.tsx";
 import { useTaskDetailActions } from "./use-task-detail-actions.ts";
 import { useTaskDetailChanges } from "./use-task-detail-changes.ts";
-import { formatTaskNumber, formatTaskRef, useIsNarrowDetail } from "./use-task-detail-layout.ts";
+import {
+  formatTaskNumber,
+  formatTaskRef,
+  useIsNarrowDetail,
+  useScrolledAway,
+} from "./use-task-detail-layout.ts";
+import { useTaskOutcome } from "./use-task-outcome.ts";
 import { useTaskParentPicker } from "./use-task-parent-picker.ts";
 import { useTaskRelations } from "./use-task-relations.tsx";
+import { useTaskSteps } from "./use-task-steps.ts";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 // Workspace Task detail view matching DeskTaskDetail (`planned`, `menu`, `former-member`, `guest`,
@@ -50,10 +52,11 @@ import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
 export function TaskDetailView({
   task,
-  embedded,
+  embedded = false,
   linkedCommentId,
   onCloseTask,
   onOpenTask,
+  onStepToTask,
   onOpenProject,
   now: fixedNow,
   eventsOverride,
@@ -91,8 +94,7 @@ export function TaskDetailView({
   const projects = useWorkspaceProjects(session).items.filter(isActiveProject);
   const { items: taskRows } = useWorkspaceTasks(session);
   const updates = useTaskUpdates(session);
-  const delivered = useTaskDeliveries(session, task.id);
-  const newest = delivered.deliveries[0];
+  const { newest, answer, ...outcome } = useTaskOutcome(session, workspace.id, task);
   const project = projects.find(({ id }) => id === task.projectId);
   const ancestors = taskAncestors(task, taskRows);
   const parent = ancestors.at(-1);
@@ -115,11 +117,22 @@ export function TaskDetailView({
   });
   const progressByParent = selectSubTaskProgress(taskRows, statuses);
   const containerRef = useRef<HTMLDivElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const isTitleAway = useScrolledAway(titleRef);
+  const steps = useTaskSteps({
+    workspaceId: workspace.id,
+    taskId: task.id,
+    rows: taskRows,
+    statuses,
+    accountId: currentAccountId,
+    waitingSince: (id) => updates.get(id)?.waiting?.since,
+    onStepToTask: onStepToTask ?? onOpenTask,
+  });
 
   const isNarrow = useIsNarrowDetail(containerRef, forceNarrow);
   const [activePicker, setActivePicker] = useState<DetailPickerKind | null>(null);
   const confirmation = useTaskWorkConfirmation(members, (id) =>
-    task.id === id ? task : undefined,
+    id === task.id ? task : undefined,
   );
   const [menuOpen, setMenuOpen] = useState(initialMenuOpen);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -143,17 +156,14 @@ export function TaskDetailView({
     setHistoryOpen(nextOpen);
     onHistoryOpenChange?.(nextOpen);
   }
-
   const now = useTaskListClock(fixedNow);
   const statusById = new Map(statuses.map((status) => [status.id, status]));
-  const memberNameById = new Map(members.map((member) => [member.accountId, member.name]));
+  const memberNameById = taskActivityRoster(members);
 
   const refLabel = formatTaskRef(task, workspaceKey);
   const displayIdentifier = formatTaskNumber(task, workspaceKey);
   useTaskLocation(workspace, task, displayIdentifier, linkedCommentId, embedded);
   const currentStatus = resolveTaskStatus(task.statusId, statusById);
-  const canceledStatus = findTaskStatusByRole(statuses, "canceled");
-  const canCancelTask = canMutate && !!canceledStatus && currentStatus?.category !== "canceled";
 
   const changes = useTaskDetailChanges({
     task,
@@ -174,11 +184,6 @@ export function TaskDetailView({
     else onCloseTask();
   }
 
-  function handleCancelTask() {
-    if (!canCancelTask || !canceledStatus) return;
-    changes.changeStatus(canceledStatus.id);
-  }
-
   const { copyWithConfirmedNumber, copyLinkHint, copyIdHint, deleteHint } = useTaskDetailActions({
     task,
     session,
@@ -195,27 +200,25 @@ export function TaskDetailView({
     onDeleteTask: handleDeleteTask,
     onSetParent: () => parentPicker.run("set-task-parent"),
     onTaskCommand: parentPicker.run,
+    onStep: (step) => steps.header.onStep(step, false),
   });
 
   function openRelatedTask(related: TaskRow) {
     if (related.id !== task.id) onOpenTask(related.identifier ?? related.id);
   }
 
-  const createdEventActorName = eventsOverride?.find((ev) => ev.kind === "created")?.actorName;
-
-  const labelControls = (
-    <TaskLabelControls
-      task={task}
-      labels={labels}
-      canMutate={canMutate}
-      mode={isNarrow ? "narrow" : "wide"}
-      open={activePicker === "labels"}
-      onOpenChange={(open) => setActivePicker(open ? "labels" : null)}
-    />
-  );
   const propertiesProps = {
     ...relations.properties,
-    labelControls,
+    labelControls: (
+      <TaskLabelControls
+        task={task}
+        labels={labels}
+        canMutate={canMutate}
+        mode="fact"
+        open={activePicker === "labels"}
+        onOpenChange={(open) => setActivePicker(open ? "labels" : null)}
+      />
+    ),
     task,
     statuses,
     members,
@@ -231,8 +234,13 @@ export function TaskDetailView({
     project,
     parentIdentifier: parent?.identifier ?? null,
     onChangeProject: changes.changeProject,
-    ...(createdEventActorName ? { creatorFallbackName: createdEventActorName } : {}),
+    creatorFallbackName:
+      eventsOverride?.find(({ kind }) => kind === "created")?.actorName ?? undefined,
   };
+
+  const history = historyOpen
+    ? renderHistoryPanel?.({ task, isNarrow, onClose: () => updateHistoryOpen(false) })
+    : undefined;
 
   return (
     <div
@@ -258,13 +266,11 @@ export function TaskDetailView({
         project={project}
         displayIdentifier={displayIdentifier}
         pendingNumber={task.number === null}
-        ancestors={
-          <TaskAncestorBreadcrumbs
-            ancestors={ancestors}
-            foldMiddle={isNarrow || ancestors.length > 4}
-            onOpenTask={openRelatedTask}
-          />
-        }
+        ancestors={ancestors}
+        isNarrow={isNarrow}
+        onOpenTask={openRelatedTask}
+        scrolledTitle={isTitleAway ? task.title : undefined}
+        {...steps.header}
         menuOpen={menuOpen}
         onMenuOpenChange={setMenuOpen}
         onTaskParentCommand={parentPicker.run}
@@ -275,29 +281,24 @@ export function TaskDetailView({
         onCopyId={() => copyWithConfirmedNumber("id")}
         canMutate={canMutate}
         parentTaskId={task.parentTaskId}
-        canCancelTask={canCancelTask}
+        canCancelTask={changes.cancelTask !== undefined}
         projects={projects}
         historyPanelAvailable={renderHistoryPanel !== undefined}
         showHistory={historyOpen && isNarrow ? onShowHistory : undefined}
         onToggleHistory={() => updateHistoryOpen(!historyOpen)}
-        onCancelTask={handleCancelTask}
+        onCancelTask={() => changes.cancelTask?.()}
         onDeleteTask={handleDeleteTask}
         onCloseTask={onCloseTask}
         onOpenProject={onOpenProject}
         onChangeProject={changes.changeProject}
       />
 
-      {/* Main split body: left column (Title + narrow chips + Description + Activity), right Properties/History column */}
-      <div className={isNarrow ? "relative flex min-h-0 flex-1 flex-col" : "flex min-h-0 flex-1"}>
-        {isNarrow &&
-          historyOpen &&
-          renderHistoryPanel?.({
-            task,
-            isNarrow: true,
-            onClose: () => updateHistoryOpen(false),
-          })}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        {isNarrow && history}
 
         <TaskPageScroll
+          {...(linkedCommentId !== undefined && { opensAt: "comment" })}
+          beside={!isNarrow && (history ?? <TaskDetailPropertiesSidebar {...propertiesProps} />)}
           notice={
             !embedded &&
             toastNotice &&
@@ -311,115 +312,111 @@ export function TaskDetailView({
                 key={task.id}
                 task={task}
                 delivery={newest}
-                isUnsent={delivered.unsentId === newest.id}
+                isUnsent={outcome.isUnsent}
                 reference={refLabel}
-                now={now}
+                statuses={statuses}
+                next={steps.next}
+                onReviewNext={steps.onReviewNext}
+                isBesideProject={embedded}
+                onClose={onCloseTask}
                 onAssign={changes.changeAssignee}
                 onOpenTask={openRelatedTask}
               />
             )
           }
         >
-          <div className="flex w-full max-w-170 flex-none flex-col gap-5">
-            <div>
-              <TaskDetailTitle
-                key={task.id}
-                title={task.title}
-                canMutate={canMutate}
-                onRename={(title) => updateTask(task, { title }, `${refLabel} renamed`)}
+          <div>
+            <TaskDetailTitle
+              key={task.id}
+              ref={titleRef}
+              title={task.title}
+              canMutate={canMutate}
+              onRename={(title) => updateTask(task, { title }, `${refLabel} renamed`)}
+            />
+
+            {parent && (
+              <TaskParentLine
+                parent={parent}
+                taskId={task.id}
+                siblings={childrenByParent.get(parent.id) ?? []}
+                statuses={statuses}
+                progress={progressByParent.get(parent.id)}
+                onOpenTask={openRelatedTask}
               />
+            )}
+          </div>
 
-              {parent && (
-                <TaskParentLine
-                  parent={parent}
-                  taskId={task.id}
-                  siblings={childrenByParent.get(parent.id) ?? []}
-                  statuses={statuses}
-                  progress={progressByParent.get(parent.id)}
-                  onOpenTask={openRelatedTask}
-                />
-              )}
-            </div>
+          {/* Folded property chips on narrow viewports */}
+          {isNarrow && <TaskDetailPropertyChips {...propertiesProps} />}
 
-            {/* Folded property chips on narrow viewports */}
-            {isNarrow && <TaskDetailPropertyChips {...propertiesProps} />}
-
-            {/* Description section (clean seam for SIGO-655 Tiptap 3 + Yjs) */}
+          {/* Description section (clean seam for SIGO-655 Tiptap 3 + Yjs) */}
+          <div className="sigo-task-text -mt-2">
             {renderDescription ? (
               renderDescription({
                 task,
                 readOnly: !canMutate,
                 historyOpen,
                 onShowSubTasks: (ids) => setRevealedSubTasks([...ids]),
+                answer,
+                onChecklistStand: outcome.onChecklistStand,
               })
             ) : (
-              <TaskDescriptionSection task={task} readOnly={!canMutate} />
+              <TaskDescriptionSection task={task} readOnly={!canMutate} answer={answer} />
             )}
-
-            <SubTasksSection
-              key={task.id}
-              parent={task}
-              childrenByParent={childrenByParent}
-              progressByParent={progressByParent}
-              waitingByTask={relations.waitingByTask}
-              statuses={statuses}
-              updates={updates}
-              projects={projects}
-              members={members}
-              workspace={workspace}
-              serviceOrigin={serviceOrigin}
-              currentAccountId={currentAccountId}
-              canMutate={canMutate}
-              now={now}
-              revealedTaskIds={revealedSubTasks}
-              composerOpen={subTaskComposerOpen}
-              onComposerOpenChange={setSubTaskComposerOpen}
-              onOpenTask={openRelatedTask}
-              onUpdate={updateTask}
-              onMove={moveTask}
-              onCreate={createTaskFromDraft}
-              onCreateBatch={createTaskBatch}
-              getToken={getAuthToken}
-            />
-
-            {newest && (
-              <TaskResult
-                key={`result:${task.id}`}
-                deliveries={delivered.deliveries}
-                description={task.descriptionMarkdown}
-                workspaceId={workspace.id}
-                roster={memberNameById}
-                currentAccountId={currentAccountId}
-                now={now}
-              />
-            )}
-
-            <TaskActivityTimeline
-              readOnly={embedded && !canMutate}
-              key={`activity:${task.id}`}
-              task={task}
-              // Without the ones that have no number yet: the Service does not know them, nor their event.
-              subTaskIds={(childrenByParent.get(task.id) ?? [])
-                .flatMap(({ id, number }) => (number === null ? [] : [id]))
-                .join(" ")}
-              statuses={statuses}
-              now={now}
-              eventsOverride={eventsOverride}
-              linkedCommentId={linkedCommentId}
-            />
           </div>
+
+          <SubTasksSection
+            key={task.id}
+            parent={task}
+            childrenByParent={childrenByParent}
+            progressByParent={progressByParent}
+            waitingByTask={relations.waitingByTask}
+            statuses={statuses}
+            updates={updates}
+            projects={projects}
+            members={members}
+            workspace={workspace}
+            serviceOrigin={serviceOrigin}
+            currentAccountId={currentAccountId}
+            canMutate={canMutate}
+            now={now}
+            revealedTaskIds={revealedSubTasks}
+            composerOpen={subTaskComposerOpen}
+            onComposerOpenChange={setSubTaskComposerOpen}
+            onOpenTask={openRelatedTask}
+            onUpdate={updateTask}
+            onMove={moveTask}
+            onCreate={createTaskFromDraft}
+            onCreateBatch={createTaskBatch}
+            getToken={getAuthToken}
+          />
+
+          {newest && (
+            <TaskResult
+              key={`result:${task.id}`}
+              deliveries={outcome.deliveries}
+              stand={outcome.stand}
+              workspaceId={workspace.id}
+              roster={memberNameById}
+              currentAccountId={currentAccountId}
+              now={now}
+            />
+          )}
+
+          <TaskActivityTimeline
+            readOnly={embedded && !canMutate}
+            key={`activity:${task.id}`}
+            task={task}
+            // Without the ones that have no number yet: the Service does not know them, nor their event.
+            subTaskIds={(childrenByParent.get(task.id) ?? [])
+              .flatMap(({ id, number }) => (number === null ? [] : [id]))
+              .join(" ")}
+            statuses={statuses}
+            now={now}
+            eventsOverride={eventsOverride}
+            linkedCommentId={linkedCommentId}
+          />
         </TaskPageScroll>
-        {/* Right-hand Properties column or SIGO-655 Earlier versions panel on wide viewports */}
-        {!isNarrow &&
-          (historyOpen && renderHistoryPanel ? (
-            renderHistoryPanel({
-              task,
-              isNarrow: false,
-              onClose: () => updateHistoryOpen(false),
-            })
-          ) : (
-            <TaskDetailPropertiesSidebar {...propertiesProps} />
-          ))}
       </div>
 
       {confirmation.dialog}

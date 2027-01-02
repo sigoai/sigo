@@ -1,5 +1,6 @@
 import {
   assigneeAccountId,
+  findTaskStatusByRole,
   memberAssignee,
   TASK_PRIORITY_LABELS,
   type TaskPriority,
@@ -90,5 +91,16 @@ export function useTaskDetailChanges({
     );
   }
 
-  return { changeStatus, changePriority, changeAssignee, changeDueDate, changeProject };
+  const canceled = findTaskStatusByRole([...statusById.values()], "canceled");
+  const isCanceled = statusById.get(currentStatusId)?.category === "canceled";
+
+  return {
+    changeStatus,
+    changePriority,
+    changeAssignee,
+    changeDueDate,
+    changeProject,
+    /** Undefined when the Task cannot be canceled. */
+    cancelTask: canMutate && canceled && !isCanceled ? () => changeStatus(canceled.id) : undefined,
+  };
 }

@@ -165,13 +165,17 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
       });
 
       // Concurrent offline edits merge cleanly on reconnect with zero conflict dialogs.
+      // Both write after the last word. At the start of a line that begins with the same letters, what two people
+      // insert at one place is merged letter by letter, and a press in the middle of the text can land there.
       await memberContext.setOffline(true);
-      await memberEditor.click();
+      await memberEditor.getByText("Mei live caret check.").click();
+      await memberPage.keyboard.press("End");
       await memberPage.keyboard.press("Enter");
       await memberPage.keyboard.type("OfflineMeiMergeToken");
       await expect(memberEditor).toContainText("OfflineMeiMergeToken");
 
-      await ownerEditor.click();
+      await ownerEditor.getByText("Mei live caret check.").click();
+      await ownerPage.keyboard.press("End");
       await ownerPage.keyboard.press("Enter");
       await ownerPage.keyboard.type("OnlineLeenMergeToken");
       await expect(ownerEditor).toContainText("OnlineLeenMergeToken");

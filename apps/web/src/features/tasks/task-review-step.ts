@@ -1,6 +1,6 @@
 import {
   assigneeAccountId,
-  describeUnmetFindings,
+  describeDeliveryRisk,
   type TaskDeliveryRow,
   type TaskRow,
 } from "@sigo/tasks/contract";
@@ -18,8 +18,8 @@ export type TaskReviewStep =
   | { readonly kind: "unassigned" }
   /** Changes were asked for, and no agent has started on them. */
   | { readonly kind: "asked"; readonly isUnsent: boolean }
-  /** Accepted on this device, and the Service does not know it yet. */
-  | { readonly kind: "accepted_unsent" };
+  /** Accepted a moment ago, or the Service does not know it yet. */
+  | { readonly kind: "accepted"; readonly isUnsent: boolean };
 
 /** Null when nothing is left to do about it here. */
 export function taskReviewStep({
@@ -27,6 +27,7 @@ export function taskReviewStep({
   isClosed,
   delivery: { decision },
   isUnsent,
+  wasAcceptedHere,
   reviewedWith,
   currentAccountId,
   roster,
@@ -36,12 +37,15 @@ export function taskReviewStep({
   readonly delivery: Pick<TaskDeliveryRow, "decision">;
   /** The decision waits here for a connection. */
   readonly isUnsent: boolean;
+  /** On this page, by the person who has it open. */
+  readonly wasAcceptedHere: boolean;
   /** The Task above that is reviewed in its place. */
   readonly reviewedWith: TaskRow | null;
   readonly currentAccountId: string | null;
   readonly roster: TaskActivityRoster;
 }): TaskReviewStep | null {
-  if (decision?.kind === "accepted") return isUnsent ? { kind: "accepted_unsent" } : null;
+  if (decision?.kind === "accepted")
+    return isUnsent || wasAcceptedHere ? { kind: "accepted", isUnsent } : null;
   if (isClosed) return null;
   if (decision) return task.work ? null : { kind: "asked", isUnsent };
   const reviewer = assigneeAccountId(task.assignee);
@@ -53,35 +57,27 @@ export function taskReviewStep({
 }
 
 /** What `Accept` takes along below the Task, and which results there have something open. */
-export function describeIncluded(included: readonly TaskRow[]): string {
-  if (included.length === 0) return "";
+export function describeIncluded(included: readonly TaskRow[]): string | undefined {
   const count = included.length;
+  if (count === 0) return undefined;
+  const settles = `Accept also settles ${count === 1 ? "1 sub-task" : `${String(count)} sub-tasks`}`;
   // A row from before the Service counted them may have some, so it is named too.
   const open = included.filter(({ delivery }) => delivery?.unmet !== 0);
+  if (open.length === 0) return `${settles}.`;
   const names = open.slice(0, 3).map(({ identifier, title }) => identifier ?? title);
   if (open.length > names.length) names.push(`${String(open.length - names.length)} more`);
-  return [
-    `Accept also settles ${count === 1 ? "1 sub-task" : `${String(count)} sub-tasks`}.`,
-    open.length > 0 &&
-      `Not everything is met and verified in ${new Intl.ListFormat("en").format(names)}.`,
-  ]
-    .filter(Boolean)
-    .join(" ");
+  return `${settles}. Not everything is met and verified in ${new Intl.ListFormat("en").format(names)}.`;
 }
 
-/** What `Accept` does beyond what the result says is done. */
+/** What is risky about it, in words, and what `Accept` ends. */
 export function describeAccept(
-  { findings }: Pick<TaskDeliveryRow, "findings">,
+  delivery: Pick<TaskDeliveryRow, "findings" | "checks">,
   work: TaskRow["work"],
-  included: readonly TaskRow[],
 ): string {
-  const unmet = describeUnmetFindings(findings);
-  const count = findings.filter(({ finding }) => finding !== "met").length;
   return [
-    unmet && `${unmet}. Accept includes ${count === 1 ? "it" : "them"}.`,
-    describeIncluded(included),
-    work && `${work.agentName} works on the Task again. Accept ends that work.`,
+    describeDeliveryRisk(delivery),
+    work && `${work.agentName} works on the Task again, and Accept ends that`,
   ]
     .filter(Boolean)
-    .join(" ");
+    .join(". ");
 }

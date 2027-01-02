@@ -160,9 +160,7 @@ test("an open Task keeps its local copy when one list of Workspaces leaves it ou
   expect(lists).toBeGreaterThan(0);
   await expect(page.getByRole("heading", { name: "Fix payment" })).toBeVisible();
   await expect(page).toHaveTitle(TASK);
-  expect(await page.evaluate(() => ({ ...document.body.dataset }))).not.toMatchObject({
-    lost: "true",
-  });
+  expect(await page.evaluate(() => document.body.dataset["lost"])).toBeUndefined();
   expect(await page.evaluate(() => document.body.dataset["erased"])).toBeUndefined();
   expect((await replicas()).length).toBe(1);
 });

@@ -308,6 +308,14 @@ function SignedInWorkspacesView({
                 },
               });
             }}
+            onStepToTask={(taskKey) =>
+              void navigate({
+                ...taskLink(activeWorkspace.address, taskKey),
+                // The list that the first one was opened from is still the one to go back to.
+                state: { taskList: history.location.state.taskList },
+                replace: true,
+              })
+            }
             onOpenProject={(project) =>
               void navigate(projectLink(activeWorkspace.address, project))
             }
@@ -338,10 +346,7 @@ function SignedInWorkspacesView({
         )}
       </section>
       {/* Keep the entire content panel, including its controls, below the floating card. */}
-      <WorkspaceWaiting
-        floats={activeTab === "Tasks" && !resource}
-        openTaskKey={resource?.kind === "task" ? resource.id : undefined}
-      />
+      <WorkspaceWaiting floats={activeTab === "Tasks" && !resource} />
       {activeWorkspace && settings && (
         <WorkspaceSettingsDialog
           api={api}

@@ -85,6 +85,7 @@ export interface WorkspaceTasksCardContentProps {
   /** The comment of the selected Task that a link leads to. */
   readonly linkedCommentId?: string | undefined;
   readonly onOpenTask: (taskKey: string) => void;
+  readonly onStepToTask?: ((taskKey: string) => void) | undefined;
   readonly onCloseTask: () => void;
   readonly onOpenProject?: ((project: WorkspaceProject) => void) | undefined;
   readonly onCanonicalizeTask?: ((workspaceId: string, taskKey: string) => void) | undefined;
@@ -100,6 +101,7 @@ function WorkspaceTasksCardLoaded({
   selectedTaskKey,
   linkedCommentId,
   onOpenTask,
+  onStepToTask,
   onCloseTask,
   onOpenProject,
   onCanonicalizeTask,
@@ -277,6 +279,7 @@ function WorkspaceTasksCardLoaded({
             task={selectedTask}
             linkedCommentId={linkedCommentId}
             onOpenTask={onOpenTask}
+            onStepToTask={onStepToTask}
             onCloseTask={onCloseTask}
             onOpenProject={onOpenProject}
           />

@@ -115,13 +115,14 @@ async function verifyTaskLabels(browser: Browser, platform: ProjectPlatform) {
     await field.press("Escape");
     await task.click();
     const properties = page.getByRole("complementary", { name: "Properties" });
-    await expect(properties.getByRole("button", { name: "Safari", exact: true })).toBeVisible();
-    await expect(properties.getByRole("button", { name: "Refunds", exact: true })).toBeVisible();
+    const taskLabels = properties.getByRole("button", { name: /^Labels: / });
+    await expect(taskLabels).toHaveAccessibleName(/Safari/);
+    await expect(taskLabels).toHaveAccessibleName(/Refunds/);
     await captureProjectDesign(page, platform, "DeskTaskDetail", { state: "labels" }, [
       "wide",
       "narrow",
     ]);
-    await properties.getByRole("button", { name: "Change labels" }).click();
+    await taskLabels.click();
     await expect(field).toBeFocused();
     await captureProjectDesign(page, platform, "DeskTaskDetail", { state: "label-picker" }, [
       "wide",
@@ -133,9 +134,9 @@ async function verifyTaskLabels(browser: Browser, platform: ProjectPlatform) {
 
     const safari = picker.getByRole("option", { name: "Safari", exact: true });
     const refunds = picker.getByRole("option", { name: "Refunds", exact: true });
-    const safariChip = properties.getByRole("button", { name: "Safari", exact: true });
-    const refundsChip = properties.getByRole("button", { name: "Refunds", exact: true });
-    await properties.getByRole("button", { name: "Change labels" }).click();
+    const safariChip = taskLabels.getByText("Safari", { exact: true });
+    const refundsChip = taskLabels.getByText("Refunds", { exact: true });
+    await taskLabels.click();
     await safari.click();
     await refunds.click();
     await field.press(projectMod + "+z");
@@ -154,7 +155,7 @@ async function verifyTaskLabels(browser: Browser, platform: ProjectPlatform) {
     await expect(safariChip).toBeVisible();
     await expect(refundsChip).toBeVisible();
 
-    await properties.getByRole("button", { name: "Change labels" }).click();
+    await taskLabels.click();
     await safari.click();
     await refunds.click();
     await field.press("Escape");
@@ -198,7 +199,7 @@ async function verifyTaskLabels(browser: Browser, platform: ProjectPlatform) {
       await guest.getByRole("link", { name: /Fix Safari pay click/ }).click();
       const guestProperties = guest.getByRole("complementary", { name: "Properties" });
       await expect(guestProperties.getByText("Checkout", { exact: true })).toBeVisible();
-      await expect(guestProperties.getByRole("button", { name: "Change labels" })).toHaveCount(0);
+      await expect(guestProperties.getByRole("button", { name: /^Labels/ })).toHaveCount(0);
       await guest.keyboard.press("l");
       await expect(guest.getByRole("dialog", { name: "Labels" })).toHaveCount(0);
       await captureProjectDesign(guest, platform, "DeskTaskDetail", { state: "guest-labels" }, [

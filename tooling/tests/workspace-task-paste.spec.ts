@@ -269,9 +269,7 @@ test("Reconciles two offline members' moves, paste, and deletion without losing 
         .getByRole("dialog", { name: "Sub-task of..." })
         .getByRole("option", { name: new RegExp(title) })
         .click();
-      await expect(
-        page.getByRole("button", { name: new RegExp(`Sub-task of .* ${title}`) }),
-      ).toBeVisible();
+      await expect(page.getByRole("button", { name: `Sub-task of ${title}` })).toBeVisible();
     }
     await Promise.all(
       [owner, member].map((page) => page.getByRole("tab", { name: "Tasks", exact: true }).click()),

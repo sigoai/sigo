@@ -266,7 +266,7 @@ describe("task-detail-helpers", () => {
 
   it("formats detail dates and relative timestamps", () => {
     expect(formatTaskDetailDate(Date.UTC(2026, 11, 4, 15, 0, 0))).toBe("Dec 4");
-    expect(formatTaskDetailRelativeTime(NOW - 10_000, NOW)).toBe("Just now");
+    expect(formatTaskDetailRelativeTime(NOW - 10_000, NOW)).toBe("just now");
     expect(formatTaskDetailRelativeTime(NOW - 9 * 60_000, NOW)).toBe("9m ago");
     expect(formatTaskDetailRelativeTime(NOW - 2 * 3_600_000, NOW)).toBe("2h ago");
     expect(formatTaskDetailRelativeTime(NOW - 86_400_000, NOW)).toBe("1d ago");

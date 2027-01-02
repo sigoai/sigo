@@ -117,16 +117,18 @@ workTest(
     const result = page.getByRole("region", { name: /^Result/ });
     await expect(result).toContainText("r1");
     await expect(result).toContainText("The button listens to pointerup.");
-    const items = result.getByRole("list", { name: "Checklist" }).getByRole("listitem");
-    await expect(items.first()).toContainText(
-      "VoiceOver reads the priceNo device at handNot verified",
-    );
+    // The verdicts stand in the description, in the order of its checklist.
+    await expect(result.getByRole("list", { name: "Checklist" })).toHaveCount(0);
+    const unverified = page.locator('li[data-verdict="not_verified"]');
+    await expect(unverified).toContainText("VoiceOver reads the price");
+    await expect(unverified).toContainText("No device at hand");
+    await result.getByRole("button", { name: /check(s)? passed/ }).click();
     await expect(result.getByRole("link", { name: "Open pnpm test" })).toHaveAttribute(
       "href",
       "https://ci.example.test/runs/7",
     );
     await expect(result.getByRole("link", { name: /Pull request/ })).toContainText("acme/shop#12");
-    await expect(result).toContainText("Branch fix/safari-pay");
+    await expect(result).toContainText("fix/safari-pay");
     await result.getByRole("button", { name: /changed file/ }).click();
     await expect(result.getByRole("list", { name: "Changed files" })).toContainText(
       "pay-button.ts",
@@ -144,11 +146,12 @@ workTest(
     // Outside of its top-level Task the blocker holds until a person accepts.
     expect(waitsOn("PAY-4")).toEqual(["PAY-3"]);
     const step = page.getByRole("region", { name: "r1 waits for your review" });
-    await expect(step).toContainText("1 of 2 items is not verified. Accept includes it.");
+    await expect(step).toContainText("1 not verified");
     await step.getByRole("button", { name: /^Request changes/ }).click();
     await page
       .getByRole("textbox", { name: "What should change in r1?" })
       .fill("Keep the word Pay.\nRead the price after it.");
+    await expect(page.getByRole("button", { name: /^Send/ })).toBeEnabled();
     await page.keyboard.press("ControlOrMeta+Enter");
     await expect(page.getByRole("region", { name: "You asked for changes" })).toBeVisible();
     await expect.poll(() => work.task(pay)).toMatchObject({ statusId: "status_changes_requested" });
@@ -166,14 +169,14 @@ workTest(
 
     await expect(page.getByRole("region", { name: "r2 waits for your review" })).toBeVisible();
     await expect(result).toContainText("It says Pay again.");
-    await result.getByRole("button", { name: /^r1 You asked for changes/ }).click();
+    await result.getByRole("button", { name: /^r1 by .+ You asked for changes/ }).click();
     await expect(result).toContainText("The button listens to pointerup.");
     // An agent does not decide, whatever it runs.
     const closing = shell(`${compiledSigo()} task done PAY-3`, agent);
     expect(closing.code, closing.text).not.toBe(0);
     expect(closing.text).toContain("review");
     await page.getByRole("button", { name: /^Accept/ }).click();
-    await expect(result).toContainText("r2, accepted by you");
+    await expect(result).toContainText(/r2 by .+, accepted by you/);
     await expect.poll(() => work.task(pay)).toMatchObject({ statusId: "status_accepted" });
     await expect.poll(() => waitsOn("PAY-4")).toEqual([]);
     await expect(page.getByRole("region", { name: "Activity", exact: true })).toContainText(

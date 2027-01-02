@@ -23,10 +23,15 @@ export function findComment(root: Element, id: string, threadId?: string): HTMLE
  * sees has such places too: `usePageOnScreen` tells.
  */
 export function commentPosition(root: Element, id: string): CommentPosition | undefined {
-  const view = scrollerOf(root)?.getBoundingClientRect();
+  const scroller = scrollerOf(root);
+  const view = scroller?.getBoundingClientRect();
   const box = findComment(root, id)?.getBoundingClientRect();
   if (!view || !box || view.height === 0) return undefined;
-  if (box.top + FIRST_LINE_PX > view.bottom) return "below";
+  // The next step lies over the end of the page.
+  const covered = scroller
+    ? Number.parseFloat(getComputedStyle(scroller).scrollPaddingBottom) || 0
+    : 0;
+  if (box.top + FIRST_LINE_PX > view.bottom - covered) return "below";
   return box.bottom - FIRST_LINE_PX < view.top ? "above" : "seen";
 }
 

@@ -242,7 +242,7 @@ test("reports a deleted label add after offline replay", async ({ browser }) => 
       payload: { id: "triage" },
     });
     await task.click();
-    await page.getByRole("button", { name: "Change labels", exact: true }).click();
+    await page.getByRole("button", { name: /^Labels: / }).click();
     await queueDeletedAdd();
     await captureProjectDesign(
       page,

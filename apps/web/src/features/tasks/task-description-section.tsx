@@ -5,6 +5,8 @@ import type { ReactNode } from "react";
 
 import { cn } from "../../ui/index.ts";
 import { ExplainerMentionChip } from "../documents/explainer-mention-chip.tsx";
+import { markdownChecklistStand, type ChecklistAnswer } from "./task-checklist-answer.ts";
+import { CheckedBy, TaskChecklist } from "./task-checklist.tsx";
 import { TaskAttachmentImage } from "./task-collab-image.tsx";
 import {
   parseInlineMarkdown,
@@ -24,6 +26,13 @@ export interface TaskDescriptionSectionProps {
   readonly serviceOrigin?: string | undefined;
   readonly getToken?: (() => Promise<string>) | undefined;
   readonly embedded?: boolean | undefined;
+  /** What the newest result says about the checklist. */
+  readonly answer?: ChecklistAnswer | undefined;
+}
+
+/** One line of Markdown, as it stands in a list. */
+export function renderInlineMarkdown(markdown: string): ReactNode {
+  return renderInlineTokens(parseInlineMarkdown(markdown));
 }
 
 function renderInlineTokens(tokens: readonly InlineMarkdownToken[]): ReactNode {
@@ -91,10 +100,11 @@ function renderBlock(
           : block.level === 2
             ? "m-0 text-title font-semibold text-fg"
             : "m-0 text-body-lg font-semibold text-fg";
+      const Heading = `h${block.level}` as const;
       return (
-        <h3 key={key} className={headingClass}>
+        <Heading key={key} className={headingClass}>
           {renderInlineTokens(parseInlineMarkdown(block.text))}
-        </h3>
+        </Heading>
       );
     }
     case "paragraph":
@@ -105,7 +115,7 @@ function renderBlock(
       );
     case "checklist":
       return (
-        <ul key={key} className="m-0 flex list-none flex-col gap-1 p-0">
+        <ul key={key} data-type="taskList" className="m-0 flex list-none flex-col gap-1 p-0">
           {block.items.map((item, itemIdx) => (
             <li
               key={`chk-${String(itemIdx)}`}
@@ -183,21 +193,46 @@ function renderBlock(
   }
 }
 
-export function MarkdownPreview({
+function MarkdownPreview({
   markdown,
   serviceOrigin = "",
   getToken,
   empty,
+  answer,
 }: {
   readonly markdown: string;
   readonly serviceOrigin?: string | undefined;
   readonly getToken?: (() => Promise<string>) | undefined;
   readonly empty?: ReactNode;
+  readonly answer?: ChecklistAnswer | undefined;
 }) {
   const blocks = parseMarkdownBlocks(markdown);
-  return blocks.length > 0
-    ? blocks.map((block, index) => renderBlock(block, index, { serviceOrigin, getToken }))
-    : empty;
+  if (blocks.length === 0) return empty;
+  const isAnswered =
+    answer !== undefined &&
+    markdownChecklistStand(blocks, markdown, answer.findings) === "answered";
+  const lists = blocks.flatMap((block, index) => (block.kind === "checklist" ? [index] : []));
+  let answered = 0;
+  return blocks.map((block, index) => {
+    if (!isAnswered || block.kind !== "checklist")
+      return renderBlock(block, index, { serviceOrigin, getToken });
+    const first = answered;
+    answered += block.items.length;
+    return (
+      <div key={`answered-${String(index)}`}>
+        <TaskChecklist
+          findings={answer.findings.slice(first, answered)}
+          ticked={block.items.map(({ checked }) => checked)}
+          renderWords={renderInlineMarkdown}
+        />
+        {index === lists.at(-1) && (
+          <div className="mt-2">
+            <CheckedBy answer={answer} />
+          </div>
+        )}
+      </div>
+    );
+  });
 }
 
 export function TaskDescriptionSection({
@@ -205,26 +240,26 @@ export function TaskDescriptionSection({
   serviceOrigin,
   getToken,
   embedded = false,
+  answer,
 }: TaskDescriptionSectionProps) {
   const content = (
-    <MarkdownPreview
-      markdown={task.descriptionMarkdown}
-      serviceOrigin={serviceOrigin}
-      getToken={getToken}
-      empty={<p className="m-0 text-body text-fg-subtle">No description yet.</p>}
-    />
+    <div className="sigo-collab-editor">
+      <div className="sigo-rich-text">
+        <MarkdownPreview
+          markdown={task.descriptionMarkdown}
+          answer={answer}
+          serviceOrigin={serviceOrigin}
+          getToken={getToken}
+          empty={<p className="m-0 text-body text-fg-subtle">No description yet.</p>}
+        />
+      </div>
+    </div>
   );
 
-  if (embedded) {
-    return <div className="flex flex-col gap-2.5">{content}</div>;
-  }
+  if (embedded) return content;
 
   return (
-    <section
-      aria-label="Description"
-      data-slot="task-description"
-      className="relative flex flex-col gap-2.5"
-    >
+    <section aria-label="Description" data-slot="task-description" className="relative">
       {content}
     </section>
   );
