@@ -3,12 +3,12 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use sigo_types::id::{BotId, TurnId};
+use sigo_types::id::{BotId, ConversationItemId, TurnId};
 use tokio::sync::mpsc;
 use tokio::time::{Instant, timeout_at};
 
+use super::TurnEngine;
 use super::provider::{ProviderStreamEvent, ResolvedBrainTarget};
-use super::{TurnEngine, bot_item_to_json};
 
 /// At most this often a turn saves and sends its text.
 const TEXT_PAUSE: Duration = Duration::from_millis(100);
@@ -36,10 +36,17 @@ impl TurnEngine {
                     None => return,
                 },
             };
-            let ProviderStreamEvent::TextDelta(more) = event else {
-                self.apply_provider_stream_event(bot_id, turn_id, event)
-                    .await;
-                continue;
+            let more = match event {
+                ProviderStreamEvent::TextDelta(more) => more,
+                ProviderStreamEvent::Seen(joined) => {
+                    self.model_has(bot_id, turn_id, joined).await;
+                    continue;
+                }
+                event => {
+                    self.apply_provider_stream_event(bot_id, turn_id, event)
+                        .await;
+                    continue;
+                }
             };
             if !shows_text {
                 continue;
@@ -72,6 +79,31 @@ impl TurnEngine {
         }
     }
 
+    /// The model has the messages `joined`. What it wrote before stays above them, where the owner read it.
+    pub(super) async fn model_has(
+        &self,
+        bot_id: &BotId,
+        turn_id: &TurnId,
+        joined: Vec<ConversationItemId>,
+    ) {
+        let kept = self
+            .core
+            .turn_store
+            .keep_above_joined(bot_id, turn_id, &joined, self.core.now_ms())
+            .await;
+        match kept {
+            Ok(items) if items.is_empty() => {}
+            Ok(items) => {
+                self.core.emit_changed_items(&items).await;
+                self.supervisor.reset_reply(bot_id, turn_id).await;
+            }
+            // It is still in its turn, and the end of that keeps it.
+            Err(error) => tracing::warn!(turn = %turn_id, %error, "Shown text was not kept"),
+        }
+        self.apply_provider_stream_event(bot_id, turn_id, ProviderStreamEvent::Seen(joined))
+            .await;
+    }
+
     /// Moves what the turn showed into the conversation, for a turn that goes on with another text. The
     /// owner reads on without a gap, and nothing that they read is replaced.
     async fn keep_shown_text(&self, bot_id: &BotId, turn_id: &TurnId) {
@@ -81,24 +113,15 @@ impl TurnEngine {
             .keep_shown_text(bot_id, turn_id, self.core.now_ms())
             .await;
         match kept {
-            Ok(Some(item)) => {
-                let rev = self.next_revision();
-                self.emit_event(
-                    "conversation_item",
-                    rev,
-                    Some(bot_id),
-                    &serde_json::json!({
-                        "kind": "conversation_item",
-                        "revision": rev,
-                        "botId": bot_id,
-                        "item": bot_item_to_json(&item),
-                    }),
-                );
+            Ok(items) => {
+                let Some(kept) = items.last() else {
+                    return;
+                };
+                self.core.emit_changed_items(&items).await;
                 self.supervisor.reset_reply(bot_id, turn_id).await;
-                self.emit_conversation_updated(bot_id, &item.conversation_id)
+                self.emit_conversation_updated(bot_id, &kept.conversation_id)
                     .await;
             }
-            Ok(None) => {}
             // It is still in its turn, and the next start keeps it.
             Err(error) => tracing::warn!(turn = %turn_id, %error, "Shown text was not kept"),
         }

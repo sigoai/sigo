@@ -2,7 +2,7 @@
 
 use super::*;
 use serde_json::Value;
-use sigo_bots::FinishedTurn;
+use sigo_bots::{DirectReply, FinishedTurn};
 use sigo_protocol::bots::v1::change_waiting_messages_request::{Cancel, Change, UndoCancel};
 use sigo_protocol::bots::v1::{ChangeWaitingMessagesRequest, GetBotConversationRequest};
 use test_bench::Takes;
@@ -86,10 +86,13 @@ fn messages_reach_the_model_while_a_tool_runs() {
         chat.send(message(&bot, "A green one", Vec::new())).await;
         let answered = answer(&mut finished).await;
         assert_eq!(answered.turn_id.as_str(), turn);
-        assert_eq!(
-            answered.reply,
-            "I look at it.\n\nTea it is, in a green cup."
-        );
+        assert_eq!(answered.reply, "Tea it is, in a green cup.");
+        // A chat app gets one reply, so it has both parts.
+        let whole = "I look at it.\n\nTea it is, in a green cup.".to_owned();
+        let owner = chat.state.turns.owner_messages();
+        let id = bot.parse().unwrap();
+        let told = owner.direct_reply(&id, &answered.turn_id).await;
+        assert_eq!(told.unwrap(), Some(DirectReply::Replied(whole)));
         let joined = [
             script.nth_event("joined", 1).await,
             script.nth_event("joined", 2).await,
@@ -102,7 +105,7 @@ fn messages_reach_the_model_while_a_tool_runs() {
         // The owner reads that the model has them, and both are in the turn that answered.
         let items = chat.items(&bot).await;
         let mine: Vec<_> = items.iter().filter(|item| item["turnId"] == turn).collect();
-        assert_eq!(mine.len(), 4, "{items:?}");
+        assert_eq!(mine.len(), 5, "{items:?}");
         assert!(mine.iter().all(|item| item["waits"] == false));
         let mut seen = Value::Null;
         while let Ok(event) = events.try_recv() {
@@ -111,7 +114,7 @@ fn messages_reach_the_model_while_a_tool_runs() {
                 seen = event["part"]["messageIds"].clone();
             }
         }
-        assert_eq!(seen, json!([mine[1]["id"], mine[2]["id"]]));
+        assert_eq!(seen, json!([mine[2]["id"], mine[3]["id"]]));
 
         // The session knows them, so the next turn goes on in it.
         let next = chat.say(&bot, "Go on").await;
@@ -121,9 +124,10 @@ fn messages_reach_the_model_while_a_tool_runs() {
             chat.said(&bot).await[2..],
             [
                 "I like tea",
+                "I look at it.",
                 "In a cup",
                 "A green one",
-                "I look at it.\n\nTea it is, in a green cup.",
+                "Tea it is, in a green cup.",
                 "Go on",
                 "Re: Go on",
             ]
@@ -263,7 +267,9 @@ fn a_message_that_comes_too_late_for_the_tool_is_taken_right_after_the_answer() 
             script.event("works").await;
             chat.send(message(&bot, "In a cup", Vec::new())).await;
             let reply = answer(&mut finished).await.reply;
-            assert_eq!(reply, "Tea it is.\n\nIn a cup, then.");
+            assert_eq!(reply, "In a cup, then.");
+            let read = ["I like tea", "Tea it is.", "In a cup", "In a cup, then."];
+            assert_eq!(chat.said(&bot).await, read);
             let pid = prompted(&later).await.pid();
             let next = chat.say(&bot, "Go on").await;
             assert_eq!((next.pid(), next.number()), (pid, 3));

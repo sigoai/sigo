@@ -72,8 +72,9 @@ export function BotMessage({
         (inMenu ? (
           <View>
             {bubble}
-            {/* A native menu lays out its own content, so the words stay outside of it and it takes their size. */}
-            <View className="absolute left-0 top-0">
+            {/* A native menu lays out its own content, so the words stay outside of it and it takes their size. The list
+                closes the keyboard for a tap that no view takes, and the menu would stay where the message was. */}
+            <View className="absolute left-0 top-0" onStartShouldSetResponder={() => true}>
               <ActionMenu
                 title={children}
                 actions={MENU.filter(({ key }) => key === "copy" || change.includes(key))}

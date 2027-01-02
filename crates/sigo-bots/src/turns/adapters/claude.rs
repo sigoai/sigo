@@ -415,6 +415,10 @@ impl ClaudeStreamDecoder {
         ProviderStreamEvent::TextDelta(format!("{gap}{text}"))
     }
 
+    pub(super) fn begins_another_text(&mut self) {
+        self.said_by = None;
+    }
+
     pub(crate) fn take_assistant(&mut self, envelope: &Value) -> Vec<ProviderStreamEvent> {
         let mut out = Vec::new();
         if let Some(text) = envelope.get("text").and_then(Value::as_str) {

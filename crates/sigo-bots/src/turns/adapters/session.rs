@@ -604,7 +604,7 @@ impl Turn {
     fn takes_up(&mut self, id: uuid::Uuid) {
         if let Some(at) = self.sent.iter().position(|(sent, _)| *sent == id) {
             self.taken.push_back(self.sent.remove(at).1);
-            self.output.begin_paragraph();
+            self.output.answers_another_message();
             self.output.terminal_done = false;
         }
     }

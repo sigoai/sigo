@@ -112,6 +112,66 @@ async fn said(chat: &Chat, bot: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+/// What both said, from top to bottom, without the greeting.
+async fn texts(chat: &Chat, bot: &str) -> Vec<String> {
+    let request = GetBotConversationRequest {
+        bot_id: bot.to_owned(),
+        conversation_id: bot.to_owned(),
+    };
+    let read = chat
+        .bots
+        .get_bot_conversation(&request, RpcCallOptions::default());
+    let items = read.await.unwrap().items.into_iter();
+    let said = items.filter_map(|item| {
+        let item: Value = serde_json::from_str(&item.payload_json).unwrap();
+        let text = match item["kind"].as_str().unwrap() {
+            "user_message" => &item["text"],
+            "assistant_message" => &item["parts"][0]["text"],
+            _ => return None,
+        };
+        Some(text.as_str().unwrap().to_owned())
+    });
+    said.skip(1).collect()
+}
+
+/// What the owner has read stays above what they sent after it, also with two messages, and when the
+/// conversation is read again.
+async fn messages_that_join_stay_below_what_was_read(agent: Agent, bench: TestBench) {
+    let chat = open(agent, bench).await;
+    let bot = chat.bot().await;
+    let mut watcher = Watcher::of(&chat);
+    let note = |entry: &str| json!({ "entry": entry });
+    let reply = Reply::when("I like tea")
+        .write("First.")
+        .work("bot_update_memory", note("Likes tea"), 1, Takes::Now)
+        .write("Second.")
+        .work("bot_update_memory", note("Likes cups"), 2, Takes::Now)
+        .write("Third.");
+    let (script, turn) = ask(&chat, &bot, "I like tea", reply).await;
+    watcher.reads("First.").await;
+    script.event("works").await;
+    chat.send(message(&bot, "In a cup", Vec::new())).await;
+    watcher.reads("Second.").await;
+    script.nth_event("works", 2).await;
+    chat.send(message(&bot, "With milk", Vec::new())).await;
+    chat.send(message(&bot, "And sugar", Vec::new())).await;
+    assert_eq!(watcher.end(&turn).await, "done");
+    assert_eq!(
+        texts(&chat, &bot).await,
+        [
+            "I like tea",
+            "First.",
+            "In a cup",
+            "Second.",
+            "With milk",
+            "And sugar",
+            "Third."
+        ]
+    );
+    chat.close().await;
+}
+on_both!(messages_that_join_stay_below_what_was_read);
+
 fn part(kind: &str, text: &str) -> (String, String) {
     (kind.to_owned(), text.to_owned())
 }
@@ -373,6 +433,43 @@ async fn a_turn_that_waits_for_the_owner_keeps_its_text(agent: Agent, bench: Tes
 }
 on_both!(a_turn_that_waits_for_the_owner_keeps_its_text);
 
+/// The turn gives way as soon as its card is there, and its program can still write then.
+async fn a_message_to_a_turn_that_asks_stays_below_its_last_words(agent: Agent, bench: TestBench) {
+    let chat = open(agent, bench).await;
+    let bot = chat.bot().await;
+    let mut watcher = Watcher::of(&chat);
+    let post = json!({ "url": "http://127.0.0.1:9/", "payload": { "text": "Shipped" } });
+    let reply = Reply::when("Post it")
+        .write("I will post it.")
+        .call("bot_external_send", post)
+        .hang()
+        .write("Please allow it.");
+    let (script, turn) = ask(&chat, &bot, "Post it", reply).await;
+    watcher.reads("I will post it.").await;
+    while watcher.next().await["kind"] != "decision_card_updated" {}
+    let soon = Reply::when("And then").write("Soon.");
+    let (_, next) = ask(&chat, &bot, "And then?", soon).await;
+    script.wake();
+    let (mut first, mut second) = (false, false);
+    while !(first && second) {
+        let event = watcher.events.recv().await.unwrap();
+        let event: Value = serde_json::from_str(&event.event_json).unwrap();
+        if event["kind"] == "turn_finished" {
+            first |= event["turnId"] == turn;
+            second |= event["turnId"] == next;
+        }
+    }
+    let read = [
+        "Post it",
+        "I will post it.\n\nPlease allow it.",
+        "And then?",
+        "Soon.",
+    ];
+    assert_eq!(texts(&chat, &bot).await, read);
+    chat.close().await;
+}
+on_both!(a_message_to_a_turn_that_asks_stays_below_its_last_words);
+
 /// What the owner says meanwhile changes nothing of what they read: it is there once, and the rest comes after it.
 async fn a_message_that_comes_meanwhile_leaves_the_text_once(agent: Agent, bench: TestBench) {
     let chat = open(agent, bench).await;
@@ -391,9 +488,12 @@ async fn a_message_that_comes_meanwhile_leaves_the_text_once(agent: Agent, bench
     script.event("works").await;
     chat.send(message(&bot, "In a cup", Vec::new())).await;
     assert_eq!(watcher.end(&turn).await, "done");
-    assert_eq!(watcher.text, "I note it.\n\nTea, in a cup.");
-    let tea = part("text", "I note it.\n\nTea, in a cup.");
-    assert_eq!(said(&chat, &bot).await, std::slice::from_ref(&tea));
+    assert_eq!(watcher.text, "Tea, in a cup.");
+    let told = part("text", "I note it.");
+    let tea = part("text", "Tea, in a cup.");
+    assert_eq!(said(&chat, &bot).await, [told.clone(), tea.clone()]);
+    let read = ["I like tea", "I note it.", "In a cup", "Tea, in a cup."];
+    assert_eq!(texts(&chat, &bot).await, read);
 
     // It waits while the answer is written, and gets an answer of its own.
     let reply = Reply::when("A story").write("Once upon").hang();
@@ -409,7 +509,7 @@ async fn a_message_that_comes_meanwhile_leaves_the_text_once(agent: Agent, bench
     assert_eq!(watcher.end(&next).await, "done");
     let story = part("text", "Once upon a time.");
     let cat = part("text", "There was a cat.");
-    assert_eq!(said(&chat, &bot).await, [tea, story, cat]);
+    assert_eq!(said(&chat, &bot).await, [told, tea, story, cat]);
     chat.close().await;
 }
 on_both!(a_message_that_comes_meanwhile_leaves_the_text_once);
@@ -512,9 +612,9 @@ fn a_message_that_cuts_codex_off_leaves_what_was_shown() {
             let (_, joined) = chat.send(message(&bot, "In a cup", Vec::new())).await;
             assert_eq!(watcher.end(&turn).await, "done");
             script.event("joined").await;
-            assert_eq!(watcher.text, "Tea is\n\nTea in a cup.");
-            let tea = part("text", "Tea is\n\nTea in a cup.");
-            assert_eq!(said(&chat, &bot).await, [tea]);
+            assert_eq!(watcher.text, "Tea in a cup.");
+            let read = ["I like tea", "Tea is", "In a cup", "Tea in a cup."];
+            assert_eq!(texts(&chat, &bot).await, read);
             // It was answered there, and has no turn of its own.
             assert_ne!(joined, turn);
             let next = chat.say(&bot, "Go on").await;

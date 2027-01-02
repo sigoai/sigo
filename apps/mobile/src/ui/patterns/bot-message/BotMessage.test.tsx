@@ -24,4 +24,7 @@ it.each<[readonly MessageAction[], readonly string[]]>([
   const [menu] = container.queryAll((node) => node.type === "ActionMenu");
   const actions = menu?.props["actions"] as readonly { readonly key: string }[];
   expect(actions.map(({ key }) => key)).toEqual(offered);
+  // The list would close the keyboard for a tap that no view takes, and the menu would stay behind.
+  const takes = menu?.parent?.props["onStartShouldSetResponder"] as (() => boolean) | undefined;
+  expect(takes?.()).toBe(true);
 });

@@ -25,6 +25,8 @@ mod types;
 mod unread_replies;
 mod waits;
 
+pub(in crate::turns) use shown_text::said_before_joined;
+
 pub(crate) use connections::ConnectionWaitStarted;
 pub(crate) use helpers::*;
 pub(super) use outside::{open_outside_tx, outside_reply};

@@ -320,6 +320,7 @@ pub enum BridgeOutgoing {
     ToggleRightPanel {
         tab_id: TabId,
     },
+    SendKeptMessages,
     SyncDesktopUpdate {
         phase: BridgeUpdatePhase,
         /// Empty while no newer version is known.

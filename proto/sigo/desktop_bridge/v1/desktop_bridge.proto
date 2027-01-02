@@ -63,6 +63,7 @@ message NativeToWeb {
     ToggleRightPanel toggle_right_panel = 18;
     ConnectorSignInReturned connector_sign_in_returned = 19;
     SyncDesktopUpdate sync_desktop_update = 20;
+    SendKeptMessages send_kept_messages = 21;
   }
 }
 
@@ -463,6 +464,10 @@ message ReportUnsyncedChanges {
 message ReportKeptMessages {
   uint32 count = 1;
 }
+
+// Asks the page to try the messages to Bots again that only this device has. WebKit runs the timers of a page
+// that nobody sees about once a minute, so native keeps the time while something waits.
+message SendKeptMessages {}
 
 // The person wants the version this page needs. Native does the next step of its own updater: it
 // checks, downloads, or installs and restarts.

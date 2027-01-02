@@ -123,6 +123,26 @@ pub(super) fn place_unread_last_tx(conn: &Connection, turn: &TurnId) -> Result<(
     Ok(())
 }
 
+/// The same where the next turn can have begun: a turn that asks its owner gives way while its model still
+/// writes its last words. Returns what has another place now.
+pub(super) fn place_later_last_tx(
+    conn: &Connection,
+    turn: &TurnId,
+) -> Result<Vec<BotConversationItem>, StoreError> {
+    let mut stmt = conn.prepare(
+        "SELECT n.id FROM bot_turns n JOIN bot_turns t
+             ON t.id = ?1 AND n.conversation_id = t.conversation_id AND n.rowid > t.rowid
+         WHERE n.joined IS NULL AND n.status IN ('queued', 'running') ORDER BY n.rowid",
+    )?;
+    let turns = stmt.query_map([turn.as_str()], |row| row_id(row, 0))?;
+    let mut items = Vec::new();
+    for from in turns.collect::<rusqlite::Result<Vec<TurnId>>>()? {
+        place_last_tx(conn, &from)?;
+        items.extend(messages_conn(conn, &from)?);
+    }
+    Ok(items)
+}
+
 /// Takes the messages that came while `turn` ran into it, now that it waits. Those that its model may have
 /// read (`joined = 'sent'`) go first, and the others can still change. Returns all of them.
 pub(super) fn take_along_waiting_tx(
@@ -175,12 +195,23 @@ pub(super) fn place_last_tx(conn: &Connection, turn: &TurnId) -> Result<(), Stor
     if !is_behind {
         return Ok(());
     }
+    place_below_tx(conn, &first.conversation_id, &messages, last)
+}
+
+/// Moves `items` below `last`, the newest item of their conversation, in their order.
+fn place_below_tx(
+    conn: &Connection,
+    conversation: &ConversationId,
+    items: &[BotConversationItem],
+    last: u32,
+) -> Result<(), StoreError> {
+    let conversation = conversation.as_str();
     let mut end = last;
-    for message in &messages {
+    for item in items {
         end += 1;
         conn.execute(
             "UPDATE bot_conversation_items SET seq = ?3 WHERE conversation_id = ?1 AND id = ?2",
-            params![conversation, message.id.as_str(), end],
+            params![conversation, item.id.as_str(), end],
         )?;
     }
     conn.execute(
@@ -191,6 +222,38 @@ pub(super) fn place_last_tx(conn: &Connection, turn: &TurnId) -> Result<(), Stor
         params![conversation, end],
     )?;
     Ok(())
+}
+
+/// Moves the messages of `joined`, and all that came after the first of them, below `kept`: the owner read
+/// that before they sent any. Returns what has another place now.
+pub(super) fn place_below_kept_tx(
+    conn: &Connection,
+    kept: &BotConversationItem,
+    joined: &[ConversationItemId],
+) -> Result<Vec<BotConversationItem>, StoreError> {
+    let newer = |from: u32| -> Result<Vec<BotConversationItem>, StoreError> {
+        let mut stmt = conn.prepare(&format!(
+            "SELECT {} FROM bot_conversation_items
+             WHERE conversation_id = ?1 AND seq >= ?2 AND id <> ?3 ORDER BY seq",
+            item_columns()
+        ))?;
+        let of = params![kept.conversation_id.as_str(), from, kept.id.as_str()];
+        let items = stmt.query_map(of, map_item_row)?;
+        Ok(items.collect::<rusqlite::Result<_>>()?)
+    };
+    let ids = serde_json::json!(joined).to_string();
+    let first: Option<u32> = conn.query_row(
+        "SELECT MIN(seq) FROM bot_conversation_items
+         WHERE conversation_id = ?1 AND id IN (SELECT value FROM json_each(?2))",
+        params![kept.conversation_id.as_str(), ids],
+        |row| row.get(0),
+    )?;
+    let Some(first) = first else {
+        return Ok(Vec::new());
+    };
+    let moved = newer(first)?;
+    place_below_tx(conn, &kept.conversation_id, &moved, kept.seq)?;
+    newer(kept.seq)
 }
 
 impl TurnStore {

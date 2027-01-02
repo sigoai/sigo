@@ -30,6 +30,9 @@ enum Request {
     Host(Option<u64>, WebHostEvent, HostCallback),
 }
 
+/// How long a message to a Bot waits at most once its computer is back.
+const SEND_KEPT_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
+
 #[derive(Clone)]
 pub struct WebSurface {
     // The queue closes before the last worker handle joins the owner.
@@ -224,6 +227,31 @@ impl WebSurface {
         true
     }
 
+    /// Keeps the time for the page while it has messages to send: a page behind the terminals gets a timer
+    /// about once a minute. Ends with `shutdown`.
+    pub fn keep_sending<Shutdown: Future<Output = ()>>(
+        &self,
+        shutdown: Shutdown,
+    ) -> impl Future<Output = ()> + use<Shutdown> {
+        let (surface, mut pages) = (self.clone(), self.subscribe());
+        let sends = async move {
+            while pages
+                .wait_for(|page| page.kept_messages() > 0)
+                .await
+                .is_ok()
+            {
+                tokio::time::sleep(SEND_KEPT_EVERY).await;
+                surface.post(Command::SendKeptMessages);
+            }
+        };
+        async move {
+            tokio::select! {
+                () = shutdown => {}
+                () = sends => {}
+            }
+        }
+    }
+
     pub fn post(&self, command: Command) -> bool {
         self.submit(Request::Apply(None, command, None))
     }
@@ -322,6 +350,39 @@ mod tests {
         again.apply(Command::KeptMessages(0));
         again.appearance_worker().run(|| ()).await.unwrap();
         assert_eq!(kept_messages::load(&dir), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    struct Frames(tokio::sync::mpsc::UnboundedSender<String>);
+    impl SurfacePort for Frames {
+        fn deliver(&self, frame: String) {
+            let _ = self.0.send(frame);
+        }
+        fn picture_page(&self) {}
+        fn zoom(&self, _: PageZoomLevel) {}
+        fn open_settings(&self, _: String) {}
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_page_with_kept_messages_is_asked_again_and_again_until_they_are_sent() {
+        let (frames, mut asked) = tokio::sync::mpsc::unbounded_channel();
+        let signed_in = Snapshot {
+            account_id: Some("ada".parse().unwrap()),
+            ..Snapshot::default()
+        };
+        let dir = std::env::temp_dir().join(format!("sigo-web-asked-{}", std::process::id()));
+        let surface = WebSurface::new(dir.clone(), signed_in, Arc::new(Frames(frames)));
+        surface.transition(None, WebHostEvent::Demanded, |_, _| {});
+        surface.transition(None, WebHostEvent::BridgeReady, |_, _| {});
+        let asks = tokio::spawn(surface.keep_sending(std::future::pending()));
+        surface.apply(Command::KeptMessages(1));
+        let (first, second) = (asked.recv().await, asked.recv().await);
+        assert!(first.is_some() && first == second);
+        surface.apply(Command::KeptMessages(0));
+        while asked.try_recv().is_ok() {}
+        let quiet = tokio::time::timeout(SEND_KEPT_EVERY * 3, asked.recv()).await;
+        assert!(quiet.is_err());
+        asks.abort();
         let _ = std::fs::remove_dir_all(&dir);
     }
 

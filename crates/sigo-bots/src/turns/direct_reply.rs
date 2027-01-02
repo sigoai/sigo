@@ -9,6 +9,7 @@ use sigo_types::{
 use super::{
     FailureCode, OwnerMessages, TurnCommandError,
     progress::{THINKING, words_for},
+    store::said_before_joined,
 };
 use crate::turn_machine::TurnStatus;
 
@@ -121,7 +122,7 @@ impl OwnerMessages {
         let row = store
             .sqlite()
             .read_async(move |db| {
-                Ok(db
+                let row = db
                     .query_row(
                         "SELECT t.status,
                             (SELECT c.tool_name FROM bot_tool_idempotency c
@@ -156,7 +157,18 @@ impl OwnerMessages {
                             })
                         },
                     )
-                    .optional()?)
+                    .optional()?;
+                let Some(mut row) = row else {
+                    return Ok(None);
+                };
+                // A chat app gets one reply, with what stands above a message that joined.
+                let mut said = said_before_joined(db, &turn)?;
+                if said.last() != Some(&row.text) {
+                    said.push(std::mem::take(&mut row.text));
+                }
+                said.retain(|text| !text.is_empty());
+                row.text = said.join("\n\n");
+                Ok(Some(row))
             })
             .await
             .map_err(TurnCommandError::from)

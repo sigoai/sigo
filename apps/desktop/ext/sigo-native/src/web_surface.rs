@@ -249,9 +249,9 @@ impl WebSurfaceController {
         );
 
         // Watch account sign-in / sign-out transitions.
-        let controller_acct = self.clone();
-        let mut account_rx = self.account.subscribe();
-        let shutdown_acct = runtime.shutdown_token();
+        let (controller_acct, mut account_rx) = (self.clone(), self.account.subscribe());
+        let stop = runtime.shutdown_token();
+        runtime.spawn_tracked(self.surface.keep_sending(stop.clone().cancelled_owned()));
         runtime.spawn_tracked(async move {
             let initial = account_rx.borrow().clone();
             let mut last_phase = initial.phase;
@@ -259,7 +259,7 @@ impl WebSurfaceController {
             let mut last_service_origin = initial.service_origin;
             loop {
                 tokio::select! {
-                    () = shutdown_acct.cancelled() => break,
+                    () = stop.cancelled() => break,
                     changed = account_rx.changed() => {
                         if changed.is_err() {
                             break;

@@ -73,8 +73,15 @@ export async function deliverKept(
   );
 }
 
-/** `deliverKept` for as long as the app is open. Only one window at a time sends the messages of a conversation. */
-export function useKeptDelivery(computers: readonly KeptComputer[], active: boolean): void {
+/**
+ * `deliverKept` for as long as the app is open. Only one window at a time sends the messages of a conversation.
+ * `onLookAgain` calls its listener in an app whose own timers stand still while nobody sees it.
+ */
+export function useKeptDelivery(
+  computers: readonly KeptComputer[],
+  active: boolean,
+  onLookAgain?: (listener: () => void) => () => void,
+): void {
   const cache = useQueryClient();
   const deliver = useEffectEvent(() => void deliverKept(cache, computers));
   const reachable = computers
@@ -84,6 +91,10 @@ export function useKeptDelivery(computers: readonly KeptComputer[], active: bool
     if (!active || reachable === "") return;
     deliver();
     const timer = setInterval(() => deliver(), LOOK_AGAIN_MS);
-    return () => clearInterval(timer);
-  }, [active, reachable]);
+    const stop = onLookAgain?.(() => deliver());
+    return () => {
+      clearInterval(timer);
+      stop?.();
+    };
+  }, [active, reachable, onLookAgain]);
 }

@@ -7,7 +7,7 @@ use sigo_types::BoxFuture;
 use sigo_types::id::{BotId, ConversationId, ConversationItemId, TurnId};
 use tokio::sync::Notify;
 
-use super::provider::{BrainMessage, ProviderStreamEvent, ResolvedBrainTarget};
+use super::provider::{BrainMessage, ResolvedBrainTarget};
 use super::state_machine::is_in_conversation;
 use super::store::TurnRecord;
 use super::{TurnEngine, request_images, shared_lock};
@@ -107,12 +107,7 @@ impl TurnEngine {
         if !items.is_empty() {
             let seen = items.iter().map(|item| item.id.clone()).collect();
             self.core.emit_changed_items(&items).await;
-            self.apply_provider_stream_event(
-                &turn.bot_id,
-                &turn.id,
-                ProviderStreamEvent::Seen(seen),
-            )
-            .await;
+            self.model_has(&turn.bot_id, &turn.id, seen).await;
         }
     }
 }

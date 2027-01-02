@@ -666,7 +666,7 @@ describe("BotChatScreen (IOSBotChat), Tasks, About and Settings behind the bar b
       .queryAll((node) => node.props.testID === "bot-memory-change")
       .map(textOf);
     expect(lines).toEqual([
-      "Remembered: Use pnpmUndo",
+      "Remembered: Use pnpm\u00a0\u00a0 Undo",
       "Corrected: Release on Fridays Release on Thursdays",
       "Undone: Ken is away",
     ]);
