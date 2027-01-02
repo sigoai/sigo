@@ -33,6 +33,7 @@ import { SEARCH_DOCUMENTS_QUERY } from "../document-search.ts";
 import { DOCUMENTS_SYNC_CONTRACT } from "../document-sync-contract.ts";
 import { hasDiscussions, readDocumentCommentAnchors } from "./document-comments.ts";
 import { handleSearchDocumentsQuery, upsertDocumentSearchIndex } from "./document-search-index.ts";
+import { insertDocument } from "./insert-document.ts";
 import {
   handleListDocumentBacklinksQuery,
   isBacklinkSourceType,
@@ -65,7 +66,11 @@ const documentWithContentColumns = `${documentListColumns},
   COALESCE(c.word_count, 0) AS wordCount,
   COALESCE(c.revision_number, 0) AS revisionNumber`;
 
-const bodyStateRowSchema = z.object({ title: z.string(), deletedAt: z.number().int().nullable() });
+const bodyStateRowSchema = z.object({
+  title: z.string(),
+  markdown: z.string().nullable(),
+  deletedAt: z.number().int().nullable(),
+});
 
 function readDocumentWithContent(tx: SqliteExecutor, id: string): WorkspaceDocument | null {
   const raw = tx.get(
@@ -127,38 +132,7 @@ export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
           ctx.now,
           ctx.actorAccountId,
         );
-        ctx.tx.run(
-          `INSERT INTO documents (
-             id, short_id, parent_id, sort_key, project_id, title, icon,
-             created_by, last_edited_by, last_edited_at,
-             deleted_at, deleted_by, deleted_by_name, delete_root_id,
-             created_at, updated_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?, ?)`,
-          document.id,
-          document.shortId,
-          document.parentId,
-          document.sortKey,
-          document.projectId,
-          document.title,
-          document.icon,
-          document.createdBy,
-          document.lastEditedBy,
-          document.lastEditedAt,
-          document.createdAt,
-          document.updatedAt,
-        );
-        ctx.tx.run(
-          `INSERT INTO document_contents (
-             document_id, markdown, plain_text, block_count, word_count, revision_number, updated_at
-           ) VALUES (?, '', '', 0, 0, 0, ?)`,
-          document.id,
-          ctx.now,
-        );
-        upsertDocumentSearchIndex(ctx.tx, {
-          documentId: document.id,
-          title: document.title,
-          plainText: "",
-        });
+        insertDocument(ctx.tx, document, "");
         recordDocumentEvent(ctx.tx, {
           documentId: document.id,
           kind: "created",
@@ -271,7 +245,7 @@ export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
             return { exists: false, deleted: false, seedMarkdown: null, seedTitle: null };
           }
           const raw = tx.get(
-            "SELECT title, deleted_at AS deletedAt FROM documents WHERE id = ?",
+            "SELECT title, deleted_at AS deletedAt, markdown FROM documents LEFT JOIN document_contents ON document_id = id WHERE id = ?",
             id,
           );
           if (!raw) {
@@ -281,7 +255,7 @@ export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
           return {
             exists: true,
             deleted: row.deletedAt !== null,
-            seedMarkdown: null,
+            seedMarkdown: row.markdown || null,
             seedTitle: row.title.trim().length > 0 ? row.title : null,
           };
         },

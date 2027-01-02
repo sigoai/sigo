@@ -12,8 +12,7 @@ import {
   workspaceExplainersLink,
 } from "../workspaces/workspaces-links.ts";
 
-// Navigation bridge for inline mention chips and Backlinks across Documents, Task descriptions,
-// and Project briefs inside the active Workspace (ADR-0069, SIGO-799).
+// Navigation bridge for inline mention chips and Backlinks across Documents, Task descriptions inside the active Workspace (ADR-0069, SIGO-799).
 
 export interface CollabMentionNavigation {
   readonly openMember: (accountId: string) => void;

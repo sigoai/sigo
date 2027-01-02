@@ -92,6 +92,7 @@ export {
   PROJECT_STATUS_LABELS,
   UPDATE_PROJECT_MUTATION,
   applyProjectOverlay,
+  canManageProject,
   canRestoreProject,
   canonicalProjectRepositorySchema,
   canonicalWorkspaceProjectSchema,
@@ -100,6 +101,10 @@ export {
   createWorkspaceProject,
   matchingWorkspaceProjects,
   projectEventSchema,
+  projectGoalError,
+  projectGoalSentences,
+  pinnedProjectSchema,
+  type PinnedProject,
   projectLifecycleInputSchema,
   projectRestoreDeadline,
   projectMutationResultSchema,
@@ -115,6 +120,49 @@ export {
   type UpdateProjectInput,
   type WorkspaceProject,
 } from "./project-contract.ts";
+
+export {
+  ADD_OUTCOME_MUTATION,
+  UPDATE_OUTCOME_MUTATION,
+  MOVE_OUTCOME_MUTATION,
+  DELETE_OUTCOME_MUTATION,
+  MARK_MET_MUTATION,
+  REOPEN_OUTCOME_MUTATION,
+  PROJECT_OUTCOMES_COLLECTION,
+  addOutcomeInputSchema,
+  updateOutcomeInputSchema,
+  moveOutcomeInputSchema,
+  outcomeIdentitySchema,
+  outcomeResultSchema,
+  projectOutcomeSchema,
+  type ProjectOutcome,
+  type OutcomePosition,
+} from "./project-outcome-contract.ts";
+export {
+  ADD_EVIDENCE_MUTATION,
+  REMOVE_EVIDENCE_MUTATION,
+  PROJECT_EVIDENCE_COLLECTION,
+  addEvidenceInputSchema,
+  evidenceIdentitySchema,
+  evidenceResultSchema,
+  projectEvidenceSchema,
+  projectEvidenceEventSchema,
+  type AddEvidenceInput,
+  type ProjectEvidence,
+} from "./project-evidence-contract.ts";
+
+export {
+  ADD_DECISION_MUTATION,
+  UPDATE_DECISION_MUTATION,
+  TAKE_BACK_DECISION_MUTATION,
+  RESTORE_DECISION_MUTATION,
+  PROJECT_DECISIONS_COLLECTION,
+  decisionIdentitySchema,
+  decisionInputSchema,
+  decisionResultSchema,
+  projectDecisionSchema,
+  type ProjectDecision,
+} from "./project-decision-contract.ts";
 
 export { workspaceBrowserSearch, type WorkspaceBrowserResource } from "./browser-links.ts";
 
@@ -143,7 +191,12 @@ export {
   type WorkspacePaletteEntry,
 } from "./palette-items.ts";
 
-export { generateSortKeyBetween, generateTrailingSortKey } from "./contract/sort-key.ts";
+export {
+  allocateManualOrderKeys,
+  generateManualOrderKey,
+  generateSortKeyBetween,
+  generateTrailingSortKey,
+} from "./contract/sort-key.ts";
 
 export {
   WORKSPACE_SYNC_CONTRACT_OLDEST_VERSION,
@@ -154,6 +207,18 @@ export type {
   WorkspaceSyncContractPart,
   WorkspaceSyncMutationContract,
 } from "./contract/sync-contract-part.ts";
+export {
+  PINNED_PROJECTS_QUERY,
+  PROJECT_PINS_COLLECTION,
+  PROJECT_PINS_PATH,
+  SET_PROJECT_PIN_MUTATION,
+  accountPinnedProjectsSchema,
+  pinnedProjectsSchema,
+  projectPinSchema,
+  setProjectPinInputSchema,
+  setProjectPinResultSchema,
+  type ProjectPin,
+} from "./project-pin-contract.ts";
 export { PROJECTS_SYNC_CONTRACT } from "./project-sync-contract.ts";
 export * from "./contract/recovery.ts";
 

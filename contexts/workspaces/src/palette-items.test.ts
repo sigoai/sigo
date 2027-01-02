@@ -35,7 +35,6 @@ describe("Workspace Palette items (SIGO-739)", () => {
           name: "Checkout v2",
           status: "in_progress",
           summary: "Refund flow",
-          briefMarkdown: "Migration notes",
           deletedAt: null,
         },
         {
@@ -43,7 +42,6 @@ describe("Workspace Palette items (SIGO-739)", () => {
           name: "Archived",
           status: "planned",
           summary: "",
-          briefMarkdown: "",
           deletedAt: 42,
         },
       ],
@@ -53,7 +51,7 @@ describe("Workspace Palette items (SIGO-739)", () => {
       ref: { kind: "project", workspaceId: "ws-pay", projectId: PROJECT },
       title: "Checkout v2",
       subtitle: "Payments · In progress",
-      searchTerms: ["Refund flow", "Migration notes"],
+      searchTerms: ["Refund flow"],
       primaryCommand: OPEN_PROJECT_COMMAND,
       enterable: false,
     });

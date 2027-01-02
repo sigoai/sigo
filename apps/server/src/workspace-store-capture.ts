@@ -156,7 +156,6 @@ export function pinStore(
   const sql = storage.sql;
   const entities = sql
     .exec(`SELECT 'task-description:'||id roomId FROM tasks
- UNION ALL SELECT 'project-brief:'||id FROM projects
  UNION ALL SELECT 'document-body:'||id FROM documents ORDER BY roomId`)
     .toArray()
     .map((row) => z.string().parse(row.roomId));

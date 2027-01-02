@@ -11,6 +11,7 @@ export interface TaskDetailDescriptionSlotProps {
 
 export interface TaskDetailViewProps {
   readonly task: TaskRow;
+  readonly embedded?: boolean;
   /** The comment that a link leads to. */
   readonly linkedCommentId?: string | undefined;
   readonly onCloseTask: () => void;

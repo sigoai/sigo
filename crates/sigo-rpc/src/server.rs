@@ -132,7 +132,8 @@ impl RpcResponseWriter {
     }
 
     pub async fn send<M: Message>(&self, message: &M) -> Result<(), RpcError> {
-        self.send_bytes(&message.encode_to_vec()).await
+        self.send_bytes(&crate::generated::encode_message(message))
+            .await
     }
 
     /// Sends the only response of the call, unless the client has cancelled it.
@@ -214,7 +215,7 @@ impl RpcRequestReader {
 }
 
 pub fn decode_request<M: Message + Default>(bytes: &[u8]) -> Result<M, Trailer> {
-    M::decode(bytes).map_err(|err| invalid_request_trailer(&err))
+    crate::framing::decode_message(bytes).map_err(|err| invalid_request_trailer(&err))
 }
 
 fn invalid_request_trailer(err: &prost::DecodeError) -> Trailer {
@@ -334,7 +335,8 @@ impl ServerPushStream {
     }
 
     pub async fn send<M: Message>(&self, message: &M) -> Result<(), RpcError> {
-        self.send_bytes(&message.encode_to_vec()).await
+        self.send_bytes(&crate::generated::encode_message(message))
+            .await
     }
 
     pub async fn finish_ok(&self) -> Result<(), RpcError> {

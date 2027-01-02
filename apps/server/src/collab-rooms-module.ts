@@ -92,6 +92,29 @@ export function createCollabAttachmentRefStore(
   });
 }
 
+/** A room can have a durable Yjs tail newer than its debounced Markdown projection. */
+export async function settleRetiringRooms(
+  store: SqliteStore,
+  rooms: DurableObjectNamespace<CollabRoom> | undefined,
+  bindingId: string | undefined,
+) {
+  if (!rooms || !bindingId || !store.get("SELECT 1 FROM sqlite_master WHERE name='ws_rooms'"))
+    return;
+  for (const row of store.all(
+    "SELECT room_id, entity_id FROM ws_rooms WHERE entity_type='project'",
+  )) {
+    const room = rooms.getByName(bindingId + "/" + String(row["room_id"]));
+    const markdown = await room.pendingMarkdownForMigration();
+    if (markdown !== null) {
+      store.run(
+        "UPDATE projects SET brief_markdown=? WHERE id=?",
+        markdown,
+        String(row["entity_id"]),
+      );
+    }
+  }
+}
+
 export function createCollabRoomsWorkspaceModule(deps: {
   readonly bindingId?: string | undefined;
   readonly collabRooms: DurableObjectNamespace<CollabRoom>;
@@ -278,7 +301,16 @@ export function createCollabRoomsWorkspaceModule(deps: {
       });
     },
 
-    async onAlarm(ctx) {
+    async onAlarm(ctx, due) {
+      for (const owner of due) {
+        if (!owner.startsWith("collab:retire:")) continue;
+        const room = owner.slice("collab:retire:".length);
+        await ctx.scheduleAlarm(owner, ctx.now + 60_000);
+        await collabRooms
+          .getByName(formatCollabRoomObjectName(deps.bindingId ?? ctx.workspaceId, room))
+          .purgeStorage();
+        await ctx.cancelAlarm(owner);
+      }
       if (!ctx.store.get("SELECT 1 FROM ws_alarms WHERE owner=?", REVISION_SWEEP)) {
         const revisions = createCollabRevisionStore(
           ctx.store,

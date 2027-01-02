@@ -11,7 +11,6 @@ import {
   documentShortIdFromId,
 } from "../../contexts/documents/src/contract.ts";
 import { CREATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
-import { CREATE_PROJECT_MUTATION } from "../../contexts/workspaces/src/contract.ts";
 import { signInAs } from "./account-fixture.ts";
 import { cleanUp } from "./core-fixture.ts";
 import type { NativeDesktopClient } from "./desktop-native-fixture.ts";
@@ -56,7 +55,6 @@ async function click(client: NativeDesktopClient, label: string) {
 for (const { editor, actions, parameter } of [
   { editor: "Description", actions: "More actions", parameter: "task" },
   { editor: "Document body", actions: "wrote,", parameter: "document" },
-  { editor: "Project brief editor", actions: "Project actions", parameter: "project" },
 ]) {
   test(`Earlier versions in ${editor} @desktop-native`, async ({ page }) => {
     skipWithoutDesktop();
@@ -73,10 +71,6 @@ for (const { editor, actions, parameter } of [
         const id = createDocumentId();
         await mutate(CREATE_DOCUMENT_MUTATION, { id, title });
         slug = "checkout-" + documentShortIdFromId(id);
-      } else if (parameter === "project") {
-        const projectId = crypto.randomUUID();
-        await mutate(CREATE_PROJECT_MUTATION, { id: projectId, name: title, status: "planned" });
-        slug = projectId;
       } else await mutate(CREATE_TASK_MUTATION, { id: "pay-click", title });
       const route = `/?workspaces=${workspace.id}&${parameter}=${slug}`;
       const url = new URL(route, site.webOrigin);
@@ -111,7 +105,7 @@ for (const { editor, actions, parameter } of [
       await click(client, actions);
       await click(client, "Earlier versions");
       await expect.poll(text).toContain("Initial");
-      // Wait for the live brief and the action menu to finish handing back focus.
+      // Wait for the editor and the action menu to finish handing back focus.
       await expect
         .poll(() =>
           client.webviewEval(

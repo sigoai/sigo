@@ -1,21 +1,22 @@
 import { WebCors, type AccountService } from "@sigo/accounts/server";
 import {
+  PINNED_PROJECTS_QUERY,
+  PROJECT_PINS_PATH,
+  pinnedProjectsSchema,
   parseProjectLinkReference,
   RESOLVE_PROJECT_LINK_QUERY,
   resolvedProjectLinkSchema,
   workspaceKeySchema,
 } from "@sigo/workspaces/contract";
-import { findWorkspacesByKeyOrAlias } from "@sigo/workspaces/server";
+import { findWorkspacesByKeyOrAlias, listMemberWorkspaceRosters } from "@sigo/workspaces/server";
 
 import { bearerAuthRequest, readBearerToken } from "./account-sync-auth.ts";
 import type { Database } from "./database.ts";
 import { activeStore, type GrantNamespace } from "./workspace-admission.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
 import { WORKSPACES_RATE_LIMIT } from "./workspaces-api-shared.ts";
-// `GET /v1/workspaces/projects/resolve`: resolves a Project link reference to its owning Workspace,
-// trying each Workspace that matches the key or a former alias.
 
-export async function handleResolveProjectApi(
+export async function handleProjectLookupApi(
   request: Request,
   deps: {
     db: Database;
@@ -41,7 +42,10 @@ export async function handleResolveProjectApi(
     : undefined;
   if (!accountId) return respond({ error: "unauthorized" }, 401);
 
-  const { searchParams } = new URL(request.url);
+  const { pathname, searchParams } = new URL(request.url);
+  if (pathname === PROJECT_PINS_PATH) {
+    return respond(await pinnedProjects(deps, accountId), 200);
+  }
   const key = workspaceKeySchema.safeParse(searchParams.get("key")?.toUpperCase());
   const lookup = parseProjectLinkReference(searchParams.get("project") ?? "");
   if (!key.success || !lookup) return respond({ error: "not_found" }, 404);
@@ -67,4 +71,38 @@ export async function handleResolveProjectApi(
     }
   }
   return respond({ error: "not_found" }, 404);
+}
+
+/** Only navigation metadata crosses the Workspace boundary. A failed or isolated store contributes no rows. */
+async function pinnedProjects(
+  { db, grants, workspaceStore }: Parameters<typeof handleProjectLookupApi>[1],
+  accountId: string,
+) {
+  const workspaces = await listMemberWorkspaceRosters(db, accountId);
+  const results = [];
+  const batchSize = 6;
+  for (let start = 0; start < workspaces.length; start += batchSize) {
+    const batch = workspaces.slice(start, start + batchSize);
+    const reads = await Promise.allSettled(
+      batch.map(async ({ id, name, rosterVersion }) => {
+        const store = await activeStore(workspaceStore, grants, id);
+        const json = await store.queryJson({
+          workspaceId: id,
+          accountId,
+          type: PINNED_PROJECTS_QUERY,
+          payloadJson: "{}",
+          expectedRosterVersion: rosterVersion,
+        });
+        const projects = pinnedProjectsSchema.parse(JSON.parse(json));
+        return { workspaceId: id, workspaceName: name, projects };
+      }),
+    );
+    for (const read of reads) {
+      if (read.status === "fulfilled" && read.value.projects.length) results.push(read.value);
+    }
+  }
+  if (!results.length) return [];
+  // A membership can end or a Workspace can be deleted while fan-out is in progress.
+  const current = new Set((await listMemberWorkspaceRosters(db, accountId)).map(({ id }) => id));
+  return results.filter(({ workspaceId }) => current.has(workspaceId));
 }

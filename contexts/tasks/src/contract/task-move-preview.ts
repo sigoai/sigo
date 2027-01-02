@@ -2,7 +2,7 @@ import { orderTaskInsertion, taskSiblings } from "./task-sort.ts";
 import type { MoveTaskPositionInput, TaskRow } from "./tasks.ts";
 
 type MovePatch = Partial<
-  Pick<TaskRow, "parentTaskId" | "subTaskOrderKey" | "projectId" | "updatedAt">
+  Pick<TaskRow, "parentTaskId" | "subTaskOrderKey" | "projectId" | "outcomeId" | "updatedAt">
 >;
 
 export function previewTaskMove(
@@ -47,17 +47,19 @@ export function previewTaskMove(
     const task = rows.get(id);
     if (!task || task.deletedAt !== null) return new Map();
     const projectId = parent === null ? task.projectId : parent.projectId;
+    const outcomeId = parent === null ? task.outcomeId : parent.outcomeId;
     patches.set(id, {
       parentTaskId: move.parentTaskId,
       subTaskOrderKey: keys?.[index] ?? null,
       projectId,
+      outcomeId,
       updatedAt: now,
     });
     const pending = [...(children.get(id) ?? [])];
     while (pending.length > 0) {
       const child = pending.pop();
       if (!child || patches.has(child.id)) continue;
-      patches.set(child.id, { projectId });
+      patches.set(child.id, { projectId, outcomeId });
       for (const descendant of children.get(child.id) ?? []) pending.push(descendant);
     }
   }

@@ -12,8 +12,8 @@ use sigo_types::id::IdError;
 use sigo_workspace_replica::{
     TaskListRow, TaskRelationEntry, cache_from_proto, comment_thread_from_proto,
     document_from_proto, document_list_item_from_proto, project_context_from_proto,
-    project_from_proto, project_progress_from_proto, status_from_proto, task_from_proto,
-    task_label_from_proto, task_relation_from_proto, workspace_from_proto,
+    project_from_proto, project_outcome_from_proto, project_progress_from_proto, status_from_proto,
+    task_from_proto, task_label_from_proto, task_relation_from_proto, workspace_from_proto,
 };
 
 use super::identity::invalid_replica_id;
@@ -230,6 +230,24 @@ pub(super) async fn call_daemon_replica(
             Ok(WorkspaceReply::ProjectView(Box::new(ProjectViewData {
                 workspace,
                 project,
+                outcomes: resp
+                    .outcomes
+                    .into_iter()
+                    .map(project_outcome_from_proto)
+                    .collect::<Result<_, _>>()
+                    .map_err(|err| invalid_replica_id(&err))?,
+                evidence: resp
+                    .evidence_json
+                    .iter()
+                    .map(|raw| serde_json::from_str(raw))
+                    .collect::<Result<_, _>>()
+                    .map_err(|_| LocalClientError::Rpc("invalid evidence".to_owned()))?,
+                decisions: resp
+                    .decisions_json
+                    .into_iter()
+                    .map(|row| serde_json::from_str::<super::ProjectDecision>(&row))
+                    .collect::<Result<_, _>>()
+                    .map_err(|_| LocalClientError::Rpc("invalid decision".to_owned()))?,
                 progress: resp.progress.map(project_progress_from_proto),
                 cache: resp.cache.map(cache_from_proto),
             })))

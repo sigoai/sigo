@@ -9,6 +9,7 @@ export interface NewTaskSubmitPayload {
   readonly assignee: TaskAssignee;
   readonly dueDate: string | null;
   readonly projectId?: string | null | undefined;
+  readonly outcomeId?: string | null | undefined;
   readonly parentTaskId?: string | undefined;
   readonly labelIds?: readonly string[] | undefined;
   readonly restoreLabelIds?: readonly string[] | undefined;

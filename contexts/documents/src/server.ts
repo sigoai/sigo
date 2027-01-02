@@ -9,6 +9,7 @@ export {
   handleSearchDocumentsQuery,
   upsertDocumentSearchIndex,
 } from "./server/document-search-index.ts";
+export { importProjectDocument } from "./server/insert-document.ts";
 export { createWorkspaceDocumentsModule } from "./server/workspace-documents.ts";
 export {
   documentComments,

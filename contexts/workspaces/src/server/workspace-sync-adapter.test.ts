@@ -157,6 +157,7 @@ it("answers an old client in its own shapes while the store sees current ones", 
   );
   expect(executeMutation).toHaveBeenCalledWith({
     accountId: "ada",
+    contractVersion: 1,
     mutationId: "m1",
     type: "notes.create",
     payload: { heading: "Plan" },
@@ -171,7 +172,7 @@ it("answers an old client in its own shapes while the store sees current ones", 
 it("advertises the recovery protocol and preserves the stamp on every initial frame", async () => {
   const { WORKSPACE_SYNC_PROTOCOL, workspacePullInputSchema } = await import("../sync-contract.ts");
   const { buildInitialSyncEvents } = await import("./workspace-sync-router.ts");
-  expect(WORKSPACE_SYNC_PROTOCOL).toBe("sigo-workspace-sync.v8");
+  expect(WORKSPACE_SYNC_PROTOCOL).toBe("sigo-workspace-sync.v9");
   expect(workspacePullInputSchema.parse({ sinceSeq: 92, recoveryGeneration: 2 })).toHaveProperty(
     "recoveryGeneration",
     2,

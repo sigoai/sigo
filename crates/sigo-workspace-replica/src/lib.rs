@@ -16,6 +16,7 @@ mod manager;
 mod model;
 mod mutations;
 mod optimistic;
+mod project_evidence;
 mod project_validation;
 mod projects;
 mod proto;
@@ -67,6 +68,9 @@ pub use mutations::{
     validate_replica_mutation,
 };
 pub use optimistic::{effective_task_project_id, optimistic_task_rows, select_task_rows};
+pub use project_evidence::{
+    ADD_EVIDENCE_MUTATION, REMOVE_EVIDENCE_MUTATION, project_evidence, valid_evidence,
+};
 pub use project_validation::{
     can_restore_project, create_workspace_project_from_payload, deleted_project_message,
     is_strict_uuid, is_valid_account_id, is_valid_project_icon, is_valid_project_name,
@@ -76,22 +80,25 @@ pub use project_validation::{
     update_fields_from_payload, validate_project_lifecycle_payload, validate_project_mutation,
 };
 pub use projects::{
-    CREATE_PROJECT_MUTATION, DELETE_PROJECT_MUTATION, MAX_PROJECT_BRIEF_BYTES,
-    MAX_PROJECT_REPOSITORIES, PROJECT_RESTORE_WINDOW_MS, ProjectLinkLookup, ProjectOverlay,
-    ProjectProgress, ProjectStatus, ProjectUpdateFields, RESTORE_PROJECT_MUTATION,
-    UPDATE_PROJECT_MUTATION, WorkspaceProject, apply_project_overlay, calculate_project_progress,
-    find_linked_project, matching_workspace_projects, parse_project_link_reference,
-    project_link_reference, sort_workspace_projects, task_project_progress,
-    update_workspace_project,
+    ADD_DECISION_MUTATION, ADD_OUTCOME_MUTATION, CREATE_PROJECT_MUTATION, DELETE_OUTCOME_MUTATION,
+    DELETE_PROJECT_MUTATION, MARK_MET_MUTATION, MAX_PROJECT_REPOSITORIES, MOVE_OUTCOME_MUTATION,
+    PROJECT_RESTORE_WINDOW_MS, ProjectDecision, ProjectLinkLookup, ProjectOutcome, ProjectOverlay,
+    ProjectProgress, ProjectStatus, ProjectUpdateFields, REOPEN_OUTCOME_MUTATION,
+    RESTORE_DECISION_MUTATION, RESTORE_PROJECT_MUTATION, TAKE_BACK_DECISION_MUTATION,
+    UPDATE_DECISION_MUTATION, UPDATE_OUTCOME_MUTATION, UPDATE_PROJECT_MUTATION, WorkspaceProject,
+    apply_project_overlay, calculate_project_progress, find_linked_project,
+    matching_workspace_projects, parse_project_link_reference, project_decisions,
+    project_link_reference, project_outcomes, sort_workspace_projects, update_workspace_project,
 };
 pub use proto::{
     cache_from_proto, cache_to_proto, comment_thread_from_proto, comment_thread_to_proto,
     document_from_proto, document_list_item_from_proto, document_list_item_to_proto,
     document_to_proto, project_context_from_proto, project_context_to_proto, project_from_proto,
-    project_progress_from_proto, project_progress_to_proto, project_to_proto, status_from_proto,
-    status_to_proto, task_from_proto, task_label_from_proto, task_relation_from_proto,
-    task_relation_to_proto, task_to_proto, workspace_from_proto, workspace_role_from_str,
-    workspace_role_to_str, workspace_to_proto,
+    project_outcome_from_proto, project_outcome_to_proto, project_progress_from_proto,
+    project_progress_to_proto, project_to_proto, status_from_proto, status_to_proto,
+    task_from_proto, task_label_from_proto, task_relation_from_proto, task_relation_to_proto,
+    task_to_proto, workspace_from_proto, workspace_role_from_str, workspace_role_to_str,
+    workspace_to_proto,
 };
 pub use relations::{
     ChangeTaskRelations, TASK_RELATION_CHANGE_LIMIT, TaskRelation, TaskRelationEntry,
@@ -113,15 +120,17 @@ pub use task_list::{TaskRelations, TaskTable, find_task_label, resolve_task_labe
 pub use types::{
     CHANGE_TASK_RELATIONS_MUTATION, CREATE_DOCUMENT_MUTATION, CREATE_MANY_TASKS_MUTATION,
     CREATE_TASK_MUTATION, DOCUMENTS_COLLECTION, GET_DOCUMENT_QUERY, MAX_CREATE_TASK_BATCH_SIZE,
-    MOVE_TASK_MUTATION, PROJECT_EVENTS_COLLECTION, PROJECTS_COLLECTION, REPLICA_DATABASE_FILE,
-    StoredProjectProjection, TASK_LABELS_COLLECTION, TASK_RELATIONS_COLLECTION,
-    TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskAssignee, TaskLabel, TaskListRow, TaskPriority,
-    TaskProjectContext, TaskRow, TaskStatusCategory, TaskStatusRole, TaskStatusRow, TaskWork,
-    UPDATE_TASK_MUTATION, WORKSPACE_MUTATION_RETENTION_MS, WorkspaceDocument,
-    WorkspaceDocumentListItem, WorkspaceReplicaScope, WorkspaceScopeKey, default_task_statuses,
-    find_task_status_by_name, format_task_identifier, is_replica_collection, is_valid_iso_date,
-    is_valid_workspace_key, parse_task_identifier, resolve_task_status, suggest_task_statuses,
-    task_status_for_role, task_status_name_key, task_status_names_similar, workspace_scope_key,
+    MOVE_TASK_MUTATION, PROJECT_DECISIONS_COLLECTION, PROJECT_EVENTS_COLLECTION,
+    PROJECT_EVIDENCE_COLLECTION, PROJECT_OUTCOMES_COLLECTION, PROJECTS_COLLECTION,
+    REPLICA_DATABASE_FILE, StoredProjectProjection, TASK_LABELS_COLLECTION,
+    TASK_RELATIONS_COLLECTION, TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskAssignee, TaskLabel,
+    TaskListRow, TaskPriority, TaskProjectContext, TaskRow, TaskStatusCategory, TaskStatusRole,
+    TaskStatusRow, TaskWork, UPDATE_TASK_MUTATION, WORKSPACE_MUTATION_RETENTION_MS,
+    WorkspaceDocument, WorkspaceDocumentListItem, WorkspaceReplicaScope, WorkspaceScopeKey,
+    default_task_statuses, find_task_status_by_name, format_task_identifier, is_replica_collection,
+    is_valid_iso_date, is_valid_workspace_key, parse_task_identifier, resolve_task_status,
+    suggest_task_statuses, task_status_for_role, task_status_name_key, task_status_names_similar,
+    workspace_scope_key,
 };
 
 /// The `workspace-replica.sqlite` schema plan owned by this crate.

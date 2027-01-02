@@ -25,9 +25,9 @@ use crate::manager::{
 use crate::mutations::{ReplicaMutation, TaskFilters, takes_attribution};
 use crate::proto::{
     cache_to_proto, comment_thread_to_proto, comment_to_proto, document_list_item_to_proto,
-    document_to_proto, project_context_to_proto, project_progress_to_proto, project_to_proto,
-    status_to_proto, task_label_to_proto, task_relation_to_proto, task_to_proto,
-    unsent_change_to_proto, workspace_to_proto,
+    document_to_proto, project_context_to_proto, project_outcome_to_proto,
+    project_progress_to_proto, project_to_proto, status_to_proto, task_label_to_proto,
+    task_relation_to_proto, task_to_proto, unsent_change_to_proto, workspace_to_proto,
 };
 use crate::types::WorkspaceReplicaScope;
 use sigo_protocol::workspaces::v1::ReplicaScopeCredential;
@@ -73,8 +73,7 @@ impl WorkspaceReplicaRpc {
     }
 
     /// Names the agent that writes (ADR-0077): the one this computer sees, else the one the caller
-    /// says it is. The name is for people and never keeps a write back, so one that the Service would
-    /// refuse is left out.
+    /// says it is. Project writes must retain the marker for the Service's permission check.
     async fn attribute(&self, mutation: &mut ReplicaMutation, caller: PeerCredentials) {
         if !takes_attribution(&mutation.mutation_type) {
             return;
@@ -82,8 +81,14 @@ impl WorkspaceReplicaRpc {
         let Some(payload) = mutation.payload.as_object_mut() else {
             return;
         };
-        let said = payload.remove("via");
         let seen = self.caller_agent.agent_name(caller).await;
+        if mutation.mutation_type.starts_with("projects.") {
+            if let Some(agent) = seen {
+                payload.insert("via".to_owned(), agent.into());
+            }
+            return;
+        }
+        let said = payload.remove("via");
         let agent = seen.or_else(|| said?.as_str().map(ToOwned::to_owned));
         if let Some(agent) = agent.filter(|agent| is_agent_name(agent)) {
             payload.insert("via".to_owned(), agent.into());
@@ -317,6 +322,25 @@ where
         Ok(GetProjectResponse {
             workspace: Some(workspace_to_proto(&snapshot.workspace)),
             project: Some(project_to_proto(&snapshot.project)),
+            outcomes: snapshot
+                .outcomes
+                .iter()
+                .map(project_outcome_to_proto)
+                .collect(),
+            evidence_json: snapshot
+                .evidence
+                .iter()
+                .map(serde_json::Value::to_string)
+                .collect(),
+            decisions_json: snapshot
+                .decisions
+                .iter()
+                .map(|row| {
+                    serde_json::to_string(row)
+                        .map_err(|_| ReplicaError::failed("Invalid Project decision."))
+                })
+                .collect::<Result<_, _>>()
+                .map_err(into_trailer)?,
             progress: Some(project_progress_to_proto(snapshot.progress)),
             cache: Some(cache_to_proto(snapshot.cache)),
         })

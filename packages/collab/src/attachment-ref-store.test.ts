@@ -68,37 +68,27 @@ describe("CollabAttachmentRefStore registry and 30-day mark-and-sweep", () => {
         skipMigrations: true,
       });
 
-      // Seed simplified live body tables mirroring WorkspaceStore (documents, tasks, projects).
+      // Seed simplified live body tables mirroring WorkspaceStore (documents, tasks).
       store.run(
         "CREATE TABLE document_contents (document_id TEXT PRIMARY KEY, markdown TEXT NOT NULL)",
       );
       store.run("CREATE TABLE tasks (id TEXT PRIMARY KEY, description_markdown TEXT NOT NULL)");
-      store.run("CREATE TABLE projects (id TEXT PRIMARY KEY, brief_markdown TEXT NOT NULL)");
 
       const freshId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
       const docLiveId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
       const taskLiveId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
-      const projectLiveId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
       const revInlineId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
       const revR2Id = "ffffffff-ffff-4fff-8fff-ffffffffffff";
       const orphanId = "99999999-9999-4999-8999-999999999999";
 
-      const allIds = [
-        freshId,
-        docLiveId,
-        taskLiveId,
-        projectLiveId,
-        revInlineId,
-        revR2Id,
-        orphanId,
-      ];
+      const allIds = [freshId, docLiveId, taskLiveId, revInlineId, revR2Id, orphanId];
       for (const id of allIds) {
         const key = workspaceAttachmentR2Key(wsId, id);
         await blobs.put(key, `bytes:${id}`);
         refs.registerUpload({ attachmentId: id, r2Key: key, uploadedAt: t0 });
       }
 
-      // Live references across Document, Task, Project, and inline + R2-overflowed collab_revisions.
+      // Live references across Document, Task and inline + R2-overflowed collab_revisions.
       store.run(
         "INSERT INTO document_contents (document_id, markdown) VALUES (?, ?)",
         "doc-1",
@@ -108,11 +98,6 @@ describe("CollabAttachmentRefStore registry and 30-day mark-and-sweep", () => {
         "INSERT INTO tasks (id, description_markdown) VALUES (?, ?)",
         "task-1",
         `![task](${workspaceAttachmentPath(wsId, taskLiveId)})`,
-      );
-      store.run(
-        "INSERT INTO projects (id, brief_markdown) VALUES (?, ?)",
-        "proj-1",
-        `![proj](${workspaceAttachmentPath(wsId, projectLiveId)})`,
       );
       await revisions.recordRevision({
         workspaceId: wsId,
@@ -200,7 +185,7 @@ describe("CollabAttachmentRefStore registry and 30-day mark-and-sweep", () => {
       expect(refs.getRef(orphanId)).toBeNull();
 
       // Every live-body, settled-entity, inline-revision, and R2-revision attachment is STILL intact in R2!
-      for (const keepId of [freshId, docLiveId, taskLiveId, projectLiveId, revInlineId, revR2Id]) {
+      for (const keepId of [freshId, docLiveId, taskLiveId, revInlineId, revR2Id]) {
         expect(blobs.entries.has(workspaceAttachmentR2Key(wsId, keepId))).toBe(true);
         expect(refs.getRef(keepId)?.unreferencedSince).toBeNull();
       }

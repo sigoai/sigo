@@ -47,7 +47,7 @@ fn valid_row(collection: &str) -> Value {
         "tasks" => json!({
             "id": "task-1", "number": 1, "identifier": "PAY-1", "title": "Refund export",
             "statusId": "status_planned", "priority": "none", "assignee": null, "dueDate": null,
-            "descriptionMarkdown": "", "descriptionSource": "client", "projectId": null,
+            "descriptionMarkdown": "", "descriptionSource": "client", "projectId": null, "outcomeId": null,
             "parentTaskId": null, "subTaskOrderKey": null, "manualOrderKey": "aV", "labelIds": [],
             "createdBy": "acct-1", "createdAt": 1, "updatedAt": 1, "deletedAt": null,
             "deletedBy": null
@@ -78,6 +78,26 @@ fn valid_row(collection: &str) -> Value {
             "id": "660a1cdc-c11b-4c1f-98ac-ba8c680e45f9", "name": "Payments", "summary": "",
             "icon": null, "status": "planned", "leadAccountId": null, "targetDate": null,
             "repositories": [], "createdAt": 1, "updatedAt": 1
+        }),
+        "project_evidence" => json!({
+            "id": "660a1cdc-c11b-4c1f-98ac-ba8c680e45fb",
+            "projectId": "660a1cdc-c11b-4c1f-98ac-ba8c680e45f9",
+            "outcomeId": "660a1cdc-c11b-4c1f-98ac-ba8c680e45fa",
+            "kind": "link", "url": "https://example.org", "createdBy": "acct-1", "createdAt": 1
+        }),
+        "project_pins" => json!({
+            "id": "660a1cdc-c11b-4c1f-98ac-ba8c680e45fb",
+            "projectId": "660a1cdc-c11b-4c1f-98ac-ba8c680e45f9"
+        }),
+        "project_decisions" => json!({
+            "id": "660a1cdc-c11b-4c1f-98ac-ba8c680e45fa",
+            "projectId": "660a1cdc-c11b-4c1f-98ac-ba8c680e45f9",
+            "text": "Pay daily", "authorAccountId": "acct-1", "createdAt": 1, "takenBackAt": null
+        }),
+        "project_outcomes" => json!({
+            "id": "660a1cdc-c11b-4c1f-98ac-ba8c680e45fa",
+            "projectId": "660a1cdc-c11b-4c1f-98ac-ba8c680e45f9",
+            "sentence": "Receipt sent", "orderKey": "aV", "metAt": null, "metBy": null, "deletedAt": null
         }),
         "project_events" => json!({
             "id": "660a1cdc-c11b-4c1f-98ac-ba8c680e45f9",

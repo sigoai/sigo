@@ -1,5 +1,9 @@
 import { encodeHibernationRPCEvent } from "@orpc/server/hibernation";
-import { documentComments, createWorkspaceDocumentsModule } from "@sigo/documents/server";
+import {
+  documentComments,
+  createWorkspaceDocumentsModule,
+  importProjectDocument,
+} from "@sigo/documents/server";
 import { sendTaskMention } from "@sigo/notifications/gateway";
 import { findEnvironmentLinkState } from "@sigo/relay/server";
 import type { SqliteStore } from "@sigo/sqlite-store";
@@ -148,7 +152,7 @@ export function defaultWorkspaceContentModules(
     }),
     membershipAlertModule(env),
     createWorkspaceDocumentsModule(),
-    createProjectsWorkspaceModule(),
+    createProjectsWorkspaceModule(importProjectDocument),
     createWorkspaceExplainersModule(
       workspaceCopyLifecycle(env.EXPLAINER_CONTENT, workspaceFileArchive(env)),
     ),

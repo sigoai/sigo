@@ -322,7 +322,7 @@ it("closes continuous edits at 30 minutes across wakes and resets the five-minut
   }
 });
 
-it.each(["task-description", "project-brief", "document-body"])(
+it.each(["task-description", "document-body"])(
   "upgrades %s without changing live content or retaining markdown history",
   async (prefix) => {
     const roomId = prefix + ":" + crypto.randomUUID();

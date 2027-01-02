@@ -168,3 +168,77 @@ it("preserves persisted Sub-task order, deltas and undo receipts across the v25 
     store.close();
   }
 });
+
+it("replays old Task rows and deduplicates creation after the outcome upgrade", async () => {
+  const store = openNodeSqliteStore(":memory:");
+  try {
+    const openKernel = () =>
+      new WorkspaceStoreKernel({
+        verifyOutgoing: true,
+        store,
+        modules: [createTasksWorkspaceModule()],
+      });
+    const before = openKernel();
+    await before.applyRosterSnapshot({
+      workspaceId: "workspace",
+      workspaceKey: "PAY",
+      rosterVersion: 1,
+      deletedAt: null,
+      members: [{ accountId: "ada", role: "owner", name: "Ada" }],
+    });
+    const accountId = "ada";
+    const create = {
+      accountId,
+      mutationId: "root",
+      type: CREATE_TASK_MUTATION,
+      payload: { id: "root", title: "Root" },
+    };
+    const batch = {
+      accountId,
+      mutationId: "batch",
+      type: CREATE_MANY_TASKS_MUTATION,
+      payload: { tasks: [{ id: "child", title: "Child", parentTaskId: "root" }] },
+    };
+    const root = await before.executeMutation(create);
+    const child = await before.executeMutation(batch);
+    // Recreate the pre-outcome Task storage and its retained receipts.
+    store.exec(`
+      DROP TRIGGER task_batch_item_outcome;
+      DROP INDEX task_by_outcome;
+      ALTER TABLE tasks DROP COLUMN outcome_id;
+      DELETE FROM schema_migrations WHERE namespace = 'tasks' AND version >= 45;
+      UPDATE ws_changes SET payload = json_remove(payload, '$.outcomeId') WHERE collection = 'tasks';
+      UPDATE ws_mutations SET result_json = json_remove(result_json, '$.task.outcomeId', '$.tasks[0].task.outcomeId');
+      UPDATE task_create_batches SET result_json = json_remove(result_json, '$.tasks[0].task.outcomeId');
+    `);
+    const after = openKernel();
+    const delta = await after.pull({ accountId, sinceSeq: root.seq });
+    expect(delta).toMatchObject({
+      mode: "delta",
+      changes: expect.arrayContaining([
+        expect.objectContaining({
+          collection: "tasks",
+          payload: expect.objectContaining({ id: "child", outcomeId: null }),
+        }),
+      ]),
+    });
+    expect(await after.executeMutation(create)).toMatchObject({
+      seq: root.seq,
+      deduplicated: true,
+      result: { task: { outcomeId: null } },
+    });
+    expect(await after.executeMutation(batch)).toMatchObject({
+      seq: child.seq,
+      deduplicated: true,
+      result: { tasks: [{ task: { outcomeId: null } }] },
+    });
+    const undo = await after.executeMutation({
+      ...batch,
+      mutationId: "undo",
+      payload: { undoOperationId: batch.mutationId },
+    });
+    expect(undo.result).toMatchObject({ deletedTaskIds: ["child"] });
+  } finally {
+    store.close();
+  }
+});

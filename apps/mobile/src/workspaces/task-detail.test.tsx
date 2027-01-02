@@ -1,6 +1,7 @@
 import "./testing/task-detail-mocks.ts";
 import { pushContentSchema, pushAlertText } from "@sigo/notifications/contract";
 import { createTestQueryClient } from "@sigo/state/testing";
+import { WORKSPACE_SYNC_CONTRACT_VERSION } from "@sigo/workspaces/contract";
 import { onlineManager, QueryClientProvider } from "@tanstack/react-query";
 import { setStringAsync } from "expo-clipboard";
 import { act, createElement } from "react";
@@ -76,7 +77,10 @@ it("opens at the mention, reads only the shown boundary and retries the same rep
     calls.push(json);
     if (json.type === "comments.post") {
       if (calls.length === 3)
-        return Response.json({ type: "upgrade_required", requiredVersion: 9 }, { status: 426 });
+        return Response.json(
+          { type: "upgrade_required", requiredVersion: WORKSPACE_SYNC_CONTRACT_VERSION + 1 },
+          { status: 426 },
+        );
       throw new Error("Disconnected");
     }
     return Response.json({ json: { recoveryGeneration: 1, seq: 9, result: null } });
@@ -104,7 +108,6 @@ it("opens at the mention, reads only the shown boundary and retries the same rep
       task: { ...result.task, assignee: { ...result.task.assignee, badge: "new" } },
       project: {
         id: "a2502c1a-7653-45c2-a600-bfead39f6f02",
-        briefMarkdown: "",
         defaultRepository: null,
         color: "blue",
       },
@@ -204,7 +207,10 @@ it("opens the full text of a future notification reason even when the Task requi
       .flatMap((node) => node.children)
       .join(" ");
   const request = vi.fn(async () =>
-    Response.json({ type: "upgrade_required", requiredVersion: 9 }, { status: 426 }),
+    Response.json(
+      { type: "upgrade_required", requiredVersion: WORKSPACE_SYNC_CONTRACT_VERSION + 1 },
+      { status: 426 },
+    ),
   );
   vi.stubGlobal("fetch", request);
   try {

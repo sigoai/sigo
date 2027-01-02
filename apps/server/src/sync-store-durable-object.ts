@@ -13,7 +13,8 @@ export function durableSyncAlarmScheduler(storage: DurableObjectStorage): {
   getAlarm(): Promise<number | null>;
 } {
   return {
-    setAlarm: (atMs) => storage.setAlarm(atMs),
+    // A migration uses zero for due work. Durable Objects require a positive alarm time.
+    setAlarm: (atMs) => storage.setAlarm(atMs === 0 ? Date.now() : atMs),
     deleteAlarm: () => storage.deleteAlarm(),
     getAlarm: () => storage.getAlarm(),
   };

@@ -81,10 +81,11 @@ mod tests {
     /// A new terminal record revision also raises the Environment protocol version (ADR-0095).
     /// Other incompatible changes can raise the protocol alone (ADR-0108). Version 10 changes the
     /// Routine contract (ADR-0122), version 11 adds typed new_bot proposals (decision 0241), and
-    /// version 12 adds Attachments (ADR-0124). Terminal records stay at revision 10.
+    /// version 12 adds Attachments (ADR-0124). Version 13 removes the Project brief (ADR-0131).
+    /// Terminal records stay at revision 10.
     #[test]
     fn terminal_records_revision_moves_with_the_environment_protocol() {
-        assert_eq!(sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS, [12]);
+        assert_eq!(sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS, [13]);
         assert_eq!(sigo_records::records::TERMINAL_RECORDS_VERSION, 10);
     }
 

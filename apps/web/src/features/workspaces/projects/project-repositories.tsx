@@ -58,7 +58,7 @@ export function ProjectRepositories({
               <button
                 type="button"
                 aria-label={`Move ${repo} up`}
-                className="grid size-5 shrink-0 cursor-pointer place-items-center rounded-capsule hover:bg-fill-strong focus-visible:ring-2 focus-visible:ring-line-focus"
+                className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-capsule hover:bg-fill-strong focus-visible:ring-2 focus-visible:ring-line-focus"
                 onClick={() =>
                   onChange([
                     ...value.slice(0, index - 1),
@@ -74,7 +74,7 @@ export function ProjectRepositories({
             <button
               type="button"
               aria-label={`Remove ${repo}`}
-              className="grid size-5 shrink-0 cursor-pointer place-items-center rounded-capsule hover:bg-fill-strong focus-visible:ring-2 focus-visible:ring-line-focus"
+              className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-capsule hover:bg-fill-strong focus-visible:ring-2 focus-visible:ring-line-focus"
               onClick={() => onChange(value.filter((item) => item !== repo))}
             >
               <X aria-hidden="true" className="size-3" />

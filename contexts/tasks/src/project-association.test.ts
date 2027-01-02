@@ -1,4 +1,8 @@
-import { openNodeSqliteStore } from "@sigo/sqlite-store";
+import {
+  openNodeSqliteStore,
+  runNamespaceMigrations,
+  type SqliteExecutor,
+} from "@sigo/sqlite-store";
 import {
   CREATE_PROJECT_MUTATION,
   DELETE_PROJECT_MUTATION,
@@ -55,7 +59,273 @@ async function createHarness() {
   };
 }
 
-it.each(["backlog", "planned", "paused"] as const)(
+function seedProjectHistory(store: SqliteExecutor, version: number, deletedId: string) {
+  // Seed the old schema directly. Current Project mutations write event details.
+  const status = version === 6 ? "backlog" : "planned";
+  const project = {
+    id: projectId,
+    name: "backlog",
+    shortId: "660a1cdcc11b",
+    summary: "",
+    icon: null,
+    color: "tile-1",
+    leadAccountId: accountId,
+    targetDate: null,
+    repositories: [],
+    createdBy: accountId,
+    createdAt: 100,
+    updatedAt: 100,
+    startedAt: null,
+    closedAt: null,
+    deletedAt: null,
+    deletedBy: null,
+    deletedByName: null,
+  };
+  const archive = { ...project, id: deletedId, shortId: "660a1cdcc11c", name: "Archive" };
+  const deleted = { ...archive, deletedAt: 100, deletedBy: accountId, deletedByName: "Ada" };
+  const tasks = [
+    { id: "live", projectId },
+    { id: "deleted", projectId: deletedId },
+  ];
+  store.exec(`
+    INSERT INTO ws_meta VALUES ('workspace_id','workspace'), ('workspace_key','PAY'),
+      ('roster_version','1'), ('seq','6');
+    INSERT INTO ws_roster(account_id,role,display_name,updated_at) VALUES ('owner','owner','Ada',100);
+    INSERT INTO tasks(id,number,title,project_id,created_by,created_at,updated_at,manual_order_key)
+      VALUES ('live',1,'backlog','${projectId}','owner',100,100,'a0'),
+             ('deleted',2,'backlog','${deletedId}','owner',100,100,'a1');
+  `);
+  for (const row of [project, deleted]) {
+    store.run(
+      `INSERT INTO projects(id,short_id,name,summary,status,lead_account_id,repositories,created_by,
+        created_at,updated_at,deleted_at,deleted_by,deleted_by_name)
+       VALUES (?,?,?,'',?,'owner','[]','owner',100,100,?,?,?)`,
+      row.id,
+      row.shortId,
+      row.name,
+      status,
+      row.deletedAt,
+      row.deletedBy,
+      row.deletedByName,
+    );
+  }
+  const event = {
+    actorAccountId: accountId,
+    actorName: "Ada",
+    fromValue: null,
+    createdAt: 100,
+  };
+  const liveStatus = {
+    ...event,
+    id: crypto.randomUUID(),
+    projectId,
+    kind: "status",
+    toValue: status,
+    ordinal: 1,
+  };
+  const archiveStatus = {
+    ...liveStatus,
+    id: crypto.randomUUID(),
+    projectId: deletedId,
+    ordinal: 2,
+  };
+  const removed = {
+    ...archiveStatus,
+    id: crypto.randomUUID(),
+    kind: "deleted",
+    toValue: null,
+    ordinal: 3,
+  };
+  for (const row of [liveStatus, archiveStatus, removed]) {
+    store.run(
+      `INSERT INTO project_events(id,project_id,kind,actor_account_id,actor_name,from_value,to_value,created_at,ordinal)
+       VALUES (?,?,?,'owner','Ada',NULL,?,100,?)`,
+      row.id,
+      row.projectId,
+      row.kind,
+      row.toValue,
+      row.ordinal,
+    );
+  }
+  const change = (seq: number, payload: { id: string } & Record<string, unknown>) => ({
+    seq,
+    collection: "kind" in payload ? PROJECT_EVENTS_COLLECTION : PROJECTS_COLLECTION,
+    op: "upsert",
+    entityId: payload.id,
+    payload,
+    actorAccountId: accountId,
+    createdAt: 100,
+  });
+  const deleteEvent = change(6, removed);
+  const changes = [
+    change(1, { ...project, status }),
+    change(2, liveStatus),
+    change(3, { ...archive, status }),
+    change(4, archiveStatus),
+    change(5, { ...deleted, status }),
+    deleteEvent,
+  ];
+  for (const change of changes) {
+    store.run(
+      `INSERT INTO ws_changes(seq,collection,op,entity_id,payload,actor_account_id,created_at)
+       VALUES (?,?,?,?,?,?,?)`,
+      change.seq,
+      change.collection,
+      change.op,
+      change.entityId,
+      JSON.stringify(change.payload),
+      change.actorAccountId,
+      change.createdAt,
+    );
+  }
+  store.run(
+    `INSERT INTO ws_mutations(mutation_id,mutation_type,actor_account_id,seq,result_json,created_at,changes_json)
+     VALUES ('create','projects.create','owner',2,?,100,'[]'),
+            ('delete','projects.delete','owner',6,?,100,'{"fromSeq":5}')`,
+    JSON.stringify({ project: { ...project, status } }),
+    JSON.stringify({ project: { ...deleted, status } }),
+  );
+  const original = { seq: 2, result: { project: { ...project, status: "planned" } } };
+  const plannedArchive = { ...deleted, status: "planned" };
+  const deletion = {
+    seq: deleteEvent.seq,
+    result: { project: plannedArchive },
+    changes: [change(5, plannedArchive), deleteEvent],
+  };
+  return { tasks, original, deletion };
+}
+
+it.each([6, 7])(
+  "refreshes Projects, Activity and receipts from migration %i without losing Tasks",
+  async (version) => {
+    const store = openNodeSqliteStore(":memory:");
+    const deletedId = "660a1cdc-c11c-4c1f-98ac-ba8c680e45fa";
+    const create = {
+      accountId,
+      mutationId: "create",
+      type: CREATE_PROJECT_MUTATION,
+      payload: { id: projectId, name: "backlog" },
+    };
+    try {
+      const after = new WorkspaceStoreKernel({
+        verifyOutgoing: true,
+        store,
+        now: () => 100,
+        modules: [createTasksWorkspaceModule(), createProjectsWorkspaceModule()],
+      });
+      runNamespaceMigrations(
+        store,
+        after.migrationSets.map((set) =>
+          set.namespace === "projects"
+            ? { ...set, migrations: set.migrations.filter((m) => m.version <= version) }
+            : set,
+        ),
+      );
+      const { tasks, original, deletion } = store.transaction((tx) =>
+        seedProjectHistory(tx, version, deletedId),
+      );
+      const snapshot = await after.pull({ accountId, sinceSeq: 0 });
+      expect(snapshot).toMatchObject({
+        mode: "snapshot",
+        collections: expect.arrayContaining([
+          {
+            collection: PROJECTS_COLLECTION,
+            items: [
+              expect.objectContaining({
+                id: projectId,
+                name: "backlog",
+                status: "planned",
+                deletedAt: null,
+              }),
+              expect.objectContaining({ id: deletedId, status: "planned", deletedAt: 100 }),
+            ],
+          },
+          {
+            collection: TASKS_COLLECTION,
+            items: expect.arrayContaining(
+              tasks.map((task) =>
+                expect.objectContaining({ ...task, title: "backlog", outcomeId: null }),
+              ),
+            ),
+          },
+        ]),
+      });
+      if (snapshot.mode !== "snapshot") throw new Error("Expected a snapshot.");
+      expect(
+        snapshot.collections.find(({ collection }) => collection === TASKS_COLLECTION)?.items,
+      ).toHaveLength(2);
+      const latest = await after.pull({ accountId, sinceSeq: deletion.seq });
+      expect(latest.seq).toBeGreaterThan(deletion.seq);
+      expect(latest).toMatchObject({
+        mode: "delta",
+        changes: expect.arrayContaining([
+          expect.objectContaining({
+            collection: PROJECTS_COLLECTION,
+            payload: expect.objectContaining({ id: projectId, status: "planned" }),
+          }),
+          expect.objectContaining({
+            collection: PROJECTS_COLLECTION,
+            payload: expect.objectContaining({ id: deletedId, status: "planned", deletedAt: 100 }),
+          }),
+          expect.objectContaining({
+            collection: PROJECT_EVENTS_COLLECTION,
+            payload: expect.objectContaining({ projectId, kind: "status", toValue: "planned" }),
+          }),
+          expect.objectContaining({
+            collection: PROJECT_EVENTS_COLLECTION,
+            payload: expect.objectContaining({
+              projectId: deletedId,
+              kind: "status",
+              toValue: "planned",
+            }),
+          }),
+        ]),
+      });
+      expect(await after.pull({ accountId, sinceSeq: latest.seq })).toMatchObject({
+        mode: "delta",
+        changes: [],
+        seq: latest.seq,
+      });
+      const delta = await after.pull({ accountId, sinceSeq: original.seq });
+      expect(delta).toMatchObject({
+        mode: "delta",
+        changes: expect.arrayContaining([
+          expect.objectContaining({
+            collection: PROJECTS_COLLECTION,
+            payload: expect.objectContaining({ id: deletedId, status: "planned" }),
+          }),
+          expect.objectContaining({
+            collection: PROJECT_EVENTS_COLLECTION,
+            payload: expect.objectContaining({ kind: "status", toValue: "planned" }),
+          }),
+        ]),
+      });
+      expect(await after.executeMutation(create)).toMatchObject({
+        deduplicated: true,
+        seq: original.seq,
+        result: original.result,
+        changes: [],
+      });
+      expect(
+        await after.executeMutation({
+          accountId,
+          mutationId: "delete",
+          type: DELETE_PROJECT_MUTATION,
+          payload: { id: deletedId },
+        }),
+      ).toMatchObject({
+        deduplicated: true,
+        seq: deletion.seq,
+        result: deletion.result,
+        changes: deletion.changes,
+      });
+    } finally {
+      store.close();
+    }
+  },
+);
+
+it.each(["planned", "paused"] as const)(
   "handles the first started Task in a %s Project in the Task transaction",
   async (status) => {
     const h = await createHarness();

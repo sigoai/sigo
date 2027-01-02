@@ -33,7 +33,6 @@ import {
 import { findActiveSlashCommand, TaskSlashMenu } from "./task-slash-menu.tsx";
 
 export function CollabTiptapSurface({
-  isBrief,
   onConvertSelection,
   session,
   workspaceId,
@@ -55,7 +54,6 @@ export function CollabTiptapSurface({
   const mentionHandleRef = useRef<EditorMentionHandle | null>(null);
 
   const selectionToolbar = useTaskDescriptionSelectionToolbar(containerRef, {
-    isBrief,
     readOnly,
     onConvertSelection,
     session,
@@ -140,7 +138,7 @@ export function CollabTiptapSurface({
     if (readOnly) return true;
     const addedBytes = textEncoder.encode(text).byteLength;
     if (session.getStateByteLength() + addedBytes > COLLAB_MAX_STATE_BYTES) {
-      onSizeLimitWarningChange(sizeLimitWarningFor(isBrief));
+      onSizeLimitWarningChange(sizeLimitWarningFor());
       return true;
     }
     return false;
@@ -159,7 +157,7 @@ export function CollabTiptapSurface({
       const addedBytes = textEncoder.encode(pastedText).byteLength;
       if (session.getStateByteLength() + addedBytes > COLLAB_MAX_STATE_BYTES) {
         event.preventDefault();
-        onSizeLimitWarningChange(sizeLimitWarningFor(isBrief));
+        onSizeLimitWarningChange(sizeLimitWarningFor());
         return true;
       }
     }
@@ -202,19 +200,18 @@ export function CollabTiptapSurface({
     return session.subscribe(() => {
       const bytes = session.getStateByteLength();
       if (bytes > COLLAB_MAX_STATE_BYTES) {
-        onSizeLimitWarningChange(sizeLimitWarningFor(isBrief));
+        onSizeLimitWarningChange(sizeLimitWarningFor());
       } else if (bytes < COLLAB_MAX_STATE_BYTES - 1024) {
         onSizeLimitWarningChange(null);
       }
     });
-  }, [isBrief, onSizeLimitWarningChange, session]);
+  }, [onSizeLimitWarningChange, session]);
 
-  const placeholderText = taskDescriptionPlaceholder(isBrief, readOnly);
+  const placeholderText = taskDescriptionPlaceholder(readOnly);
 
   const editor = useEditor({
     editable: !readOnly,
     immediatelyRender: false,
-    ...(isBrief && !readOnly && { autofocus: "start" as const }),
     extensions: [
       ...withCollabBlockViews(createCollabExtensions(), {
         serviceOrigin,
@@ -232,8 +229,8 @@ export function CollabTiptapSurface({
       attributes: {
         role: "textbox",
         "aria-multiline": "true",
-        "aria-label": isBrief ? "Project brief editor" : "Description",
-        "data-slot": isBrief ? "project-brief-editor" : "task-description-editor",
+        "aria-label": "Description",
+        "data-slot": "task-description-editor",
       },
       handleKeyDown: (_view, event) => editorCallbacksRef.current.handleEditorKeyDown(event),
       handleTextInput: (_view, _from, _to, text) =>
@@ -263,14 +260,14 @@ export function CollabTiptapSurface({
   return (
     <section
       ref={containerRef}
-      aria-label={isBrief ? "Brief editor" : "Description"}
-      data-slot={isBrief ? "project-brief-editing" : "task-description"}
+      aria-label="Description"
+      data-slot="task-description"
       className="relative flex flex-col gap-2.5"
     >
       {sizeLimitWarning && (
         <div
           role="alert"
-          data-slot={isBrief ? "project-brief-size-warning" : "task-description-size-warning"}
+          data-slot="task-description-size-warning"
           className="flex items-center gap-2 rounded-inner bg-status-attention-dim px-3 py-2 text-label font-medium text-fg ring-1 ring-status-attention/30 ring-inset"
         >
           <AlertTriangle aria-hidden="true" className="size-3.5 flex-none text-status-attention" />
@@ -302,7 +299,7 @@ export function CollabTiptapSurface({
       <div
         className="sigo-collab-editor"
         data-readonly={readOnly ? "true" : undefined}
-        data-testid={isBrief ? undefined : "task-collab-editor-surface"}
+        data-testid="task-collab-editor-surface"
       >
         <EditorContent editor={editor} />
       </div>

@@ -23,10 +23,10 @@ it.each([
   ).toEqual({ kind: "incompatible", action });
 });
 
-it("requires the Bot attachment protocol on both sides", () => {
+it("requires the same Workspace replica protocol on both sides", () => {
   const current = environmentHello("2.0.0");
-  const old = { protocolVersion: [11], appVersion: "1.0.0", features: [] };
-  expect(current.protocolVersion).toEqual([12]);
+  const old = { protocolVersion: [12], appVersion: "1.0.0", features: [] };
+  expect(current.protocolVersion).toEqual([13]);
   expect(negotiateEnvironmentProtocol(current, old)).toEqual({
     kind: "incompatible",
     action: "update_daemon",

@@ -20,7 +20,7 @@ migrations stay forward-only.
 Before merging, confirm with the release owner that production Workspaces can lose
 all previous markdown versions. The migration discards these versions and queues
 their R2 bodies for deletion. A Worker rollback cannot recover them. Current content
-stays intact. Each nonempty Document, Task description and Project brief gets a
+stays intact. Each nonempty Document and Task description gets a
 starting version on first load.
 
 Publish Desktop before deploying the Service in the same rollout. Coordinate this

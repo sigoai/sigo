@@ -75,6 +75,7 @@ function fixtureTask(
     descriptionMarkdown: "",
     descriptionSource: "client",
     projectId: PROJECT.id,
+    outcomeId: null,
     parentTaskId: parentNumber === null ? null : String(parentNumber),
     subTaskOrderKey: String(number),
     manualOrderKey: "aV",

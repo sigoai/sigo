@@ -2,14 +2,13 @@ import { z } from "zod";
 
 import { documentIdSchema, documentShortIdSchema } from "./document-ids.ts";
 
-// Shared Backlinks contract for Documents, Tasks, and Projects mentioning a target Document (ADR-0069, SIGO-799).
+// Shared Backlinks contract for Documents and Tasks mentioning a target Document (ADR-0069, SIGO-799).
 
 export const LIST_DOCUMENT_BACKLINKS_QUERY = "documents.backlinks" as const;
 
-export const documentBacklinkSourceTypeSchema: z.ZodType<"document" | "task" | "project"> = z.enum([
+export const documentBacklinkSourceTypeSchema: z.ZodType<"document" | "task"> = z.enum([
   "document",
   "task",
-  "project",
 ]);
 
 export type DocumentBacklinkSourceType = z.infer<typeof documentBacklinkSourceTypeSchema>;
@@ -27,7 +26,6 @@ export interface DocumentBacklinkItem {
   readonly statusName?: string | null | undefined;
   readonly statusCategory?: string | null | undefined;
   readonly statusColor?: string | null | undefined;
-  readonly projectStatus?: string | null | undefined;
 }
 
 export const documentBacklinkItemSchema: z.ZodType<DocumentBacklinkItem> = z.object({
@@ -43,7 +41,6 @@ export const documentBacklinkItemSchema: z.ZodType<DocumentBacklinkItem> = z.obj
   statusName: z.string().nullable().optional(),
   statusCategory: z.string().nullable().optional(),
   statusColor: z.string().nullable().optional(),
-  projectStatus: z.string().nullable().optional(),
 });
 
 export const listDocumentBacklinksInputSchema: z.ZodType<string> = documentIdSchema;
