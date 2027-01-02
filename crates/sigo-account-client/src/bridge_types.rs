@@ -6,8 +6,8 @@
 /// Theme preference carried across the Desktop <-> Web surface bridge.
 use sigo_types::id::{
     AttemptId, BotId, CoreId, DeviceId, EnvironmentId, OperationId, TabId, TerminalId,
-    WorkspaceEntityId, WorkspaceId,
 };
+use sigo_types::palette::PaletteWebResultItem;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum BridgeThemePreference {
@@ -114,48 +114,6 @@ pub enum BridgeOwnerAccessAction {
     SetOwnerPolicy {
         policy: String,
     },
-}
-
-/// Kind of Web-owned entity returned by `PaletteSearchResponse`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BridgePaletteSearchItemKind {
-    Task,
-    Document,
-    Explainer,
-    Project,
-}
-
-impl BridgePaletteSearchItemKind {
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Task => "task",
-            Self::Document => "document",
-            Self::Explainer => "explainer",
-            Self::Project => "project",
-        }
-    }
-}
-
-/// A label that a Task was found by.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BridgePaletteSearchLabel {
-    pub name: String,
-    pub color: String,
-}
-
-/// Validated search result item from the embedded Web SPA for Command palette.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BridgePaletteSearchResultItem {
-    pub kind: BridgePaletteSearchItemKind,
-    pub id: WorkspaceEntityId,
-    pub title: String,
-    pub subtitle: String,
-    pub route: String,
-    pub workspace_id: Option<WorkspaceId>,
-    pub workspace_name: String,
-    pub unread: bool,
-    pub labels: Vec<BridgePaletteSearchLabel>,
 }
 
 /// What a page has at its right edge, as the page reports it.
@@ -265,7 +223,7 @@ pub enum BridgeIncoming {
     PaletteSearchResponse {
         request_id: Option<OperationId>,
         query: String,
-        items: Vec<BridgePaletteSearchResultItem>,
+        items: Vec<PaletteWebResultItem>,
     },
     Empty {
         request_id: Option<OperationId>,

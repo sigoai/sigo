@@ -51,6 +51,7 @@ export {
   locateWords,
   splitWords,
   type TextRange,
+  wordsMissingFrom,
 } from "./words.ts";
 export {
   authorizeOwners,

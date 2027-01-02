@@ -7,8 +7,8 @@ use sigo_protocol::desktop_bridge::v1::{
     AccountTokenResponse, AccountTokenStatus, BridgeError, CarrierStreamClosed, CarrierStreamData,
     CarrierStreamOpened, CarrierStreamReset, CloseWebTab, ConnectorSignInReturned,
     CreatedPersonalAccessTokenResult, DensityPreference, DesktopUpdatePhase, FocusWebSurface,
-    NativeToWeb, NavigateWebSurface, OwnerAccessActionResponse, PaletteSearchItemKind,
-    PaletteSearchRequest, RightPanelState, SendKeptMessages, SensitiveAccountActionCompleted,
+    NativeToWeb, NavigateWebSurface, OwnerAccessActionResponse, PaletteSearchRequest,
+    RightPanelState, SendKeptMessages, SensitiveAccountActionCompleted,
     SensitiveAccountActionError, SensitiveAccountActionResponse, SensitiveActionErrorCode,
     SessionCleared, SyncDesktopUpdate, SyncPreferences, SyncShortcuts, ThemePreference,
     ToggleRightPanel, WebFocusState, WebToNative, native_to_web, owner_access_action_request,
@@ -21,9 +21,9 @@ use sigo_service_client::ServiceError;
 use sigo_types::id::{IdError, OperationId, SignInRequestId};
 use sigo_types::secret::SecretString;
 
+use crate::bridge_palette::decode_palette_results;
 use crate::bridge_types::{
     BridgeDensityPreference, BridgeIncoming, BridgeOutgoing, BridgeOwnerAccessAction,
-    BridgePaletteSearchItemKind, BridgePaletteSearchLabel, BridgePaletteSearchResultItem,
     BridgePreferences, BridgeRightPanel, BridgeSensitiveErrorCode, BridgeThemePreference,
     BridgeUpdatePhase,
 };
@@ -504,13 +504,15 @@ fn to_proto_sensitive_error_code(code: BridgeSensitiveErrorCode) -> i32 {
     }
 }
 
-fn decode_id<T: std::str::FromStr<Err = IdError>>(value: &str) -> Result<T, BridgeDecodeError> {
+pub(crate) fn decode_id<T: std::str::FromStr<Err = IdError>>(
+    value: &str,
+) -> Result<T, BridgeDecodeError> {
     value
         .parse()
         .map_err(|_| BridgeDecodeError::InvalidFrame("Refresh this page and try again.".into()))
 }
 
-fn optional_id<T: std::str::FromStr<Err = IdError>>(
+pub(crate) fn optional_id<T: std::str::FromStr<Err = IdError>>(
     value: &str,
 ) -> Result<Option<T>, BridgeDecodeError> {
     (!value.is_empty()).then(|| decode_id(value)).transpose()
@@ -707,68 +709,10 @@ pub fn decode_bridge_incoming(frame: &[u8]) -> Result<BridgeIncoming, BridgeDeco
             BridgeIncoming::RequestDesktopUpdate
         }
         Some(web_to_native::Payload::PaletteSearchResponse(resp)) => {
-            const MAX_PALETTE_ITEMS: usize = 100;
-            const MAX_QUERY_LEN: usize = 512;
-            if resp.query.len() > MAX_QUERY_LEN {
-                return Err(BridgeDecodeError::InvalidFrame(
-                    "PaletteSearchResponse query exceeds maximum length.".into(),
-                ));
-            }
-            if resp.items.len() > MAX_PALETTE_ITEMS {
-                return Err(BridgeDecodeError::InvalidFrame(
-                    "PaletteSearchResponse exceeds maximum item count.".into(),
-                ));
-            }
-            let mut items = Vec::with_capacity(resp.items.len());
-            for item in resp.items {
-                let kind = match PaletteSearchItemKind::try_from(item.kind) {
-                    Ok(PaletteSearchItemKind::Task) => BridgePaletteSearchItemKind::Task,
-                    Ok(PaletteSearchItemKind::Document) => BridgePaletteSearchItemKind::Document,
-                    Ok(PaletteSearchItemKind::Explainer) => BridgePaletteSearchItemKind::Explainer,
-                    Ok(PaletteSearchItemKind::Project) => BridgePaletteSearchItemKind::Project,
-                    _ => {
-                        return Err(BridgeDecodeError::InvalidFrame(
-                            "PaletteSearchResultItem has invalid or unspecified kind.".into(),
-                        ));
-                    }
-                };
-                if item.id.trim().is_empty() || item.title.trim().is_empty() {
-                    return Err(BridgeDecodeError::InvalidFrame(
-                        "PaletteSearchResultItem requires non-empty id and title.".into(),
-                    ));
-                }
-                if item.labels.iter().any(|label| label.name.trim().is_empty()) {
-                    return Err(BridgeDecodeError::InvalidFrame(
-                        "PaletteSearchLabel requires a non-empty name.".into(),
-                    ));
-                }
-                if !item.route.starts_with('/') || item.route.starts_with("//") {
-                    return Err(BridgeDecodeError::InvalidFrame(
-                        "PaletteSearchResultItem route must be an in-app relative path.".into(),
-                    ));
-                }
-                items.push(BridgePaletteSearchResultItem {
-                    kind,
-                    id: decode_id(&item.id)?,
-                    title: item.title,
-                    subtitle: item.subtitle,
-                    route: item.route,
-                    workspace_id: optional_id(&item.workspace_id)?,
-                    workspace_name: item.workspace_name,
-                    unread: item.unread,
-                    labels: item
-                        .labels
-                        .into_iter()
-                        .map(|label| BridgePaletteSearchLabel {
-                            name: label.name,
-                            color: label.color,
-                        })
-                        .collect(),
-                });
-            }
+            let (query, items) = decode_palette_results(resp)?;
             BridgeIncoming::PaletteSearchResponse {
                 request_id,
-                query: resp.query,
+                query,
                 items,
             }
         }
@@ -1037,6 +981,9 @@ fn origin_mismatch_payload(requested: &str, active: &str) -> native_to_web::Payl
 
 #[cfg(test)]
 mod tests {
+    use sigo_protocol::desktop_bridge::v1::PaletteSearchItemKind;
+    use sigo_types::palette::{PaletteWebResultItem, PaletteWebResultLabel};
+
     use super::*;
 
     #[test]
@@ -1489,8 +1436,8 @@ mod tests {
                 request_id: Some("ps-1".parse().unwrap()),
                 query: "auth".into(),
                 items: vec![
-                    BridgePaletteSearchResultItem {
-                        kind: BridgePaletteSearchItemKind::Task,
+                    PaletteWebResultItem {
+                        kind: "task".into(),
                         id: "task-1".parse().unwrap(),
                         title: "Fix OAuth".into(),
                         subtitle: "Payments".into(),
@@ -1498,13 +1445,13 @@ mod tests {
                         workspace_id: Some("ws-1".parse().unwrap()),
                         workspace_name: "Payments".into(),
                         unread: false,
-                        labels: vec![BridgePaletteSearchLabel {
+                        labels: vec![PaletteWebResultLabel {
                             name: "Auth".into(),
                             color: "label-blue".into()
                         }],
                     },
-                    BridgePaletteSearchResultItem {
-                        kind: BridgePaletteSearchItemKind::Project,
+                    PaletteWebResultItem {
+                        kind: "project".into(),
                         id: "project-1".parse().unwrap(),
                         title: "Auth cleanup".into(),
                         subtitle: "Payments · In progress".into(),
@@ -1514,8 +1461,8 @@ mod tests {
                         unread: false,
                         labels: Vec::new(),
                     },
-                    BridgePaletteSearchResultItem {
-                        kind: BridgePaletteSearchItemKind::Explainer,
+                    PaletteWebResultItem {
+                        kind: "explainer".into(),
                         id: "exp-1".parse().unwrap(),
                         title: "How auth works".into(),
                         subtitle: "Explainer".into(),

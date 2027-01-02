@@ -12,12 +12,14 @@ host-health = ["serde", "dep:serde_json"]
 update-lines = ["serde", "dep:serde_json"]
 serde = ["dep:serde", "dep:serde_path_to_error", "dep:url"]
 test-support = []
+words = ["dep:unicode-normalization"]
 
 [dependencies]
 serde = { workspace = true, features = ["derive"], optional = true }
 serde_path_to_error = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
 thiserror.workspace = true
+unicode-normalization = { workspace = true, optional = true }
 url = { workspace = true, optional = true }
 zeroize.workspace = true
 
@@ -30,6 +32,7 @@ sigo-types = { workspace = true, features = [
   "serde",
   "test-support",
   "update-lines",
+  "words",
 ] }
 
 [lints]

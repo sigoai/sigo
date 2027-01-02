@@ -20,7 +20,7 @@ sigo-layout-client = { workspace = true }
 sigo-platform = { workspace = true, features = ["private-file", "worker"] }
 sigo-service-client = { workspace = true }
 sigo-terminal-client = { workspace = true }
-sigo-types = { workspace = true }
+sigo-types = { workspace = true, features = ["serde", "words"] }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["macros", "sync", "time"] }
 tracing = { workspace = true }

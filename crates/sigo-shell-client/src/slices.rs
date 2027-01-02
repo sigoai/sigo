@@ -6,10 +6,12 @@
 use serde::{Deserialize, Serialize};
 use sigo_types::id::{
     ApprovalRequestId, BotId, CoreId, EnvironmentId, ExplainerId, PaneId, SpaceId, TabId, TaskId,
-    TerminalId, WorkspaceEntityId, WorkspaceId,
+    TerminalId, WorkspaceId,
 };
 
 use crate::features::FeatureProblem;
+
+pub use sigo_types::palette::{PaletteWebResultItem, PaletteWebResultLabel};
 
 /// The shell wire format uses an empty string for an absent selection.
 pub(crate) mod optional_id {
@@ -838,33 +840,6 @@ pub struct PaletteWorkspaceItem {
     pub name: String,
     pub shared: bool,
     pub route: String,
-}
-
-/// A label of a Task, as the page sends it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PaletteWebResultLabel {
-    pub name: String,
-    pub color: String,
-}
-
-/// Web-owned entity (Task, Project, Document, Explainer) returned over `sigo.desktop_bridge.v1` for the
-/// Command palette (`SIGO-1106`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PaletteWebResultItem {
-    /// `"task"` | `"project"` | `"document"` | `"explainer"`.
-    pub kind: String,
-    pub id: WorkspaceEntityId,
-    pub title: String,
-    pub subtitle: String,
-    pub route: String,
-    #[serde(default, with = "optional_id")]
-    pub workspace_id: Option<WorkspaceId>,
-    pub workspace_name: String,
-    pub unread: bool,
-    /// The labels that the page found a Task by, when its title is not enough.
-    pub labels: Vec<PaletteWebResultLabel>,
 }
 
 /// Command palette search index slice across Computers, Spaces, Terminals, Inbox, Bots,
