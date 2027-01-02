@@ -1,4 +1,4 @@
-//! A Bot on the fake Claude Code of the test bench, spoken to through its RPC.
+//! A Bot on the fake Claude Code or Codex of the test bench, spoken to through its RPC.
 #![allow(
     dead_code,
     reason = "shared by several test targets; each target uses a different subset"
@@ -18,7 +18,14 @@ use sigo_rpc::RpcCallOptions;
 use crate::common::{FakeActivity, open_state_keeping, start_rpc};
 use crate::test_bench::{Reply, Script, TestBench};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Agent {
+    Claude,
+    Codex,
+}
+
 pub(crate) struct Chat {
+    agent: Agent,
     pub(crate) bench: TestBench,
     pub(crate) state: Arc<BotsServiceState>,
     pub(crate) bots: BotsServiceClient,
@@ -58,11 +65,19 @@ impl Chat {
     }
 
     pub(crate) async fn open_with(bench: TestBench, keep: KeepCliProcesses) -> Self {
+        Self::open_on(Agent::Claude, bench, keep).await
+    }
+
+    pub(crate) async fn open_on(agent: Agent, bench: TestBench, keep: KeepCliProcesses) -> Self {
         let activity = FakeActivity::new();
-        let program = bench.claude_brain_program();
+        let program = match agent {
+            Agent::Claude => bench.claude_brain_program(),
+            Agent::Codex => bench.brain_program(),
+        };
         let state = open_state_keeping(&bench.state_dir(), &activity, program, keep).await;
         let (bots, tasks, session, revocation, dispatch) = start_rpc(&state);
         Self {
+            agent,
             bench,
             state,
             bots,
@@ -72,13 +87,17 @@ impl Chat {
     }
 
     pub(crate) async fn bot(&self) -> String {
+        let agent_driver = match self.agent {
+            Agent::Claude => "claude-code",
+            Agent::Codex => "codex",
+        };
         let request = CreateBotRequest {
             name: "Iris".to_owned(),
             preset: "blank".to_owned(),
             avatar: Some(BotAvatar { seed: 1, tone: 1 }),
             responsibility: String::new(),
             runtime: "local".to_owned(),
-            agent_driver: "claude-code".to_owned(),
+            agent_driver: agent_driver.to_owned(),
             imports: None,
         };
         let created = self.bots.create_bot(&request, RpcCallOptions::default());

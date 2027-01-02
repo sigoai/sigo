@@ -91,7 +91,7 @@ for line in sys.stdin:
 
 /// The turns of Codex, whose one process holds every conversation. Steps are like those of Claude Code.
 const CODEX_TURN: &str = r#"#!/usr/bin/env python3
-import json, os, sys
+import json, os, sys, urllib.request
 here = os.path.dirname(os.path.abspath(__file__))
 def emit(method, **params):
     print(json.dumps({"method": method, "params": params}), flush=True)
@@ -104,6 +104,17 @@ for name in sorted(os.listdir(os.path.join(here, "runs"))):
         steps = json.load(file)
     break
 for step in steps:
+    if "call" in step:
+        call = {"name": step["call"], "arguments": step["with"]}
+        body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": call}).encode()
+        headers = {"Content-Type": "application/json", "Authorization": "Bearer " + os.environ["SIGO_MCP_TOKEN"]}
+        item = {"type": "mcpToolCall", "server": "sigo", "tool": step["call"]}
+        emit("item/started", item=item)
+        urllib.request.urlopen(urllib.request.Request(os.environ["SIGO_MCP_URL"], body, headers)).read()
+        emit("item/completed", item=item)
+    if "write" in step:
+        emit("item/started", item={"type": "agentMessage", "id": "cut", "text": ""})
+        emit("item/agentMessage/delta", itemId="cut", delta=step["write"])
     if "limits" in step:
         emit("account/rateLimits/updated", rateLimits=step["limits"])
     if "say" in step:
@@ -537,11 +548,29 @@ fn list_issues() -> Value {
 async fn a_turn_that_meets_the_limit_halfway_goes_on_from_there() {
     let talk = Talk::new().await;
     let resets_at = talk.clock.now().0 + 3_600_000;
-    talk.next_run(&json!([
+    let meets = json!({ "fail": "You've hit your usage limit", "resetsAt": resets_at });
+    let steps = json!([list_issues(), { "say": "I found three issues." }, meets]);
+    goes_on_after_the_limit(talk, &steps, resets_at).await;
+}
+
+/// The same in the middle of a message, which Codex never completes.
+#[tokio::test]
+async fn codex_goes_on_from_the_text_at_which_it_met_the_limit() {
+    let talk = Talk::on("codex").await;
+    let resets_at = talk.clock.now().0 / 1000 + 3600;
+    let used =
+        json!({ "limitId": "codex", "primary": { "usedPercent": 100, "resetsAt": resets_at } });
+    let steps = json!([
         list_issues(),
-        { "say": "I found three issues." },
-        { "fail": "You've hit your usage limit", "resetsAt": resets_at },
-    ]));
+        { "write": "I found three issues." },
+        { "limits": used },
+        { "fail": "You are out.", "info": "usageLimitExceeded" },
+    ]);
+    goes_on_after_the_limit(talk, &steps, resets_at * 1000).await;
+}
+
+async fn goes_on_after_the_limit(talk: Talk, steps: &Value, resets_at: i64) {
+    talk.next_run(steps);
     let first = talk.say("Look at the issues").await;
     let wait = talk
         .wait_is("the limit", |wait| wait.reason == "limit")

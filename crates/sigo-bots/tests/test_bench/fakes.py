@@ -417,6 +417,8 @@ def brain(client):
             wait_for(base + ".wake", client.stopped)
         elif step["do"] == "write":
             client.writes(step["text"])
+        elif step["do"] == "reconnect":
+            client.turn.reconnects()
         elif step["do"] == "foreign":
             client.calls_foreign(step["tool"], step["ends"])
         elif step["do"] == "work":
@@ -453,6 +455,7 @@ class CodexBrain:
             "turn": self.thread.turns,
             "thread": self.thread.id,
         }
+        self.takes_while_it_writes = None
 
     @staticmethod
     def block(one):
@@ -477,6 +480,7 @@ class CodexBrain:
         # Without a person nobody can approve a call.
         if self.thread.bridge.get("default_tools_approval_mode") != "approve":
             return {"error": "user cancelled MCP tool call"}
+        self.turn.wrote()
         item = {"type": "mcpToolCall", "server": "sigo", "tool": name}
         self.turn.emit("item/started", item=item)
         while_it_runs()
@@ -485,8 +489,9 @@ class CodexBrain:
         return answer
 
     def works(self, log, tool, arguments, messages, takes):
-        """Calls a tool that runs until `messages` came. Codex has no other moment to take them than `now`."""
-        assert takes == "now"
+        """Calls a tool that runs until `messages` came. Codex takes them with its result (`now`), or when it writes
+        already (`later`), and then it cuts off what it wrote."""
+        assert takes in ("now", "later")
 
         def waits():
             log("works", tool=tool)
@@ -494,6 +499,11 @@ class CodexBrain:
                 time.sleep(0.02)
 
         log("called", tool=tool, arguments=arguments, reply=self.call(tool, arguments, waits))
+        self.takes_while_it_writes = log if takes == "later" else None
+        if takes == "now":
+            self.takes_late(log)
+
+    def takes_late(self, log):
         for text in self.turn.takes_late():
             log("joined", text=text)
 
@@ -501,7 +511,18 @@ class CodexBrain:
         return self.turn.stop.is_set()
 
     def writes(self, text):
-        self.turn.emit("item/agentMessage/delta", delta=text)
+        self.turn.writes(text)
+        log, self.takes_while_it_writes = self.takes_while_it_writes, None
+        if log:
+            self.takes_late(log)
+
+    def calls_foreign(self, tool, ends):
+        """Codex reports only what ran. What it refused is no item."""
+        self.turn.wrote()
+        if ends == "ran":
+            item = {"type": tool, "id": str(uuid.uuid4())}
+            self.turn.emit("item/started", item=item)
+            self.turn.emit("item/completed", item=item)
 
     def says(self, text):
         self.turn.says(text)

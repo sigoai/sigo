@@ -13,6 +13,13 @@
 //! SIGO_TEST_CLAUDE="$(command -v claude)" cargo test -p sigo-bots --test first_words refused -- --ignored --nocapture
 //! ```
 //!
+//! The same for Codex, also about 4 requests. What its tools can do is tested in `connector_drivers`, without a model:
+//!
+//! ```sh
+//! SIGO_TEST_CODEX="$(command -v codex)" cargo test -p sigo-bots --test first_words writes_it -- --ignored --nocapture
+//! SIGO_TEST_CODEX="$(command -v codex)" cargo test -p sigo-bots --test connector_drivers the_real_codex
+//! ```
+//!
 //! Start it from a shell that no agent opened, or unset its `CLAUDE*` variables. The time runs from the message of the
 //! owner to the first text that the CLI writes, so it has all that Sigo does before. Note how busy the computer was.
 
@@ -399,26 +406,12 @@ async fn messages_reach_codex_while_it_works() {
     messages_during_turns(talk.await).await;
 }
 
-/// The program says that it refused a tool, and the answer that the owner reads goes on.
-#[tokio::test(flavor = "multi_thread")]
-#[ignore = "asks the real Claude Code on the owner's subscription"]
-async fn a_refused_tool_does_not_end_the_answer_of_the_real_program() {
-    let mut talk = talk(
-        "SIGO_TEST_CLAUDE",
-        "claude",
-        "claude-code",
-        "Answers in short sentences.",
-    )
-    .await;
+/// A turn whose text the owner reads before its end. Returns the text as it was shown, the conversation
+/// afterwards, and what the program reported.
+async fn is_shown_while_written(mut talk: Talk, text: &str) -> (String, String, Vec<Value>) {
     let mut events = talk.state.subscribe_events();
     let at = now();
-    let turn = talk
-        .send(
-            "This tests how a refused tool is reported. First write one short sentence. Then call the tool `Bash` \
-             with the command `echo hi`, and after that the tool `mcp__sigo__missing`, also if you do not have them. \
-             Then write one short sentence about what came back.",
-        )
-        .await;
+    let turn = talk.send(text).await;
     let (mut shown, mut first) = (String::new(), None);
     let status = loop {
         let event = tokio::time::timeout(Duration::from_secs(90), events.recv()).await;
@@ -454,6 +447,27 @@ async fn a_refused_tool_does_not_end_the_answer_of_the_real_program() {
     let _ = std::fs::remove_dir_all(&talk.folder);
     assert_eq!(status, "done", "{reads}");
     assert!(first < ended);
+    assert!(!reads.contains("withdrawn"), "{reads}");
+    (shown, reads, program)
+}
+
+/// The program says that it refused a tool, and the answer that the owner reads goes on.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "asks the real Claude Code on the owner's subscription"]
+async fn a_refused_tool_does_not_end_the_answer_of_the_real_program() {
+    let talk = talk(
+        "SIGO_TEST_CLAUDE",
+        "claude",
+        "claude-code",
+        "Answers in short sentences.",
+    );
+    let (_, reads, program) = is_shown_while_written(
+        talk.await,
+        "This tests how a refused tool is reported. First write one short sentence. Then call the tool `Bash` \
+         with the command `echo hi`, and after that the tool `mcp__sigo__missing`, also if you do not have them. \
+         Then write one short sentence about what came back.",
+    )
+    .await;
     let calls = program
         .iter()
         .filter(|event| event["kind"] == "user" && event["refused"] == true);
@@ -462,5 +476,19 @@ async fn a_refused_tool_does_not_end_the_answer_of_the_real_program() {
         2,
         "the model did not call both, or the program does not say so: {reads}"
     );
-    assert!(!reads.contains("withdrawn"), "{reads}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "asks the real Codex on the owner's subscription"]
+async fn the_answer_of_the_real_codex_is_shown_as_it_writes_it() {
+    let talk = talk("SIGO_TEST_CODEX", "codex", "codex", "Answers briefly.");
+    let (shown, reads, _) = is_shown_while_written(
+        talk.await,
+        "First write one short sentence that says what you will do. Then save with bot_update_memory that I like \
+         green tea. Then write 5 short sentences about rivers, numbered.",
+    )
+    .await;
+    assert!(shown.contains("5."), "{shown}");
+    let whole = serde_json::to_string(shown.trim()).unwrap();
+    assert_eq!(reads.matches(&whole).count(), 1, "{reads}");
 }

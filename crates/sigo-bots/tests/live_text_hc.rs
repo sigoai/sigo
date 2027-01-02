@@ -1,5 +1,5 @@
-//! The owner reads the answer of Claude Code as it is written (SIGO-1579, ADR-0032). What was shown is never taken
-//! away: it stays, or it is marked as withdrawn when the program ran something that it may not use.
+//! The owner reads the answer of Claude Code and of Codex as it is written (SIGO-1579, SIGO-1585, ADR-0032). What was
+//! shown is never taken away: it stays, or it is marked as withdrawn when the program ran something that it may not use.
 
 #![cfg(unix)]
 
@@ -9,14 +9,42 @@ mod test_bench;
 
 use std::time::Duration;
 
-use claude_chat::{Chat, Turn, message, prompted};
+use claude_chat::{Agent, Chat, Turn, message, prompted};
 use serde_json::{Value, json};
+use sigo_bots::KeepCliProcesses;
 use sigo_protocol::bots::v1::{
     AnswerDecisionCardRequest, GetBotConversationRequest, GetBotRequest, StopBotTurnRequest,
 };
 use sigo_rpc::RpcCallOptions;
-use test_bench::{Reply, Script, Takes, eventually, isolated};
+use test_bench::{Reply, Script, Takes, TestBench, eventually, isolated};
 use tokio::sync::broadcast::Receiver;
+
+/// The owner sees the same with both programs.
+macro_rules! on_both {
+    ($body:ident) => {
+        mod $body {
+            use super::*;
+
+            #[test]
+            fn claude() {
+                isolated(claude, async |bench| {
+                    super::$body(Agent::Claude, bench).await;
+                });
+            }
+
+            #[test]
+            fn codex() {
+                isolated(codex, async |bench| {
+                    super::$body(Agent::Codex, bench).await;
+                });
+            }
+        }
+    };
+}
+
+async fn open(agent: Agent, bench: TestBench) -> Chat {
+    Chat::open_on(agent, bench, KeepCliProcesses::default()).await
+}
 
 /// What one device saw, from the events alone.
 struct Watcher {
@@ -111,42 +139,40 @@ fn part(kind: &str, text: &str) -> (String, String) {
     (kind.to_owned(), text.to_owned())
 }
 
-#[test]
-fn text_is_shown_as_it_is_written() {
-    isolated(text_is_shown_as_it_is_written, async |bench| {
-        let chat = Chat::open(bench).await;
-        let bot = chat.bot().await;
-        let mut watcher = Watcher::of(&chat);
-        let reply = Reply::when("Tell me a story")
-            .write("Once ")
-            .write("upon \u{1f600}")
-            .hang()
-            .write(" a time.");
-        let (script, turn) = ask(&chat, &bot, "Tell me a story", reply).await;
-        watcher.reads("Once upon \u{1f600}").await;
+async fn text_is_shown_as_it_is_written(agent: Agent, bench: TestBench) {
+    let chat = open(agent, bench).await;
+    let bot = chat.bot().await;
+    let mut watcher = Watcher::of(&chat);
+    let reply = Reply::when("Tell me a story")
+        .write("Once ")
+        .write("upon \u{1f600}")
+        .hang()
+        .write(" a time.");
+    let (script, turn) = ask(&chat, &bot, "Tell me a story", reply).await;
+    watcher.reads("Once upon \u{1f600}").await;
 
-        // A device that joins now, or comes back, starts with what was written.
-        let request = GetBotConversationRequest {
-            bot_id: bot.clone(),
-            conversation_id: bot.clone(),
-        };
-        let read = chat
-            .bots
-            .get_bot_conversation(&request, RpcCallOptions::default());
-        let active: Value = serde_json::from_str(&read.await.unwrap().active_turn_json).unwrap();
-        let parts = active["parts"].as_array().unwrap();
-        let text = parts.iter().find(|part| part["kind"] == "text").unwrap();
-        assert_eq!(text["text"], "Once upon \u{1f600}");
-        assert_eq!(said(&chat, &bot).await, []);
+    // A device that joins now, or comes back, starts with what was written.
+    let request = GetBotConversationRequest {
+        bot_id: bot.clone(),
+        conversation_id: bot.clone(),
+    };
+    let read = chat
+        .bots
+        .get_bot_conversation(&request, RpcCallOptions::default());
+    let active: Value = serde_json::from_str(&read.await.unwrap().active_turn_json).unwrap();
+    let parts = active["parts"].as_array().unwrap();
+    let text = parts.iter().find(|part| part["kind"] == "text").unwrap();
+    assert_eq!(text["text"], "Once upon \u{1f600}");
+    assert_eq!(said(&chat, &bot).await, []);
 
-        script.wake();
-        assert_eq!(watcher.end(&turn).await, "done");
-        assert_eq!(watcher.text, "Once upon \u{1f600} a time.");
-        let whole = [part("text", "Once upon \u{1f600} a time.")];
-        assert_eq!(said(&chat, &bot).await, whole);
-        chat.close().await;
-    });
+    script.wake();
+    assert_eq!(watcher.end(&turn).await, "done");
+    assert_eq!(watcher.text, "Once upon \u{1f600} a time.");
+    let whole = [part("text", "Once upon \u{1f600} a time.")];
+    assert_eq!(said(&chat, &bot).await, whole);
+    chat.close().await;
 }
+on_both!(text_is_shown_as_it_is_written);
 
 #[test]
 fn a_call_that_was_refused_does_not_end_the_answer() {
@@ -231,142 +257,235 @@ fn a_call_that_ran_withdraws_the_answer() {
 }
 
 /// A new session would write another answer under the one that the owner reads.
-#[test]
-fn a_process_that_is_lost_while_it_writes_ends_the_turn() {
-    isolated(
-        a_process_that_is_lost_while_it_writes_ends_the_turn,
-        async |bench| {
-            let chat = Chat::open(bench).await;
-            let bot = chat.bot().await;
-            chat.say(&bot, "First").await;
-            let mut watcher = Watcher::of(&chat);
-            let dies = Reply::when("Second").write("Half of it").die();
-            chat.bench.brain_replies(&dies);
-            // A second try would take this one.
-            chat.bench
-                .brain_replies(&Reply::when("Second").say("Another answer."));
-            let (_, turn) = chat.send(message(&bot, "Second", Vec::new())).await;
-            assert_eq!(watcher.end(&turn).await, "failed");
-            assert_eq!(
-                said(&chat, &bot).await,
-                [part("text", "Re: First"), part("text", "Half of it")]
-            );
-            chat.close().await;
-        },
+async fn a_process_that_is_lost_while_it_writes_ends_the_turn(agent: Agent, bench: TestBench) {
+    let chat = open(agent, bench).await;
+    let bot = chat.bot().await;
+    chat.say(&bot, "First").await;
+    let mut watcher = Watcher::of(&chat);
+    let dies = Reply::when("Second").write("Half of it").die();
+    chat.bench.brain_replies(&dies);
+    // A second try would take this one.
+    chat.bench
+        .brain_replies(&Reply::when("Second").say("Another answer."));
+    let (_, turn) = chat.send(message(&bot, "Second", Vec::new())).await;
+    assert_eq!(watcher.end(&turn).await, "failed");
+    assert_eq!(
+        said(&chat, &bot).await,
+        [part("text", "Re: First"), part("text", "Half of it")]
     );
+    chat.close().await;
 }
+on_both!(a_process_that_is_lost_while_it_writes_ends_the_turn);
 
-#[test]
-fn a_stop_keeps_what_was_shown() {
-    isolated(a_stop_keeps_what_was_shown, async |bench| {
-        let chat = Chat::open(bench).await;
-        let bot = chat.bot().await;
-        let mut watcher = Watcher::of(&chat);
-        let reply = Reply::when("Tell me a story").write("Once upon").hang();
-        let (_, turn) = ask(&chat, &bot, "Tell me a story", reply).await;
-        watcher.reads("Once upon").await;
-        let request = StopBotTurnRequest {
-            bot_id: bot.clone(),
-            turn_id: turn.clone(),
-            conversation_id: bot.clone(),
-        };
-        let stop = chat.bots.stop_bot_turn(&request, RpcCallOptions::default());
-        stop.await.unwrap();
-        assert_eq!(watcher.end(&turn).await, "stopped");
-        assert_eq!(said(&chat, &bot).await, [part("text", "Once upon")]);
-        chat.close().await;
-    });
+async fn a_stop_keeps_what_was_shown(agent: Agent, bench: TestBench) {
+    let chat = open(agent, bench).await;
+    let bot = chat.bot().await;
+    let mut watcher = Watcher::of(&chat);
+    let reply = Reply::when("Tell me a story").write("Once upon").hang();
+    let (_, turn) = ask(&chat, &bot, "Tell me a story", reply).await;
+    watcher.reads("Once upon").await;
+    let request = StopBotTurnRequest {
+        bot_id: bot.clone(),
+        turn_id: turn.clone(),
+        conversation_id: bot.clone(),
+    };
+    let stop = chat.bots.stop_bot_turn(&request, RpcCallOptions::default());
+    stop.await.unwrap();
+    assert_eq!(watcher.end(&turn).await, "stopped");
+    assert_eq!(said(&chat, &bot).await, [part("text", "Once upon")]);
+    chat.close().await;
 }
+on_both!(a_stop_keeps_what_was_shown);
 
-#[test]
-fn a_turn_that_waits_for_the_owner_keeps_its_text() {
-    isolated(
-        a_turn_that_waits_for_the_owner_keeps_its_text,
-        async |bench| {
-            let chat = Chat::open(bench).await;
-            let bot = chat.bot().await;
-            let mut watcher = Watcher::of(&chat);
-            let post = json!({ "url": "http://127.0.0.1:9/", "payload": { "text": "Shipped" } });
-            let reply = Reply::when("Post it")
-                .write("I will post it.")
-                .call("bot_external_send", post)
-                .write("Please allow it.");
-            let (_, turn) = ask(&chat, &bot, "Post it", reply).await;
-            assert_eq!(watcher.end(&turn).await, "stopped");
-            let before = part("text", "I will post it.\n\nPlease allow it.");
-            assert_eq!(said(&chat, &bot).await, std::slice::from_ref(&before));
+async fn a_turn_that_waits_for_the_owner_keeps_its_text(agent: Agent, bench: TestBench) {
+    let chat = open(agent, bench).await;
+    let bot = chat.bot().await;
+    let mut watcher = Watcher::of(&chat);
+    let post = json!({ "url": "http://127.0.0.1:9/", "payload": { "text": "Shipped" } });
+    let reply = Reply::when("Post it")
+        .write("I will post it.")
+        .call("bot_external_send", post)
+        .write("Please allow it.");
+    let (_, turn) = ask(&chat, &bot, "Post it", reply).await;
+    assert_eq!(watcher.end(&turn).await, "stopped");
+    let before = part("text", "I will post it.\n\nPlease allow it.");
+    assert_eq!(said(&chat, &bot).await, std::slice::from_ref(&before));
 
-            let request = GetBotRequest {
-                bot_id: bot.clone(),
-                protocol_version: sigo_bots::BOT_CONVERSATION_PROTOCOL_VERSION,
-            };
-            let cards = chat.state.get_bot(&request).await.unwrap();
-            let card: Value = serde_json::from_str(&cards.decision_cards_json[0]).unwrap();
-            let script = chat
-                .bench
-                .brain_replies(&Reply::when("").write("Then I leave it."));
-            let answer = AnswerDecisionCardRequest {
-                bot_id: bot.clone(),
-                card_id: card["id"].as_str().unwrap().to_owned(),
-                expected_version: u32::try_from(card["version"].as_u64().unwrap()).unwrap(),
-                answer_json: json!({ "kind": "guardrail", "decision": "reject" }).to_string(),
-                ..Default::default()
-            };
-            let answered = chat
-                .bots
-                .answer_decision_card(&answer, RpcCallOptions::default());
-            answered.await.unwrap();
-            assert_eq!(watcher.end(&turn).await, "done");
-            // What it said before is no reason to start the session again.
-            assert!(!prompted(&script).await.is_rebuilt());
-            let after = part("text", "Then I leave it.");
-            assert_eq!(said(&chat, &bot).await, [before, after]);
-            chat.close().await;
-        },
-    );
+    let request = GetBotRequest {
+        bot_id: bot.clone(),
+        protocol_version: sigo_bots::BOT_CONVERSATION_PROTOCOL_VERSION,
+    };
+    let cards = chat.state.get_bot(&request).await.unwrap();
+    let card: Value = serde_json::from_str(&cards.decision_cards_json[0]).unwrap();
+    let script = chat
+        .bench
+        .brain_replies(&Reply::when("").write("Then I leave it."));
+    let answer = AnswerDecisionCardRequest {
+        bot_id: bot.clone(),
+        card_id: card["id"].as_str().unwrap().to_owned(),
+        expected_version: u32::try_from(card["version"].as_u64().unwrap()).unwrap(),
+        answer_json: json!({ "kind": "guardrail", "decision": "reject" }).to_string(),
+        ..Default::default()
+    };
+    let answered = chat
+        .bots
+        .answer_decision_card(&answer, RpcCallOptions::default());
+    answered.await.unwrap();
+    assert_eq!(watcher.end(&turn).await, "done");
+    // What it said before is no reason to start the session again.
+    assert!(!prompted(&script).await.is_rebuilt());
+    let after = part("text", "Then I leave it.");
+    assert_eq!(said(&chat, &bot).await, [before, after]);
+    chat.close().await;
 }
+on_both!(a_turn_that_waits_for_the_owner_keeps_its_text);
 
 /// What the owner says meanwhile changes nothing of what they read: it is there once, and the rest comes after it.
+async fn a_message_that_comes_meanwhile_leaves_the_text_once(agent: Agent, bench: TestBench) {
+    let chat = open(agent, bench).await;
+    let bot = chat.bot().await;
+    let mut watcher = Watcher::of(&chat);
+    // It goes into the turn while a tool runs.
+    let remember = json!({ "entry": "Likes tea" });
+    let reply = Reply::when("I like tea")
+        .write("I note ")
+        .write("it.")
+        .work("bot_update_memory", remember, 1, Takes::Now)
+        .write("Tea, ")
+        .write("in a cup.");
+    let (script, turn) = ask(&chat, &bot, "I like tea", reply).await;
+    watcher.reads("I note it.").await;
+    script.event("works").await;
+    chat.send(message(&bot, "In a cup", Vec::new())).await;
+    assert_eq!(watcher.end(&turn).await, "done");
+    assert_eq!(watcher.text, "I note it.\n\nTea, in a cup.");
+    let tea = part("text", "I note it.\n\nTea, in a cup.");
+    assert_eq!(said(&chat, &bot).await, std::slice::from_ref(&tea));
+
+    // It waits while the answer is written, and gets an answer of its own.
+    let reply = Reply::when("A story").write("Once upon").hang();
+    let (script, turn) = ask(&chat, &bot, "A story", reply.write(" a time.")).await;
+    watcher.reads("Once upon").await;
+    let next = Reply::when("With a cat")
+        .write("There was ")
+        .write("a cat.");
+    let (_, next) = ask(&chat, &bot, "With a cat", next).await;
+    script.wake();
+    assert_eq!(watcher.end(&turn).await, "done");
+    assert_eq!(watcher.text, "Once upon a time.");
+    assert_eq!(watcher.end(&next).await, "done");
+    let story = part("text", "Once upon a time.");
+    let cat = part("text", "There was a cat.");
+    assert_eq!(said(&chat, &bot).await, [tea, story, cat]);
+    chat.close().await;
+}
+on_both!(a_message_that_comes_meanwhile_leaves_the_text_once);
+
+/// Codex reports only what ran, and its restrictions are those of the server.
 #[test]
-fn a_message_that_comes_meanwhile_leaves_the_text_once() {
+fn a_tool_of_codex_that_ran_withdraws_the_answer() {
     isolated(
-        a_message_that_comes_meanwhile_leaves_the_text_once,
+        a_tool_of_codex_that_ran_withdraws_the_answer,
         async |bench| {
-            let chat = Chat::open(bench).await;
+            let chat = open(Agent::Codex, bench).await;
             let bot = chat.bot().await;
             let mut watcher = Watcher::of(&chat);
-            // It goes into the turn while a tool runs.
-            let remember = json!({ "entry": "Likes tea" });
-            let reply = Reply::when("I like tea")
-                .write("I note ")
-                .write("it.")
-                .work("bot_update_memory", remember, 1, Takes::Now)
-                .write("Tea, ")
-                .write("in a cup.");
-            let (script, turn) = ask(&chat, &bot, "I like tea", reply).await;
-            watcher.reads("I note it.").await;
-            script.event("works").await;
-            chat.send(message(&bot, "In a cup", Vec::new())).await;
+            let reply = Reply::when("Run it")
+                .write("I will try.")
+                .call_foreign("commandExecution", "refused")
+                .write("I have no shell.");
+            let (_, turn) = ask(&chat, &bot, "Run it", reply).await;
             assert_eq!(watcher.end(&turn).await, "done");
-            assert_eq!(watcher.text, "I note it.\n\nTea, in a cup.");
-            let tea = part("text", "I note it.\n\nTea, in a cup.");
-            assert_eq!(said(&chat, &bot).await, std::slice::from_ref(&tea));
+            let refused = part("text", "I will try.\n\nI have no shell.");
+            assert_eq!(said(&chat, &bot).await, std::slice::from_ref(&refused));
 
-            // It waits while the answer is written, and gets an answer of its own.
-            let reply = Reply::when("A story").write("Once upon").hang();
-            let (script, turn) = ask(&chat, &bot, "A story", reply.write(" a time.")).await;
+            let reply = Reply::when("Again")
+                .write("Plum.")
+                .call_foreign("commandExecution", "ran")
+                .hang();
+            let (script, turn) = ask(&chat, &bot, "Again", reply).await;
+            assert_eq!(watcher.end(&turn).await, "failed");
+            let ran = part("withdrawn", "Plum.");
+            assert_eq!(said(&chat, &bot).await, [refused, ran]);
+            let pid = prompted(&script).await.pid();
+            eventually("the end of the server", async || {
+                (!sigo_platform::process::is_process_alive(pid)).then_some(())
+            })
+            .await;
+            let next = chat.say(&bot, "Go on").await;
+            assert!(next.is_rebuilt() && !next.prompt().contains("Plum"));
+            chat.close().await;
+        },
+    );
+}
+
+/// Codex says nothing when it drops what it wrote, and begins again from the start.
+#[test]
+fn an_answer_that_codex_writes_again_is_not_there_twice() {
+    isolated(
+        an_answer_that_codex_writes_again_is_not_there_twice,
+        async |bench| {
+            let chat = open(Agent::Codex, bench).await;
+            let bot = chat.bot().await;
+            let mut watcher = Watcher::of(&chat);
+            let reply = Reply::when("A story")
+                .write("Once upon")
+                .hang()
+                .reconnect()
+                .write("Once ")
+                .write("upon a ")
+                .write("time.");
+            let (script, turn) = ask(&chat, &bot, "A story", reply).await;
             watcher.reads("Once upon").await;
-            let next = Reply::when("With a cat")
-                .write("There was ")
-                .write("a cat.");
-            let (_, next) = ask(&chat, &bot, "With a cat", next).await;
             script.wake();
             assert_eq!(watcher.end(&turn).await, "done");
             assert_eq!(watcher.text, "Once upon a time.");
-            assert_eq!(watcher.end(&next).await, "done");
             let story = part("text", "Once upon a time.");
-            let cat = part("text", "There was a cat.");
-            assert_eq!(said(&chat, &bot).await, [tea, story, cat]);
+            assert_eq!(said(&chat, &bot).await, std::slice::from_ref(&story));
+
+            // In other words it is another paragraph, because the owner has read the first one.
+            let reply = Reply::when("Another")
+                .write("Once upon")
+                .reconnect()
+                .write("Once there ")
+                .write("was a cat.");
+            let (_, turn) = ask(&chat, &bot, "Another", reply).await;
+            assert_eq!(watcher.end(&turn).await, "done");
+            let cat = "Once upon\n\nOnce there was a cat.";
+            assert_eq!(watcher.text, cat);
+            assert_eq!(said(&chat, &bot).await, [story, part("text", cat)]);
+            chat.close().await;
+        },
+    );
+}
+
+/// Sigo sends it while a tool runs, and Codex can take it when it writes already.
+#[test]
+fn a_message_that_cuts_codex_off_leaves_what_was_shown() {
+    isolated(
+        a_message_that_cuts_codex_off_leaves_what_was_shown,
+        async |bench| {
+            let chat = open(Agent::Codex, bench).await;
+            let bot = chat.bot().await;
+            let mut watcher = Watcher::of(&chat);
+            let remember = json!({ "entry": "Likes tea" });
+            let reply = Reply::when("I like tea")
+                .work("bot_update_memory", remember, 1, Takes::Later)
+                .write("Tea is")
+                .write("Tea in ")
+                .write("a cup.");
+            let (script, turn) = ask(&chat, &bot, "I like tea", reply).await;
+            script.event("works").await;
+            let (_, joined) = chat.send(message(&bot, "In a cup", Vec::new())).await;
+            assert_eq!(watcher.end(&turn).await, "done");
+            script.event("joined").await;
+            assert_eq!(watcher.text, "Tea is\n\nTea in a cup.");
+            let tea = part("text", "Tea is\n\nTea in a cup.");
+            assert_eq!(said(&chat, &bot).await, [tea]);
+            // It was answered there, and has no turn of its own.
+            assert_ne!(joined, turn);
+            let next = chat.say(&bot, "Go on").await;
+            assert!(!next.is_rebuilt() && !next.prompt().contains("In a cup"));
             chat.close().await;
         },
     );

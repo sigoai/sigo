@@ -308,8 +308,8 @@ struct CliOutput {
     /// What Codex knows of the limit in `terminal_error`.
     met_limit: codex_server::MetLimit,
     terminal_done: bool,
-    /// What Codex wrote of a message that is not complete.
-    unfinished: String,
+    /// The one that Codex writes.
+    message: codex::Message,
     /// How many tools of Codex run.
     open_calls: usize,
     /// What nobody has read yet.

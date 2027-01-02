@@ -139,8 +139,11 @@ async fn approving_while_the_cli_is_still_finishing_runs_the_action_once() {
         .filter(|item| item.kind == "assistant_message" && item.turn_id == turn_id.as_str())
         .map(|item| item.payload_json.clone())
         .collect();
-    assert_eq!(replies.len(), 1, "one turn gives one answer: {replies:?}");
-    assert!(replies[0].contains("Resumed after the decision."));
+    let [shown, answer] = replies.as_slice() else {
+        panic!("what the owner read before the decision, and one answer: {replies:?}");
+    };
+    assert!(shown.contains("Waiting for approval."));
+    assert!(answer.contains("Resumed after the decision."));
 }
 
 #[tokio::test]
