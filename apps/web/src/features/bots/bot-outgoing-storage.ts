@@ -94,6 +94,11 @@ export function botsWithKeptMessages(origin: string, environmentId: string): rea
   );
 }
 
+/** The computers that this browser keeps messages for. */
+export function computersWithKeptMessages(origin: string): readonly string[] {
+  return [...new Set(keptKeys(origin).map(({ environmentId }) => environmentId))];
+}
+
 /** How many messages are deleted when this browser signs out of a Service. */
 export function countKeptMessages(origin: string): number {
   return keptKeys(origin).reduce(

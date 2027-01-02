@@ -3,7 +3,7 @@
 # Component · BotMessage a message of the owner and what became of it (BotMessage)
 
 - Source: [BotMessage.dc.html](../BotMessage.dc.html)
-- Source hash: `sha256:59b9084e467e7a12`
+- Source hash: `sha256:f82d6ca58a62f8f4`
 - Page title: Component · Bot message
 - Group: Shared components
 - Preview size: 680 × 190
@@ -226,10 +226,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “on this Mac”
 - “Mac mini”
 - “Kept”
-- “and sent while”
-- “Iris”
-- “Sigo”
-- “is open.”
+- “and sent while Sigo is open.”
 - “Edit”
 - “Cancel”
 - “Use another model”

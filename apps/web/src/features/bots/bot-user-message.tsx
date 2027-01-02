@@ -49,7 +49,7 @@ export function BotUserMessage({
   const { text, attachments, conversationId } = item;
   const { computerName, online } = reach;
   const late = useMessageLate("progress" in item ? item : undefined, online);
-  const kept = useKeepingDevice(botName);
+  const device = useKeepingDevice();
   const said = "kind" in item ? item : undefined;
   const via = said?.source.kind === "chat_account" ? said.source.label : undefined;
   return (
@@ -71,7 +71,7 @@ export function BotUserMessage({
           answering,
           late,
           shows,
-          ...kept,
+          device,
         })}
         onAction={onAction}
         bubble={{

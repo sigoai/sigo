@@ -1,10 +1,16 @@
+import { accountQueryKeys } from "@sigo/accounts/headless";
 import type { OutgoingMessage } from "@sigo/bots/contract";
+import { createTestQueryClient } from "@sigo/state/testing";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { act, render } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 
 import { botOutgoing, forgetBotOutgoing } from "../bots/bot-outgoing-storage.ts";
 import type { DesktopHost } from "./desktop-host.ts";
 import { DesktopKeptMessages } from "./desktop-kept-messages.tsx";
+
+const sends = vi.hoisted(() => vi.fn());
+vi.mock("../bots/use-kept-messages.ts", () => ({ useKeptMessages: sends }));
 
 const origin = "https://api.example.com";
 
@@ -21,13 +27,26 @@ const message = (operationId: string): OutgoingMessage => ({
 
 beforeEach(() => forgetBotOutgoing({ kind: "service", origin }));
 
-test("native knows how many messages a sign-out deletes, for every Bot", () => {
+test("every page of Desktop sends what this Mac keeps, and native knows how many a sign-out deletes", () => {
   const reportKeptMessages = vi.fn();
   const desktopHost = { serviceOrigin: new URL(origin), client: { reportKeptMessages } };
   const iris = botOutgoing(origin, "env-1", "iris");
   iris.add(message("one"));
-  render(<DesktopKeptMessages desktopHost={desktopHost as unknown as DesktopHost} />);
+  const cache = createTestQueryClient();
+  cache.setQueryData(accountQueryKeys.environments(origin), {
+    environments: [{ id: "env-2", online: false }],
+  });
+  render(
+    <QueryClientProvider client={cache}>
+      <DesktopKeptMessages desktopHost={desktopHost as unknown as DesktopHost} />
+    </QueryClientProvider>,
+  );
   expect(reportKeptMessages.mock.calls).toEqual([[1]]);
+  // They go whatever page is in front, also to this computer when no account knows it.
+  expect(sends).toHaveBeenLastCalledWith(expect.objectContaining({ host: true }), [
+    { id: "env-2", online: false },
+    { id: "env-1", online: true },
+  ]);
 
   act(() => botOutgoing(origin, "env-2", "nova").add(message("two")));
   expect(reportKeptMessages).toHaveBeenLastCalledWith(2);

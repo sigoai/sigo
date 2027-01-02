@@ -84,7 +84,7 @@ export function BotChatComposer({
 }: BotChatComposerProps) {
   const { bot, block, canReadLive, modelReadiness } = top;
   const { draft, onDraftChange, editing } = waiting;
-  const { device } = useKeepingDevice(bot.name);
+  const device = useKeepingDevice();
   // A message that is changed has the field to itself.
   const changesTo = editing ? undefined : resultToChange;
   const ask = block === "quota" || changesTo || editing ? undefined : asks[0];

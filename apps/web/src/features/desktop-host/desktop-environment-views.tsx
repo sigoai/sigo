@@ -7,21 +7,8 @@ import { LocalTaskDialog } from "../bots/local-task-dialog.tsx";
 import { NewBotDialog } from "../bots/new-bot-dialog.tsx";
 import type { BotConversationAddress } from "../bots/use-bot-page-conversation.ts";
 import { ConnectionFixDialog } from "../connectors/settings/connection-fix-dialog.tsx";
-import { environmentClient } from "../environment/environment-api.ts";
-import { EnvironmentContext, type EnvironmentSession } from "../environment/environment-context.ts";
-
-function buildDesktopEnvironmentSession(service: URL, environmentId: string): EnvironmentSession {
-  const client = environmentClient({ via: "local", environmentId });
-  return {
-    host: true,
-    environmentId,
-    local: true,
-    localEnvironmentId: environmentId,
-    service,
-    relayAccount: undefined,
-    client,
-  };
-}
+import { EnvironmentContext } from "../environment/environment-context.ts";
+import { desktopEnvironmentSession } from "./desktop-environment-session.ts";
 
 /** Embedded `host: "desktop"` Bot conversation & settings surface backed by the Rust carrier. */
 export function DesktopBotSurface({
@@ -41,7 +28,7 @@ export function DesktopBotSurface({
   /** The route of the tab says which conversation is open; outside the tabs the page keeps it. */
   readonly address?: BotConversationAddress | undefined;
 }) {
-  const session = buildDesktopEnvironmentSession(service, environmentId);
+  const session = desktopEnvironmentSession(service, environmentId);
   return (
     <EnvironmentContext value={session}>
       <div
@@ -74,7 +61,7 @@ export function DesktopNewBotSurface({
   readonly onClose: () => void;
   readonly onCreated: (bot: BotSummary) => void;
 }) {
-  const session = buildDesktopEnvironmentSession(service, environmentId);
+  const session = desktopEnvironmentSession(service, environmentId);
   return (
     <EnvironmentContext value={session}>
       <div data-slot="desktop-new-bot-surface" className="absolute inset-0 bg-surface-ground" />
@@ -106,7 +93,7 @@ export function DesktopConnectorSurface({
   readonly active: boolean;
   readonly onClose: () => void;
 }) {
-  const session = buildDesktopEnvironmentSession(service, environmentId);
+  const session = desktopEnvironmentSession(service, environmentId);
   return (
     <EnvironmentContext value={session}>
       <div data-slot="desktop-connector-surface" className="absolute inset-0 bg-surface-ground" />
@@ -133,7 +120,7 @@ export function DesktopLocalTaskSurface({
   readonly onOpenChat: (outside?: string) => void;
   readonly onClose: () => void;
 }) {
-  const session = buildDesktopEnvironmentSession(service, environmentId);
+  const session = desktopEnvironmentSession(service, environmentId);
   return (
     <EnvironmentContext value={session}>
       <div data-slot="desktop-local-task-surface" className="absolute inset-0 bg-surface-ground" />

@@ -99,7 +99,7 @@ export function RoutineConversation({
   const { question } = waiting;
   // A paused Bot, or one without a model, keeps the message until it can answer.
   const blocked = block === "quota" ? "Wait for the allowance to reset." : undefined;
-  const { device } = useKeepingDevice(bot.name);
+  const device = useKeepingDevice();
   const now = useNow();
   const active = content?.activeTurn;
   const progress = useTurnProgress(conversation, active?.turnId);

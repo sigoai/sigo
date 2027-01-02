@@ -14,7 +14,10 @@ import { webBotTarget } from "./bots-api.ts";
 export function useKeptMessages(
   /** Reaches the account's computers; undefined while the account has none. */
   scope: EnvironmentSession | undefined,
-  computers: AccountEnvironments["environments"],
+  computers: readonly Pick<
+    AccountEnvironments["environments"][number],
+    "id" | "online" | "origin"
+  >[],
 ): void {
   const desktopHost = useDesktopHost();
   const usage = useCloudUsage().data;

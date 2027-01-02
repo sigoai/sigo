@@ -339,6 +339,14 @@ impl WebSurfaceController {
         self.apply_host_event(None, WebHostEvent::Demanded);
     }
 
+    /// Opens the page behind the window when it kept messages to a Bot, because only the page can send
+    /// them. Without one, a launch with terminals alone starts no WebKit (ADR-0093).
+    pub(crate) fn send_kept_messages(&self) {
+        if self.surface.snapshot().kept_messages() > 0 {
+            self.demand_host();
+        }
+    }
+
     /// Applies `event`, publishes the phase and performs the effect. `generation` is the view that
     /// raised the event, or `None` for events about the host itself.
     fn apply_host_event(&self, generation: Option<u64>, event: WebHostEvent) {
@@ -746,6 +754,7 @@ impl WebSurfaceController {
         if previous_account.as_ref() != Some(account_id) {
             self.apply_host_event(None, WebHostEvent::Replaced);
         }
+        self.send_kept_messages();
 
         let generation = self.surface.snapshot().host_generation;
         if let Ok(frame) = self.account.account_jwt_push_frame_b64(false).await {
