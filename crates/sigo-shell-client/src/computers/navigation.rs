@@ -163,7 +163,7 @@ impl ComputersManager {
         let catalog = opening.client.get_catalog().await?;
         if catalog.environment_id != req.environment_id {
             return Err(ComputerError::Notice(
-                "The Computer changed. Refresh My computers and choose the terminal again.".into(),
+                "The Computer changed. Reopen the computer and choose the terminal again.".into(),
             ));
         }
         opening.current(&mut self.state())?.catalog = Some(catalog.clone());
@@ -197,7 +197,7 @@ impl ComputersManager {
                 .parse::<PaneId>()
                 .map_err(|_| {
                     ComputerError::InvalidIntent(
-                        "Refresh My computers and choose the terminal again.".into(),
+                        "Reopen the computer and choose the terminal again.".into(),
                     )
                 })?
         };

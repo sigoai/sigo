@@ -23,6 +23,7 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | step=observingDrop / drop / uploading / done / batch / failed / unknown | web | partial | 1 |
+| step=menu | web | partial | 1 |
 | step=menu | desktop | partial | 0 |
 | step=localDrop | desktop | not-started | 0 |
 | step=observingDrop | desktop | not-started | 0 |

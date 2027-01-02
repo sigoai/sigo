@@ -3,7 +3,7 @@
 # Desktop · Account (DeskAccount)
 
 - Source: [DeskAccount.dc.html](../DeskAccount.dc.html)
-- Source hash: `sha256:7a4744966d0600de`
+- Source hash: `sha256:6f963b3dc5a14abb`
 - Page title: Desktop · Account
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -32,7 +32,7 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desktop, notice=environmentTaken / keyChanged | desktop | not-started | 0 |
 | platform=desktop, menu=true / false | desktop | partial | 1 |
 | platform=web, account=signedIn, notice=none | web | partial | 0 |
-| platform=web, menu=true | web | not-started | 0 |
+| platform=web, menu=true | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskAccount` into `docs/design/export/DeskAccount/`, 2×, not committed):
 
@@ -112,6 +112,9 @@ Only semantic elements, control flow (if / each) and component references are ke
           - “{{linkProblem}}”
           - “{{linkFix}}”
           - button type=“button” “{{linkAction}}”
+      - a → DeskSignInMethods
+        - “Sign-in methods”
+        - svg
       - a → DeskPlanUsage
         - “Plan”
         - “Pro”
@@ -155,6 +158,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “zio-314”
 - “zio@example.com{{provider}}”
 - “Sign out”
+- “Sign-in methods”
 - “Plan”
 - “Pro”
 - “Personal access tokens”

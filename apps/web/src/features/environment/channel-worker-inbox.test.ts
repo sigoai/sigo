@@ -126,6 +126,22 @@ test("the Inbox of more computers than the prewarm budget stays live", async () 
   });
 });
 
+test("leaving a Cloud computer releases the channel unless another tab still has it open", async () => {
+  const [first = ""] = environmentIds;
+  const { attach, connected } = startWorker();
+  const one = openTab(attach, first);
+  const two = openTab(attach, first);
+  one.open("current");
+  two.open("current");
+  await vi.waitFor(() => expect(one.seen.live && two.seen.live).toBe(true));
+  one.demand("idle");
+  await two.ping();
+  two.demand("idle");
+  await vi.waitFor(() => expect(one.seen.live || two.seen.live).toBe(false));
+  await expect(one.ping()).rejects.toThrow(CLOSED);
+  expect(connected).toEqual([first]);
+});
+
 test("a computer that does not trust this browser gets no request for its Inbox or a call", async () => {
   const [first = ""] = environmentIds;
   const { attach, asked } = startWorker([first]);

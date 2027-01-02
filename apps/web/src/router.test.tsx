@@ -1,10 +1,13 @@
 import type { AccountSession } from "@sigo/accounts/contract";
 import { accountQueryKeys } from "@sigo/accounts/headless";
 import { createTestQueryClient } from "@sigo/state/testing";
+import { workspacesQueryKeys } from "@sigo/workspaces/headless";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import * as account from "./features/account/account-api.ts";
+import { recordLastLocation } from "./features/shell/last-location.ts";
 import { createAppRouter, detectRouterContext, type RouterContext } from "./router.tsx";
 
 // Router factory: inject mock router context (shell, QueryClient with pre-seeded session) and navigate with memory history without launching a browser.
@@ -22,13 +25,14 @@ function seededClient(account: AccountSession | null) {
   const client = createTestQueryClient();
   client.setQueryData(accountQueryKeys.session(SERVICE), account);
   client.setQueryData(accountQueryKeys.environments(SERVICE), { quota: 3, environments: [] });
+  client.setQueryData(workspacesQueryKeys.list(SERVICE), []);
   return client;
 }
 
 function renderAt(path: string, queryClient = createTestQueryClient()) {
   const history = createMemoryHistory({ initialEntries: [path] });
   const router = createAppRouter({ queryClient }, history);
-  render(<RouterProvider router={router} />);
+  render(<RouterProvider router={router} />, { container: document });
   return router;
 }
 
@@ -43,11 +47,19 @@ beforeEach(() => {
     vi.fn(() => Promise.reject(new TypeError("offline"))),
   );
   sessionStorage.clear();
+  localStorage.setItem(`sigo-account:${SERVICE}`, "token");
 });
 
 afterEach(() => {
+  localStorage.clear();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
+
+vi.mock("./features/environment/device-key.ts", async (original) => ({
+  ...(await original<typeof import("./features/environment/device-key.ts")>()),
+  deviceKeyEnvironments: vi.fn(async () => []),
+}));
 
 describe("service validation", () => {
   test("missing service parameter instructs entering from a service link", async () => {
@@ -74,16 +86,42 @@ describe("service validation", () => {
     renderAt(deviceHref("ABCD2345"), queryClient);
     expect(await screen.findByRole("heading", { name: "Device code already used" })).toBeVisible();
     const home = new URL(
-      screen.getByRole("link", { name: "View my computers" }).getAttribute("href") ?? "",
+      screen.getByRole("link", { name: "Open Devices" }).getAttribute("href") ?? "",
       "http://web.test",
     );
     expect(home.pathname).toBe("/");
+    expect(home.searchParams.get("settings")).toBe("devices");
     expect(home.searchParams.get("service")).toBe(SERVICE);
   });
 });
 
+test.each([{ saved: undefined }, { saved: "previous" }])(
+  "Open Devices survives Workspace landing with saved Workspace $saved",
+  async ({ saved }) => {
+    vi.spyOn(account, "readAccountEnvironments").mockResolvedValue({ quota: 3, environments: [] });
+    vi.spyOn(account, "readAccountSession").mockResolvedValue(ADA);
+    const client = seededClient(ADA);
+    client.setQueryData(workspacesQueryKeys.list(SERVICE), [
+      { id: "team", key: "AC", name: "Acme", role: "owner" },
+    ]);
+    if (saved)
+      recordLastLocation(
+        { origin: SERVICE, accountId: ADA.user.id },
+        { kind: "workspace", workspaceId: saved },
+      );
+    const router = renderAt(deviceHref("invalid"), client);
+    fireEvent.click(await screen.findByRole("link", { name: "Open Devices" }));
+    await waitFor(() => expect(router.state.location.search).toMatchObject({ workspaces: "team" }));
+    expect(router.state.location.search.settings).toBe("devices");
+    expect(await screen.findByRole("heading", { name: "Devices" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Close Settings" }));
+    await waitFor(() => expect(router.state.location.search.settings).toBeUndefined());
+    expect(router.state.location.search.workspaces).toBe("team");
+  },
+);
+
 describe("auth guards", () => {
-  test("unauthenticated access to My computers redirects to sign-in without redirect param", async () => {
+  test("unauthenticated access to the root route redirects to sign-in without redirect param", async () => {
     const router = renderAt(`/?service=${encodeURIComponent(SERVICE)}`, seededClient(null));
     expect(await screen.findByRole("heading", { name: "Sign in to Sigo" })).toBeVisible();
     expect(router.state.location.pathname).toBe("/login");
@@ -112,19 +150,19 @@ describe("auth guards", () => {
     expect(router.state.location.search).toEqual({ service: SERVICE, user_code: "ABCD2345" });
   });
 
-  test("external redirect is dropped and returns to My computers", async () => {
+  test("external redirect is dropped and opens first use", async () => {
     const login = `/login?${new URLSearchParams({ service: SERVICE, redirect: "//evil.example.com/" })}`;
     const router = renderAt(login, seededClient(ADA));
-    expect(await screen.findByRole("heading", { name: "My computers" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Put your agents to work" })).toBeVisible();
     expect(router.state.location.pathname).toBe("/");
     expect(router.state.location.search).toEqual({ service: SERVICE });
   });
 
-  test("redirect to another service is dropped and stays on current My computers", async () => {
+  test("redirect to another service is dropped and stays on the current service", async () => {
     const other = `/device?${new URLSearchParams({ service: "https://other.example.com", user_code: "ABCD2345" })}`;
     const login = `/login?${new URLSearchParams({ service: SERVICE, redirect: other })}`;
     const router = renderAt(login, seededClient(ADA));
-    expect(await screen.findByRole("heading", { name: "My computers" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Put your agents to work" })).toBeVisible();
     expect(router.state.location.pathname).toBe("/");
     expect(router.state.location.search).toEqual({ service: SERVICE });
   });
@@ -149,7 +187,7 @@ describe("auth guards", () => {
   test("preloading device confirmation does not fetch the device code", async () => {
     const queryClient = seededClient(ADA);
     const router = renderAt(`/?service=${encodeURIComponent(SERVICE)}`, queryClient);
-    expect(await screen.findByRole("heading", { name: "My computers" })).toBeVisible();
+    expect(await screen.findByRole("heading", { name: "Put your agents to work" })).toBeVisible();
     await router.preloadRoute({
       to: "/device",
       search: { service: SERVICE, user_code: "ABCD2345" },

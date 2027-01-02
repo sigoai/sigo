@@ -41,8 +41,6 @@ export interface RowMenusOptions {
   readonly agents: () => readonly SidebarAgent[];
   readonly bots: () => { readonly signedIn: boolean; readonly hidden: number };
   readonly scratch: () => ScratchSnapshot | undefined;
-  /** Empty while signed out. */
-  readonly serviceOrigin: () => string;
   readonly onNewBot: () => void;
   readonly onOpenNewTerminal: () => void;
   readonly onRename: (key: string) => void;
@@ -188,7 +186,6 @@ export function createRowMenus(options: RowMenusOptions) {
         show(
           "sidebar-computer",
           computerMenu(target, actions, {
-            serviceOrigin: options.serviceOrigin(),
             nowMs: options.nowMs(),
             shownAlone: canFilterComputers(options.spaces())
               ? options.spaces().shownEnvironmentId === target.computer.environmentId

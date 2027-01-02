@@ -268,7 +268,7 @@ test.for([
   expect(code).toBe(0);
   expect(output).toContain(`Warning: could not unlink computer ${environmentId}`);
   expect(output).toContain(reason);
-  expect(output).toContain("My computers");
+  expect(output).toContain("Settings > Devices");
   expect(output).not.toContain(token);
   expect(loadAccountLink(stateDirectory)?.unlinkedAt).toBeUndefined();
 });

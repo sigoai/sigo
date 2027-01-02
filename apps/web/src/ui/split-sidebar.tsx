@@ -65,8 +65,8 @@ function Section({ section, className }: { section: SplitSidebarSection; classNa
     keepMounted,
   } = section;
   const header = (
-    <div className="group/split-head flex h-6 flex-none items-center gap-1.5 pr-0.5">
-      <CollapsibleTrigger className="group/split-trigger flex h-6 flex-1 cursor-pointer items-center gap-1.5 border-0 bg-transparent px-2 text-left text-label font-semibold text-fg-muted outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus">
+    <div className="group/split-head flex h-6.5 flex-none items-center gap-0.5 pr-1">
+      <CollapsibleTrigger className="group/split-trigger flex h-6.5 flex-1 cursor-pointer items-center gap-1.5 border-0 bg-transparent px-2.25 text-left text-label font-semibold text-fg-muted outline-none hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus">
         {title}
         {adornment}
         <SectionChevron />
@@ -91,7 +91,7 @@ function Section({ section, className }: { section: SplitSidebarSection; classNa
       >
         <RailScrollArea
           viewportProps={{ "data-slot": "split-sidebar-scroll" }}
-          contentClassName="flex flex-col gap-1.5"
+          contentClassName="flex min-h-full flex-col gap-1.5"
         >
           {content}
         </RailScrollArea>
@@ -109,10 +109,10 @@ function SplitSidebar({ leading, top, bottom, className, ...props }: SplitSideba
   return (
     <nav
       data-slot="split-sidebar"
-      className={cn("flex min-h-0 flex-1 flex-col gap-5 overflow-hidden px-2.5", className)}
+      className={cn("flex min-h-0 flex-1 flex-col gap-4.5 overflow-hidden px-2.5", className)}
       {...props}
     >
-      {leading && <Section section={leading} className="max-h-[35%] flex-none gap-0.5" />}
+      {leading && <Section section={leading} className="max-h-[35%] flex-none" />}
       {top && <Section section={top} className="max-h-[45%] flex-none" />}
       <Section section={bottom} className="flex-1" />
     </nav>

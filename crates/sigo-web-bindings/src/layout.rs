@@ -312,6 +312,20 @@ impl LayoutScene {
         }
     }
 
+    /// Keep the tabs of one Space together, even when they exceed the individual close limit.
+    #[wasm_bindgen(js_name = recordClosedSpace)]
+    pub fn record_closed_space(
+        &mut self,
+        closed: Vec<ClosedPlace>,
+        #[wasm_bindgen(js_name = spaceName)] space_name: &str,
+        agents: Vec<String>,
+    ) {
+        let entries = closed.into_iter().map(|place| place.inner).collect();
+        self.inner.record_closed_space(entries, space_name, |id| {
+            agents.iter().any(|agent| agent == id.as_str())
+        });
+    }
+
     /// What `Undo` opens again next.
     #[wasm_bindgen(js_name = lastClosed)]
     pub fn last_closed(&self) -> Option<ClosedPlace> {

@@ -21,7 +21,7 @@ import { getRouteApi, useLocation, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import { toast } from "../../ui/index.ts";
-import { probeService, readAccountBearerToken, signInHref } from "../account/account-api.ts";
+import { readAccountBearerToken, signInHref } from "../account/account-api.ts";
 import {
   saveReturnPath,
   unreachedComputersMessage,
@@ -31,6 +31,7 @@ import { MissingService } from "../account/account-states.tsx";
 import { availableLark, larkResult } from "../account/lark-login.ts";
 import { leaveApp } from "../account/page-location.ts";
 import { isOfficial, selectedService } from "../account/service-choice.ts";
+import { serviceMetadataQuery } from "../account/service-metadata.ts";
 import { useSignOut } from "../account/sign-out.ts";
 import { SignInSuggestion } from "../settings/sign-in-methods.tsx";
 import {
@@ -167,10 +168,8 @@ function WorkspaceJoinWithService({ service, token }: { service: URL; token: str
     retry: false,
   });
   const metadata = useQuery({
-    queryKey: ["service-metadata", service.origin],
-    queryFn: ({ signal }) => probeService(service, signal),
+    ...serviceMetadataQuery(service),
     enabled: signedOutPreview || result?.lark === "choice",
-    retry: false,
   });
 
   const { openWorkspace, openPlanUpgrade, leaveJoinPage } = useJoinNavigation({

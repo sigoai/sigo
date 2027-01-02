@@ -8,23 +8,35 @@ Date: 2026-12-23. The owner set the goal and delegated the remaining choices und
 
 ADR-0087 removed the browser workbench because a browser is slower than native and needs a second shell, input path, and test matrix. The owner now wants to sign in from any browser and work with agents on their own computers, as Mobile allows, and accepts those costs. We restore a **Web workbench** that connects only through the Relay, looks and behaves like the last Electron-era workbench, and shares the Rust terminal engine with Desktop.
 
+> The 2027-01-01 amendment in [Design Decision 0272](../design/decisions/0272-the-browser-has-the-desktop-window.md) is implemented in SIGO-1594. It gives Web the current Desktop window and the landing order below.
+
 ## Decision
 
 ### Product
 
 - **Core parity (P1, P5).** Six capabilities must work on Web, Mobile, and Desktop: Inbox, viewing a terminal, taking control and typing, Chat, reviewing code changes, and recovering from a lost connection. A feature that changes one of them is done when all three clients have it. Other differences are allowed when registered in [client-capabilities.md](../client-capabilities.md).
-- **One browser shell (P2, P3).** The Electron-era layout returns: left sidebar, tabs, splits, and right rail. Its colors, type, and components come from the current design tokens and boards. The sidebar also carries the existing Workspaces, Bots, and Settings, and `BrowserShell` is deleted. Sign-in opens the last location, or Inbox and the computer list on first use.
+- **One browser shell (P2, P3).** The signed-in workbench uses the Desktop layout with sidebar, tabs, splits and the Files and Changes rail. Web draws it with React DOM and the shared design tokens. The sidebar groups Bots, Spaces and Agents, with the account, Tasks and Settings at its foot.
 - **One launch (P1, P4).** Splits, Files, Scratch, and Peek ship with the first public version. Stages below are engineering order on an integration branch, not reduced releases.
 - **Narrow windows** show one pane at a time with viewing, replying, and typing, and no splits. The Mobile app remains the primary phone experience.
 - **Browsers.** Current Chrome and Edge are supported and tested, including Chinese input on Chrome. Safari is not supported (owner decision, 2026-12-23). Firefox is best effort. Rendering uses WebGPU and falls back to WebGL2.
 - **Shortcuts.** `@sigo/keymap` keeps owning the browser bindings and never claims a key the browser reserves. Closing the browser tab loses nothing: terminals live in the core, and reopening restores the location.
 - **Links.** CLI open commands use Desktop when it is installed and Web otherwise; `--web` forces Web. A terminal link opened in a browser stays there.
 
+#### The Desktop window and the way in (amended 2027-01-01)
+
+- **The current Desktop window is the model (P1, P3).** The whole signed-in interface matches it, and the board `DeskShell` rules both clients. What a browser cannot have is left out: window controls, the menu bar, app updates, native menus and reserved keys.
+- **There is no home page.** After sign-in the first that holds opens: the last location; a Space on the trusted computer that was online most recently; the Tasks of a Workspace, for people without a computer; the first-use page.
+- **First use** keeps the shell and shows one next step: get Sigo for Mac when no computer is linked, or choose a computer when none has approved this browser. Trusted computers that are all offline are not first use.
+- **An approval request is sent only when a person chooses a computer (P4 over P1).** Web connects in the background to every computer for which it holds a device key, and such an attempt never enrolls. A Cloud computer connects only when opened.
+- **One pure TypeScript module groups, orders, folds and words `Agents` for Desktop and Web (P2, P3).** Components stay separate, NSH and React DOM.
+- **Device access belongs to one computer (P4).** The trusted browser can compare a code and approve or deny the request. Closing the dialog leaves the request in Settings under Devices. Only the local owner can list or restore revoked devices.
+- **Two releases, each whole.** The window is implemented without an Environment protocol change. Space icons follow in SIGO-1605 ([ADR-0134](./0134-the-computer-owns-the-space-icon.md)).
+
 ### Connection and trust
 
 - **Web also serves computers of the previous protocol (P4).** A merge releases Web within the hour, while people update their computers later. (_Since [ADR-0108](./0108-one-answer-to-compatibility.md), a merge that raises the protocol waits for a published Desktop that speaks it._) So against Environment protocol 1 everything works that Web offered before the workbench; only the workbench asks for version 2 and otherwise names the update. Host daemon, Desktop, Mobile and CLI stay on one version ([ADR-0095](./0095-control-survives-channel-reconnect.md)).
 - **Relay only (P3).** The browser uses the account, Relay, and Secure channel even on the computer it runs on. The loopback workbench and Local owner cookie stay deleted.
-- **New-device approval defaults to on for every device (P4 over P1).** Today an Environment with no stored choice trusts any device that signs in to the account, so a stolen account would give a shell on the computer. A browser-only rule would not help, because the device kind is self-reported. An Environment that explicitly stored `trust` keeps it, and Trusted devices are unaffected. Revoking or denying a device stores `approve` there too (SIGO-1265): a revocation names one device key, and whoever holds the account session could enroll another one. The owner can turn approval off again. A waiting browser shows its Verification code and names where to approve it.
+- **New-device approval defaults to on for every device (P4 over P1).** An Environment with no stored choice requires approval before an account session can open a shell on the computer. A browser-only rule would not help, because the device kind is self-reported. An Environment that explicitly stored `trust` keeps it, and Trusted devices are unaffected. Revoking or denying a device stores `approve` there too (SIGO-1265): a revocation names one device key, and whoever holds the account session could enroll another one. The owner can turn approval off again. A waiting browser shows its Verification code and names where to approve it.
 - **Signing out ends device trust (P4).** Explicit sign-out revokes this browser on each reachable computer and deletes its device keys. For an unreachable computer, deleting the key makes the old trust unusable, and the stale row stays in the device list until removed. An expired account session keeps the key, so signing in again needs no new approval.
 - **Storage.** Web keeps the metadata-only rule of [ADR-0066](./0066-one-secure-channel-per-device-and-environment.md). Terminal bytes and conversation content are never persisted.
 

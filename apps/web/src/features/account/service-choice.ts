@@ -32,7 +32,7 @@ export function isOfficial(service: URL): boolean {
   return officialService?.origin === service.origin;
 }
 
-/** Account home page on a given Web origin for a service (sign-in page or "My computers"). */
+/** Web entry URL for a service. */
 export function serviceHome(service: URL, web: string = pageOrigin()): string {
   const url = new URL("/", web);
   url.searchParams.set("service", service.origin);

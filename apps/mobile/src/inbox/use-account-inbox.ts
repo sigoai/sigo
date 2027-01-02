@@ -34,7 +34,7 @@ function refusalOf(error: unknown): string | undefined {
 }
 
 /**
- * One Inbox stream per computer under the account (via Relay), merged on mobile. `computers` comes from the "My computers" query:
+ * One Inbox stream per computer under the account (via Relay), merged on mobile. `computers` comes from the computer list query:
  * subscribes when online, stops when offline while keeping last entries, and pauses all streams when `active` is false (backgrounded).
  * Remounted per service by the caller rather than reacting to `service` changes here.
  */

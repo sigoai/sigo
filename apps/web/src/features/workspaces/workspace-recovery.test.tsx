@@ -7,8 +7,10 @@ import {
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider, onlineManager } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 
+import { recoveryPrefix } from "../tasks/workspace-recovery-floor.ts";
 import { WorkspaceRecovery, RecoveryButton } from "./workspace-recovery.tsx";
 
 afterEach(() => {
@@ -16,6 +18,17 @@ afterEach(() => {
   onlineManager.setOnline(true);
   localStorage.clear();
 });
+
+/** An answer of the Service that arrives when the test says so. */
+function heldAnswer() {
+  let resolve: (answer: Response) => void = () => {};
+  let reject: (error: Error) => void = () => {};
+  const promise = new Promise<Response>((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  return { promise, resolve, reject };
+}
 
 test("only status and navigation are visible while frozen, with the full local impact window", async () => {
   const pointAt = new Date(2026, 11, 21, 19).valueOf();
@@ -66,6 +79,67 @@ test("only status and navigation are visible while frozen, with the full local i
   onlineManager.setOnline(true);
   fireEvent.click(screen.getByRole("button", { name: "Check again" }));
   expect(await screen.findByText("Sensitive content")).toBeVisible();
+});
+
+test("a Workspace opens at once and keeps its place when the check ends", async () => {
+  const check = heldAnswer();
+  vi.stubGlobal("fetch", () => check.promise);
+  const Counter = () => {
+    const [count, setCount] = useState(0);
+    return <button onClick={() => setCount(count + 1)}>Opened {count}</button>;
+  };
+  const view = (workspaceId: string) => (
+    <QueryClientProvider client={createTestQueryClient()}>
+      <WorkspaceRecovery
+        workspaceId={workspaceId}
+        accountId="alice"
+        serviceOrigin="https://service.test"
+        getToken={async () => "token"}
+        generation={1}
+        synced={false}
+        switcher={null}
+        listChanges={async () => []}
+      >
+        <Counter />
+        <RecoveryButton />
+      </WorkspaceRecovery>
+    </QueryClientProvider>
+  );
+  render(view("ws"));
+  fireEvent.click(screen.getByRole("button", { name: "Opened 0" }));
+  const updatedAt = Date.now();
+  const timeline = { pointAt: updatedAt, frozenAt: updatedAt, updatedAt };
+  check.resolve(Response.json({ version: 1, phase: "open", recoveryGeneration: 1, timeline }));
+  expect(await screen.findByRole("button", { name: "Review recovery" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Opened 1" })).toBeVisible();
+});
+
+test("an older copy stays hidden, without a message, until the check ends", async () => {
+  localStorage.setItem(recoveryPrefix("https://service.test", "ws"), "2");
+  const check = heldAnswer();
+  vi.stubGlobal("fetch", () => check.promise);
+  render(
+    <QueryClientProvider client={createTestQueryClient()}>
+      <WorkspaceRecovery
+        workspaceId="ws"
+        accountId="alice"
+        serviceOrigin="https://service.test"
+        getToken={async () => "token"}
+        generation={1}
+        synced
+        switcher={null}
+        listChanges={async () => []}
+      >
+        Older content
+      </WorkspaceRecovery>
+    </QueryClientProvider>,
+  );
+  expect(screen.queryByText("Older content")).toBeNull();
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(screen.getByLabelText("Loading Workspaces")).toBeVisible();
+  check.reject(new Error("offline"));
+  expect(await screen.findByText("Cannot verify Workspace access")).toBeVisible();
+  expect(screen.queryByText("Older content")).toBeNull();
 });
 
 test("restored members can verify archived requests without replaying unknown outcomes", async () => {

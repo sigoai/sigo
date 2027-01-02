@@ -82,7 +82,9 @@ async function openPool() {
     history: createMemoryHistory({ initialEntries: ["/"] }),
   });
   render(<RouterProvider router={router as never} />);
-  await screen.findByRole("heading", { name: "My computers" });
+  await waitFor(() =>
+    expect(document.querySelector('[data-slot="desktop-web-tab"]')).not.toBeNull(),
+  );
   let request = 0;
   return (tabId: string, route: string) =>
     act(async () => {

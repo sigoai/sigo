@@ -6,7 +6,7 @@
     <title>Sigo: AI workbench for coding agents</title>
     <meta
       name="description"
-      content="Run coding agents in real terminals on your own computers. Answer them from your Mac or phone."
+      content="Run coding agents in real terminals on your own computers. Answer them from your phone."
     />
     <meta property="og:title" content="Sigo: AI workbench for coding agents" />
     <meta
@@ -16,6 +16,9 @@
     <meta property="og:image" content="https://sigo.sh/home/share.png" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="/favicon.svg" />
+    <meta name="color-scheme" content="light dark" />
+    <!-- ground -->
+    <script src="/appearance-boot.js"></script>
     <link rel="stylesheet" href="/home/home.css" />
     <style>
       html:not([data-visitor]) .wh {
@@ -25,368 +28,94 @@
     <noscript
       ><style>
         html:not([data-visitor]) .wh {
-          display: flex;
+          display: block;
         }
       </style></noscript
     >
     <script type="module" src="/home/entry.js"></script>
   </head>
   <body>
-    <div id="top" class="wh">
-      <main>
-        <div class="wh-tile wh-ink sd-dark">
-          <div class="wh-field wh-field-hero"></div>
-          <header class="wh-nav wh-over">
-            <a class="wh-brand" href="#top" aria-label="Sigo home">
-              <span class="logo"></span>
-              <span class="wh-word">SIGO</span>
-            </a>
-            <nav class="wh-links" aria-label="Site">
-              <a href="#how">How it works</a>
-              <a href="#computers">Your computers</a>
-              <a href="https://github.com/sigoai/sigo">GitHub</a>
-
-              <a href="/login">Sign in</a>
-
-              <a class="wh-btn wh-btn-soft wh-btn-sm mac" href="#get">Download</a>
-            </nav>
-          </header>
-          <div class="wh-hero-top wh-over">
-            <div>
-              <p class="wh-label">AI workbench for coding agents</p>
-              <h1 id="wh-title" class="wh-h1">
-                Run agents on<br />your computers.<br /><span>Answer them<br />from anywhere.</span>
-              </h1>
-            </div>
-            <div class="wh-side">
-              <p class="wh-lead">
-                Sigo runs Claude Code, Codex and any other coding agent in real terminals on
-                computers you own. When one needs you, answer from your Mac or your phone.
-              </p>
-              <div class="wh-cta">
-                <a class="mac wh-btn wh-btn-fill" href="/download/mac">
-                  <svg
-                    width="16"
-                    height="16"
-                    viewBox="0 0 16 16"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.6"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M8 2.5v8M4.5 7.5 8 11l3.5-3.5M3 13.5h10"></path>
-                  </svg>
-
-                  Download for Mac </a
-                ><a class="mac wh-btn wh-btn-soft" href="#get">Get the phone app</a
-                ><a class="other wh-btn wh-btn-fill" href="#get"> Get the phone app </a
-                ><a class="other wh-btn wh-btn-soft" href="#computers">Add a Linux computer</a
-                ><a class="ios wh-btn wh-btn-fill" href="https://apps.apple.com/app/id6845472106">
-                  Get Sigo for iPhone </a
-                ><a
-                  class="android wh-btn wh-btn-fill"
-                  href="https://play.google.com/store/apps/details?id=sh.sigo.app"
-                >
-                  Get Sigo for Android
-                </a>
-                <a class="ios android wh-btn wh-btn-soft" href="#how">See how it works</a>
-              </div>
-              <p class="wh-note mac">For Mac with Apple Silicon. Also on iPhone and Android.</p>
-              <p class="wh-note other">
-                Sigo Desktop is for Mac with Apple Silicon. On Linux, the sigo command adds a
-                computer you can open from your phone.
-              </p>
-              <p class="wh-note ios android">
-                Sigo Desktop is for Mac. Open sigo.sh on your Mac to download it.
-              </p>
-            </div>
+    <div class="wh">
+      <section class="wh-hero wh-pad" aria-labelledby="wh-title">
+        <header class="wh-nav">
+          <a class="wh-brand" href="/" aria-label="Sigo home">
+            <span class="logo"></span>
+            <span class="wh-word">SIGO</span>
+          </a>
+          <nav aria-label="Site">
+            <ul class="wh-links">
+              <li><a href="https://github.com/sigoai/sigo">GitHub</a></li>
+              <li><a href="/login">Sign in</a></li>
+            </ul>
+          </nav>
+        </header>
+        <div class="wh-sky" aria-hidden="true"><canvas></canvas></div>
+        <main class="wh-words">
+          <h1 id="wh-title" class="wh-h1">
+            <span>Run agents on your computers.</span> <span>Answer them from anywhere.</span>
+          </h1>
+          <div class="wh-says">
+            <p>Real terminals, on computers you own.</p>
+            <p>When an agent needs you, answer from your phone.</p>
+            <p>Encrypted between your devices. The relay cannot read it.</p>
           </div>
-          <div
-            class="wh-stage wide"
-            role="img"
-            aria-label="The Sigo workbench with seven terminals, and a phone lock screen where one of the agents asks a question"
-          >
-            <div class="wh-window"></div>
-
-            <div class="wh-device"><div class="wh-screen"></div></div>
-          </div>
-          <div
-            class="wh-stage narrow"
-            role="img"
-            aria-label="A phone lock screen where an agent asks a question with two answers"
-          >
-            <div class="wh-device"><div class="wh-screen"></div></div>
-          </div>
-        </div>
-
-        <ul class="wh-ticker" aria-label="Agents">
-          <li>Unmodified, in real terminals</li>
-          <li><i>/</i></li>
-          <li>Claude Code</li>
-          <li><i>/</i></li>
-          <li>Codex</li>
-          <li><i>/</i></li>
-          <li>Antigravity</li>
-          <li><i>/</i></li>
-          <li>Anything that runs in a terminal</li>
-        </ul>
-
-        <section id="how" aria-labelledby="wh-how">
-          <div class="wh-steps-head">
-            <p class="wh-label">How it works</p>
-            <h2 id="wh-how" class="wh-h2">
-              One thing waits for you.<br /><span>Everything else keeps running.</span>
-            </h2>
-          </div>
-          <div class="wh-steps">
-            <article class="wh-tile wh-step">
-              <div>
-                <p class="wh-num">01</p>
-                <h3 class="wh-h3">Hand it off</h3>
-                <p class="wh-p">
-                  Say what you want, where it runs and who does it. One message starts the agent.
-                </p>
-              </div>
-              <div
-                role="img"
-                aria-label="The first message to a new agent, in the Space sigo on MacBook Pro"
-              >
-                <div class="wh-pane">
-                  <p class="wh-ask">Fix the failing check on main</p>
-                  <div class="wh-row">
-                    <span class="wh-chip"
-                      ><svg
-                        width="14"
-                        height="14"
-                        viewBox="0 0 16 16"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="1.4"
-                        stroke-linejoin="round"
-                        aria-hidden="true"
-                      >
-                        <path d="M3 4h10v6.5H3zM1.5 12.5h13"></path></svg
-                      >sigo <span class="wh-dim">MacBook Pro</span></span
-                    >
-                    <span class="wh-dim">Claude Code</span>
-                    <span class="wh-send"
-                      ><svg
-                        width="14"
-                        height="14"
-                        viewBox="0 0 16 16"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="1.8"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
-                        aria-hidden="true"
-                      >
-                        <path d="M8 13V3.5M4 7l4-4 4 4"></path></svg
-                    ></span>
-                  </div>
-                </div>
-                <ul class="wh-hints">
-                  <li>Fix the failing check</li>
-                  <li>Explain this repo to me</li>
-                </ul>
-              </div>
-            </article>
-
-            <article class="wh-tile wh-step">
-              <div>
-                <p class="wh-num">02</p>
-                <h3 class="wh-h3">Answer when called</h3>
-                <p class="wh-p">
-                  One question, one short answer. Press a key on your Mac or tap the notification on
-                  your phone.
-                </p>
-              </div>
-              <div
-                class="wh-pane"
-                role="img"
-                aria-label="An agent asks a question with two short answers"
-              >
-                <div class="wh-pane-head">
-                  <span><strong>SIGO-13 wrap-up</strong> <span class="wh-dim">sigo</span></span>
-                  <span class="wh-status wh-attention"><i></i>Needs you &middot; 12 min</span>
-                </div>
-                <div class="wh-req">
-                  <strong>Mark the Android items as unverified and move on to done?</strong>
-                  <div><kbd>1</kbd>Mark as unverified</div>
-                  <div><kbd>2</kbd>Wait for Android</div>
-                </div>
-              </div>
-            </article>
-
-            <article class="wh-tile wh-step">
-              <div>
-                <p class="wh-num">03</p>
-                <h3 class="wh-h3">Look at the result</h3>
-                <p class="wh-p">
-                  Keep it, ask for more, or have it explained. Then on to the next one, until
-                  nothing waits.
-                </p>
-              </div>
-              <div
-                class="wh-pane"
-                role="img"
-                aria-label="A finished agent with its result and the two next steps"
-              >
-                <div class="wh-pane-head">
-                  <span><strong>Review MR 769</strong> <span class="wh-dim">edgex-web</span></span>
-                  <span class="wh-status wh-done"><i></i>Done &middot; 5 min</span>
-                </div>
-                <p class="wh-ask">
-                  3 suggestions, 1 blocking: the session expiry is checked after the token refresh.
-                </p>
-                <div class="wh-opts">
-                  <span class="wh-opt">Open a pull request</span>
-                  <span class="wh-opt">Explain it to me</span>
-                </div>
-              </div>
-            </article>
-          </div>
-        </section>
-
-        <section
-          id="computers"
-          class="wh-tile wh-ink sd-dark wh-own"
-          aria-labelledby="wh-computers"
-        >
-          <div>
-            <p class="wh-label">Security</p>
-            <h2 id="wh-computers" class="wh-h2">Your computers.<br /><span>Your code.</span></h2>
-            <p class="wh-sub">
-              Agents and checkouts stay on machines you own. With the
-              <a href="https://github.com/sigoai/sigo#installation">sigo command installed</a>, two
-              lines add a Mac or a Linux machine.
+          <div class="wh-cta">
+            <a class="mac wh-btn" href="/download/mac">Download for Mac</a>
+            <p class="mac wh-note">
+              For Mac with Apple Silicon. Also on
+              <a href="https://apps.apple.com/app/id6845472106">iPhone</a> and
+              <a href="https://play.google.com/store/apps/details?id=sh.sigo.app">Android</a>.
             </p>
-            <pre
-              class="wh-term"
-              aria-label="Two commands that add a computer"
-            ><span class="c"># sign in and link this computer</span>
-<span class="c">$</span> <span class="f">sigo</span> login
-<span class="c"># keep it reachable</span>
-<span class="c">$</span> <span class="f">sigo</span> daemon install</pre>
-          </div>
-          <ul class="wh-facts" aria-label="Security">
-            <li class="wh-fact">
-              <svg
-                width="22"
-                height="22"
-                viewBox="0 0 16 16"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M3.5 7.5h9v6h-9zM5.5 7.5v-2a2.5 2.5 0 0 1 5 0v2"></path>
-              </svg>
-              <div>
-                <h3>End-to-end encrypted</h3>
-                <p>
-                  Terminal content is encrypted between your devices. The relay forwards it and
-                  cannot read it.
-                </p>
-              </div>
-            </li>
-
-            <li class="wh-fact">
-              <svg
-                width="22"
-                height="22"
-                viewBox="0 0 16 16"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M5 2.5h6v11H5zM7.3 11.5h1.4"></path>
-              </svg>
-              <div>
-                <h3>Devices you can revoke</h3>
-                <p>
-                  Every phone and computer signs in as its own device. Revoke one and its sessions
-                  close at once.
-                </p>
-              </div>
-            </li>
-
-            <li class="wh-fact">
-              <svg
-                width="22"
-                height="22"
-                viewBox="0 0 16 16"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M2.5 3.5h11V7h-11zM2.5 9h11v3.5h-11zM4.75 5.25h.01M4.75 10.75h.01"></path>
-              </svg>
-              <div>
-                <h3>Open source, self-host</h3>
-                <p>
-                  Apache-2.0. Run the account service and the relay yourself, and point the apps at
-                  them.
-                </p>
-              </div>
-            </li>
-          </ul>
-        </section>
-
-        <section id="get" class="wh-tile wh-ink sd-dark wh-final" aria-labelledby="wh-get">
-          <div class="wh-field"></div>
-          <h2 id="wh-get" class="wh-h2 wh-over">Hand off<br />the first one.</h2>
-          <div class="wh-cta wh-over">
-            <a class="mac wh-btn wh-btn-fill" href="/download/mac">Download for Mac</a
-            ><a class="other wh-btn wh-btn-fill" href="#get">Get the phone app</a
-            ><a class="ios wh-btn wh-btn-fill" href="https://apps.apple.com/app/id6845472106"
+            <a class="other wh-btn" href="https://github.com/sigoai/sigo#installation"
+              >Add a Linux computer</a
+            >
+            <a class="other wh-plain" href="/login">Open in browser</a>
+            <p class="other wh-note">
+              Sigo Desktop is for Mac with Apple Silicon. Also on
+              <a href="https://apps.apple.com/app/id6845472106">iPhone</a> and
+              <a href="https://play.google.com/store/apps/details?id=sh.sigo.app">Android</a>.
+            </p>
+            <a class="ios wh-btn" href="https://apps.apple.com/app/id6845472106"
               >Get Sigo for iPhone</a
-            ><a
-              class="android wh-btn wh-btn-fill"
+            >
+            <a
+              class="android wh-btn"
               href="https://play.google.com/store/apps/details?id=sh.sigo.app"
               >Get Sigo for Android</a
             >
+            <p class="ios android wh-note">For the Mac app, open sigo.sh on your Mac.</p>
           </div>
-          <ul class="wh-stores wh-over">
-            <li class="other mac android">
-              <a href="https://apps.apple.com/app/id6845472106">iPhone</a>
-            </li>
-
-            <li class="other mac ios">
-              <a href="https://play.google.com/store/apps/details?id=sh.sigo.app">Android</a>
-            </li>
-
+          <button type="button" class="wh-pause" aria-label="Pause animation" hidden>
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+              <path class="pause" d="M4 3h2.5v10H4zM9.5 3H12v10H9.5z" />
+              <path
+                class="play"
+                d="M5 3.2v9.6a.6.6 0 0 0 .92.5l7.3-4.8a.6.6 0 0 0 0-1L5.92 2.7A.6.6 0 0 0 5 3.2Z"
+              />
+            </svg>
+          </button>
+        </main>
+      </section>
+      <section class="wh-look wh-pad" aria-label="The Sigo workbench">
+        <div class="wh-window">
+          <img
+            src="/home/workbench.webp"
+            width="1440"
+            height="900"
+            loading="lazy"
+            alt="The Sigo workbench: agents grouped by state on the left, and one agent asking a question in its terminal"
+          />
+        </div>
+      </section>
+      <footer class="wh-foot wh-pad">
+        <span class="logo"></span>
+        <nav aria-label="Footer">
+          <ul class="wh-links">
             <li><a href="https://github.com/sigoai/sigo">GitHub</a></li>
+            <li><a href="https://github.com/sigoai/sigo#readme">Self-host</a></li>
+            <li><a href="https://github.com/sigoai/sigo/blob/main/LICENSE">Apache-2.0</a></li>
           </ul>
-          <p class="wh-note mac wh-over">For Mac with Apple Silicon. Also on iPhone and Android.</p>
-          <p class="wh-note other wh-over">
-            Sigo Desktop is for Mac with Apple Silicon. On Linux, the sigo command adds a computer
-            you can open from your phone.
-          </p>
-          <p class="wh-note ios android wh-over">
-            Sigo Desktop is for Mac. Open sigo.sh on your Mac to download it.
-          </p>
-        </section>
-      </main>
-
-      <footer class="wh-foot">
-        <span class="wh-word">SIGO</span>
-        <ul>
-          <li><a href="https://github.com/sigoai/sigo">GitHub</a></li>
-          <li><a href="https://github.com/sigoai/sigo#readme">Self-host</a></li>
-          <li><a href="https://github.com/sigoai/sigo/blob/main/LICENSE">Apache-2.0</a></li>
-          <li><a href="/login">Sign in</a></li>
-        </ul>
+        </nav>
       </footer>
     </div>
     <!-- workbench -->

@@ -144,6 +144,7 @@ export function ComputerIndexView() {
       )
     : listed(places.cores, (each) => spaceTerminals(undefined, each));
   const { lastSeenAt } = computer ?? {};
+  const empty = Boolean(ownCore && ownLayout && !places.spaces?.length && !places.unreadable);
 
   return (
     <section
@@ -151,20 +152,32 @@ export function ComputerIndexView() {
       data-slot="computer-overview"
       className="flex min-h-0 flex-1 flex-col pe-2 pt-1 pb-2 in-data-[sidebar=folded]:ps-2 in-data-[sidebar=over]:ps-2"
     >
-      <header data-slot="computer-title" className="flex h-11 flex-none items-center gap-2 px-3">
-        <h1 className="m-0 min-w-0 truncate text-body font-semibold text-fg">
-          {space?.name ?? name}
-        </h1>
-        {space && <span className="min-w-0 truncate text-body text-fg-subtle">{name}</span>}
-        {ownCore && ownLayout && (
-          <div className="ms-auto flex min-w-0 items-center gap-2">
-            <Suspense fallback={null}>
-              <NewSpaceButton coreId={ownCore.coreId} watched={ownLayout} />
-            </Suspense>
-          </div>
+      <div
+        className={
+          empty ? "flex min-h-0 flex-1 flex-col" : "flex h-11 flex-none items-center gap-2 px-3"
+        }
+      >
+        {!empty && (
+          <header data-slot="computer-title" className="flex min-w-0 items-center gap-2">
+            <h1 className="m-0 min-w-0 truncate text-body font-semibold text-fg">
+              {space?.name ?? name}
+            </h1>
+            {space && <span className="min-w-0 truncate text-body text-fg-subtle">{name}</span>}
+          </header>
         )}
-      </header>
-      <div className="ring-hairline flex min-h-0 flex-1 flex-col overflow-hidden rounded-card bg-surface-card ring-line">
+        {ownCore && ownLayout && (
+          <Suspense fallback={null}>
+            <NewSpaceButton coreId={ownCore.coreId} watched={ownLayout} empty={empty} />
+          </Suspense>
+        )}
+      </div>
+      <div
+        className={
+          empty
+            ? "max-h-40 overflow-auto"
+            : "ring-hairline flex min-h-0 flex-1 flex-col overflow-hidden rounded-card bg-surface-card ring-line"
+        }
+      >
         <div className="min-h-0 flex-1 overflow-y-auto">
           {offline && (
             <p
@@ -193,7 +206,9 @@ export function ComputerIndexView() {
               This Space is closed. These are all terminals of the computer.
             </p>
           )}
-          {directory && <TerminalList terminals={terminals} offline={offline} />}
+          {directory && (!empty || terminals.length > 0) && (
+            <TerminalList terminals={terminals} offline={offline} />
+          )}
         </div>
       </div>
     </section>

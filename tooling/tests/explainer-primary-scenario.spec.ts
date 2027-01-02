@@ -26,6 +26,7 @@ import {
   trustNewDevices,
 } from "./host-daemon-fixture.ts";
 import { connectProtoLocalDaemon } from "./proto-backend/index.ts";
+import { openExplainers } from "./web-shell-page.ts";
 
 const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const EVIDENCE_DIR = join(REPO_ROOT, ".scratch", "ticket", "SIGO-923");
@@ -400,9 +401,7 @@ test("completes the primary Explainer scenario end to end with default-on flag a
 
     // Ensure the owner Explainer replica has completed its initial empty sync before publishing,
     // so the new publication arrives as a live delta.
-    const explainersNav = page.getByRole("link", { name: "Explainers", exact: true });
-    await expect(explainersNav).toBeVisible({ timeout: 25_000 });
-    await explainersNav.click();
+    await openExplainers(page);
     await expect(page.getByText("Ask an agent to explain something")).toBeVisible({
       timeout: 15_000,
     });
@@ -456,7 +455,7 @@ test("completes the primary Explainer scenario end to end with default-on flag a
     rmSync(codexTranscript, { force: true });
 
     // 3. Leave terminal and find the Explainer again via Explainers list, search, and Command Palette.
-    await page.getByRole("link", { name: "Explainers", exact: true }).click();
+    await openExplainers(page);
     await expect(page.getByRole("link", { name: new RegExp(TITLE) }).first()).toBeVisible({
       timeout: 15_000,
     });

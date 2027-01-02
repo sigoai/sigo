@@ -12,7 +12,6 @@ import {
 } from "../../ui/index.ts";
 import { openBeside, openTab } from "../account/page-location.ts";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
-import { WorkspaceAddressSettings } from "./workspace-address-settings.tsx";
 import { cancelLark, larkMessages, useLarkStatus, writeLark } from "./workspace-lark-api.ts";
 import { openWorkspaceInBrowser } from "./workspace-lark-authorization.ts";
 import {
@@ -23,6 +22,7 @@ import {
 } from "./workspace-lark-changes.tsx";
 import { Company } from "./workspace-lark-company.tsx";
 import { Credentials, RedirectUrl, type Props } from "./workspace-lark-credentials.tsx";
+import { LarkLinkSettings } from "./workspace-lark-link.tsx";
 import { VerificationSettings } from "./workspace-lark-verification.tsx";
 
 function Waiting({
@@ -155,7 +155,7 @@ function Waiting({
 }
 
 function DesktopLarkSettings({ transport, id, settings, refresh }: Props) {
-  const { app, address, callback } = settings;
+  const { app, callback } = settings;
   useEffect(() => {
     window.addEventListener("focus", refresh);
     return () => window.removeEventListener("focus", refresh);
@@ -166,9 +166,6 @@ function DesktopLarkSettings({ transport, id, settings, refresh }: Props) {
         <SettingsGroup>
           <SettingsRow label="Company">
             <span className="max-w-72 break-words">{app.company}</span>
-          </SettingsRow>
-          <SettingsRow label="Workspace address">
-            <span className="max-w-72 break-words">{address ?? "Not set"}</span>
           </SettingsRow>
           <SettingsRow label="App ID">
             <span className="max-w-72 font-mono text-label break-all">{app.appId}</span>
@@ -244,12 +241,6 @@ function BrowserLarkSettings(props: Props) {
     <>
       <SettingsGroup>
         <SettingsRow label="Company">{app.company}</SettingsRow>
-        <WorkspaceAddressSettings
-          transport={props.transport}
-          id={props.id}
-          address={props.settings.address}
-          refresh={props.refresh}
-        />
         <SettingsRow label="App ID">
           <span className="font-mono text-label">{app.appId}</span>
         </SettingsRow>
@@ -266,6 +257,12 @@ function BrowserLarkSettings(props: Props) {
           </Button>
         </SettingsRow>
       </SettingsGroup>
+      <LarkLinkSettings
+        transport={props.transport}
+        id={props.id}
+        address={props.settings.address}
+        refresh={props.refresh}
+      />
       {joiningOff && (
         <p role="alert" className="text-body">
           {app.company} is connected, but automatic joining did not turn on. Check Lark verification

@@ -55,7 +55,7 @@
     padding: 48px 24px;
     margin: auto;
   }
-  /* Account page column widths and spacing follow the WebPair and WebEnvironments boards (content width 360 / 880). */
+  /* Account page column widths and spacing follow the WebPair board (content width 360 / 880). */
   main[data-layout="sign-in"] {
     max-width: 392px;
     padding: 104px 16px 48px;
@@ -662,8 +662,7 @@
   background: var(--surface-pane);
   box-shadow: 0 0 0 0.5px var(--line);
 }
-[data-slot="desktop-page-card"]
-  :is(.workspaces-view, .workbench-cover, [data-slot="my-computers"]) {
+[data-slot="desktop-page-card"] :is(.workspaces-view, .workbench-cover) {
   flex: 1;
   padding: 0;
   background: transparent;
@@ -735,8 +734,8 @@
   height: 2.75rem;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 0 40px 0 10px;
+  justify-content: flex-end;
+  padding: 0 42px 0 10px;
 }
 /* Below 820px the sidebar lies over the page, and the page under it is veiled (rule M15). */
 .workbench-shell[data-sidebar="over"] .workbench-sidebar {
@@ -765,8 +764,12 @@
   left: 226px;
   translate: 0 -50%;
 }
+.workbench-shell[data-sidebar="over"] .workbench-sidebar-head {
+  height: 2.25rem;
+  padding-bottom: 0.5rem;
+}
 .workbench-shell[data-sidebar="over"] .workbench-sidebar-toggle {
-  top: calc(8px + 1.375rem);
+  top: 1.375rem;
   left: 232px;
 }
 .workbench-shell[data-sidebar="folded"] .workbench-sidebar-toggle {
@@ -795,31 +798,24 @@
 .workbench-shell:not([data-sidebar="inline"]) {
   --tabs-end: 44px;
 }
-.workbench-shell[data-right-rail]:is([data-right-rail="closed"], [data-right-rail-overlay]) {
-  --tabs-end: 44px;
+/* The strip spans the card when Files takes its own column. */
+.workbench-shell[data-right-rail="open"]:not([data-right-rail-overlay]) [data-slot="tab-strip"] {
+  margin-inline-end: calc(0px - var(--shell-right));
 }
-.workbench-shell[data-right-rail]:not([data-sidebar="inline"]) {
-  --tabs-end: 80px;
-}
-.workbench-shell[data-right-rail]:not([data-sidebar="inline"])[data-right-rail="open"]:not(
-    [data-right-rail-overlay]
-  ) {
-  --tabs-end: 8px;
-}
-.workbench-shell[data-right-rail]:has([data-slot="tab-strip"]) > .workbench-strip {
-  right: 44px;
+.workbench-shell[data-right-rail-overlay] .workbench-right-rail-scrim {
+  top: calc(var(--spacing) * 11);
 }
 /* The Files rail is a card level with the panes, below the row of the tabs (DeskFiles board). */
-.workbench-shell[data-right-rail] .workbench-right-rail-track {
-  padding-top: calc(var(--spacing) * 11);
+.workbench-shell[data-right-rail]:not([data-right-rail-overlay]) .workbench-right-rail-track {
+  /* The tab strip spans the rail. Its buttons must receive clicks above the card. */
+  margin-top: calc(var(--spacing) * 11);
 }
 .workbench-shell[data-right-rail][data-right-rail-overlay="true"] .workbench-right-rail-track {
   top: calc(var(--spacing) * 11);
-  padding-top: 0;
   background: transparent;
   box-shadow: none;
 }
-/* Persistent symmetric top-left and top-right toggle anchors: stay pinned at fixed window coordinates across collapse/expand. */
+/* The sidebar toggle stays pinned across collapse and expand. */
 .workbench-anchor {
   position: absolute;
   top: 0;
@@ -839,9 +835,6 @@
 .workbench-anchor-left > [data-sidebar-toggle] {
   width: var(--sidebar-toggle-size);
   height: var(--sidebar-toggle-size);
-}
-.workbench-anchor-right {
-  right: calc(10px + var(--window-controls-width));
 }
 /* Title bar (decision 0084): the 38px tabs row plus the pane area's 6px outer margin make the 44px line; 32px tabs sit 6px from the window top
    and 6px above the cards, centered on the traffic lights. The first tab lines up with the card's left edge. */

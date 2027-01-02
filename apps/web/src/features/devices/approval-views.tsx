@@ -6,12 +6,10 @@ import {
   Alert,
   AlertDescription,
   Button,
-  cn,
   SettingsGroup,
   SettingsRow,
   Switch,
 } from "../../ui/index.ts";
-import { DeviceIcon, KIND_LABELS, NOTICE_CLASS } from "./device-views.tsx";
 
 // "Ask before a new device connects": request notices and the toggle on a Trusted device (showRequest branch and
 // bottom switch of DeskDevices), plus the pending-approval screen on the new device (Web counterpart of IOSStateApproval).
@@ -20,27 +18,23 @@ function minutesLeft(expiresAt: number, now: number) {
   return Math.max(1, Math.ceil((expiresAt - now) / 60_000));
 }
 
-/** "X requests access": compare against the code shown on the new device before approving. */
+/** A device asking to join the selected computer. Compare the code before approving. */
 export function ApprovalRequests({
   requests,
-  now,
   pending,
   failed,
   onApprove,
   onDeny,
-  className,
 }: {
   requests: readonly PendingApproval[];
-  now: number;
   pending: boolean;
   failed: boolean;
   onApprove: (request: PendingApproval) => void;
   onDeny: (request: PendingApproval) => void;
-  className?: string | undefined;
 }) {
   if (requests.length === 0 && !failed) return null;
   return (
-    <div className={cn("flex flex-col gap-2", className)}>
+    <div className="flex flex-col gap-2">
       {failed && (
         <Alert variant="destructive">
           <AlertDescription>
@@ -49,48 +43,45 @@ export function ApprovalRequests({
         </Alert>
       )}
       {requests.map((request) => (
-        <ApprovalBanner
+        <div
           key={request.deviceId}
-          request={request}
-          now={now}
-          pending={pending}
-          onApprove={onApprove}
-          onDeny={onDeny}
-        />
+          role="status"
+          className="flex flex-wrap items-center gap-2 text-body"
+        >
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="font-semibold">
+              {request.name ?? "Unnamed device"} wants to connect
+            </span>
+            <span className="text-label text-fg-muted">
+              Approve only if its screen shows{" "}
+              <span className="font-mono text-fg">{request.code}</span>
+            </span>
+          </span>
+          <ApprovalButtons
+            request={request}
+            pending={pending}
+            onApprove={onApprove}
+            onDeny={onDeny}
+          />
+        </div>
       ))}
     </div>
   );
 }
 
-/** Single "X requests access" notice (DeskDevices showRequest): bare device icon in `status-attention`, monospace verification code. */
-export function ApprovalBanner({
+function ApprovalButtons({
   request,
-  now,
   pending,
   onApprove,
   onDeny,
 }: {
   request: PendingApproval;
-  now: number;
   pending: boolean;
   onApprove: (request: PendingApproval) => void;
   onDeny: (request: PendingApproval) => void;
 }) {
-  const name = request.name ?? "Unnamed device";
-  const kind = request.kind ? KIND_LABELS[request.kind].toLowerCase() : "device";
   return (
-    <div role="status" className={NOTICE_CLASS}>
-      <span className="flex flex-none text-status-attention">
-        <DeviceIcon kind={request.kind} />
-      </span>
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="font-semibold text-fg">{name} requests access</span>
-        <span className="text-label text-fg-subtle">
-          Check the code on the {kind}:{" "}
-          <span className="font-mono tracking-wider text-fg">{request.code}</span> · expires in{" "}
-          {minutesLeft(request.expiresAt, now)} min
-        </span>
-      </span>
+    <>
       <Button
         type="button"
         variant="secondary"
@@ -109,11 +100,11 @@ export function ApprovalBanner({
       >
         Approve
       </Button>
-    </div>
+    </>
   );
 }
 
-/** "Ask before a new device connects": the second line says what the current value does (decisions 0143, 0165). */
+/** The policy belongs to the selected computer (DeskDevices). */
 export function ApprovalPolicyRow({
   policy,
   pending,
@@ -128,15 +119,11 @@ export function ApprovalPolicyRow({
     <SettingsRow
       label="Ask before a new device connects"
       htmlFor={id}
-      description={
-        policy === "approve"
-          ? "A new device shows a code. It connects after you approve it here"
-          : "Off: any device signed in to your account connects right away"
-      }
+      className="min-h-10 border-0 py-0"
     >
       <Switch
         id={id}
-        size="md"
+        size="sm"
         checked={policy === "approve"}
         disabled={pending}
         onCheckedChange={(checked) => onChange(checked ? "approve" : "trust")}
@@ -158,7 +145,7 @@ export function ApprovalPolicySwitch({
   onChange: (policy: AccessPolicy) => void;
 }) {
   return (
-    <div className="mt-3.5 flex flex-col gap-2">
+    <div className="flex flex-col gap-2">
       {failed && (
         <Alert variant="destructive">
           <AlertDescription>Couldn't change the setting. Try again</AlertDescription>
@@ -227,7 +214,7 @@ export function WaitingForApproval({
       <ol className="m-0 flex list-none flex-col gap-2 p-0 text-body">
         <li className="flex gap-2">
           <span className="text-fg-muted">1</span>
-          <span>Sigo there shows "{deviceName} requests access" with a code.</span>
+          <span>Sigo there shows "{deviceName} wants to connect" with a code.</span>
         </li>
         <li className="flex gap-2">
           <span className="text-fg-muted">2</span>

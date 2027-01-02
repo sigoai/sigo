@@ -1,6 +1,7 @@
-import type { AgentPreset } from "@sigo/layout/contract";
+import type { AgentPreset, TerminalLaunch } from "@sigo/layout/contract";
 import { useStore } from "@sigo/state/react";
-import { ChevronDown, Plus, X } from "lucide-react";
+import type { InboxEntry } from "@sigo/terminals/contract";
+import { ChevronDown, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
 import {
@@ -21,16 +22,21 @@ import {
   StatusDot,
   statusLabel,
 } from "../../ui/index.ts";
-import { iconButtonClass } from "../shell/sidebar/sidebar-row.ts";
+import { TabLight } from "../../ui/tab-light.tsx";
+import { useEnvironmentContext } from "../environment/environment-context.ts";
+import { FilesButtons } from "../files/files-buttons.tsx";
+import { useAccountInbox } from "../inbox/account-inbox.ts";
+import { CONTEXT, MarkItems } from "../inbox/inbox-entry-menu.tsx";
 import { AgentMenu, type ScratchEntry } from "./agent-menu.tsx";
 import type { PaneDragging } from "./pane-drag.ts";
+import { RenameField } from "./rename-field.tsx";
 import { splitTabs, TAB_MAX_WIDTH, TAB_MIN_WIDTH, type TabItem } from "./tab-strip-model.ts";
 import { useTabDrag, type TabDrop } from "./use-tab-drag.ts";
 
 export interface TabStripActions {
   /** Also for the tab in front: that leaves what lies over its panes. */
   readonly select: (tabId: string) => void;
-  readonly create: (run: "shell" | AgentPreset) => void;
+  readonly create: (run: "shell" | AgentPreset | TerminalLaunch, name?: string) => void;
   readonly close: (tabId: string) => void;
   readonly rename: (tabId: string, name: string) => void;
   readonly move: (tabId: string, index: number) => void;
@@ -38,28 +44,6 @@ export interface TabStripActions {
 
 export const tabDomId = (tabId: string) => `layout-tab-${tabId}`;
 export const tabPanelDomId = (tabId: string) => `layout-tab-panel-${tabId}`;
-
-/** The name keeps its place, and the field opens over it (decision 0144). */
-function RenameField({ name, onDone }: { name: string; onDone: (name?: string) => void }) {
-  const field = useRef<HTMLInputElement>(null);
-  useLayoutEffect(() => field.current?.select(), []);
-  return (
-    <input
-      ref={field}
-      aria-label="Rename"
-      defaultValue={name}
-      onBlur={({ currentTarget }) => onDone(currentTarget.value)}
-      onKeyDown={(event) => {
-        event.stopPropagation();
-        // The input method owns the Enter that chooses a candidate.
-        if (event.nativeEvent.isComposing) return;
-        if (event.key === "Enter") onDone(event.currentTarget.value);
-        if (event.key === "Escape") onDone();
-      }}
-      className="absolute inset-y-0.5 right-1 left-6.5 z-1 min-w-0 rounded-inner border border-line-well-focus bg-surface-ground px-0.75 text-label font-medium text-fg outline-none"
-    />
-  );
-}
 
 /** Where a dragged tab, or the new tab of a dragged pane, goes. */
 function DropLine({ side }: { side: TabDrop["side"] }) {
@@ -77,6 +61,7 @@ function DropLine({ side }: { side: TabDrop["side"] }) {
 
 function StripTab({
   tab,
+  entry,
   index,
   count,
   crowded,
@@ -87,6 +72,7 @@ function StripTab({
   actions,
 }: {
   tab: TabItem;
+  entry: InboxEntry | undefined;
   /** Its place among all tabs of the Space, also the ones out of view. */
   index: number;
   count: number;
@@ -129,6 +115,7 @@ function StripTab({
           onAuxClick={({ button: pressed }) => pressed === 1 && actions.close(tabId)}
           onDoubleClick={() => setRenaming(true)}
         >
+          {front && <TabLight />}
           <button
             ref={button}
             type="button"
@@ -144,7 +131,7 @@ function StripTab({
               if (event.key === "F2") setRenaming(true);
             }}
             className={cn(
-              "flex h-6.5 w-full cursor-pointer items-center gap-1.75 rounded-row border pr-7 pl-2.5 text-label font-medium outline-none focus-visible:ring-2 focus-visible:ring-line-focus",
+              "flex h-7.5 w-full cursor-pointer items-center gap-1.75 rounded-row border pr-7 pl-2.5 text-label font-medium outline-none focus-visible:ring-2 focus-visible:ring-line-focus",
               front
                 ? "border-line bg-surface-pane text-fg"
                 : "border-transparent bg-transparent text-fg-muted hover:bg-fill-hover hover:text-fg",
@@ -163,7 +150,7 @@ function StripTab({
                   className={cn(
                     front
                       ? "ms-auto"
-                      : "absolute top-1 right-1.25 group-focus-within:opacity-0 group-hover:opacity-0",
+                      : "absolute top-1.5 right-1.25 group-focus-within:opacity-0 group-hover:opacity-0",
                   )}
                 />
               </>
@@ -205,6 +192,12 @@ function StripTab({
             {move("To the end", count - 1)}
           </ContextMenuSubContent>
         </ContextMenuSub>
+        {entry && (
+          <>
+            <ContextMenuSeparator />
+            <MarkItems entry={entry} parts={CONTEXT} />
+          </>
+        )}
         <ContextMenuSeparator />
         <ContextMenuItem onSelect={() => actions.close(tabId)}>Close</ContextMenuItem>
       </ContextMenuContent>
@@ -239,6 +232,7 @@ function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
 /** The tabs of the Space in front (DeskShell board, rule M16). One tab is one page of panes. */
 export function TabStrip({
   spaceName,
+  spaceId,
   tabs,
   creating,
   coreId,
@@ -247,6 +241,7 @@ export function TabStrip({
   actions,
 }: {
   spaceName: string;
+  spaceId: string;
   tabs: readonly TabItem[];
   creating: boolean;
   coreId: string;
@@ -255,6 +250,14 @@ export function TabStrip({
   scratch: ScratchEntry;
   actions: TabStripActions;
 }) {
+  const { environmentId } = useEnvironmentContext();
+  const { view } = useAccountInbox();
+  const entries = view.groups
+    .flatMap(({ rows }) => rows)
+    .filter(
+      ({ entry: { reference } }) =>
+        reference.environmentId === environmentId && reference.coreId === coreId,
+    );
   const { ref, width } = useWidth();
   const { shown, hidden } = splitTabs(tabs, width);
   const { dragged, drop, press } = useTabDrag(tabs, actions.move);
@@ -265,7 +268,7 @@ export function TabStrip({
   return (
     <div
       data-slot="tab-strip"
-      className="flex h-11 flex-none items-center ps-2 pe-(--tabs-end) in-data-[sidebar=folded]:ps-11 in-data-[sidebar=over]:ps-11"
+      className="relative flex h-11 flex-none items-center gap-1 ps-3.5 pe-(--tabs-end) in-data-[sidebar=folded]:ps-12.5 in-data-[sidebar=over]:ps-12.5"
     >
       <div ref={ref} className="flex min-w-0 flex-1 items-center gap-1">
         <div
@@ -278,6 +281,10 @@ export function TabStrip({
             <StripTab
               key={tab.tabId}
               tab={tab}
+              entry={
+                entries.find(({ entry }) => tab.terminals.includes(entry.reference.terminalId))
+                  ?.entry
+              }
               index={tabs.indexOf(tab)}
               count={tabs.length}
               crowded={tabs.length > 3}
@@ -309,18 +316,16 @@ export function TabStrip({
             </DropdownMenuContent>
           </DropdownMenu>
         )}
-        <button
-          type="button"
-          aria-label={`New terminal in ${spaceName}`}
-          title="New terminal"
+        <AgentMenu
+          spaceName={spaceName}
+          spaceId={spaceId}
+          coreId={coreId}
           disabled={creating}
-          onClick={() => actions.create("shell")}
-          className={iconButtonClass}
-        >
-          <Plus aria-hidden="true" className="size-4" />
-        </button>
-        <AgentMenu coreId={coreId} disabled={creating} scratch={scratch} onStart={actions.create} />
+          scratch={scratch}
+          onStart={actions.create}
+        />
       </div>
+      <FilesButtons spaceName={spaceName} />
     </div>
   );
 }

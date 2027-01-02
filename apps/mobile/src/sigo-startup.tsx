@@ -20,7 +20,7 @@ import { MobileScreen } from "./sigo.tsx";
 import { migrateMobilePreferences } from "./storage/preferences-storage.ts";
 import { SheetPresenceProvider } from "./ui/infra/sheet-presence/SheetPresenceProvider.tsx";
 
-/** Server state cache (My computers, open computer, approve request), using React Query like Web. */
+/** Server state cache (the computer list, open computer, approve request), using React Query like Web. */
 const queryClient = createSigoQueryClient();
 bindMobileAccessQueries(queryClient);
 restoreMobileAccessFences();

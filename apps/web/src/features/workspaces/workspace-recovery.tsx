@@ -23,6 +23,7 @@ import {
 import { useOptionalWorkspaceTasksSession } from "../tasks/index.ts";
 import { observeRecovery, useRecoveryFloor } from "../tasks/workspace-recovery-floor.ts";
 import { CopyChange, RecoveryChange, type DescriptionPort } from "./workspace-recovery-change.tsx";
+import { WorkspacesLoading } from "./workspaces-status.tsx";
 
 interface Props {
   guest?: boolean;
@@ -86,6 +87,18 @@ async function readStatus({ workspaceId, serviceOrigin, getToken }: Props, signa
   return status;
 }
 
+/** Nothing to read yet and nothing wrong: the shape of the Workspace, without words that flash by. */
+function Opening({ switcher }: { switcher: ReactNode }) {
+  return (
+    <div data-slot="workspaces-view" className="workspaces-view flex-1">
+      <header className="flex h-11 items-center pl-3">{switcher}</header>
+      <div className="ring-hairline mr-2 mb-2 ml-3 flex min-h-0 flex-1 flex-col overflow-hidden rounded-panel bg-surface-card shadow-rest ring-line-hair">
+        <WorkspacesLoading />
+      </div>
+    </div>
+  );
+}
+
 export function RecoveryGate({
   active,
   switcher,
@@ -98,11 +111,7 @@ export function RecoveryGate({
   const ctx = useOptionalWorkspaceTasksSession();
   if (!active) return children;
   if (!ctx?.session.getRecoveryGeneration || !ctx.currentAccountId)
-    return (
-      <div className="workspaces-view flex-1">
-        <header className="flex h-11 items-center pl-3">{switcher}</header>
-      </div>
-    );
+    return <Opening switcher={switcher} />;
   const { serviceOrigin, currentAccountId, workspace, session, getAuthToken, syncStatus } = ctx;
   return (
     <WorkspaceRecovery
@@ -164,22 +173,22 @@ export function WorkspaceRecovery(scope: Props) {
     queryFn: ({ signal }) => readStatus(scope, signal),
   });
   const status = query.data;
-  // A pre-existing offline lease is handled by the sync session. Never resume a known freeze offline.
-  if (floor === 1 && generation === 1 && query.isPaused && !status && !query.isError)
-    return children;
-  if (
-    !query.isError &&
+  // A freeze or a restore is rare, so the first check does not hold the page. A freeze this device knows
+  // of raised the floor, and the Service refuses changes from an older generation in any case.
+  const trusted = !status && floor === 1 && generation === 1;
+  const open =
     status?.phase === "open" &&
     (floor === Infinity || generation >= floor) &&
     status.recoveryGeneration === generation &&
-    (generation === 1 || synced)
-  ) {
+    (generation === 1 || synced);
+  // One place in the tree for both, or the end of the check would mount the whole Workspace again.
+  if (!query.isError && (trusted || open))
     return (
-      <Recovery value={generation > 1 || status.timeline ? { scope, status } : null}>
+      <Recovery value={status && (generation > 1 || status.timeline) ? { scope, status } : null}>
         {children}
       </Recovery>
     );
-  }
+  if (query.isPending && !query.isPaused) return <Opening switcher={scope.switcher} />;
   return (
     <div data-slot="workspaces-view" className="workspaces-view flex-1">
       <header className="flex h-11 items-center pl-3">{scope.switcher}</header>

@@ -1,13 +1,12 @@
 import { BOT_CONVERSATION_PROTOCOL_VERSION } from "@sigo/bots/contract";
 import {
-  BotsService,
   DeliveryReviewState,
   LocalTaskState,
   LocalTaskWait,
   TaskAttemptOrigin,
   TaskAttemptState,
 } from "@sigo/daemon-protocol";
-import { createFakeRpcClient, serveTestRpc } from "@sigo/daemon-protocol/testing";
+import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 
 const CREATED_AT = 1_734_200_000_000;
 
@@ -43,21 +42,21 @@ const bot = (id: string, name: string, environmentId = "env-local") => ({
   guardrails: [],
 });
 
-/** Host daemon double that creates any Bot as `bot_created00001` on `env-local`. */
-export function serveCreateBot() {
-  return serveTestRpc((server) => {
-    server.handleUnary(BotsService.method.createBot, async (request) => ({
-      bot: bot("bot_created00001", request.name),
-      items: [],
-      documents: [],
-    }));
-  });
+/** Host daemon double that starts with no Bots and creates the first one. */
+export function serveCreateBot(environmentId = "env-local") {
+  return serveBots(environmentId, {});
 }
 
 /** Host daemon double with these Bots, by id. It stays online and leaves every other request open. */
 export function serveBots(environmentId: string, names: Readonly<Record<string, string>>) {
   return createFakeRpcClient(
     ({ method, input }) => {
+      if (method === "CreateBot")
+        return {
+          bot: bot("bot_created00001", String(input["name"]), environmentId),
+          items: [],
+          documents: [],
+        };
       if (method === "ListBots")
         return {
           environmentId,

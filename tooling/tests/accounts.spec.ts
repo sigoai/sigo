@@ -23,7 +23,7 @@ async function start(github: ReturnType<typeof fakeGitHub>) {
   return site.entry;
 }
 
-test("Web signs in with GitHub to empty My computers, stays signed in on reload, and invalidates session on sign out", async ({
+test("Web signs in with GitHub to first use, stays signed in on reload, and invalidates session on sign out", async ({
   page,
 }) => {
   const github = fakeGitHub();
@@ -35,16 +35,14 @@ test("Web signs in with GitHub to empty My computers, stays signed in on reload,
   await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
   await page.getByRole("button", { name: "Continue with GitHub" }).click();
 
-  await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Put your agents to work" })).toBeVisible();
   await expect(sidebarOf(page)).toContainText("Ada Lovelace");
-  await expect(page.getByRole("region", { name: "Computers" })).toHaveText(
-    "No computers linked to this account yet.",
-  );
+  await expect(page.getByRole("link", { name: "Get Sigo for Mac" })).toBeVisible();
   // One-time token does not stay in the URL hash.
   expect(new URL(page.url()).hash).toBe("");
 
   await page.reload();
-  await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Put your agents to work" })).toBeVisible();
   const token = await page.evaluate(
     (key) => localStorage.getItem(key),
     `sigo-account:${service!.origin.origin}`,
@@ -76,7 +74,7 @@ test("Web signs in with GitHub to empty My computers, stays signed in on reload,
   await expect(page.getByRole("heading", { name: "Sign in to Sigo" })).toBeVisible();
 });
 
-test("Web My computers removes an offline computer after confirming and refuses a stale list without removing it", async ({
+test("Web Devices removes an offline computer after confirming and refuses a stale list without removing it", async ({
   page,
 }) => {
   const github = fakeGitHub();
@@ -84,7 +82,7 @@ test("Web My computers removes an offline computer after confirming and refuses 
   await routeGitHub(page, github);
   await page.goto(entry);
   await page.getByRole("button", { name: "Continue with GitHub" }).click();
-  await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Put your agents to work" })).toBeVisible();
   const sessionToken = await page.evaluate(
     (key) => localStorage.getItem(key) ?? "",
     `sigo-account:${service!.origin.origin}`,
@@ -102,22 +100,27 @@ test("Web My computers removes an offline computer after confirming and refuses 
   expect((await link(service!, owner, back, "studio-linux")).status).toBe(200);
   await page.reload();
 
-  const computers = page.getByRole("list", { name: "Computers" });
+  await sidebarOf(page).getByRole("link", { name: "Settings", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("link", { name: "Devices" }).click();
+  const computers = settings.getByRole("list", { name: "Computers" });
   const lostRow = computers.getByRole("listitem", { name: "home-mini" });
   await expect(lostRow).toContainText("Offline");
-  await lostRow.getByRole("button", { name: "Remove home-mini" }).click();
+  await lostRow.getByRole("button", { name: "home-mini" }).click();
+  await settings.getByRole("button", { name: "Remove…" }).click();
   const dialog = page.getByRole("alertdialog", { name: "Remove home-mini?" });
   await expect(dialog).toContainText("frees a slot");
   await dialog.getByRole("button", { name: "Remove computer" }).click();
   await expect(dialog).toHaveCount(0);
   await expect(lostRow).toHaveCount(0);
-  await expect(page.getByText("1 / 3 computers")).toBeVisible();
+  await expect(page.getByText("1 of 3")).toBeVisible();
 
   // The computer links again after the list loaded: its old generation must not remove it.
   await computers
     .getByRole("listitem", { name: "studio-linux" })
-    .getByRole("button", { name: "Remove studio-linux" })
+    .getByRole("button", { name: "studio-linux" })
     .click();
+  await settings.getByRole("button", { name: "Remove…" }).click();
   expect((await unlink(service!, owner, back.id)).status).toBe(204);
   expect((await link(service!, owner, back, "studio-linux")).status).toBe(200);
   const stale = page.getByRole("alertdialog", { name: "Remove studio-linux?" });
@@ -126,6 +129,7 @@ test("Web My computers removes an offline computer after confirming and refuses 
     "studio-linux came back online just now, so it was not removed.",
   );
   await stale.getByRole("button", { name: "Cancel" }).click();
+  await settings.getByRole("button", { name: "Back to Devices" }).click();
   await expect(computers.getByRole("listitem", { name: "studio-linux" })).toBeVisible();
 });
 

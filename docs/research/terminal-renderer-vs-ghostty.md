@@ -118,7 +118,7 @@ For the three shortfalls (**60Hz single pane 1 frame slower**, **50 MiB SGR+CJK 
 4. **The ~52 ms Sigo adds at 4+1 multi-pane has the root cause in "shared single-channel FIFO queueing + whole-canvas batching"**:
    - Although the `parse-worker` pool spreads load across 2-4 workers, `Host daemon` -> `MessagePort` -> `channel-worker` still share one FIFO data channel for the local computer (`apps/host-daemon/src/terminal-data-channel.ts:240`, `apps/web/src/features/workbench/local-vt/channel-worker.ts:48-53`). 4 full-speed flooding streams (about 150-200 MiB/s combined) keep pushing downlink records into the same `MessagePort`, so the small echo packets of the 5th, focused interactive terminal queue for about 30-50 ms inside the single channel.
 
-## Follow-up optimization candidates (per the `architecture-to-tickets` convention, not implemented in this ticket)
+## Follow-up optimization candidates (not implemented in this ticket)
 
 ### 1. Verification table
 
@@ -140,7 +140,7 @@ For the three shortfalls (**60Hz single pane 1 frame slower**, **50 MiB SGR+CJK 
 | **Not now**     | **C4: Restart the macOS native canvas (ADR-0019) because of the 60Hz 1-frame shortfall**                                              | 120Hz already surpasses Ghostty across the board (30.8/39.6/40.8 vs 31.3/47.1/51.2 ms), and 4+1 multi-pane is also faster than Ghostty, so it is not worth taking on the large maintenance cost of a native canvas with web overlays/focus/shortcuts/screen reader                                                | `docs/adr/0019-macos-native-canvas-prototype.md:46-64`, `docs/research/data/terminal-renderer-vs-ghostty.json`              |
 | **Not now**     | **C5: Work around `herdr-core` inside Sigo for `seq 1 2000000` or 4-way PTY back-pressure**                                           | The 15-second `seq` and the 109 ms RTT degradation at 4+1 multi-pane both come from `herdr-core` itself; feedback should go upstream to `herdr-core` on flow control / batched line-buffer reads, rather than breaking core as the single source of truth for terminal lifecycle in Sigo (`docs/domain-model.md`) | `docs/research/data/terminal-renderer-vs-ghostty.json` (`herdrCoreIsolated`)                                                |
 
-### 3. Candidate details (for later ticket creation via `/to-spec` or `architecture-to-tickets`)
+### 3. Candidate details (for later ticket creation via `/to-spec`)
 
 #### C1 (fix first): Host daemon local data channel output micro-batching and focused-terminal priority scheduling
 

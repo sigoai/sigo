@@ -6,7 +6,8 @@ export type FixtureBotsMode =
   | "populated"
   | "localOffline"
   | "quotaExhausted";
-export type FixtureWorkspacesMode = "off" | "solo" | "shared";
+/** `unread`: the Service has not answered. `off`: it said that there is none. */
+export type FixtureWorkspacesMode = "unread" | "off" | "solo" | "shared";
 
 export function makeFixtureBotsSlice(
   botsMode: FixtureBotsMode,
@@ -210,7 +211,7 @@ export function makeFixtureBotsSlice(
     hiddenBotIds: [],
     newBotRoute: "/?bot=new&env=env-local",
     mentionWaiting: false,
-    workspaces,
+    workspaces: workspacesMode === "unread" ? null : workspaces,
     explainer: {
       explainerEntryVisible: explainerVisible,
       explainerCount: explainerVisible ? 3 : 0,

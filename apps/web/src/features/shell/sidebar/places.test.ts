@@ -22,6 +22,18 @@ describe("what a computer row says", () => {
   test("a computer that cannot be reached asks for approval only when it is back", () => {
     expect(computerNote({ online: false, status: "approval" })).toBe("Offline");
   });
+
+  test("a computer still to be approved is distinct from one with a request in progress", () => {
+    expect(computerNote({ online: true, status: "connecting", notApproved: true })).toBe(
+      "Not approved",
+    );
+    expect(computerNote({ online: true, status: "approval", notApproved: true })).toBe(
+      "Waiting for approval",
+    );
+    expect(computerNote({ online: false, status: "connecting", notApproved: true })).toBe(
+      "Offline",
+    );
+  });
 });
 
 describe("what a Space row says", () => {

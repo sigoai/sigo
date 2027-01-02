@@ -11,14 +11,16 @@ use nsh_core::prelude::PropEnum;
 
 use crate::bindings::account::snapshot::AccountSnapshot;
 use crate::state::{PaneSummarySnapshot, ShellConnectionSnapshot, ShellWindowSnapshot};
+use sigo_service_client::ServiceOrigin;
 use sigo_shell_client::projection_driver::{
-    PaneInput, ProjectionDriver, ProjectionSources, ShellInput, ShellSource,
+    PaneInput, ProjectionDriver, ProjectionSources, SessionError, SessionSource, ShellInput,
+    ShellSource,
 };
 use sigo_shell_client::{
     FeatureProblem, InboxTarget, LocalTaskTarget, PaneRest, PaneRuntimeInput, TerminalTarget,
     WorkbenchProjection,
 };
-use sigo_types::BoxFuture;
+use sigo_types::{BoxFuture, secret::SecretString};
 use tokio::sync::watch;
 
 use crate::account::AccountController;
@@ -510,16 +512,17 @@ impl From<sigo_shell_client::SidebarBotsSlice> for SidebarBotsSliceVm {
             hidden_bot_ids: s.hidden_bot_ids.into_iter().map(Into::into).collect(),
             new_bot_route: s.new_bot_route,
             mention_waiting: s.mention_waiting,
-            workspaces: s
-                .workspaces
-                .into_iter()
-                .map(|w| SidebarWorkspaceItemSliceVm {
-                    workspace_id: w.workspace_id.into(),
-                    name: w.name,
-                    shared: w.shared,
-                    route: w.route,
-                })
-                .collect(),
+            workspaces: s.workspaces.map(|listed| {
+                listed
+                    .into_iter()
+                    .map(|w| SidebarWorkspaceItemSliceVm {
+                        workspace_id: w.workspace_id.into(),
+                        name: w.name,
+                        shared: w.shared,
+                        route: w.route,
+                    })
+                    .collect()
+            }),
             explainer: SidebarExplainerVm {
                 explainer_entry_visible: s.explainer_entry_visible,
                 explainer_count: s.explainer_count,
@@ -704,12 +707,12 @@ impl ShellProjectionController {
     pub fn start(&self, runtime: &ShellRuntime, explainers: ExplainerReadyController) {
         let sources = ProjectionSources {
             shell: Box::new(DesktopShell {
-                account: self.account.clone(),
                 account_rx: self.account.subscribe(),
                 window: self.store.subscribe_window(),
                 connection: self.store.subscribe_connection(),
                 panes: self.store.subscribe_panes(),
             }),
+            session: Box::new(DesktopSession(self.account.clone())),
             computers: self.computers.client.subscribe(),
             scene: self.layout.subscribe_scene(),
             front: self.workbench.subscribe_connected_core(),
@@ -749,7 +752,6 @@ impl ShellProjectionController {
 }
 
 struct DesktopShell {
-    account: AccountController,
     account_rx: watch::Receiver<AccountSnapshot>,
     window: watch::Receiver<ShellWindowSnapshot>,
     connection: watch::Receiver<ShellConnectionSnapshot>,
@@ -800,20 +802,16 @@ impl ShellSource for DesktopShell {
             }
         })
     }
+}
 
-    fn workspace_session(
-        &self,
-    ) -> BoxFuture<
-        '_,
-        Option<(
-            sigo_service_client::ServiceOrigin,
-            sigo_types::secret::SecretString,
-        )>,
-    > {
+/// The session of the account that is signed in on this Mac.
+struct DesktopSession(AccountController);
+
+impl SessionSource for DesktopSession {
+    fn session(&self) -> BoxFuture<'_, Result<(ServiceOrigin, SecretString), SessionError>> {
         Box::pin(async move {
-            let origin = self.account.service_origin();
-            let bearer = self.account.session_bearer().await.ok()?;
-            Some((origin, bearer))
+            let bearer = self.0.session_bearer().await?;
+            Ok((self.0.service_origin(), bearer))
         })
     }
 }

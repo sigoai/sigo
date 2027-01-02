@@ -3,7 +3,7 @@
 # Component · Sidebar and title menus (DeskSidebarMenus)
 
 - Source: [DeskSidebarMenus.dc.html](../DeskSidebarMenus.dc.html)
-- Source hash: `sha256:1c1e54a21654bb21`
+- Source hash: `sha256:357556068f09c313`
 - Page title: Component · Sidebar context menus
 - Group: Shared components
 - Preview size: 1904 × 2560
@@ -204,7 +204,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “New Space”
 - “⌘N”
 - “Show all computers”
-- “Show in My computers”
 - “Computer settings…”
 - “Another computer”
 - “No settings row; offline, the footer says since when”

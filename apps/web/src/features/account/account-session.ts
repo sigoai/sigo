@@ -23,7 +23,7 @@ import {
 import { clearLark, completeLarkLink, larkAddressFlow, saveLarkResult } from "./lark-login.ts";
 import { selectedService } from "./service-choice.ts";
 
-// Route data and auth guards for account routes: session and "My computers" are prefetched by route loaders and read from the same cache via useSuspenseQuery.
+// Route data and auth guards for account routes: session and the computer list are prefetched by route loaders and read from the same cache via useSuspenseQuery.
 // Unauthenticated visits to protected routes redirect to /login with the original URL; third-party sign-in always lands on the service's configured Web home
 // (the service does not accept a redirect target), so the return path is saved to tab sessionStorage on sign-in click and restored by the guard after handoff.
 
@@ -107,19 +107,19 @@ const serviceSearchSchema = z.object({ service: z.string().optional().catch(unde
 
 const RETURN_KEY = "sigo-sign-in-return:";
 
-/** Record the post-sign-in return path when clicking a sign-in button; falls back to "My computers" if storage is unavailable. */
+/** Record the post-sign-in return path when clicking a sign-in button; returns to the root route if storage is unavailable. */
 export function saveReturnPath(service: URL, path: string | undefined) {
   try {
     if (path) sessionStorage.setItem(RETURN_KEY + service.origin, path);
     else sessionStorage.removeItem(RETURN_KEY + service.origin);
   } catch {
-    // Storage disabled: sign-in still succeeds, just falls back to "My computers".
+    // Storage disabled: sign-in still succeeds, and the root route chooses the next page.
   }
 }
 
 /**
  * Valid post-sign-in return target: an in-app path pointing to the same service (omitted `service` defaults to the official service).
- * Signing in on service A must not allow `redirect` to jump to a page on service B; returns undefined if invalid so callers fall back to "My computers".
+ * Signing in on service A must not allow `redirect` to jump to a page on service B; returns undefined if invalid so callers return to the root route.
  */
 export function returnPathFor(service: URL, path: unknown): string | undefined {
   const parsed = returnPathSchema.safeParse(path);
@@ -143,7 +143,7 @@ function takeReturnPath(service: URL, handoffKey: string): string | undefined {
     saved = sessionStorage.getItem(key);
     sessionStorage.removeItem(key);
   } catch {
-    // Storage unavailable: return to "My computers" after sign-in.
+    // Storage unavailable: return to the root route after sign-in.
   }
   const path = returnPathFor(service, saved);
   takenReturnPaths.set(cacheKey, path);
@@ -214,7 +214,8 @@ export async function requireAccount({
     const workspace = await completeLarkLink(service, location.hash, token);
     clearSessionInviteLinkSecrets(queryClient, service.origin);
     await resetServiceAccountQueries(queryClient, service.origin);
-    if (workspace && !back) {
+    // A sign-in link leads to its Workspace, also for someone who still has to ask for access there.
+    if (workspace && (!back || back.startsWith("/lark/"))) {
       throw redirect({
         to: "/",
         search: { service: service.origin, workspaces: workspace },
@@ -239,7 +240,8 @@ export async function requireAccount({
 
 function resumeAddressLogin(service: URL, path: string | undefined) {
   // A pending client request must recheck expiry before showing a choice or approval.
-  if (path && /^\/(desktop|cli)\/connected\?/.test(path))
+  // A sign-in link has a page of its own.
+  if (path && /^\/(?:(?:desktop|cli)\/connected\?|lark\/)/.test(path))
     return redirect({ href: path, replace: true });
   return redirect({
     to: "/login",

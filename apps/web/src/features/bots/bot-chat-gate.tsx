@@ -58,8 +58,12 @@ export function BotChatFailed({
             Try again
           </Button>
         ) : (
-          <Link to="/" className={cn(buttonVariants({ variant: "primary" }), "no-underline")}>
-            Back to My computers
+          <Link
+            to="/"
+            search={{ settings: "devices" }}
+            className={cn(buttonVariants({ variant: "primary" }), "no-underline")}
+          >
+            Open Devices
           </Link>
         )}
       </div>

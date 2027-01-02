@@ -272,3 +272,23 @@
     color: var(--fg-muted);
   }
 }
+
+/* Folded computers and groups, DeskShell. Still at full size with reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .fold-tail-dot {
+    --fold-tail-beat: 1.8s;
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: fold-tail-wave var(--fold-tail-beat) ease-in-out infinite;
+  }
+}
+
+@keyframes fold-tail-wave {
+  0%,
+  100% {
+    scale: 1.05;
+  }
+  50% {
+    scale: 0.39;
+  }
+}

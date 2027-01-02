@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Web · First use</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+.page{position:absolute;z-index:1;top:8px;right:8px;bottom:8px;left:264px;display:grid;place-items:center;padding:32px 32px 72px;box-sizing:border-box;color:var(--fg);font:13px/20px var(--font-sans);-webkit-font-smoothing:antialiased}
+.col{width:min(400px,100%);display:flex;flex-direction:column;align-items:center;text-align:center}
+.col h1{margin:16px 0 0;font-size:17px;line-height:24px;font-weight:600;letter-spacing:-.01em;text-wrap:balance}
+.col p{margin:4px 0 0;color:var(--fg-muted);text-wrap:balance}
+.col button{border:0;font:inherit}
+.main{height:32px;margin-top:18px;padding:0 16px;border-radius:var(--radius-capsule);background:var(--fill-primary);color:var(--fg-on-primary)}
+.col .main{font-weight:600}
+.quiet{height:32px;margin-top:18px;padding:0 12px;border-radius:var(--radius-capsule);background:transparent;color:var(--fg-muted)}
+.col .quiet{font-weight:500}
+.col .small{margin-top:28px;font-size:12px;line-height:20px;color:var(--fg-subtle)}
+.small code{font-family:var(--font-mono);color:var(--fg-muted);white-space:nowrap}
+.list{width:100%;margin:20px 0 0;padding:0;list-style:none;text-align:left}
+.list li + li{box-shadow:inset 0 1px 0 var(--line)}
+.pick{width:100%;height:44px;display:flex;align-items:center;gap:12px;padding:0 12px;border-radius:var(--radius-row);background:transparent;color:var(--fg);text-align:left}
+.pick svg{flex:none;color:var(--fg-subtle)}
+.pick span{flex:1;min-width:0}
+.pick i{flex:none;font-style:normal;font-size:12px;color:var(--fg-subtle)}
+.pick:not([aria-disabled=true]):hover{background:var(--fill-hover)}
+.pick[aria-disabled=true]{color:var(--fg-subtle)}
+.code{margin:18px -.05em 0 0;font:600 40px/48px var(--font-mono);letter-spacing:.05em}
+</style>
+</helmet>
+<!-- What a browser shows when there is nothing it can open yet (decision 0272). The shell and the sidebar are there from the start, and the page has one next step. A computer is asked only when a person chooses it.
+     Computers that let this browser in and are all offline are not first use: DeskShell reach=allOffline -->
+<div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px">
+  <dc-import name="DeskShell" theme="{{theme}}" platform="web" reach="{{reach}}" bots="empty" inbox="{{inbox}}" panes="{{panes}}" work-empty="{{workEmpty}}" hint-size="100%,900px"></dc-import>
+  <main class="page">
+    <section class="col" aria-labelledby="first-title">
+      <dc-import name="EmptyArt" theme="{{theme}}" shape="computer" hint-size="184px,184px"></dc-import>
+      <h1 id="first-title">{{title}}</h1>
+      <p>{{text}}</p>
+      <sc-if value="{{none}}" hint-placeholder-val="{{ true }}">
+        <button type="button" class="main">Get Sigo for Mac</button>
+        <p class="small">On a server with Sigo, run <code>sigo computer link --device-code</code></p>
+      </sc-if>
+      <sc-if value="{{choose}}" hint-placeholder-val="{{ false }}">
+        <ul class="list" aria-label="Computers">
+          <sc-for list="{{computers}}" as="c" hint-placeholder-count="3">
+            <li><button type="button" class="pick" aria-disabled="{{c.off}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{c.icon}}"></path></svg><span>{{c.name}}</span><i>{{c.state}}</i><sc-if value="{{c.on}}" hint-placeholder-val="{{ true }}"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg></sc-if></button></li>
+          </sc-for>
+        </ul>
+      </sc-if>
+      <sc-if value="{{waiting}}" hint-placeholder-val="{{ false }}">
+        <span class="code" role="img" aria-label="Code K 7 Q M, 2 X F D">K7QM-2XFD</span>
+        <button type="button" class="quiet">Choose another computer</button>
+        <p class="small">No screen there? Run <code>sigo device list</code>, then <code>sigo device approve</code>.</p>
+      </sc-if>
+      <sc-if value="{{again}}" hint-placeholder-val="{{ false }}">
+        <button type="button" class="main">Ask again</button>
+        <button type="button" class="quiet" style="margin-top: 4px">Choose another computer</button>
+      </sc-if>
+    </section>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["noComputer","choose","waiting","declined","expired"],"default":"noComputer"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark', state = this.props.state ?? 'noComputer', none = state === 'noComputer';
+    // choose = computers are linked and none let this browser in; waiting = one was chosen and asks there, and its Space opens here by itself after Approve
+    const [title, text] = {
+      noComputer: ['Put your agents to work', 'Install Sigo on your Mac and sign in there as zio-314. It opens here by itself.'],
+      choose: ['Choose a computer to open', 'It asks you there before this browser gets in.'],
+      waiting: ['Press Approve on MacBook Pro', 'Only if Sigo shows this code there. It then opens here by itself.'],
+      declined: ['MacBook Pro did not let this browser in', 'Someone pressed Deny there.'],
+      expired: ['Nobody answered on MacBook Pro', 'The code is no longer valid. Ask again when you are at that computer.']
+    }[state];
+    const computers = [
+      ['MacBook Pro', 'M5 5h14a1 1 0 0 1 1 1v10H4V6a1 1 0 0 1 1-1zM2 19h20', ''],
+      ['Mac mini', 'M4 8h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2zM17.500 12.500h.01', ''],
+      ['vps-tokyo', 'M4 4h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4 13h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM7 7.500h.01M7 16.500h.01', 'Offline for 3 days']
+    ].map(([name, icon, state]) => ({ name, icon, state, on: !state, off: String(!!state) }));
+    return {
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', title, text, computers,
+      none, choose: state === 'choose', waiting: state === 'waiting', again: state === 'declined' || state === 'expired',
+      reach: none ? 'online' : 'noneApproved', panes: [], workEmpty: { title: '', spaces: [] }, inbox: none ? { without: ['MacBook Pro', 'Mac mini', 'vps-tokyo'] } : {}
+    };
+  }
+}
+</script>
+</body>
+</html>
