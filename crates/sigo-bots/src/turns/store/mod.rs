@@ -26,7 +26,6 @@ mod waits;
 
 pub(crate) use connections::ConnectionWaitStarted;
 pub(crate) use helpers::*;
-pub(crate) use machine::load_conversation_state_conn;
 pub(super) use outside::{open_outside_tx, outside_reply};
 pub(crate) use reading::ConversationPart;
 pub(crate) use searching::{FoundPlace, FoundText, SearchWords, Speaker};
