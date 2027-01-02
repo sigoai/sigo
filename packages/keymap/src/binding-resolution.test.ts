@@ -762,3 +762,18 @@ test("toggle-right-panel resolves Meta+Alt+b on Apple and Ctrl+Alt+b on Windows/
     ),
   ).toBeUndefined();
 });
+
+test("one key finds in what has the focus, and is no conflict", () => {
+  const find = ["terminal-search", "find-in-view"] as const;
+  const press: ShortcutPress = { ...key, key: "f", code: "KeyF" };
+  for (const host of ["desktop", "web"] as const) {
+    const environment = { ...desktop, host };
+    const effective = resolveShortcutBindings(environment, find, []);
+    expect([...effective.issues]).toEqual([]);
+    const match = (scope: "terminal" | "workbench", available: readonly string[]) =>
+      matchEffectiveShortcut(effective, environment, scope, press, (id) => available.includes(id));
+    expect(match("terminal", find)).toBe("terminal-search");
+    expect(match("workbench", ["find-in-view"])).toBe("find-in-view");
+    expect(match("workbench", [])).toBeUndefined();
+  }
+});
